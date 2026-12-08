@@ -7,10 +7,13 @@
 ![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20Linux-blue)
 [![License](https://img.shields.io/github/license/lm705/vair)](LICENSE)
 [![Stars](https://img.shields.io/github/stars/lm705/vair?style=flat)](https://github.com/lm705/vair/stargazers)
+[![Telegram](https://img.shields.io/badge/Telegram-vair705-26A5E4?logo=telegram&logoColor=white)](https://t.me/vair705)
 
 > ⚠️ 本翻译由 AI 生成，可能不够准确，请以[俄语版本](README.md)为准。
 
-Vair 是一款适用于 Windows 和 Linux 的 VPN 客户端，可测试并连接 **VLESS、VMess、Trojan、Shadowsocks（包括 SS2022）、Hysteria2、TUIC、WireGuard** 协议的配置，同时也支持普通的 **SOCKS5、HTTP 与 HTTPS** 代理。基于 [Xray-core](https://github.com/XTLS/Xray-core) 和 [sing-box](https://github.com/SagerNet/sing-box) 引擎运行。
+Vair 是一款适用于 Windows 和 Linux、内置 [zapret](https://github.com/bol-van/zapret2) 以绕过 DPI 的 VPN 客户端，可测试并连接 **VLESS、VMess、Trojan、Shadowsocks（包括 SS2022 和 ShadowTLS）、Hysteria2、Hysteria、TUIC、AnyTLS、WireGuard、SSH** 协议的配置，同时也支持普通的 **SOCKS5、HTTP 与 HTTPS** 代理。基于 [Xray-core](https://github.com/XTLS/Xray-core) 和 [sing-box](https://github.com/SagerNet/sing-box) 引擎运行。
+
+[**绕过 DPI**](https://github.com/lm705/vair/wiki/Обход-DPI)（自 3.0.0 起，实验性）：所选网站无需 VPN 即可打开；被运营商封锁的 VPN 服务器连接也可以尝试恢复。
 
 **无需自备配置即可上手：** **SOURCES** 标签页中已内置一份免费配置列表，会定期更新并自动检测。在 [**AUTO**](https://github.com/lm705/vair/wiki/Авто-подключение) 模式下，程序会自行测试这些配置，连接到最快的可用配置，并在其失效时自动切换到另一个。点击 **RELOAD** 按钮即可获取列表的最新版本。
 
@@ -21,15 +24,19 @@ Vair 是一款适用于 Windows 和 Linux 的 VPN 客户端，可测试并连接
 **Windows 与 Linux：**
 
 * **Windows 安装程序** `Vair_<版本>_setup.exe` — 为所有用户安装程序及一个小型辅助服务。此后 Vair 无需管理员权限即可运行，包括 TUN 模式和 kill-switch。
-* **Windows 便携版** `Vair.exe` — 无需安装即可运行，引擎内置。使用 TUN 模式需以管理员身份运行。
+* **Windows 便携版** `Vair.exe` — 无需安装即可运行，引擎内置。使用 TUN 模式和绕过 DPI 需以管理员身份运行。
 * **Linux** — `.deb`、`.rpm` 与 Arch 软件包；引擎随包安装并更新。
 
-<a href="screenshots/main-window.png"><img src="screenshots/main-window.png" alt="Vair 主窗口：配置列表与测试结果" width="900"></a> <a href="screenshots/auto-panel.png"><img src="screenshots/auto-panel.png" alt="AUTO 面板：连接、候选列表与 IP 检查" width="450"></a>
+<a href="screenshots/main-window.png"><img src="screenshots/main-window.png" alt="Vair 主窗口：多种协议的配置与测试结果" width="900"></a> <a href="screenshots/auto-panel.png"><img src="screenshots/auto-panel.png" alt="AUTO 面板：连接、候选列表与 IP 检查" width="450"></a>
 
 <details>
 <summary><b>更多截图</b></summary>
 
 <br>
+
+**DPI 面板：为所选网站绕过 DPI 与策略**
+
+<a href="screenshots/dpi-panel.png"><img src="screenshots/dpi-panel.png" alt="DPI 面板：网站绕过已开启，可选择网站与策略" width="360"></a>
 
 **AUTO 离开停止响应的服务器（示意图）**
 
@@ -51,7 +58,7 @@ Vair 是一款适用于 Windows 和 Linux 的 VPN 客户端，可测试并连接
 
 ## 反馈
 
-* **新闻与版本发布** — Telegram 频道 [**t.me/vair705**](https://t.me/vair705) *(俄语)*。3.0.0 的测试版也将在那里发布。
+* **新闻、版本发布与测试版** — Telegram 频道 [**t.me/vair705**](https://t.me/vair705) *(俄语)*。
 * **错误与建议** — 请在 [**Issues**](https://github.com/lm705/vair/issues) 中提交，可使用任何语言。
 * **直接联系我** — Telegram [**t.me/mial705**](https://t.me/mial705)。
 * **讨论** — 聊天群 [**t.me/vair705chat**](https://t.me/vair705chat)。
@@ -79,25 +86,27 @@ Vair 是一款适用于 Windows 和 Linux 的 VPN 客户端，可测试并连接
 
 * **Windows 10 或 11**，64 位，需要 WebView2 Runtime：Windows 11 已内置；若缺失，安装程序会自动安装。
 * **Linux x86_64**，需要 GTK 4.10+ 和 WebKitGTK 6.0：Ubuntu 24.04+、Debian 13+、较新的 Fedora 和 Arch、Kali。Ubuntu 22.04 不支持。
-* xray-core 和 sing-box 引擎随程序一起提供。
+* xray-core、sing-box 引擎以及绕过 DPI 的引擎（Windows 上为 winws2 加 WinDivert，Linux 上为 nfqws2）随程序一起提供。Linux 上的绕过 DPI 需要 `nftables`，软件包会推荐安装。
 
 ## 功能
 
-* **协议。** VLESS、VMess、Trojan、Shadowsocks（包括 SS2022）、Hysteria2、TUIC 和 WireGuard，以及 SOCKS5、HTTP 与 HTTPS 代理。支持 TLS 与 REALITY。
+* **协议。** VLESS、VMess、Trojan、Shadowsocks（包括 SS2022 和 ShadowTLS）、Hysteria2、Hysteria、TUIC、AnyTLS、WireGuard 和 SSH，以及 SOCKS5、HTTP 与 HTTPS 代理。支持 TLS 与 REALITY，以及 Xray 26 的链接参数。
 * **连接模式。** 系统代理（HTTP/SOCKS）或 TUN（接管系统全部流量）。
+* [**绕过 DPI**](https://github.com/lm705/vair/wiki/Обход-DPI)（实验性）。基于 zapret2 引擎的两部分：所选网站（Discord、YouTube 等站点集合或自定义网站）直接打开，不经过 VPN；与 VPN 服务器的握手经过改造，使运营商的 DPI 无法识别。提供来自多个项目的策略，并可通过测试网站或 ping 服务器来挑选策略。
 * [**自动连接（AUTO）**](https://github.com/lm705/vair/wiki/Авто-подключение)。选择最快的可用配置，并在服务器停止响应时切换到其他配置。
-* **测试。** 测量每个配置的延迟和速度，可单个或批量进行。结果在重启后保留，并累积为测量历史。另有单独检测，显示通过每台服务器能访问哪些服务。
-* **路由。** 五种模式：全部流量走 VPN；除所选国家（🇷🇺 🇨🇳 🇮🇷 🇰🇿）网站外的全部流量；仅俄罗斯被封锁的资源；仅中国被封锁的资源；仅所选网站。此外还可为域名、IP 地址和应用程序设置自定义规则。
+* **状态面板。** 位于表格右侧，不遮挡服务器列表：显示当前连接使用的设置、AUTO 正在做什么以及绕过 DPI 正在做什么。
+* **测试。** 测量每个配置的延迟、速度和出口 IP，可单个或批量进行。结果在重启后保留，并累积为测量历史。另有单独检测，显示通过每台服务器能访问哪些服务。
+* **路由。** 五种模式：全部流量走 VPN；除所选国家（🇷🇺 🇨🇳 🇮🇷 🇰🇿）网站外的全部流量；仅俄罗斯被封锁的资源；仅中国被封锁的资源；仅所选网站。此外还可为域名、IP 地址、端口、协议和应用程序设置自定义规则，并自定其顺序，或以 Xray 风格的 JSON 编写规则。
 * **防泄漏。** TUN 模式下的 kill-switch 与 DNS 防护，以及每次连接后的泄漏检查，Windows 与 Linux 均支持。在 Windows 上还提供关闭程序后仍保持的阻断。IPv6 的处理方式可单独设置。
 * **连接监控。** 连接面板显示程序、目标地址、生效的规则和流量；绕过 VPN 的连接显示在单独的表格中。
-* **链式代理与绕过 DPI。** 依次经过多台服务器连接；TLS 握手分片和浏览器 TLS 指纹（uTLS）。
-* **配置管理。** 标签页、订阅链接、文件和私有 GitHub 仓库，支持定时刷新与过滤。多达约 250,000 条配置的列表也不会明显卡顿（使用 SQLite 存储）。
+* **链式代理。** 依次经过多台服务器连接，包括运行在不同引擎上的服务器。浏览器 TLS 指纹（uTLS）与 Mux。
+* **配置管理。** 标签页、订阅链接（包括 Clash 和 mihomo）、文件和私有 GitHub 仓库，支持定时刷新与过滤。每个标签页有自己的列设置。多达约 250,000 条配置的列表也不会明显卡顿（使用 SQLite 存储）。
 * **手机访问。** 从 TUN 模式在局域网内共享代理，以及[用手机控制程序](https://github.com/lm705/pc-vpn-to-phone)。
-* **其他。** 二维码；手动创建配置，包括 Xray 与 sing-box 原始 JSON；检查并下载更新；开机自启；深色与浅色主题；俄语和英语界面。
+* **其他。** 二维码；手动创建配置，包括 Xray 与 sing-box 原始 JSON；检查并下载更新；开机自启；深色与浅色主题，可选配色方案、自定义颜色和背景图片；俄语和英语界面。
 
 ## 文档
 
-* [**Wiki**](https://github.com/lm705/vair/wiki) — 完整手册：设置、模式、路由、链式代理、测试、常见问题。*(俄语)*
+* [**Wiki**](https://github.com/lm705/vair/wiki) — 完整手册：设置、模式、路由、绕过 DPI、链式代理、测试、常见问题。*(俄语)*
 * 📱 [**如何在手机上使用此电脑的 VPN**](https://github.com/lm705/pc-vpn-to-phone) — 通过 Wi-Fi 共享，以及借助 Tailscale 随时随地访问。
 
 ## vless_alive.txt 和 all_alive.txt
@@ -115,6 +124,43 @@ Vair 是一款适用于 Windows 和 Linux 的 VPN 客户端，可测试并连接
 配置来源于互联网上的公开资源。配置的收集与自动检测由 [vair-collector](https://github.com/lm705/vair-collector) 脚本完成。
 
 名称中的国家可能与实际出口 IP 不一致。
+
+## 致谢
+
+**引擎**
+
+* [Xray-core](https://github.com/XTLS/Xray-core) — 代理引擎。
+* [sing-box](https://github.com/SagerNet/sing-box) — TUN 隧道以及 Xray 不支持的协议。
+* [zapret2](https://github.com/bol-van/zapret2)（bol-van）— 绕过 DPI 的引擎：Windows 上的 winws2 与 Linux 上的 nfqws2。
+* [WinDivert](https://github.com/basil00/WinDivert) — 为 winws2 截获数据包；[Cygwin](https://cygwin.com/) — winws2 的构建环境。
+
+**绕过 DPI：策略、列表与思路**
+
+* [zapret-discord-youtube](https://github.com/Flowseal/zapret-discord-youtube)（Flowseal）— 网站策略。
+* [Zapret GUI](https://git.zapret.moe/zapretdiscordyoutube/zapretgui)（loop-uh、censorliber）— 策略与网站列表。
+* [Igareck AntiDPI](https://github.com/igareck/anti-dpi-for-russia)（Igor Krauch）— 为连接 VPN 服务器绕过 DPI 的思路及其策略。
+
+**路由数据**
+
+* [v2fly/geoip](https://github.com/v2fly/geoip) 与 [v2fly/domain-list-community](https://github.com/v2fly/domain-list-community) — `geoip.dat` 与 `geosite.dat`。
+* [SagerNet/sing-geoip](https://github.com/SagerNet/sing-geoip) 与 [SagerNet/sing-geosite](https://github.com/SagerNet/sing-geosite) — 按国家划分的规则集。
+* [runetfreedom/russia-v2ray-rules-dat](https://github.com/runetfreedom/russia-v2ray-rules-dat)、[russia-blocked-geosite](https://github.com/runetfreedom/russia-blocked-geosite) 与 [russia-blocked-geoip](https://github.com/runetfreedom/russia-blocked-geoip) — 俄罗斯被封锁资源列表。
+* [Loyalsoldier/v2ray-rules-dat](https://github.com/Loyalsoldier/v2ray-rules-dat) — 中国被封锁资源列表。
+
+**界面与库**
+
+* [Wails](https://github.com/wailsapp/wails) — 基于 Go 与 WebView 的程序窗口。
+* [React](https://react.dev/)、[Vite](https://vite.dev/) 与 [TanStack Virtual](https://github.com/TanStack/virtual) — 界面以及可容纳数十万行的表格。
+* [modernc.org/sqlite](https://pkg.go.dev/modernc.org/sqlite) — 纯 Go 实现的 SQLite。
+* [gozxing](https://github.com/makiuchi-d/gozxing) 与 [go-qrcode](https://github.com/skip2/go-qrcode) — 读取与生成二维码。
+* [go-yaml](https://github.com/go-yaml/yaml) — Clash 与 mihomo 订阅。
+* [go-winio](https://github.com/microsoft/go-winio)、[go-ole](https://github.com/go-ole/go-ole) 与 [godbus](https://github.com/godbus/dbus) — 与 Windows 服务通信、Windows 防火墙、Linux 上的托盘与通知。
+* [JetBrains Mono](https://github.com/JetBrains/JetBrainsMono) — 字体；国旗 — [Twemoji](https://github.com/jdecked/twemoji)，通过 [country-flag-emoji-polyfill](https://github.com/talkjs/country-flag-emoji-polyfill)。
+* [Inno Setup](https://jrsoftware.org/isinfo.php) — Windows 安装程序；[nFPM](https://github.com/goreleaser/nfpm) — Linux 软件包。
+
+**思路**
+
+* [Mullvad VPN](https://github.com/mullvad/mullvadvpn-app) — 连接后的泄漏检查，以及在一个事务中安装 Windows Filtering Platform 过滤器（[WireGuard for Windows](https://git.zx2c4.com/wireguard-windows/) 和 [Tailscale](https://github.com/tailscale/tailscale) 也是这样做的）。
 
 ## 免责声明
 
