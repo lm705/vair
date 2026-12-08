@@ -7,8 +7,11 @@
 ![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20Linux-blue)
 [![License](https://img.shields.io/github/license/lm705/vair)](LICENSE)
 [![Stars](https://img.shields.io/github/stars/lm705/vair?style=flat)](https://github.com/lm705/vair/stargazers)
+[![Telegram](https://img.shields.io/badge/Telegram-vair705-26A5E4?logo=telegram&logoColor=white)](https://t.me/vair705)
 
-Vair — VPN-клиент для Windows и Linux. Проверяет и подключает конфигурации протоколов **VLESS, VMess, Trojan, Shadowsocks (включая SS2022), Hysteria2, TUIC, WireGuard**, а также обычные прокси **SOCKS5, HTTP и HTTPS**. Работает на движках [Xray-core](https://github.com/XTLS/Xray-core) и [sing-box](https://github.com/SagerNet/sing-box).
+Vair — VPN-клиент для Windows и Linux со встроенным [zapret](https://github.com/bol-van/zapret2) для обхода DPI. Проверяет и подключает конфигурации протоколов **VLESS, VMess, Trojan, Shadowsocks (включая SS2022 и ShadowTLS), Hysteria2, Hysteria, TUIC, AnyTLS, WireGuard, SSH**, а также обычные прокси **SOCKS5, HTTP и HTTPS**. Работает на движках [Xray-core](https://github.com/XTLS/Xray-core) и [sing-box](https://github.com/SagerNet/sing-box).
+
+[**Обход DPI**](https://github.com/lm705/vair/wiki/Обход-DPI) (с 3.0.0, экспериментальный): выбранные сайты открываются без VPN, а подключение к VPN-серверу, которое блокирует провайдер, можно попробовать «оживить».
 
 **Можно начать без своих конфигураций:** во вкладке **SOURCES** уже есть список бесплатных конфигураций, который регулярно обновляется и проходит автопроверку. В режиме [**AUTO**](https://github.com/lm705/vair/wiki/Авто-подключение) программа сама тестирует конфигурации, подключается к самой быстрой рабочей и переключается на другую, если та перестала отвечать. Обновить список можно кнопкой **RELOAD**.
 
@@ -17,15 +20,19 @@ Vair — VPN-клиент для Windows и Linux. Проверяет и под�
 **Windows и Linux:**
 
 * **Windows, установщик** `Vair_<версия>_setup.exe` — ставит программу для всех пользователей вместе с небольшой службой-помощником. После этого Vair работает без прав администратора, включая режим TUN и kill-switch.
-* **Windows, портативный** `Vair.exe` — запускается без установки, движки внутри. Для режима TUN его нужно запускать от имени администратора.
+* **Windows, портативный** `Vair.exe` — запускается без установки, движки внутри. Для режима TUN и обхода DPI его нужно запускать от имени администратора.
 * **Linux** — пакеты `.deb`, `.rpm` и Arch; движки ставятся и обновляются вместе с пакетом.
 
-<a href="screenshots/main-window.png"><img src="screenshots/main-window.png" alt="Главное окно Vair: таблица конфигураций с результатами тестов" width="900"></a> <a href="screenshots/auto-panel.png"><img src="screenshots/auto-panel.png" alt="Панель AUTO: подключение, кандидаты и проверка IP" width="450"></a>
+<a href="screenshots/main-window.png"><img src="screenshots/main-window.png" alt="Главное окно Vair: конфигурации разных протоколов с результатами тестов" width="900"></a> <a href="screenshots/auto-panel.png"><img src="screenshots/auto-panel.png" alt="Панель AUTO: подключение, кандидаты и проверка IP" width="450"></a>
 
 <details>
 <summary><b>Ещё скриншоты</b></summary>
 
 <br>
+
+**Панель DPI: обход для выбранных сайтов и стратегия**
+
+<a href="screenshots/dpi-panel.png"><img src="screenshots/dpi-panel.png" alt="Панель DPI: обход для сайтов включён, выбор сайтов и стратегии" width="360"></a>
 
 **AUTO уходит с сервера, который перестал отвечать (иллюстрация)**
 
@@ -47,7 +54,7 @@ Vair — VPN-клиент для Windows и Linux. Проверяет и под�
 
 ## Обратная связь
 
-* **Новости и релизы** — Telegram-канал [**t.me/vair705**](https://t.me/vair705). Там же будут тестовые сборки 3.0.0.
+* **Новости, релизы и тестовые сборки** — Telegram-канал [**t.me/vair705**](https://t.me/vair705).
 * **Ошибки и предложения** — в [**Issues**](https://github.com/lm705/vair/issues), на любом удобном языке.
 * **Написать лично** — Telegram [**t.me/mial705**](https://t.me/mial705).
 * **Обсуждение** — чат [**t.me/vair705chat**](https://t.me/vair705chat).
@@ -75,25 +82,27 @@ Vair — VPN-клиент для Windows и Linux. Проверяет и под�
 
 * **Windows 10 или 11**, 64-битная, с WebView2 Runtime: в Windows 11 он встроен, а если его нет, установщик поставит его сам.
 * **Linux x86_64** с GTK 4.10+ и WebKitGTK 6.0: Ubuntu 24.04+, Debian 13+, свежие Fedora и Arch, Kali. Ubuntu 22.04 не подойдёт.
-* Движки xray-core и sing-box поставляются вместе с программой.
+* Движки xray-core, sing-box и движок обхода DPI (winws2 с WinDivert на Windows, nfqws2 на Linux) поставляются вместе с программой. Обходу DPI на Linux нужен `nftables` — пакет рекомендует его к установке.
 
 ## Возможности
 
-* **Протоколы.** VLESS, VMess, Trojan, Shadowsocks (включая SS2022), Hysteria2, TUIC и WireGuard, а также прокси SOCKS5, HTTP и HTTPS. Поддерживаются TLS и REALITY.
+* **Протоколы.** VLESS, VMess, Trojan, Shadowsocks (включая SS2022 и ShadowTLS), Hysteria2, Hysteria, TUIC, AnyTLS, WireGuard и SSH, а также прокси SOCKS5, HTTP и HTTPS. Поддерживаются TLS и REALITY, параметры ссылок Xray 26.
 * **Режимы подключения.** Системный прокси (HTTP/SOCKS) или TUN — перехват всего трафика системы.
+* [**Обход DPI**](https://github.com/lm705/vair/wiki/Обход-DPI) (экспериментальный). Две части на движке zapret2: выбранные сайты (Discord, YouTube и другие наборы или свои) открываются напрямую, без VPN; рукопожатие с VPN-серверами меняется так, чтобы DPI провайдера его не узнал. Стратегии из нескольких проектов и их подбор — по сайтам или по пингу серверов.
 * [**Авто-подключение (AUTO)**](https://github.com/lm705/vair/wiki/Авто-подключение). Выбирает самую быструю рабочую конфигурацию и переключается на другую, если сервер перестал отвечать.
-* **Тестирование.** Задержка и скорость каждой конфигурации — по одной или пакетно. Результаты сохраняются между запусками и накапливаются в истории замеров. Отдельная проверка показывает, какие сервисы доступны через каждый сервер.
-* **Маршрутизация.** Пять режимов: весь трафик через VPN; всё, кроме сайтов выбранных стран (🇷🇺 🇨🇳 🇮🇷 🇰🇿); только ресурсы, заблокированные в России; только ресурсы, заблокированные в Китае; только выбранные сайты. Дополнительно — собственные правила для доменов, IP-адресов и приложений.
+* **Панель состояния.** Справа от таблицы, не закрывая список серверов: с чем работает текущее подключение, что делает AUTO и что делает обход DPI.
+* **Тестирование.** Задержка, скорость и выходной IP каждой конфигурации — по одной или пакетно. Результаты сохраняются между запусками и накапливаются в истории замеров. Отдельная проверка показывает, какие сервисы доступны через каждый сервер.
+* **Маршрутизация.** Пять режимов: весь трафик через VPN; всё, кроме сайтов выбранных стран (🇷🇺 🇨🇳 🇮🇷 🇰🇿); только ресурсы, заблокированные в России; только ресурсы, заблокированные в Китае; только выбранные сайты. Дополнительно — собственные правила для доменов, IP-адресов, портов, протоколов и приложений, их порядок, а также правила в JSON, как в Xray.
 * **Защита от утечек.** Kill-switch и защита DNS в режиме TUN, проверка на утечки после каждого подключения — на Windows и Linux. На Windows также блокировка, которая сохраняется после закрытия программы. Обработка IPv6 настраивается отдельно.
 * **Мониторинг соединений.** Панель соединений показывает программу, адрес назначения, применённое правило и объём трафика; соединения в обход VPN выводятся отдельной таблицей.
-* **Цепочки и обход DPI.** Подключение через несколько серверов последовательно; фрагментация TLS-рукопожатия и браузерный TLS-отпечаток (uTLS).
-* **Управление конфигурациями.** Вкладки, подписки по ссылке, файлы и приватные репозитории GitHub, обновление по расписанию и фильтры. Списки до ~250 000 конфигураций работают без заметных задержек (хранение в SQLite).
+* **Цепочки.** Подключение через несколько серверов последовательно, в том числе через узлы разных движков. Браузерный TLS-отпечаток (uTLS) и Mux.
+* **Управление конфигурациями.** Вкладки, подписки по ссылке (включая Clash и mihomo), файлы и приватные репозитории GitHub, обновление по расписанию и фильтры. У каждой вкладки свой набор столбцов. Списки до ~250 000 конфигураций работают без заметных задержек (хранение в SQLite).
 * **Доступ с телефона.** Раздача прокси в локальной сети из режима TUN и [управление программой с телефона](https://github.com/lm705/pc-vpn-to-phone).
-* **Прочее.** QR-коды; создание конфигураций вручную, в том числе из JSON для Xray и sing-box; проверка и загрузка обновлений; автозапуск; тёмная и светлая темы; интерфейс на русском и английском.
+* **Прочее.** QR-коды; создание конфигураций вручную, в том числе из JSON для Xray и sing-box; проверка и загрузка обновлений; автозапуск; тёмная и светлая темы с цветовыми схемами, своими цветами и фоновой картинкой; интерфейс на русском и английском.
 
 ## Документация
 
-* [**Wiki**](https://github.com/lm705/vair/wiki) — полное руководство: настройки, режимы, маршрутизация, цепочки, тестирование, FAQ.
+* [**Wiki**](https://github.com/lm705/vair/wiki) — полное руководство: настройки, режимы, маршрутизация, обход DPI, цепочки, тестирование, FAQ.
 * 📱 [**Как пользоваться VPN этого ПК на телефоне**](https://github.com/lm705/pc-vpn-to-phone) — раздача по Wi-Fi и доступ из любой точки через Tailscale.
 
 ## vless_alive.txt и all_alive.txt
@@ -111,6 +120,43 @@ Vair — VPN-клиент для Windows и Linux. Проверяет и под�
 Конфигурации собираются из открытых источников. Сбор и автоматическая проверка выполняются скриптом [vair-collector](https://github.com/lm705/vair-collector).
 
 Страна в названии может отличаться от выходного IP.
+
+## Благодарности
+
+**Движки**
+
+* [Xray-core](https://github.com/XTLS/Xray-core) — движок прокси.
+* [sing-box](https://github.com/SagerNet/sing-box) — туннель TUN и протоколы, которых нет в Xray.
+* [zapret2](https://github.com/bol-van/zapret2) (bol-van) — движок обхода DPI: winws2 на Windows и nfqws2 на Linux.
+* [WinDivert](https://github.com/basil00/WinDivert) — перехват пакетов для winws2; [Cygwin](https://cygwin.com/) — среда, на которой собран winws2.
+
+**Обход DPI: стратегии, списки и идеи**
+
+* [zapret-discord-youtube](https://github.com/Flowseal/zapret-discord-youtube) (Flowseal) — стратегии для сайтов.
+* [Zapret GUI](https://git.zapret.moe/zapretdiscordyoutube/zapretgui) (loop-uh, censorliber) — стратегии и списки сайтов.
+* [Igareck AntiDPI](https://github.com/igareck/anti-dpi-for-russia) (Igor Krauch) — идея обхода DPI для подключения к VPN-серверу и стратегии для него.
+
+**Базы для маршрутизации**
+
+* [v2fly/geoip](https://github.com/v2fly/geoip) и [v2fly/domain-list-community](https://github.com/v2fly/domain-list-community) — `geoip.dat` и `geosite.dat`.
+* [SagerNet/sing-geoip](https://github.com/SagerNet/sing-geoip) и [SagerNet/sing-geosite](https://github.com/SagerNet/sing-geosite) — наборы правил по странам.
+* [runetfreedom/russia-v2ray-rules-dat](https://github.com/runetfreedom/russia-v2ray-rules-dat), [russia-blocked-geosite](https://github.com/runetfreedom/russia-blocked-geosite) и [russia-blocked-geoip](https://github.com/runetfreedom/russia-blocked-geoip) — списки ресурсов, заблокированных в России.
+* [Loyalsoldier/v2ray-rules-dat](https://github.com/Loyalsoldier/v2ray-rules-dat) — список ресурсов, заблокированных в Китае.
+
+**Интерфейс и библиотеки**
+
+* [Wails](https://github.com/wailsapp/wails) — окно программы на Go и WebView.
+* [React](https://react.dev/), [Vite](https://vite.dev/) и [TanStack Virtual](https://github.com/TanStack/virtual) — интерфейс и таблица на сотни тысяч строк.
+* [modernc.org/sqlite](https://pkg.go.dev/modernc.org/sqlite) — SQLite на чистом Go.
+* [gozxing](https://github.com/makiuchi-d/gozxing) и [go-qrcode](https://github.com/skip2/go-qrcode) — чтение и создание QR-кодов.
+* [go-yaml](https://github.com/go-yaml/yaml) — подписки Clash и mihomo.
+* [go-winio](https://github.com/microsoft/go-winio), [go-ole](https://github.com/go-ole/go-ole) и [godbus](https://github.com/godbus/dbus) — связь со службой Windows, брандмауэр Windows, трей и уведомления на Linux.
+* [JetBrains Mono](https://github.com/JetBrains/JetBrainsMono) — шрифт; флаги стран — [Twemoji](https://github.com/jdecked/twemoji) через [country-flag-emoji-polyfill](https://github.com/talkjs/country-flag-emoji-polyfill).
+* [Inno Setup](https://jrsoftware.org/isinfo.php) — установщик для Windows; [nFPM](https://github.com/goreleaser/nfpm) — пакеты для Linux.
+
+**Идеи**
+
+* [Mullvad VPN](https://github.com/mullvad/mullvadvpn-app) — проверка утечек после подключения и то, как ставить фильтры Windows Filtering Platform одной транзакцией (так же делают [WireGuard для Windows](https://git.zx2c4.com/wireguard-windows/) и [Tailscale](https://github.com/tailscale/tailscale)).
 
 ## Дисклеймер
 
