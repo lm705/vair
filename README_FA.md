@@ -7,10 +7,13 @@
 ![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20Linux-blue)
 [![License](https://img.shields.io/github/license/lm705/vair)](LICENSE)
 [![Stars](https://img.shields.io/github/stars/lm705/vair?style=flat)](https://github.com/lm705/vair/stargazers)
+[![Telegram](https://img.shields.io/badge/Telegram-vair705-26A5E4?logo=telegram&logoColor=white)](https://t.me/vair705)
 
 > ⚠️ این ترجمه توسط هوش مصنوعی انجام شده و ممکن است نادقیق باشد. نسخهٔ [روسی](README.md) مرجع اصلی است.
 
-Vair یک کلاینت VPN برای Windows و Linux است. پیکربندی‌هایی با پروتکل‌های **VLESS، VMess، Trojan، Shadowsocks (شامل SS2022)، Hysteria2، TUIC، WireGuard** و همچنین پروکسی‌های معمولی **SOCKS5، HTTP و HTTPS** را آزمایش و وصل می‌کند. بر پایهٔ موتورهای [Xray-core](https://github.com/XTLS/Xray-core) و [sing-box](https://github.com/SagerNet/sing-box) کار می‌کند.
+Vair یک کلاینت VPN برای Windows و Linux با [zapret](https://github.com/bol-van/zapret2) داخلی برای عبور از DPI است. پیکربندی‌هایی با پروتکل‌های **VLESS، VMess، Trojan، Shadowsocks (شامل SS2022 و ShadowTLS)، Hysteria2، Hysteria، TUIC، AnyTLS، WireGuard، SSH** و همچنین پروکسی‌های معمولی **SOCKS5، HTTP و HTTPS** را آزمایش و وصل می‌کند. بر پایهٔ موتورهای [Xray-core](https://github.com/XTLS/Xray-core) و [sing-box](https://github.com/SagerNet/sing-box) کار می‌کند.
+
+[**عبور از DPI**](https://github.com/lm705/vair/wiki/Обход-DPI) (از نسخهٔ 3.0.0، آزمایشی): سایت‌های انتخابی بدون VPN باز می‌شوند، و اتصال به سرور VPN که ارائه‌دهندهٔ اینترنت آن را مسدود کرده است، ممکن است دوباره کار کند.
 
 **می‌توانید بدون داشتن پیکربندی شخصی شروع کنید:** در تب **SOURCES** از پیش فهرستی از پیکربندی‌های رایگان هست که به‌طور منظم به‌روزرسانی و به‌صورت خودکار بررسی می‌شود. در حالت [**AUTO**](https://github.com/lm705/vair/wiki/Авто-подключение) برنامه خودش پیکربندی‌ها را آزمایش می‌کند، به سریع‌ترین گزینهٔ سالم وصل می‌شود و اگر از کار افتاد به گزینهٔ دیگری سوئیچ می‌کند. دکمهٔ **RELOAD** نسخهٔ تازهٔ فهرست را دریافت می‌کند.
 
@@ -21,15 +24,19 @@ Vair یک کلاینت VPN برای Windows و Linux است. پیکربندی‌
 **Windows و Linux:**
 
 * **Windows، نصب‌کننده** `Vair_<version>_setup.exe` — برنامه را برای همهٔ کاربران همراه با یک سرویس کمکی کوچک نصب می‌کند. پس از آن Vair بدون دسترسی مدیر کار می‌کند، از جمله حالت TUN و kill-switch.
-* **Windows، قابل حمل** `Vair.exe` — بدون نصب اجرا می‌شود و موتورها داخل آن هستند. برای حالت TUN باید با دسترسی مدیر اجرا شود.
+* **Windows، قابل حمل** `Vair.exe` — بدون نصب اجرا می‌شود و موتورها داخل آن هستند. برای حالت TUN و عبور از DPI باید با دسترسی مدیر اجرا شود.
 * **Linux** — بسته‌های `.deb`، `.rpm` و Arch؛ موتورها همراه بسته نصب و به‌روزرسانی می‌شوند.
 
-<a href="screenshots/main-window.png"><img src="screenshots/main-window.png" alt="پنجرهٔ اصلی Vair: جدول پیکربندی‌ها با نتایج آزمایش" width="900"></a> <a href="screenshots/auto-panel.png"><img src="screenshots/auto-panel.png" alt="پنل AUTO: اتصال، گزینه‌ها و بررسی IP" width="450"></a>
+<a href="screenshots/main-window.png"><img src="screenshots/main-window.png" alt="پنجرهٔ اصلی Vair: پیکربندی‌های پروتکل‌های مختلف با نتایج آزمایش" width="900"></a> <a href="screenshots/auto-panel.png"><img src="screenshots/auto-panel.png" alt="پنل AUTO: اتصال، گزینه‌ها و بررسی IP" width="450"></a>
 
 <details>
 <summary><b>تصاویر بیشتر</b></summary>
 
 <br>
+
+**پنل DPI: عبور از DPI برای سایت‌های انتخابی و استراتژی**
+
+<a href="screenshots/dpi-panel.png"><img src="screenshots/dpi-panel.png" alt="پنل DPI: عبور برای سایت‌ها روشن است، انتخاب سایت‌ها و استراتژی" width="360"></a>
 
 **AUTO از سروری که دیگر پاسخ نمی‌دهد جدا می‌شود (تصویر نمایشی)**
 
@@ -51,7 +58,7 @@ Vair یک کلاینت VPN برای Windows و Linux است. پیکربندی‌
 
 ## بازخورد
 
-* **اخبار و نسخه‌ها** — کانال تلگرام [**t.me/vair705**](https://t.me/vair705) *(به زبان روسی)*. نسخه‌های آزمایشی 3.0.0 هم همان‌جا منتشر خواهند شد.
+* **اخبار، نسخه‌ها و نسخه‌های آزمایشی** — کانال تلگرام [**t.me/vair705**](https://t.me/vair705) *(به زبان روسی)*.
 * **اشکالات و پیشنهادها** — در [**Issues**](https://github.com/lm705/vair/issues)، به هر زبانی.
 * **تماس مستقیم** — تلگرام [**t.me/mial705**](https://t.me/mial705).
 * **گفت‌وگو** — چت [**t.me/vair705chat**](https://t.me/vair705chat).
@@ -79,25 +86,27 @@ Vair یک کلاینت VPN برای Windows و Linux است. پیکربندی‌
 
 * **ویندوز ۱۰ یا ۱۱**، ۶۴ بیتی، با WebView2 Runtime: در ویندوز ۱۱ از پیش وجود دارد و اگر نباشد، نصب‌کننده آن را نصب می‌کند.
 * **لینوکس x86_64** با GTK 4.10+ و WebKitGTK 6.0: Ubuntu 24.04+، Debian 13+، نسخه‌های جدید Fedora و Arch، Kali. Ubuntu 22.04 مناسب نیست.
-* موتورهای xray-core و sing-box همراه برنامه ارائه می‌شوند.
+* موتورهای xray-core و sing-box و موتور عبور از DPI (winws2 همراه WinDivert در Windows، و nfqws2 در Linux) همراه برنامه ارائه می‌شوند. عبور از DPI در Linux به `nftables` نیاز دارد که بسته نصب آن را توصیه می‌کند.
 
 ## امکانات
 
-* **پروتکل‌ها.** VLESS، VMess، Trojan، Shadowsocks (شامل SS2022)، Hysteria2، TUIC و WireGuard، و همچنین پروکسی‌های SOCKS5، HTTP و HTTPS. از TLS و REALITY پشتیبانی می‌شود.
+* **پروتکل‌ها.** VLESS، VMess، Trojan، Shadowsocks (شامل SS2022 و ShadowTLS)، Hysteria2، Hysteria، TUIC، AnyTLS، WireGuard و SSH، و همچنین پروکسی‌های SOCKS5، HTTP و HTTPS. از TLS و REALITY و پارامترهای لینک Xray 26 پشتیبانی می‌شود.
 * **حالت‌های اتصال.** پروکسی سیستمی (HTTP/SOCKS) یا TUN که کل ترافیک سیستم را دریافت می‌کند.
+* [**عبور از DPI**](https://github.com/lm705/vair/wiki/Обход-DPI) (آزمایشی). دو بخش بر پایهٔ موتور zapret2: سایت‌های انتخابی (Discord، YouTube و مجموعه‌های دیگر یا سایت‌های خودتان) مستقیم و بدون VPN باز می‌شوند؛ دست‌دهی با سرورهای VPN طوری تغییر می‌کند که DPI ارائه‌دهنده آن را تشخیص ندهد. استراتژی‌هایی از چند پروژه، و انتخاب استراتژی با آزمودن سایت‌ها یا پینگ سرورها.
 * [**اتصال خودکار (AUTO)**](https://github.com/lm705/vair/wiki/Авто-подключение). سریع‌ترین پیکربندی سالم را انتخاب می‌کند و اگر سرور پاسخ ندهد، به پیکربندی دیگری سوئیچ می‌کند.
-* **آزمایش.** تأخیر و سرعت هر پیکربندی، به‌صورت تکی یا گروهی. نتایج بین اجراها حفظ می‌شوند و در تاریخچهٔ اندازه‌گیری‌ها جمع می‌شوند. بررسی جداگانه نشان می‌دهد کدام سرویس‌ها از طریق هر سرور در دسترس‌اند.
-* **مسیریابی.** پنج حالت: کل ترافیک از طریق VPN؛ همه‌چیز به‌جز سایت‌های کشورهای انتخابی (🇷🇺 🇨🇳 🇮🇷 🇰🇿)؛ فقط منابع مسدود در روسیه؛ فقط منابع مسدود در چین؛ فقط سایت‌های انتخابی. علاوه بر آن، قوانین دلخواه برای دامنه‌ها، نشانی‌های IP و برنامه‌ها.
+* **پنل وضعیت.** در سمت راست جدول، بدون پوشاندن فهرست سرورها: اتصال فعلی با چه تنظیماتی کار می‌کند، AUTO چه می‌کند و عبور از DPI چه می‌کند.
+* **آزمایش.** تأخیر، سرعت و IP خروجی هر پیکربندی، به‌صورت تکی یا گروهی. نتایج بین اجراها حفظ می‌شوند و در تاریخچهٔ اندازه‌گیری‌ها جمع می‌شوند. بررسی جداگانه نشان می‌دهد کدام سرویس‌ها از طریق هر سرور در دسترس‌اند.
+* **مسیریابی.** پنج حالت: کل ترافیک از طریق VPN؛ همه‌چیز به‌جز سایت‌های کشورهای انتخابی (🇷🇺 🇨🇳 🇮🇷 🇰🇿)؛ فقط منابع مسدود در روسیه؛ فقط منابع مسدود در چین؛ فقط سایت‌های انتخابی. علاوه بر آن، قوانین دلخواه برای دامنه‌ها، نشانی‌های IP، پورت‌ها، پروتکل‌ها و برنامه‌ها، با ترتیبی که خودتان تعیین می‌کنید، یا قوانینی به صورت JSON به سبک Xray.
 * **محافظت در برابر نشت.** kill-switch و محافظت DNS در حالت TUN و بررسی نشت پس از هر اتصال، در Windows و Linux. در Windows همچنین مسدودسازی‌ای که پس از بستن برنامه باقی می‌ماند. نحوهٔ برخورد با IPv6 جداگانه تنظیم می‌شود.
 * **پایش اتصال‌ها.** پنل اتصال‌ها برنامه، مقصد، قانون اعمال‌شده و حجم ترافیک را نشان می‌دهد؛ اتصال‌هایی که از کنار VPN می‌گذرند در جدولی جداگانه نمایش داده می‌شوند.
-* **زنجیره و عبور از DPI.** اتصال از طریق چند سرور به ترتیب؛ تکه‌تکه کردن دست‌دهی TLS و اثر انگشت TLS مرورگر (uTLS).
-* **مدیریت پیکربندی‌ها.** تب‌ها، لینک‌های اشتراک، فایل‌ها و مخزن‌های خصوصی GitHub، به‌روزرسانی زمان‌بندی‌شده و فیلترها. فهرست‌هایی تا حدود ۲۵۰٬۰۰۰ پیکربندی بدون کندی محسوس کار می‌کنند (ذخیره در SQLite).
+* **زنجیره.** اتصال از طریق چند سرور به ترتیب، از جمله سرورهایی که روی موتورهای متفاوت کار می‌کنند. اثر انگشت TLS مرورگر (uTLS) و Mux.
+* **مدیریت پیکربندی‌ها.** تب‌ها، لینک‌های اشتراک (از جمله Clash و mihomo)، فایل‌ها و مخزن‌های خصوصی GitHub، به‌روزرسانی زمان‌بندی‌شده و فیلترها. هر تب مجموعهٔ ستون‌های خودش را دارد. فهرست‌هایی تا حدود ۲۵۰٬۰۰۰ پیکربندی بدون کندی محسوس کار می‌کنند (ذخیره در SQLite).
 * **دسترسی از گوشی.** اشتراک‌گذاری پروکسی در شبکهٔ محلی از حالت TUN و [کنترل برنامه از گوشی](https://github.com/lm705/pc-vpn-to-phone).
-* **سایر امکانات.** کد QR؛ ساخت دستی پیکربندی، از جمله JSON خام Xray و sing-box؛ بررسی و دریافت به‌روزرسانی؛ اجرای خودکار؛ پوستهٔ تیره و روشن؛ رابط روسی و انگلیسی.
+* **سایر امکانات.** کد QR؛ ساخت دستی پیکربندی، از جمله JSON خام Xray و sing-box؛ بررسی و دریافت به‌روزرسانی؛ اجرای خودکار؛ پوستهٔ تیره و روشن با طرح‌های رنگی، رنگ‌های دلخواه و تصویر پس‌زمینه؛ رابط روسی و انگلیسی.
 
 ## مستندات
 
-* [**ویکی**](https://github.com/lm705/vair/wiki) — راهنمای کامل: تنظیمات، حالت‌ها، مسیریابی، زنجیره‌ها، آزمایش، پرسش‌های متداول. *(به زبان روسی)*
+* [**ویکی**](https://github.com/lm705/vair/wiki) — راهنمای کامل: تنظیمات، حالت‌ها، مسیریابی، عبور از DPI، زنجیره‌ها، آزمایش، پرسش‌های متداول. *(به زبان روسی)*
 * 📱 [**نحوه استفاده از VPN این کامپیوتر روی گوشی**](https://github.com/lm705/pc-vpn-to-phone) — اشتراک‌گذاری از طریق Wi-Fi و دسترسی از هر جا با Tailscale.
 
 ## vless_alive.txt و all_alive.txt
@@ -115,6 +124,43 @@ Vair یک کلاینت VPN برای Windows و Linux است. پیکربندی‌
 پیکربندی‌ها از منابع عمومی و آزاد جمع‌آوری می‌شوند. جمع‌آوری و بررسی خودکار توسط اسکریپت [vair-collector](https://github.com/lm705/vair-collector) انجام می‌شود.
 
 کشور ذکرشده در نام ممکن است با IP خروجی واقعی متفاوت باشد.
+
+## قدردانی
+
+**موتورها**
+
+* [Xray-core](https://github.com/XTLS/Xray-core) — موتور پروکسی.
+* [sing-box](https://github.com/SagerNet/sing-box) — تونل TUN و پروتکل‌هایی که Xray ندارد.
+* [zapret2](https://github.com/bol-van/zapret2) (bol-van) — موتور عبور از DPI: winws2 در Windows و nfqws2 در Linux.
+* [WinDivert](https://github.com/basil00/WinDivert) — دریافت بسته‌ها برای winws2؛ [Cygwin](https://cygwin.com/) — محیطی که winws2 روی آن ساخته شده است.
+
+**عبور از DPI: استراتژی‌ها، فهرست‌ها و ایده‌ها**
+
+* [zapret-discord-youtube](https://github.com/Flowseal/zapret-discord-youtube) (Flowseal) — استراتژی‌ها برای سایت‌ها.
+* [Zapret GUI](https://git.zapret.moe/zapretdiscordyoutube/zapretgui) (loop-uh، censorliber) — استراتژی‌ها و فهرست سایت‌ها.
+* [Igareck AntiDPI](https://github.com/igareck/anti-dpi-for-russia) (Igor Krauch) — ایدهٔ عبور از DPI برای اتصال به سرور VPN و استراتژی‌های آن.
+
+**داده‌های مسیریابی**
+
+* [v2fly/geoip](https://github.com/v2fly/geoip) و [v2fly/domain-list-community](https://github.com/v2fly/domain-list-community) — `geoip.dat` و `geosite.dat`.
+* [SagerNet/sing-geoip](https://github.com/SagerNet/sing-geoip) و [SagerNet/sing-geosite](https://github.com/SagerNet/sing-geosite) — مجموعه‌قوانین بر اساس کشور.
+* [runetfreedom/russia-v2ray-rules-dat](https://github.com/runetfreedom/russia-v2ray-rules-dat)، [russia-blocked-geosite](https://github.com/runetfreedom/russia-blocked-geosite) و [russia-blocked-geoip](https://github.com/runetfreedom/russia-blocked-geoip) — فهرست منابع مسدود در روسیه.
+* [Loyalsoldier/v2ray-rules-dat](https://github.com/Loyalsoldier/v2ray-rules-dat) — فهرست منابع مسدود در چین.
+
+**رابط کاربری و کتابخانه‌ها**
+
+* [Wails](https://github.com/wailsapp/wails) — پنجرهٔ برنامه با Go و WebView.
+* [React](https://react.dev/)، [Vite](https://vite.dev/) و [TanStack Virtual](https://github.com/TanStack/virtual) — رابط کاربری و جدولی با صدها هزار ردیف.
+* [modernc.org/sqlite](https://pkg.go.dev/modernc.org/sqlite) — SQLite با Go خالص.
+* [gozxing](https://github.com/makiuchi-d/gozxing) و [go-qrcode](https://github.com/skip2/go-qrcode) — خواندن و ساختن کد QR.
+* [go-yaml](https://github.com/go-yaml/yaml) — اشتراک‌های Clash و mihomo.
+* [go-winio](https://github.com/microsoft/go-winio)، [go-ole](https://github.com/go-ole/go-ole) و [godbus](https://github.com/godbus/dbus) — ارتباط با سرویس Windows، فایروال Windows، آیکون سینی و اعلان‌ها در Linux.
+* [JetBrains Mono](https://github.com/JetBrains/JetBrainsMono) — فونت؛ پرچم کشورها — [Twemoji](https://github.com/jdecked/twemoji) از طریق [country-flag-emoji-polyfill](https://github.com/talkjs/country-flag-emoji-polyfill).
+* [Inno Setup](https://jrsoftware.org/isinfo.php) — نصب‌کنندهٔ Windows؛ [nFPM](https://github.com/goreleaser/nfpm) — بسته‌های Linux.
+
+**ایده‌ها**
+
+* [Mullvad VPN](https://github.com/mullvad/mullvadvpn-app) — بررسی نشت پس از اتصال، و نصب فیلترهای Windows Filtering Platform در یک تراکنش (همان‌طور که [WireGuard برای Windows](https://git.zx2c4.com/wireguard-windows/) و [Tailscale](https://github.com/tailscale/tailscale) هم انجام می‌دهند).
 
 ## سلب مسئولیت
 
