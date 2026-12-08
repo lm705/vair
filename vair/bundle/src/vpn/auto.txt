@@ -1,0 +1,34 @@
+# Auto (VPN) — the engine picks the strategy itself, server by server. zapret2's
+# "circular" orchestrator starts every server on strategy 1 and, when a
+# handshake to it fails — the DPI drops it (the engine sends it again and again)
+# or answers it with a reset — moves that server to the next one, round the
+# list. A server that got through stays on what worked. The first connection to
+# a blocked server can fail while this happens; the next attempt goes out on
+# the next strategy — so a PING ALL run twice finds more servers than once.
+#
+# None of the five needs TCP timestamps: the fakes are kept from the server by
+# a wrong sequence number or a TCP MD5 option.
+# 2, 3 and 5 are Igareck AntiDPI's strategies 23, 6 and 26
+# (github.com/igareck/anti-dpi-for-russia, © Igor Krauch, GPL-3.0 — see
+# licenses/igareck.txt); 3 names its fake through fake's tls_mod instead of a
+# --lua-init line.
+#
+# Why the ranges: circular needs the first incoming packets of a connection,
+# the strategies do not; and nothing past the first 32 KB sent needs Lua.
+
+--out-range=-s34228
+--in-range=-s5556 --lua-desync=circular:fails=1:nld=2
+--in-range=x
+--payload=tls_client_hello
+# 1 — General: a fake handshake (bad sequence, MD5 option), then the real one cut out of order.
+--lua-desync=fake:blob=fake_default_tls:tcp_md5:tcp_seq=-10000:strategy=1
+--lua-desync=multidisorder:pos=1,midsld:strategy=1
+# 2 — Igareck 23: the server name sent in pieces, fake ones (google.com) among them.
+--lua-desync=hostfakesplit:host=google.com:tcp_md5:repeats=1:strategy=2
+# 3 — Igareck 6: a fake handshake for dl.google.com far off in sequence, then the real one in pieces.
+--lua-desync=fake:blob=fake_default_tls:tls_mod=sni=dl.google.com:tcp_seq=1000000:repeats=1:strategy=3
+--lua-desync=multisplit:pos=1,midsld:strategy=3
+# 4 — Split: no fake at all, the handshake cut in pieces with a one-byte overlap.
+--lua-desync=multisplit:pos=1,midsld:seqovl=1:strategy=4
+# 5 — Igareck 26: as 2, with vk.com for the fake name.
+--lua-desync=hostfakesplit:host=vk.com:tcp_md5:repeats=1:strategy=5

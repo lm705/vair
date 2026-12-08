@@ -38,10 +38,10 @@ Set-Location $PSScriptRoot
 # pin is no longer held below 26.9. 26.10.21 dropped root certificates whose
 # keys were broken, 26.10.31 turned MPTCP off by default.
 $PinnedXray    = "v26.11.9"
-$PinnedSingbox = "v1.14.4"
+$PinnedSingbox = "v1.14.8"
 $PinnedSha256 = @{
     "XTLS/Xray-core/v26.11.9/Xray-windows-64.zip"                 = "1262522266337b824f07beb8e1375786b437683b3890105469088f8e17e0a69d"
-    "SagerNet/sing-box/v1.14.4/sing-box-1.14.4-windows-amd64.zip" = "99185d75d314a07dbba4a130c8ad986cbeb629a07927975636b341ca61f991df"
+    "SagerNet/sing-box/v1.14.8/sing-box-1.14.8-windows-amd64.zip" = "2d92eebbfe43cba7830eabac506309a97bf7ba6b2e8ba54543dc49baf3fb84f6"
 }
 
 # GitHub's release CDN needs TLS 1.2+; Windows PowerShell 5.1 still negotiates

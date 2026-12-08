@@ -1,0 +1,379 @@
+package core
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"sort"
+	"sync"
+	"sync/atomic"
+	"time"
+)
+
+// The strategy picker for the VPN servers' bypass (3.0.0). Which strategy gets
+// a blocked server's handshake through depends on the network, so the only way
+// to know is to try: the servers of the open tab are pinged with the bypass
+// off, then once per strategy with the engine running on it, and the window is
+// told how many answered each time — the count Igareck's users compare by hand,
+// made here in one go. Nothing is applied by itself: the best is offered.
+//
+// The pings are the ones PING ALL makes (withEngine, measurePing), on a few
+// dozen servers, outside the table: the rows keep their own results. They go to
+// the servers directly whatever the connection, so a session may stay up; a
+// restart of the engine between strategies leaves its own connection alone.
+
+// DPIVPNPickRow is one pass: with the bypass off (Strategy "") or on one
+// strategy.
+type DPIVPNPickRow struct {
+	Strategy string `json:"strategy"`
+	// Alive counts the servers that answered; Revived, those of them that did
+	// not without the bypass — what the strategy is for.
+	Alive    int `json:"alive"`
+	Revived  int `json:"revived"`
+	MedianMs int `json:"median_ms,omitempty"`
+	// Error: the engine would not start on this strategy.
+	Error string `json:"error,omitempty"`
+}
+
+// DPIVPNPickState is the picker's progress and result, sent as dpi_vpn_pick
+// events and kept until the next run.
+type DPIVPNPickState struct {
+	Running bool   `json:"running"`
+	Step    int    `json:"step"`
+	Steps   int    `json:"steps"`
+	Current string `json:"current"`
+	// Servers is how many servers a pass pings.
+	Servers   int             `json:"servers"`
+	Baseline  *DPIVPNPickRow  `json:"baseline,omitempty"`
+	Rows      []DPIVPNPickRow `json:"rows"`
+	Best      string          `json:"best,omitempty"`
+	Cancelled bool            `json:"cancelled,omitempty"`
+	Finished  int64           `json:"finished,omitempty"`
+}
+
+var (
+	dpiVPNPicking atomic.Bool
+	dpiVPNPick    struct {
+		sync.Mutex
+		st     DPIVPNPickState
+		cancel context.CancelFunc
+	}
+	// vpnOverride makes a start run a given VPN strategy ("" = none) whatever
+	// the settings say — the picker's passes. Read and written under dpiOp.
+	vpnOverride struct {
+		set      bool
+		strategy string
+	}
+)
+
+// maxVPNPickServers bounds the servers a pass pings: enough to compare, few
+// enough that a run of every strategy stays within minutes.
+const maxVPNPickServers = 30
+
+// DPIVPNPickStatus is the picker's state now.
+func DPIVPNPickStatus() DPIVPNPickState {
+	dpiVPNPick.Lock()
+	defer dpiVPNPick.Unlock()
+	out := dpiVPNPick.st
+	out.Rows = append([]DPIVPNPickRow{}, dpiVPNPick.st.Rows...)
+	if b := dpiVPNPick.st.Baseline; b != nil {
+		c := *b
+		out.Baseline = &c
+	}
+	return out
+}
+
+func broadcastVPNPick() {
+	state.broadcast(SSEEvent{Type: "dpi_vpn_pick", Payload: DPIVPNPickStatus()})
+}
+
+// vpnPickServers are the servers a run pings: the open tab's configurations
+// with a TLS handshake, in the table's order, at most maxVPNPickServers.
+func vpnPickServers() []*ConfigEntry {
+	var out []*ConfigEntry
+	for _, e := range loadTestEntries(activeTabID(), nil) {
+		if len(out) >= maxVPNPickServers {
+			break
+		}
+		e.mu.Lock()
+		raw := e.Raw
+		e.mu.Unlock()
+		n, err := parseNode(raw)
+		if err != nil || nodeUnsupportedReason(n) != "" {
+			continue
+		}
+		if _, ok := vpnTargetOf(n); ok {
+			out = append(out, e)
+		} else if _, ok := vpnTargetBeforeResolve(n); ok {
+			out = append(out, e)
+		}
+	}
+	return out
+}
+
+// StartDPIVPNPick starts a run over the strategies of one group (see
+// StartDPIPick) in the background. Progress and the result arrive as
+// dpi_vpn_pick events.
+func StartDPIVPNPick(group string) error {
+	if dpiPicking.Load() {
+		return errors.New("the strategies for sites are being checked — wait for the check to finish, or cancel it")
+	}
+	if atomic.LoadInt32(&state.pingRunning) == 1 || atomic.LoadInt32(&state.speedRunning) == 1 {
+		return errors.New("PING ALL or SPEED ALL is running — wait for it to finish")
+	}
+	if !dpiVPNPicking.CompareAndSwap(false, true) {
+		return errors.New("the strategies are already being checked")
+	}
+	fail := func(err error) error {
+		dpiVPNPicking.Store(false)
+		return err
+	}
+	m := DPIManifest()
+	if len(m.VPN) == 0 {
+		return fail(errors.New("the installed package has no strategies for the VPN servers"))
+	}
+	servers := vpnPickServers()
+	if len(servers) == 0 {
+		return fail(errors.New("the open tab has no configuration over TLS or REALITY to check"))
+	}
+	strategies := make([]string, 0, len(m.VPN))
+	for _, v := range m.VPN {
+		if InPickGroup(v.Group, group) {
+			strategies = append(strategies, v.ID)
+		}
+	}
+	if len(strategies) == 0 {
+		return fail(errors.New("this group has no strategies to check"))
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	dpiVPNPick.Lock()
+	dpiVPNPick.st = DPIVPNPickState{Running: true, Steps: 1 + len(strategies), Servers: len(servers), Rows: []DPIVPNPickRow{}}
+	dpiVPNPick.cancel = cancel
+	dpiVPNPick.Unlock()
+	broadcastVPNPick()
+	go runDPIVPNPick(ctx, servers, strategies)
+	return nil
+}
+
+// CancelDPIVPNPick stops a run after the pass in progress; the bypass is put
+// back as it was.
+func CancelDPIVPNPick() {
+	dpiVPNPick.Lock()
+	c := dpiVPNPick.cancel
+	dpiVPNPick.Unlock()
+	if c != nil {
+		c()
+	}
+}
+
+func runDPIVPNPick(ctx context.Context, servers []*ConfigEntry, strategies []string) {
+	// The servers first, looked up and on the list, so every pass's engine
+	// starts with all of them.
+	collectVPNTargets(servers, 15*time.Second)
+
+	dpiOp.Lock()
+	dpi.Lock()
+	wasOn := dpi.run.on
+	dpi.Unlock()
+	defer func() {
+		vpnOverride.set, vpnOverride.strategy = false, ""
+		if wasOn {
+			if err := startDPILocked(); err != nil {
+				syncDPIAfterFailure()
+				vlog("warning", "VPN strategy check: the bypass did not come back on: %v", err)
+			}
+		} else {
+			stopDPILocked()
+		}
+		dpiOp.Unlock()
+		dpiVPNPick.Lock()
+		dpiVPNPick.st.Running, dpiVPNPick.st.Current = false, ""
+		dpiVPNPick.st.Finished = time.Now().Unix()
+		dpiVPNPick.cancel = nil
+		dpiVPNPick.Unlock()
+		dpiVPNPicking.Store(false)
+		broadcastVPNPick()
+		broadcastDPI()
+	}()
+
+	set := func(f func(s *DPIVPNPickState)) {
+		dpiVPNPick.Lock()
+		f(&dpiVPNPick.st)
+		dpiVPNPick.Unlock()
+		broadcastVPNPick()
+	}
+	cancelled := func() bool {
+		if ctx.Err() != nil {
+			set(func(s *DPIVPNPickState) { s.Cancelled = true })
+			return true
+		}
+		return false
+	}
+
+	// The baseline: the sites' bypass as chosen, the servers' off.
+	vpnOverride.set, vpnOverride.strategy = true, ""
+	plan := planDPI(DPIManifest())
+	if len(plan.services) > 0 || len(plan.own) > 0 || len(plan.subnets) > 0 {
+		if err := startDPIWith(""); err != nil {
+			stopDPILocked()
+		}
+	} else {
+		stopDPILocked()
+	}
+	base := pingVPNServers(ctx, servers)
+	set(func(s *DPIVPNPickState) {
+		row := scoreVPNRow("", base, nil)
+		s.Baseline, s.Step = &row, 1
+	})
+	if cancelled() {
+		return
+	}
+
+	for _, id := range strategies {
+		set(func(s *DPIVPNPickState) { s.Current = id })
+		vpnOverride.set, vpnOverride.strategy = true, id
+		row := DPIVPNPickRow{Strategy: id}
+		if err := startDPIWith(""); err != nil {
+			row.Error = err.Error()
+		} else {
+			select {
+			case <-time.After(dpiPickSettle):
+			case <-ctx.Done():
+			}
+			if ctx.Err() == nil {
+				res := pingVPNServers(ctx, servers)
+				if id == "auto" && ctx.Err() == nil {
+					// Auto moves a server to the next strategy when a handshake
+					// fails; it is judged on a second round, as a user's second
+					// ping would see it.
+					res = pingVPNServers(ctx, servers)
+				}
+				row = scoreVPNRow(id, res, base)
+			}
+		}
+		if cancelled() {
+			return
+		}
+		set(func(s *DPIVPNPickState) {
+			s.Rows = append(s.Rows, row)
+			s.Step++
+			s.Best = bestVPNRow(s.Rows)
+		})
+	}
+	st := DPIVPNPickStatus()
+	vlog("info", "VPN strategy check: %d of %d servers answer without the bypass; best %q", st.Baseline.Alive, st.Servers, st.Best)
+}
+
+// pingVPNServers pings the servers the way PING ALL does, outside the table:
+// the delay of each, or -1.
+func pingVPNServers(ctx context.Context, servers []*ConfigEntry) []int64 {
+	out := make([]int64, len(servers))
+	sem := make(chan struct{}, currentPingConcurrency())
+	var wg sync.WaitGroup
+	for i, e := range servers {
+		out[i] = -1
+		if ctx.Err() != nil {
+			break
+		}
+		e.mu.Lock()
+		raw := e.Raw
+		e.mu.Unlock()
+		sem <- struct{}{}
+		wg.Add(1)
+		go func(i int, raw string) {
+			defer wg.Done()
+			defer func() { <-sem }()
+			n, err := parseNode(raw)
+			if err != nil {
+				return
+			}
+			withEngine(n, pingTestBudget(), func(_ int, tr *http.Transport) error { //nolint:errcheck — a failure is a dead server
+				if d, err := measurePing(tr, ctx.Done()); err == nil && d >= 0 {
+					out[i] = d
+				}
+				return nil
+			})
+		}(i, raw)
+	}
+	wg.Wait()
+	return out
+}
+
+// scoreVPNRow totals one pass against the baseline (nil for the baseline).
+func scoreVPNRow(strategy string, delays, base []int64) DPIVPNPickRow {
+	row := DPIVPNPickRow{Strategy: strategy}
+	var alive []int64
+	for i, d := range delays {
+		if d < 0 {
+			continue
+		}
+		alive = append(alive, d)
+		if base != nil && i < len(base) && base[i] < 0 {
+			row.Revived++
+		}
+	}
+	row.Alive = len(alive)
+	if len(alive) > 0 {
+		sort.Slice(alive, func(i, j int) bool { return alive[i] < alive[j] })
+		row.MedianMs = int(alive[len(alive)/2])
+	}
+	return row
+}
+
+// bestVPNRow is the strategy offered: the most servers answering, then the
+// most revived, then the fastest. "" when none answered more than without the
+// bypass would — there is nothing to offer then.
+func bestVPNRow(rows []DPIVPNPickRow) string {
+	best := -1
+	for i, r := range rows {
+		if r.Error != "" || r.Revived == 0 {
+			continue
+		}
+		if best < 0 {
+			best = i
+			continue
+		}
+		b := rows[best]
+		switch {
+		case r.Alive != b.Alive:
+			if r.Alive > b.Alive {
+				best = i
+			}
+		case r.Revived != b.Revived:
+			if r.Revived > b.Revived {
+				best = i
+			}
+		case r.MedianMs < b.MedianMs:
+			best = i
+		}
+	}
+	if best < 0 {
+		return ""
+	}
+	return rows[best].Strategy
+}
+
+// UseDPIVPNStrategy makes id the chosen strategy and turns the VPN servers'
+// bypass on with it — what the picker's "use" does. A running engine restarts
+// on it; a stopped one is started.
+func UseDPIVPNStrategy(id string) error {
+	if reconcileVPNStrategy(id, DPIManifest()) != id {
+		return errors.New("the installed package has no such strategy")
+	}
+	settingsMu.Lock()
+	old := appSettings
+	appSettings.DPIVPN, appSettings.DPIVPNStrategy = true, id
+	applied := appSettings
+	settingsMu.Unlock()
+	saveSettings()
+	broadcastSettings(applied)
+	dpi.Lock()
+	on := dpi.run.on
+	dpi.Unlock()
+	if on {
+		AfterDPISettingsChange(old, applied)
+		return nil
+	}
+	// Off: this half alone comes on, as its switch in the panel would.
+	return SetDPIPart("vpn", true)
+}

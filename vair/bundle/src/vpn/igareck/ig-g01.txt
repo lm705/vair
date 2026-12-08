@@ -1,0 +1,7 @@
+# Igareck AntiDPI, strategy 1 (Golden): fake + multisplit.
+# From the catalogue 20261023_public_v1 of github.com/igareck/anti-dpi-for-russia at 6ebb6cb.
+# © Igor Krauch, GPL-3.0 — see licenses/igareck.txt.
+
+--payload=tls_client_hello
+--lua-desync=fake:blob=fake_default_tls:tcp_ts=-1000:repeats=1
+--lua-desync=multisplit:pos=1,midsld

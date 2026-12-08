@@ -140,6 +140,9 @@ tasks:
       - task: build
         vars:
           # No `portable` tag: the installed build has no payload inside it.
+          # EXTRA_TAGS passes through — `testers` makes a test build (the
+          # testers' report button, core/report.go).
+          EXTRA_TAGS: '{{.EXTRA_TAGS}}'
           OUTPUT: '{{.ROOT_DIR}}/bin/packaged/Vair.exe'
       - task: build:helper
     preconditions:

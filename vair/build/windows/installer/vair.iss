@@ -93,6 +93,10 @@ ArchitecturesInstallIn64BitMode=x64compatible
 ; Manager: stopping it is how its tunnel comes down cleanly.
 CloseApplications=yes
 RestartApplications=no
+; Held while this setup runs. Vair 3.0.0 and later look for it and do not start
+; the helper service while it exists; older ones cannot, which is why the
+; service is also disabled for the duration (StopService).
+SetupMutex=VairSetupRunning,Global\VairSetupRunning
 
 [Languages]
 Name: "en"; MessagesFile: "compiler:Default.isl"
@@ -137,6 +141,21 @@ Source: "{#HelperExe}"; DestDir: "{app}"; DestName: "vair-helper.exe"; Flags: ig
 ; user in an all-users install.
 Source: "{#EngineDir}\sing-box.exe"; DestDir: "{app}\bin"; Flags: ignoreversion
 Source: "{#EngineDir}\xray.exe"; DestDir: "{app}\bin"; Flags: ignoreversion
+; The DPI engine (winws2) and its runtime — cygwin1.dll and WinDivert (the DLL
+; and its driver). The service runs winws2.exe from here, as it runs sing-box.
+Source: "{#EngineDir}\winws2.exe"; DestDir: "{app}\bin"; Flags: ignoreversion
+Source: "{#EngineDir}\cygwin1.dll"; DestDir: "{app}\bin"; Flags: ignoreversion
+;
+; WinDivert is a kernel driver, and it stays loaded after winws2 exits — until
+; its driver service is stopped or the machine restarts. Replacing the loaded
+; .sys fails ("in use"), and with the default flags that failure rolled the whole
+; upgrade back: anyone who had used the DPI bypass since the last restart could
+; not update. So the driver is let go first (ReleaseWinDivert, after the helper
+; service stops), a file of the same version is left alone rather than copied
+; over itself, and one that still cannot be replaced is replaced at the next
+; restart instead of aborting the setup.
+Source: "{#EngineDir}\WinDivert.dll"; DestDir: "{app}\bin"; Flags: restartreplace uninsrestartdelete
+Source: "{#EngineDir}\WinDivert64.sys"; DestDir: "{app}\bin"; Flags: restartreplace uninsrestartdelete
 Source: "{#EngineDir}\*.dat"; DestDir: "{app}\bin"; Flags: ignoreversion
 Source: "{#EngineDir}\*.srs"; DestDir: "{app}\bin"; Flags: ignoreversion
 Source: "{#EngineDir}\gfw.txt"; DestDir: "{app}\bin"; Flags: ignoreversion
@@ -232,12 +251,16 @@ var
   { The service this setup stopped, and whether the new files went in: a
     setup that stops and then fails puts the old service back. }
   StoppedService: Boolean;
+  { The service this setup set to "disabled" so nothing could start it while
+    its files were being replaced; -install-service sets it back to automatic,
+    and a setup that fails does so itself (DeinitializeSetup). }
+  DisabledService: Boolean;
   Installed: Boolean;
 
-{ Whether the service is down: stopped, or not there at all. Asked of the
+{ Whether a service is down: stopped, or not there at all. Asked of the
   service manager rather than read off net.exe, whose exit code is the same
   for "was not running" and "would not stop". }
-function ServiceDown(): Boolean;
+function NamedServiceDown(Name: String): Boolean;
 var
   Manager, Service: THandle;
   Status: TServiceStatus;
@@ -246,7 +269,7 @@ begin
   Manager := OpenSCManager('', 'ServicesActive', SC_MANAGER_CONNECT);
   if Manager = 0 then
     Exit;
-  Service := OpenService(Manager, ServiceName, SERVICE_QUERY_STATUS);
+  Service := OpenService(Manager, Name, SERVICE_QUERY_STATUS);
   if Service = 0 then
     Result := True
   else
@@ -256,6 +279,39 @@ begin
     CloseServiceHandle(Service);
   end;
   CloseServiceHandle(Manager);
+end;
+
+function ServiceDown(): Boolean;
+begin
+  Result := NamedServiceDown(ServiceName);
+end;
+
+{ Whether the service is registered at all. }
+function ServiceInstalled(): Boolean;
+var
+  Manager, Service: THandle;
+begin
+  Result := False;
+  Manager := OpenSCManager('', 'ServicesActive', SC_MANAGER_CONNECT);
+  if Manager = 0 then
+    Exit;
+  Service := OpenService(Manager, ServiceName, SERVICE_QUERY_STATUS);
+  if Service <> 0 then
+  begin
+    Result := True;
+    CloseServiceHandle(Service);
+  end;
+  CloseServiceHandle(Manager);
+end;
+
+{ The service's start type, through sc.exe: 'disabled' or 'auto'. }
+procedure SetServiceStart(Mode: String);
+var
+  ResultCode: Integer;
+begin
+  Exec(ExpandConstant('{sys}\sc.exe'), 'config ' + ServiceName + ' start= ' + Mode, '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+  if ResultCode <> 0 then
+    Log('sc.exe config start= ' + Mode + ' returned ' + IntToStr(ResultCode));
 end;
 
 { The service is stopped before its files are replaced — by its own program
@@ -269,6 +325,16 @@ var
   Helper: String;
 begin
   Result := '';
+  { Disabled first, stopped second. A running Vair starts a stopped service
+    again the moment it finds it gone — an interactive user may — and an
+    upgrade over an open window then found vair-helper.exe in use a second
+    after stopping it, and rolled back. A disabled service cannot be started
+    by anyone until -install-service sets it back to automatic. }
+  if ServiceInstalled() then
+  begin
+    SetServiceStart('disabled');
+    DisabledService := True;
+  end;
   if ServiceDown() then
     Exit;
   StoppedService := True;
@@ -284,9 +350,33 @@ begin
   Result := FmtMessage(CustomMessage('StopServiceFailed'), [IntToStr(ResultCode)]);
 end;
 
+{ The WinDivert driver the DPI engine loads: let go of it, so its files can be
+  replaced or removed. It has no process of its own — it is a kernel driver
+  service, and it stays loaded after winws2 exits until it is stopped. Run once
+  the helper service is down, so no engine of ours holds it. Best effort: another
+  program using WinDivert keeps it loaded, and then the [Files] flags replace it
+  at the next restart instead. }
+procedure ReleaseWinDivert();
+var
+  ResultCode, I: Integer;
+begin
+  if NamedServiceDown('WinDivert') then
+    Exit;
+  Exec(ExpandConstant('{sys}\sc.exe'), 'stop WinDivert', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+  for I := 1 to 10 do
+  begin
+    if NamedServiceDown('WinDivert') then
+      Exit;
+    Sleep(500);
+  end;
+  Log('WinDivert did not stop (sc.exe ' + IntToStr(ResultCode) + '); its files are replaced at the next restart if they must be.');
+end;
+
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 begin
   Result := StopService();
+  if Result = '' then
+    ReleaseWinDivert();
 end;
 
 { A copy from 2.7.0 or earlier installed for this user only: its own
@@ -368,12 +458,14 @@ begin
 end;
 
 { A setup that stopped the service and then did not install — cancelled, or
-  a file it could not replace — starts the old one again: its files are
-  still the ones in place. }
+  a file it could not replace — sets it back to automatic and starts the old
+  one again: its files are still the ones in place. }
 procedure DeinitializeSetup();
 var
   ResultCode: Integer;
 begin
+  if DisabledService and not Installed then
+    SetServiceStart('auto');
   if StoppedService and not Installed then
     Exec(ExpandConstant('{sys}\net.exe'), 'start ' + ServiceName, '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
 end;
@@ -436,6 +528,9 @@ begin
         Abort;
       end;
     end;
+    { The service is gone, and with it every engine of ours: let go of the
+      driver so its file can be deleted now rather than at the next restart. }
+    ReleaseWinDivert();
   end;
 
   { Configurations, the measurement history and settings are the user's, and are

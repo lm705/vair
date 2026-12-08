@@ -1,0 +1,7 @@
+# General (VPN): a fake handshake the server never takes (a bad sequence
+# number and a TCP MD5 option), then the real one cut in two and sent out of
+# order — the site preset General, on the VPN server's handshake.
+
+--payload=tls_client_hello
+--lua-desync=fake:blob=fake_default_tls:tcp_md5:tcp_seq=-10000
+--lua-desync=multidisorder:pos=1,midsld

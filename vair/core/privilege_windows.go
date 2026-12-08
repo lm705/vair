@@ -3,13 +3,14 @@
 package core
 
 import (
-	"encoding/base64"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"syscall"
 	"time"
+
+	"vair/helper/winsys"
 )
 
 // EnsurePrivilege acquires whatever TUN mode needs on this platform, or returns
@@ -43,10 +44,7 @@ func EnsurePrivilege() string {
 		"Start-Process -FilePath '" + esc(exe) + "'" +
 		" -WorkingDirectory '" + esc(dir) + "' -Verb RunAs"
 
-	enc := base64.StdEncoding.EncodeToString(utf16LE(script))
-	cmd := exec.Command("powershell.exe",
-		"-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden",
-		"-EncodedCommand", enc)
+	cmd := exec.Command("powershell.exe", winsys.PSArgs(script)...)
 	cmd.SysProcAttr = &syscall.SysProcAttr{
 		HideWindow:    true,
 		CreationFlags: createBreakawayFromJob | createNoWindow,

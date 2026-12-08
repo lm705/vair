@@ -210,6 +210,8 @@ func StartBackground() {
 	go startAutoSupervisor()
 	go logFlushLoop()     // flush batched engine/app logs to the "log" event
 	go startAutoRefresh() // per-tab RefreshMin source refresh (1.10 routes.go)
+	go maybeStartDPIAtLaunch()
+	go dpiFallbackLoop() // the fallback to the VPN, when its switch is on (dpi_fallback.go)
 	refreshSourcesAtStart()
 }
 

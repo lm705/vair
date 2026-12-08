@@ -11,6 +11,10 @@ import (
 // paints this colour where the webview hasn't caught up yet, so a mismatch
 // (always-dark on a light theme) flashes black bands at the edges.
 func WindowBackground() application.RGBA {
+	// The user's own window colour, when they set one (core/theme.go).
+	if r, g, b, ok := core.UIBackground(); ok {
+		return application.NewRGB(r, g, b)
+	}
 	if core.UITheme() == "light" {
 		return application.NewRGB(244, 244, 245) // #f4f4f5 — light --bg
 	}

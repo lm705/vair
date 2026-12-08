@@ -95,6 +95,8 @@ type AppSettings struct {
 	// accessors so a fat-fingered "9999" doesn't melt the local network.
 	PingConcurrency  int `json:"ping_concurrency,omitempty"`
 	SpeedConcurrency int `json:"speed_concurrency,omitempty"`
+	// ExitConcurrency is how many exit IP checks IP ALL runs at once.
+	ExitConcurrency int `json:"exit_concurrency,omitempty"`
 	// Customisable test endpoints. Empty → use built-in defaults
 	// (pingTestURLDefault / speedTestURLDefault). The dropdown in
 	// Settings → Testing lets the user pick a preset or "Custom URL".
@@ -135,10 +137,6 @@ type AppSettings struct {
 	// again" for on the startup update banner. The banner stays hidden until a
 	// version strictly newer than this is published (see checkForUpdate.Notify).
 	UpdateDismissedVersion string `json:"update_dismissed_version,omitempty"`
-	// StartupNoticeDismissed: the startup notice about the Telegram channel and
-	// the 3.0.0 test builds was closed with "Don't show again" (2.7.2 only, see
-	// startup_notice.go).
-	StartupNoticeDismissed bool `json:"startup_notice_dismissed,omitempty"`
 	// VerboseLogs raises the xray/sing-box log level from warning→info so the
 	// Logs panel shows the detailed per-connection lines. Takes effect on the
 	// next connection.
@@ -249,6 +247,11 @@ type AppSettings struct {
 	// with the default on, an explicit "show them" is a false that has to be
 	// written down, or the next start would read the default back.
 	HideHints bool `json:"hide_hints"`
+	// TableColumns is each tab's set of columns in the main table, by tab id:
+	// which the user hid and in what order they stand (sanitizeTableColumns).
+	// The widths are not here: they depend on the screen, and the window keeps
+	// them itself.
+	TableColumns map[string]TableColumns `json:"table_columns,omitempty"`
 	// SettingsRev is the revision of the settings file, set by migrateSettings.
 	// Zero in a file written before revisions existed. Program-owned: no
 	// dialog writes it.
@@ -256,6 +259,25 @@ type AppSettings struct {
 	// Theme is the UI colour scheme: "" / "dark" (default) or "light". Applied
 	// client-side by toggling body.theme-light; the server only stores it.
 	Theme string `json:"theme,omitempty"`
+	// Appearance is what the user chose over each base theme, "dark" and
+	// "light": a ready theme and own colours by role (theme.go).
+	Appearance map[string]Appearance `json:"appearance,omitempty"`
+	// HideLogo takes the logo off the title bar, leaving the name.
+	HideLogo bool `json:"hide_logo,omitempty"`
+	// The background picture (background.go): BgImage marks which picture is
+	// in the data folder, "" for none — the program's own, set when the
+	// picture is. BgDim is how much of the window's colour lies over it (0–90
+	// %), BgPanels how solid the main window's panels are over it (30–100 %;
+	// 0 until the first picture; the window makes them more solid when the
+	// text would not read), BgBlur how blurred it is under the panels (0–40
+	// px; the picture itself stays sharp), and
+	// BgControls how solid the buttons and the table's marks are over it
+	// (0–100 %, 0 as without a picture).
+	BgImage    string `json:"bg_image,omitempty"`
+	BgDim      int    `json:"bg_dim,omitempty"`
+	BgPanels   int    `json:"bg_panels,omitempty"`
+	BgBlur     int    `json:"bg_blur,omitempty"`
+	BgControls int    `json:"bg_controls,omitempty"`
 	// TUN adapter MTU. Zero / unset / out-of-range → 9000 (current default).
 	// Recommended values: 9000 (default, jumbo) or 1500 / 1408 if a slow
 	// network can't handle big frames.
@@ -478,24 +500,93 @@ type AppSettings struct {
 	// "remember last" now reads first.
 	SelectedMode string `json:"selected_mode,omitempty"`
 
-	// ── TLS fragmentation (DPI evasion) ──────────────────────────────
-	// TLSFragment, when on, routes the xray outbound's connection to its server
-	// through a local "freedom" outbound that splits the TLS ClientHello into
-	// pieces, so a stateful DPI can't match the SNI/handshake in one packet.
-	// Applies only to the xray engine (TCP-family TLS protocols), in proxy and
-	// hybrid-TUN alike (xray makes the real TLS dial in both). Off by default.
-	// Length/Interval are xray's fragment ranges ("min-max" or a single number);
-	// empty falls back to the defaults below.
-	TLSFragment         bool   `json:"tls_fragment,omitempty"`
-	TLSFragmentLength   string `json:"tls_fragment_length,omitempty"`
-	TLSFragmentInterval string `json:"tls_fragment_interval,omitempty"`
-
 	// TLSFingerprint is the uTLS ClientHello fingerprint xray mimics for TLS /
 	// Reality nodes (chrome, firefox, safari, ios, edge, random, randomized).
 	// A config's own fp= always wins; this is the fallback when it has none.
 	// Without it xray uses Go's TLS stack, which DPI can fingerprint — so the
 	// default is "chrome", the one most traffic looks like. "" → chrome.
 	TLSFingerprint string `json:"tls_fingerprint,omitempty"`
+
+	// MuxEnabled packs the programs' connections into a few connections to the
+	// server (xray's Mux.Cool) for the configurations that can take it — see
+	// mux.go. MuxConcurrency is how many share one; 0 → 8.
+	MuxEnabled     bool `json:"mux_enabled,omitempty"`
+	MuxConcurrency int  `json:"mux_concurrency,omitempty"`
+
+	// RuleOrder is the order the custom rule lists are checked in: "block",
+	// "direct", "proxy" in any order (rule_order.go). Empty → that order.
+	RuleOrder []string `json:"rule_order,omitempty"`
+
+	// RulesJSONEnabled puts the JSON rules (RulesJSON: an array of xray-style
+	// routing rules) in place of the three custom lists — rules_json.go.
+	RulesJSONEnabled bool   `json:"rules_json_enabled,omitempty"`
+	RulesJSON        string `json:"rules_json,omitempty"`
+
+	// ── DPI bypass: the zapret engine (3.0.0) ───────────────────────────
+	// DPIEnabled is the "dpi" switch in the main
+	// window: it runs winws2 under the helper to bypass DPI for the sites in
+	// DPIServices and DPIDomains, with or without a VPN. OFF by default.
+	DPIEnabled bool `json:"dpi_enabled,omitempty"`
+	// DPIStartWithApp turns the bypass on at every launch, without a server.
+	// OFF by default.
+	DPIStartWithApp bool `json:"dpi_start_with_app,omitempty"`
+	// DPIPreset is the id of the chosen preset in the staged bundle; empty lets
+	// the helper refuse until one is picked, and the UI defaults it to the
+	// bundle's first.
+	DPIPreset string `json:"dpi_preset,omitempty"`
+	// DPIServices are the ids of bundle-defined domain sets the user turned on
+	// (youtube, discord…); DPIDomains are the user's own host names. Both are
+	// validated by the helper before the engine sees them.
+	//
+	// DPIServices has NO omitempty on purpose: nil (never written) means the user
+	// has not chosen, and the app then uses the bundle's default services; an
+	// explicit empty list means the user turned everything off and is left empty.
+	// omitempty would erase that difference on disk and re-select the defaults
+	// after a deliberate clear.
+	DPIServices []string `json:"dpi_services"`
+	DPIDomains  []string `json:"dpi_domains,omitempty"`
+	// DPISubnets are the ids of bundle-defined IP sets the user turned on, for
+	// the presets' profiles that select by address (their "#@ipset" sections).
+	// OFF (none) by default: such a set reaches whole networks, not sites.
+	DPISubnets []string `json:"dpi_subnets,omitempty"`
+	// DPIGameFilter adds the preset's UDP game section (voice and games), when
+	// the preset has one. ON by default: nil (never set) is on, so only a
+	// choice the user made turns it off. A pointer so that choice survives
+	// omitempty — a plain false used to be the default and was dropped.
+	DPIGameFilter *bool `json:"dpi_game_filter,omitempty"`
+	// DPIFallback checks, while a VPN is connected, whether the sites' bypass
+	// still opens the chosen sets, and sends a set it no longer opens through
+	// the VPN until it opens again (dpi_fallback.go). OFF by default.
+	DPIFallback bool `json:"dpi_fallback,omitempty"`
+	// DPIDNS is how the bypass sites' names are resolved while they go around
+	// the tunnel (or the proxy, with the proxy kill-switch): "" — DoH to Quad9
+	// (9.9.9.9), the default; "quad9", "cloudflare", "google", "adguard" — DoH
+	// to that resolver by address; "direct" — Direct DNS, as every other name
+	// that goes around the tunnel; or the user's own DoH address or https URL
+	// (see dpiDoHEndpoint). DoH, because a plain UDP answer for a site the
+	// provider blocks is the easiest thing for the provider to forge.
+	DPIDNS string `json:"dpi_dns,omitempty"`
+	// DPIVPN turns on the bypass for the VPN servers' own handshake: the engine
+	// acts on the TLS handshake the VPN engine sends to its server — for the
+	// connection and for the PING and SPEED tests — with the strategy
+	// DPIVPNStrategy names in the bundle's "vpn" list ("" = the first). OFF by
+	// default. Runs in the same engine as the sites' bypass, under the same
+	// switch (DPIEnabled); see dpi_vpn.go.
+	DPIVPN         bool   `json:"dpi_vpn,omitempty"`
+	DPIVPNStrategy string `json:"dpi_vpn_strategy,omitempty"`
+	// DPISitesOff turns the sites' half of the bypass off, leaving the engine
+	// to the VPN servers' (DPIVPN). The two are switched apart in the DPI panel;
+	// the dpi control in the main window turns the bypass off and back on with
+	// whichever of them were on (SetDPIPart). False — the sites — by default,
+	// which is what the bypass was before it had two halves.
+	DPISitesOff bool `json:"dpi_sites_off,omitempty"`
+	// DPIPickSets and DPIPickSites are what the preset picker checks: the sets
+	// whose check addresses it opens and the sites it opens by name. Apart from
+	// what the bypass works on, so a check can include a site the bypass is not
+	// used for yet. NO omitempty, as for DPIServices: nil means "as the bypass"
+	// (its chosen sets, its own sites), an empty list means none.
+	DPIPickSets  []string `json:"dpi_pick_sets"`
+	DPIPickSites []string `json:"dpi_pick_sites"`
 
 	// AutostartEnabled launches Vair at Windows logon (HKCU Run key, started
 	// minimized via the --autostart flag). Off by default. Reconciled with the
@@ -518,11 +609,15 @@ type AppSettings struct {
 const (
 	defaultPingConcurrency  = 10
 	defaultSpeedConcurrency = 5
+	// The check IP services limit how often one address may ask, and every
+	// check through the same server asks from the same address.
+	defaultExitConcurrency = 5
 	// Each test runs an engine process of its own (about 18 MB): a high value
 	// costs processor and memory, and the description says so. The ceilings
 	// are the user's to choose within these bounds.
 	maxPingConcurrency  = 200
 	maxSpeedConcurrency = 100
+	maxExitConcurrency  = 50
 )
 
 // currentPingConcurrency returns the user's chosen ping concurrency, clamped
@@ -585,6 +680,21 @@ func currentPingConcurrency() int {
 	}
 	if n > maxPingConcurrency {
 		return maxPingConcurrency
+	}
+	return n
+}
+
+// currentExitConcurrency is how many exit IP checks IP ALL runs at once,
+// clamped to [1, maxExitConcurrency].
+func currentExitConcurrency() int {
+	settingsMu.RLock()
+	n := appSettings.ExitConcurrency
+	settingsMu.RUnlock()
+	if n <= 0 {
+		return defaultExitConcurrency
+	}
+	if n > maxExitConcurrency {
+		return maxExitConcurrency
 	}
 	return n
 }
@@ -1159,7 +1269,15 @@ func bypassCountries() []string {
 
 // effectiveProxyDomains returns the manual "through VPN" domain list, or nil when
 // the list is toggled off. Mirror of the DirectDomains handling.
+//
+// With the JSON rules on (rules_json.go), the list is not applied; what is
+// returned then is the through-VPN names of the JSON rules that match by
+// domain alone, for the DNS rules to resolve as their traffic goes.
 func effectiveProxyDomains() []string {
+	if on, rules := currentJSONRules(); on {
+		_, proxy := jsonRulesDNSLists(rules)
+		return proxy
+	}
 	settingsMu.RLock()
 	defer settingsMu.RUnlock()
 	if appSettings.ProxyDomainsDisabled {
@@ -1169,8 +1287,13 @@ func effectiveProxyDomains() []string {
 }
 
 // effectiveDirectDomains returns the manual "without VPN" rule list, or nil when
-// the list is toggled off.
+// the list is toggled off — with the JSON rules on, their without-VPN names
+// (see effectiveProxyDomains).
 func effectiveDirectDomains() []string {
+	if on, rules := currentJSONRules(); on {
+		direct, _ := jsonRulesDNSLists(rules)
+		return direct
+	}
 	settingsMu.RLock()
 	defer settingsMu.RUnlock()
 	if appSettings.DirectDomainsDisabled {
@@ -1179,150 +1302,43 @@ func effectiveDirectDomains() []string {
 	return trimList(appSettings.DirectDomains)
 }
 
-// Default xray TLS-fragment ranges. "tlshello" packets are split into chunks
-// of `length` bytes with `interval` ms between them. These are the values in
-// common use — conservative enough not to break throughput while still
-// defeating one-packet SNI matching.
-const (
-	defaultTLSFragmentLength   = "100-200"
-	defaultTLSFragmentInterval = "10-20"
-)
-
-// tlsFragmentEnabled reports whether TLS ClientHello fragmentation is on.
-func tlsFragmentEnabled() bool {
+// rulesJSONOn reports whether the JSON rules stand in for the lists, without
+// reading them.
+func rulesJSONOn() bool {
 	settingsMu.RLock()
 	defer settingsMu.RUnlock()
-	return appSettings.TLSFragment
+	return appSettings.RulesJSONEnabled
 }
 
-// The bounds of the two fragment settings.
-//
-// A length of 0 stops xray before it starts ("failed to build outbound config
-// with tag fragment"), and a length past the size of a ClientHello (about
-// 1.7 KB) cuts nothing: the handshake goes out whole, exactly as with the
-// switch off, and nothing says so. 1000 still leaves two pieces. An interval is
-// paid once per piece on every handshake — a dozen pieces at a second each
-// would be twelve seconds per connection — so it stops at one second.
-const (
-	fragLengthMin, fragLengthMax     = 1, 1000
-	fragIntervalMin, fragIntervalMax = 0, 1000
-)
+// effectiveDPIDomains are the sites the DPI bypass works on while it is running
+// — the user's own and those of the chosen sets — else nil. They go direct
+// (around the VPN) so the engine can act on them, and resolve through Direct DNS
+// rather than FakeIP for the same reason. What decides is the engine actually
+// being up (see dpiRoutedDomains), not the stored switch: that one outlives the
+// program, and the engine does not.
+func effectiveDPIDomains() []string { return dpiRoutedDomains() }
 
-// normalizeFragmentSpec checks one of the fragment settings — a number, or a
-// range "a-b" — against its bounds, and returns it the way the engine takes it:
-// the low end first, a range of one number as that number. ok is false for
-// anything else.
-func normalizeFragmentSpec(s string, lo, hi int) (string, bool) {
-	s = strings.TrimSpace(s)
-	parts := strings.Split(s, "-")
-	if len(parts) > 2 {
-		return "", false
-	}
-	var nums []int
-	for _, p := range parts {
-		p = strings.TrimSpace(p)
-		if p == "" || len(p) > 6 {
-			return "", false
-		}
-		v := 0
-		for _, c := range p {
-			if c < '0' || c > '9' {
-				return "", false
-			}
-			v = v*10 + int(c-'0')
-		}
-		if v < lo || v > hi {
-			return "", false
-		}
-		nums = append(nums, v)
-	}
-	if len(nums) == 2 && nums[0] > nums[1] {
-		nums[0], nums[1] = nums[1], nums[0]
-	}
-	if len(nums) == 1 || nums[0] == nums[1] {
-		return strconv.Itoa(nums[0]), true
-	}
-	return strconv.Itoa(nums[0]) + "-" + strconv.Itoa(nums[1]), true
-}
-
-// fragmentUpper is the high end of a normalized spec.
-func fragmentUpper(spec string) int {
-	if i := strings.IndexByte(spec, '-'); i >= 0 {
-		spec = spec[i+1:]
-	}
-	v, _ := strconv.Atoi(spec)
-	return v
-}
-
-// sanitizeFragmentSettings keeps a settings save from storing a fragment value
-// the engine would refuse or ignore: such a value is not saved, the one before
-// it stays, and the window says so under the field. Blank means the default.
-func sanitizeFragmentSettings(s *AppSettings, cur AppSettings) {
-	fix := func(v *string, old string, lo, hi int) {
-		if strings.TrimSpace(*v) == "" {
-			*v = ""
-			return
-		}
-		if n, ok := normalizeFragmentSpec(*v, lo, hi); ok {
-			*v = n
-		} else {
-			*v = old
-		}
-	}
-	fix(&s.TLSFragmentLength, cur.TLSFragmentLength, fragLengthMin, fragLengthMax)
-	fix(&s.TLSFragmentInterval, cur.TLSFragmentInterval, fragIntervalMin, fragIntervalMax)
-}
-
-// currentTLSFragmentParams returns the validated length/interval ranges, falling
-// back to the defaults when unset or malformed.
-func currentTLSFragmentParams() (length, interval string) {
+// dpiStartWithApp reports whether the bypass should come up at launch.
+func dpiStartWithApp() bool {
 	settingsMu.RLock()
-	l := appSettings.TLSFragmentLength
-	iv := appSettings.TLSFragmentInterval
-	settingsMu.RUnlock()
-	var ok bool
-	if l, ok = normalizeFragmentSpec(l, fragLengthMin, fragLengthMax); !ok {
-		l = defaultTLSFragmentLength
-	}
-	if iv, ok = normalizeFragmentSpec(iv, fragIntervalMin, fragIntervalMax); !ok {
-		iv = defaultTLSFragmentInterval
-	}
-	return l, iv
+	defer settingsMu.RUnlock()
+	return appSettings.DPIStartWithApp
 }
 
-// applySingboxFragment is applyXrayFragment for an outbound that runs on
-// sing-box. sing-box has no length or interval: it cuts the ClientHello inside
-// the server name, into separate TLS records sent as separate packets, and
-// waits between them. The wait is the high end of the interval setting —
-// without one it waits 500 ms per handshake on Windows, where it cannot read
-// the moment the first piece is acknowledged.
-//
-// Only an outbound that dials its server itself: a hop reached through
-// another one (detour) is inside the tunnel, where nobody inspects it.
-func applySingboxFragment(out map[string]interface{}) {
-	if out == nil || !tlsFragmentEnabled() {
-		return
+// dpiSelection is what a dpi_start needs from the settings: the preset and the
+// sites to bypass. The slices are copied so a caller cannot race a settings
+// write through them.
+func dpiSelection() (preset string, services, domains []string, game bool) {
+	settingsMu.RLock()
+	defer settingsMu.RUnlock()
+	// Preserve the nil/empty distinction a plain append would flatten: nil stays
+	// nil (never chosen → the caller substitutes the bundle defaults), an empty
+	// list stays a non-nil empty slice (chosen to be empty → left as is).
+	if appSettings.DPIServices != nil {
+		services = append([]string{}, appSettings.DPIServices...)
 	}
-	switch out["type"] {
-	case "vless", "trojan", "vmess", "http":
-	default:
-		return // QUIC (Hysteria2, TUIC) has no TCP handshake to cut
-	}
-	if _, chained := out["detour"]; chained {
-		return
-	}
-	tls, _ := out["tls"].(map[string]interface{})
-	if tls == nil || tls["enabled"] != true {
-		return
-	}
-	_, interval := currentTLSFragmentParams()
-	delay := fragmentUpper(interval)
-	if delay < 1 {
-		delay = 1 // 0 would read as "unset", i.e. 500 ms
-	}
-	tls["fragment"] = true
-	tls["record_fragment"] = true
-	tls["fragment_fallback_delay"] = strconv.Itoa(delay) + "ms"
+	domains = append([]string(nil), appSettings.DPIDomains...)
+	return appSettings.DPIPreset, services, domains, appSettings.DPIGameFilter == nil || *appSettings.DPIGameFilter
 }
 
 // validTLSFingerprints are the uTLS fingerprints xray accepts. Kept as a set so
@@ -1506,7 +1522,7 @@ func settingsFilePath() string {
 // reach the files that do is made once by migrateSettings, for a file below
 // the revision the change belongs to, and the file is stamped so it is never
 // made again.
-const settingsRev = 1
+const settingsRev = 2
 
 // migrateSettings brings settings written by an older version up to the
 // current revision, and reports whether it changed anything.
@@ -1515,12 +1531,37 @@ const settingsRev = 1
 // default since 2.7.0, but a file that already said "shown" — every one written
 // by a 2.7.0 test build, where the switch is stored either way — kept them
 // shown. Once only: someone who turns them back on afterwards keeps them on.
+//
+// Revision 2 (3.0.0): the background picture became glass — sharp, and blurred
+// only under the panels and the table. A picture whose look was still the old
+// defaults (55 % dimming, 80 % panels, no blur) moves to the new ones; what
+// the user set stays.
 func migrateSettings(s *AppSettings) bool {
+	// SPLIT was a mode of the 3.0.0 test builds only, and is gone: a full TUN
+	// sends the bypass sites around the tunnel itself and keeps the kill-switch.
+	// Whoever had it selected is on TUN.
+	split := false
+	for _, m := range []*string{&s.SelectedMode, &s.AutoMode, &s.LastConnectedMode} {
+		if *m == "split" {
+			*m, split = string(ModeTUN), true
+		}
+	}
 	if s.SettingsRev >= settingsRev {
-		return false
+		return split
 	}
 	if s.SettingsRev < 1 {
 		s.HideHints = true
+	}
+	if s.SettingsRev < 2 && s.BgPanels != 0 {
+		if s.BgDim == 55 {
+			s.BgDim = defaultBgDim
+		}
+		if s.BgPanels == 80 {
+			s.BgPanels = defaultBgPanels
+		}
+		if s.BgBlur == 0 {
+			s.BgBlur = defaultBgBlur
+		}
 	}
 	s.SettingsRev = settingsRev
 	return true
@@ -1859,4 +1900,50 @@ func xrayDirectDomainStrategy() string {
 		return "UseIPv4"
 	}
 	return "UseIP"
+}
+
+// currentDPIDNS is DPIDNS, with anything unknown read as the default.
+// currentDPIDNS is the stored choice for the bypass sites' names: "" (the
+// default, Quad9), a preset's name (quad9, cloudflare, google, adguard),
+// "direct", or the user's own address or URL — read by dpiDoHEndpoint.
+func currentDPIDNS() string {
+	settingsMu.RLock()
+	defer settingsMu.RUnlock()
+	return strings.TrimSpace(appSettings.DPIDNS)
+}
+
+// dpiSubnetSelection is the chosen IP sets, copied.
+func dpiSubnetSelection() []string {
+	settingsMu.RLock()
+	defer settingsMu.RUnlock()
+	return append([]string(nil), appSettings.DPISubnets...)
+}
+
+// dpiSitesSelected is the sites' half of the bypass as chosen: on unless it
+// was turned off.
+func dpiSitesSelected() bool {
+	settingsMu.RLock()
+	defer settingsMu.RUnlock()
+	return !appSettings.DPISitesOff
+}
+
+// dpiPickSelection is what the preset picker checks, as stored: nil for "as
+// the bypass".
+func dpiPickSelection() (sets, sites []string) {
+	settingsMu.RLock()
+	defer settingsMu.RUnlock()
+	if appSettings.DPIPickSets != nil {
+		sets = append([]string{}, appSettings.DPIPickSets...)
+	}
+	if appSettings.DPIPickSites != nil {
+		sites = append([]string{}, appSettings.DPIPickSites...)
+	}
+	return sets, sites
+}
+
+// dpiVPNSelection is the VPN servers' bypass as chosen: on, and the strategy.
+func dpiVPNSelection() (on bool, strategy string) {
+	settingsMu.RLock()
+	defer settingsMu.RUnlock()
+	return appSettings.DPIVPN, appSettings.DPIVPNStrategy
 }

@@ -64,7 +64,7 @@ var (
 	singboxJSONTypes = map[string]bool{
 		"vless": true, "vmess": true, "trojan": true, "shadowsocks": true,
 		"socks": true, "http": true, "hysteria": true, "hysteria2": true,
-		"tuic": true, "anytls": true, "naive": true,
+		"tuic": true, "anytls": true, "naive": true, "ssh": true,
 	}
 	// Outbounds that are not a server at all. Inside a whole configuration
 	// they are the routing's helpers and are skipped; given on their own they

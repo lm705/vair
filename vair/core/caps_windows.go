@@ -39,6 +39,7 @@ func platformCaps() Capabilities {
 		KillSwitch:             true,
 		KillSwitchPersistent:   true,
 		FirewallRules:          true,
+		DPIBypass:              true,
 		SelfUpdate:             installKind(),
 	}
 }

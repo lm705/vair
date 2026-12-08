@@ -1,0 +1,47 @@
+# Auto — the engine picks the strategy itself, site by site. zapret2's
+# "circular" orchestrator starts every site on strategy 1 and, when a
+# connection to it fails — the DPI drops the request (the client sends it again
+# and again) or answers it with a reset — moves that site to the next one, and
+# so on round the list. A site that got through stays on what worked. The first
+# connection to a blocked site can fail while this happens; the browser's retry
+# then goes out on the next strategy.
+#
+# The strategies are the ones that opened a live block (meduza.io) without TCP
+# timestamps: General, General (seqovl), Split, and two of Flowseal's
+# (general and FAKE TLS AUTO ALT2, ported — see presets/flowseal/).
+#
+# Why the ranges: circular needs the first incoming packets of a connection (a
+# reset from the DPI arrives there; winws2 captures incoming SYN-ACK, FIN and RST
+# without being asked), the strategies do not; and nothing past the first 32 KB
+# sent needs Lua at all.
+
+--blob=fs_tls_clienthello_4pda_to:@bin/flowseal/tls_clienthello_4pda_to.bin
+--blob=fs_tls_clienthello_www_google_com:@bin/flowseal/tls_clienthello_www_google_com.bin
+
+--filter-tcp=443,2053,2083,2087,2096,8443 --filter-l7=tls
+  --out-range=-s34228
+  --in-range=-s5556 --lua-desync=circular:fails=1:nld=2
+  --in-range=x
+  --payload=tls_client_hello
+  # 1 — General: a fake ClientHello (bad sequence, MD5 option), then the real one cut out of order.
+  --lua-desync=fake:blob=fake_default_tls:tcp_md5:tcp_seq=-10000:strategy=1
+  --lua-desync=multidisorder:pos=1,midsld:strategy=1
+  # 2 — General (seqovl): the same, the reordered part overlapping one byte.
+  --lua-desync=fake:blob=fake_default_tls:tcp_md5:tcp_seq=-10000:strategy=2
+  --lua-desync=multidisorder:pos=1,midsld:seqovl=1:strategy=2
+  # 3 — Split: no fake at all, the request cut in pieces with a one-byte overlap.
+  --lua-desync=multisplit:pos=1,midsld:seqovl=1:strategy=3
+  # 4 — Flowseal general: the first piece overlapped by 568 bytes of another ClientHello.
+  --lua-desync=multisplit:pos=1:seqovl=568:seqovl_pattern=fs_tls_clienthello_4pda_to:strategy=4
+  # 5 — Flowseal FAKE TLS AUTO ALT2: eight fakes far off in sequence, then an overlapped split.
+  --lua-desync=fake:blob=fake_default_tls:tls_mod=rnd,dupsid,sni=www.google.com:tcp_seq=10000000:tcp_ack=-66000:tcp_ts_up:repeats=8:strategy=5
+  --lua-desync=multisplit:pos=1:seqovl=681:seqovl_pattern=fs_tls_clienthello_www_google_com:strategy=5
+  --new
+
+# QUIC (HTTP/3): the same fake Initial burst as General.
+--filter-udp=443 --filter-l7=quic --payload=quic_initial --lua-desync=fake:blob=fake_default_quic:repeats=6 --new
+
+#@game
+# Voice chats (the game filter): the same as General.
+--filter-udp=19294-19344,50000-50100 --filter-l7=discord,stun --payload=stun,discord_ip_discovery --lua-desync=fake:blob=0x00000000000000000000000000000000:repeats=6 --new
+#@end

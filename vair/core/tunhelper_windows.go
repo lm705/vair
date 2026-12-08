@@ -193,6 +193,12 @@ func dialHelper() (*helperClient, error) {
 		// restarting: an interactive user may start it, so the app does,
 		// rather than leave a persistent block nobody can take down.
 		if pid, _ := servicePID(); pid == 0 {
+			// Not while the setup program replaces the service's files: it
+			// stopped the service on purpose, and starting it again is what
+			// made an upgrade over an open window roll back.
+			if setupRunning() {
+				return nil, errors.New("Vair is being updated — the helper service starts again when the setup finishes")
+			}
 			if serr := startService(); serr != nil {
 				return nil, fmt.Errorf("the Vair helper service is stopped and could not be started: %w", serr)
 			}
@@ -316,3 +322,19 @@ func helperProblem() (code, message string) {
 // packagedRuleSet: no fallback on Windows — the service reads rule-sets only
 // from its own directory, so a set that could not be staged is left out.
 func packagedRuleSet(string) string { return "" }
+
+// setupRunning reports whether Vair's setup program is running: it holds the
+// mutex its SetupMutex directive names (build/windows/installer/vair.iss) for
+// as long as it runs.
+func setupRunning() bool {
+	name, err := windows.UTF16PtrFromString(`Global\VairSetupRunning`)
+	if err != nil {
+		return false
+	}
+	h, err := windows.OpenMutex(windows.SYNCHRONIZE, false, name)
+	if err != nil {
+		return false
+	}
+	windows.CloseHandle(h) //nolint:errcheck
+	return true
+}

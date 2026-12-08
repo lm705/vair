@@ -16,6 +16,7 @@ type paths struct {
 	installDir string
 	engine     string // installDir\bin\sing-box.exe — the one program the service runs
 	xray       string // installDir\bin\xray.exe — the app runs it; the blocks let it out
+	winws2     string // installDir\bin\winws2.exe — the DPI engine the service runs
 	app        string // installDir\Vair.exe — the app; the blocks and rules name it
 
 	// dataDir is %ProgramData%\Vair, readable and writable by SYSTEM and
@@ -26,6 +27,10 @@ type paths struct {
 	configPath string
 	logPath    string
 	statePath  string
+	// zapretDir is %ProgramData%\Vair\zapret: the DPI bundle store, under the
+	// same SYSTEM/administrators-only protection as dataDir. The active bundle,
+	// the previous one kept for a rollback, and a staging directory live here.
+	zapretDir string
 }
 
 // dataDirSDDL protects dataDir: SYSTEM and administrators, inherited by
@@ -51,14 +56,20 @@ func servicePaths() (paths, error) {
 		installDir: dir,
 		engine:     filepath.Join(dir, "bin", "sing-box.exe"),
 		xray:       filepath.Join(dir, "bin", "xray.exe"),
+		winws2:     filepath.Join(dir, "bin", "winws2.exe"),
 		app:        filepath.Join(dir, "Vair.exe"),
 		dataDir:    data,
 		ruleSetDir: filepath.Join(data, "rulesets"),
 		configPath: filepath.Join(data, "tun.json"),
 		logPath:    filepath.Join(data, "helper.log"),
 		statePath:  filepath.Join(data, "block.json"),
+		zapretDir:  filepath.Join(data, "zapret"),
 	}, nil
 }
+
+// binDir is the install directory's bin\, where the engines live — winws2's own
+// directory, which FindConflictingBypass treats as this installation's.
+func (p paths) binDir() string { return filepath.Join(p.installDir, "bin") }
 
 // blockApps are the programs the blocks let out on their own: the engines, to
 // reach the servers, and the app, for what it does itself (tests, updates

@@ -1,0 +1,110 @@
+package core
+
+import (
+	"strconv"
+	"strings"
+)
+
+// xrayDNSTag is the inbound tag of the queries the proxy engine's own resolver
+// sends (xrayDNSForProxy). A rule at the head of the routing sends them out
+// directly.
+const xrayDNSTag = "vair-dns"
+
+// xrayDNSForProxy is the resolver of a proxy session's xray while the proxy
+// kill-switch holds; nil otherwise, and xray then looks names up through the
+// system, as it always has.
+//
+// Under the block that system lookup is gone. Windows resolves names in its
+// DNS Client service, a program the block does not let out, so every site xray
+// sent out directly — the DPI-bypass sites, the without-VPN list, and in a
+// bypass routing mode nearly everything — failed with "no such host" while the
+// proxied ones worked. xray's own queries are let out (the block lets the
+// engines through), so it gets resolvers of its own: the bypass sites over DoH,
+// as «DNS for these sites» says (dpiDNSServer, the same choice TUN makes),
+// and everything else from the Direct DNS — the address set there or, for
+// "system", the resolvers the system itself uses, asked by xray instead of by
+// the DNS Client. Names that go through the VPN are never looked up here: the
+// catch-all rule decides them before IPIfNonMatch would resolve anything, and
+// the server resolves them.
+func xrayDNSForProxy() map[string]interface{} {
+	if !proxyBlockStopsSystemDNS || !proxyKillSwitchEnabled() {
+		return nil
+	}
+	var servers []interface{}
+	if doh := dpiDoHURL(); doh != "" {
+		var domains []string
+		for _, r := range xrayRules(classifyRules(effectiveDPIDomains()), "direct") {
+			if m, ok := r.(map[string]interface{}); ok {
+				if d, ok := m["domain"].([]string); ok {
+					domains = append(domains, d...)
+				}
+			}
+		}
+		if len(domains) > 0 {
+			// Only these names, and only here: "skipFallback" keeps other names
+			// off it, and disableFallbackIfMatch below keeps these names off the
+			// plain resolvers when DoH fails — a plain answer for a blocked site
+			// is the one a provider forges.
+			servers = append(servers, map[string]interface{}{
+				"address": doh, "domains": domains, "skipFallback": true,
+			})
+		}
+	}
+	for _, a := range directDNSAddrs() {
+		servers = append(servers, a)
+	}
+	return map[string]interface{}{
+		"tag":                    xrayDNSTag,
+		"servers":                servers,
+		"disableFallbackIfMatch": true,
+	}
+}
+
+// applyXrayProxyDNS gives a proxy session's config the resolver above, and the
+// rule that sends its plain queries out directly — ahead of everything, the
+// user's block list included: they are this engine's lookups for the direct
+// route, not a site. DoH goes out on its own ("+local"), past the routing.
+func applyXrayProxyDNS(cfg map[string]interface{}) {
+	dns := xrayDNSForProxy()
+	if dns == nil {
+		return
+	}
+	cfg["dns"] = dns
+	if routing, ok := cfg["routing"].(map[string]interface{}); ok {
+		rules, _ := routing["rules"].([]interface{})
+		routing["rules"] = append([]interface{}{
+			map[string]interface{}{"type": "field", "inboundTag": []string{xrayDNSTag}, "outboundTag": "direct"},
+		}, rules...)
+	}
+}
+
+// dpiDoHURL is dpiDNSServer's resolver in xray's form, sent from this machine
+// without the routing ("+local"). Empty when the user chose Direct DNS.
+func dpiDoHURL() string {
+	addr, port, path, ok := dpiDoHEndpoint()
+	if !ok {
+		return ""
+	}
+	host := addr
+	if strings.Contains(host, ":") {
+		host = "[" + host + "]"
+	}
+	if port != 0 {
+		host += ":" + strconv.Itoa(port)
+	}
+	return "https+local://" + host + path
+}
+
+// directDNSAddrs is the Direct DNS as addresses an engine can ask itself: the
+// one set, or for "system" the system's own resolvers — and if none can be
+// read, the default, which the log names.
+func directDNSAddrs() []string {
+	if strings.EqualFold(currentDirectDNS(), directDNSSystem) {
+		if a := systemDNSAddrs(); len(a) > 0 {
+			return a
+		}
+		vlog("warning", "DNS: the system's resolvers could not be read — the proxy engine asks %s for the sites it sends out directly", defaultDirectDNS)
+		return []string{defaultDirectDNS}
+	}
+	return []string{directDNSIP()}
+}

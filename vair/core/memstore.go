@@ -69,7 +69,8 @@ func loadConfigsIntoMemory() {
 }
 
 // resetTabResultsMem clears every config's ping/speed result back to pending —
-// in memory (the read source) and in SQLite (persistence). Returns the count.
+// in memory (the read source) and in SQLite (persistence) — and its exit IP
+// check, which lives in memory only. Returns the count.
 func resetTabResultsMem(tabID string) int {
 	state.mu.RLock()
 	ents := state.tabEntries[tabID]
@@ -83,6 +84,8 @@ func resetTabResultsMem(tabID string) int {
 		e.SpeedMBps = 0
 		e.SpeedLive = 0
 		e.SpeedErr = ""
+		e.ExitStatus, e.ExitErr = "", ""
+		e.ExitIP, e.ExitCC, e.ExitCountry, e.ExitCity, e.ExitISP = "", "", "", "", ""
 		e.mu.Unlock()
 	}
 	memInvalidate(tabID)
@@ -134,8 +137,11 @@ type sortKey struct {
 	// stab is the share of checks this server answered, 0..1, or -1 when there
 	// have been too few to judge. Sorting by it is sorting by how a server has
 	// behaved rather than by what it did on the last try.
-	stab                                    float64
-	pStatus, sStatus                        Status
+	stab             float64
+	pStatus, sStatus Status
+	// The exit IP check: its state, and the country and address it found.
+	exitSt                                  Status
+	exitCC, exitIP                          string
 	fav                                     bool
 	name, host, network, security, protocol string // lowercased
 	chip, body                              string
@@ -195,7 +201,7 @@ func memSig(q windowQuery, favorites []string) string {
 	// version so those views re-sort as results arrive; the other orders keep a
 	// stable cache regardless of tests. (Field-only compare: the direction
 	// suffix doesn't change WHICH data the order depends on.)
-	if f, _ := splitSort(q.sort); f == "ping" || f == "speed" || f == "stab" {
+	if f, _ := splitSort(q.sort); f == "ping" || f == "speed" || f == "stab" || f == "exit" {
 		s += "\x00" + strconv.FormatInt(atomic.LoadInt64(&memResultVer), 10)
 	}
 	return s
@@ -241,7 +247,7 @@ func classifyBare(v string) string {
 		return "security"
 	// "http" is absent on purpose: as a bare filter word it would classify
 	// itself as a protocol and stop matching hosts and names containing it.
-	case "vless", "vmess", "trojan", "ss", "ss2022", "hysteria2", "hy2", "tuic", "socks", "wireguard", "wg":
+	case "vless", "vmess", "trojan", "ss", "ss2022", "hysteria2", "hy2", "hysteria", "hy1", "tuic", "anytls", "socks", "wireguard", "wg":
 		return "type"
 	}
 	return ""
@@ -281,7 +287,7 @@ func parseFilterTerms(filter string) []filterTerm {
 }
 
 // protoAliases are the short names the filter accepts for a protocol.
-var protoAliases = map[string]string{"hy2": "hysteria2", "wg": "wireguard"}
+var protoAliases = map[string]string{"hy2": "hysteria2", "hy1": "hysteria", "wg": "wireguard"}
 
 // termHitKey reports whether a value matches the entry in the given column key.
 //
@@ -403,6 +409,7 @@ func memOrder(tabID string, q windowQuery, favorites []string) []*ConfigEntry {
 		k := sortKey{
 			e: e, idx: e.Index, delay: e.Delay, speed: e.SpeedMBps, stab: -1,
 			pStatus: e.PingStatus, sStatus: e.SpeedStatus,
+			exitSt: e.ExitStatus, exitCC: strings.ToUpper(e.ExitCC), exitIP: e.ExitIP,
 			name: nameLower, nameSearch: searchableName(nameLower), host: strings.ToLower(e.Host),
 			network: shownNetwork(e.Network), security: strings.ToLower(e.Security),
 			protocol: strings.ToLower(e.Protocol),
@@ -559,6 +566,20 @@ func lessKey(a, b *sortKey, mode string) bool {
 		}
 		if ra == 1 && a.delay != b.delay {
 			return flip(a.delay < b.delay)
+		}
+		return a.idx < b.idx
+	case "exit":
+		// Checked before unchecked or failed, in both directions; then by
+		// country and address.
+		ao, bo := a.exitSt == StatusOK, b.exitSt == StatusOK
+		if ao != bo {
+			return ao
+		}
+		if ao && a.exitCC != b.exitCC {
+			return flip(a.exitCC < b.exitCC)
+		}
+		if ao && a.exitIP != b.exitIP {
+			return flip(a.exitIP < b.exitIP)
 		}
 		return a.idx < b.idx
 	case "type":

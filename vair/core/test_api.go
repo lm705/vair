@@ -46,6 +46,13 @@ func viewIndices(sort, filter string, proto []string) []int {
 	return Indices(tab, sort, filter, proto)
 }
 
+// ExitAll checks the exit IP of the configs currently in view (IP ALL; same
+// filtered/sorted scope as PingAll). A re-call stops a run in progress.
+func ExitAll(sort, filter string, proto []string) {
+	setTableActive()
+	go runExitAll(viewIndices(sort, filter, proto))
+}
+
 // PingSelected / SpeedSelected test a chosen set (the row context menu) via the
 // bulk runner. A re-call cancels a run in progress.
 //
@@ -56,6 +63,15 @@ func PingSelected(idxs []int, raws []string) {
 	setTableActive()
 	if rows := resolveRows(activeTabID(), idxs, raws); len(rows) > 0 {
 		go runPingAll(rows)
+	}
+}
+
+// ExitSelected checks the exit IP of a chosen set (the row context menu), as
+// IP ALL does; a re-call stops a run in progress.
+func ExitSelected(idxs []int, raws []string) {
+	setTableActive()
+	if rows := resolveRows(activeTabID(), idxs, raws); len(rows) > 0 {
+		go runExitAll(rows)
 	}
 }
 
@@ -151,6 +167,47 @@ func SpeedOne(idx int) {
 		}
 		entry.mu.Unlock()
 		mirrorSpeedResult(tabID, entry)
+		state.broadcast(SSEEvent{Type: "entry_update", Payload: entryPayload(entry.snap()), Tab: tabID})
+	}()
+}
+
+// ExitOne checks the exit IP of a SINGLE config — the row's IP button: the
+// address the check IP service sees when asked through the configuration's
+// own test engine, as a ping is. On its own manual-test channel, like PingOne.
+func ExitOne(idx int) {
+	setTableActive()
+	tabID := activeTabID()
+	entry, ok := memEntry(tabID, idx)
+	if !ok {
+		return
+	}
+	cancelCh := make(chan struct{})
+	registerManualTest(tabID, cancelCh)
+	go func() {
+		defer unregisterManualTest(tabID, cancelCh)
+		entry.mu.Lock()
+		entry.ExitStatus, entry.ExitErr = StatusTestingExit, ""
+		entry.mu.Unlock()
+		state.broadcast(SSEEvent{Type: "entry_update", Payload: entryPayload(entry.snap()), Tab: tabID})
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			defer func() { _ = recover() }()
+			runExitForEntry(entry, cancelCh)
+		}()
+		select {
+		case <-done:
+		case <-time.After(exitTestBudget() + 5*time.Second):
+		}
+		entry.mu.Lock()
+		if entry.ExitStatus == StatusTestingExit {
+			if isTestCancelled(cancelCh) {
+				entry.ExitStatus = StatusPending
+			} else {
+				entry.ExitStatus, entry.ExitErr = StatusFailed, "timeout"
+			}
+		}
+		entry.mu.Unlock()
 		state.broadcast(SSEEvent{Type: "entry_update", Payload: entryPayload(entry.snap()), Tab: tabID})
 	}()
 }

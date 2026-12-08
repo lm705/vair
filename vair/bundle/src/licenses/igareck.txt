@@ -1,0 +1,31 @@
+The strategies in vpn/igareck/ come from Igareck AntiDPI,
+https://github.com/igareck/anti-dpi-for-russia — the strategy catalogue
+20261023_public_v1 at commit 6ebb6cb.
+
+Copyright Igor Krauch (github.com/igareck).
+
+They are distributed under the GNU General Public License version 3, the
+license of that project and of Vair; its full text is in
+licenses/GPL-3.0.txt.
+
+Taken, and what was changed:
+  ig-g01   strategy 1, fake + multisplit
+  ig-g03   strategy 3, fake + multisplit
+  ig-g04   strategy 4, fake + multisplit (changed: the fake's server name dl.google.com is set by fake's tls_mod instead of a --lua-init line)
+  ig-g06   strategy 6, fake + multisplit (changed: the fake's server name dl.google.com is set by fake's tls_mod instead of a --lua-init line)
+  ig-g12   strategy 12, fake + multisplit
+  ig-g14   strategy 14, multisplit + multisplit
+  ig-g16   strategy 16, multisplit + multisplit
+  ig-g21   strategy 21, fake + multidisorder
+  ig-g23   strategy 23, hostfakesplit
+  ig-g25   strategy 25, hostfakesplit
+  ig-g26   strategy 26, hostfakesplit
+  ig-g29   strategy 29, hostfakesplit
+  ig-g33   strategy 33, fake + multisplit
+  ig-g37   strategy 37, fake + multisplit
+
+vpn/auto.txt runs some of them among its strategies; its header says which.
+
+Every strategy is one zapret2 profile of desync options. Vair applies it to
+the TLS handshake of the VPN servers it connects to and tests, not to every
+handshake of the machine as the original program does.

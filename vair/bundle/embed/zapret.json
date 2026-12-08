@@ -1,0 +1,823 @@
+{
+  "version": "2026.11.22-dev18",
+  "min_vair": "3.0.0",
+  "lua_compat": 6,
+  "archive_sha256": "18cf0473293b2fc138c26bcc345ffb1494ad124f5f92e736bad6c23d6a0200b4",
+  "archive_url": "https://raw.githubusercontent.com/lm705/vair/main/zapret.tar.gz",
+  "presets": [
+    {
+      "id": "auto",
+      "name": {
+        "en": "Auto (picks per site)",
+        "ru": "Авто (подбирает для каждого сайта)"
+      },
+      "file": "presets/auto.txt",
+      "game": true
+    },
+    {
+      "id": "general",
+      "name": {
+        "en": "General",
+        "ru": "Основной"
+      },
+      "file": "presets/general.txt",
+      "game": true
+    },
+    {
+      "id": "general-seqovl",
+      "name": {
+        "en": "General (seqovl)",
+        "ru": "Основной (seqovl)"
+      },
+      "file": "presets/general_seqovl.txt",
+      "game": true
+    },
+    {
+      "id": "split",
+      "name": {
+        "en": "Split (no fake)",
+        "ru": "Split (без фейка)"
+      },
+      "file": "presets/split.txt",
+      "game": true
+    },
+    {
+      "id": "fs-general",
+      "name": {
+        "en": "Flowseal · general",
+        "ru": "Flowseal · general"
+      },
+      "file": "presets/flowseal/general.txt",
+      "game": true,
+      "group": "flowseal",
+      "ipset": true
+    },
+    {
+      "id": "fs-alt",
+      "name": {
+        "en": "Flowseal · ALT",
+        "ru": "Flowseal · ALT"
+      },
+      "file": "presets/flowseal/alt.txt",
+      "game": true,
+      "group": "flowseal",
+      "ipset": true
+    },
+    {
+      "id": "fs-alt2",
+      "name": {
+        "en": "Flowseal · ALT2",
+        "ru": "Flowseal · ALT2"
+      },
+      "file": "presets/flowseal/alt2.txt",
+      "game": true,
+      "group": "flowseal",
+      "ipset": true
+    },
+    {
+      "id": "fs-alt3",
+      "name": {
+        "en": "Flowseal · ALT3",
+        "ru": "Flowseal · ALT3"
+      },
+      "file": "presets/flowseal/alt3.txt",
+      "game": true,
+      "group": "flowseal",
+      "ipset": true
+    },
+    {
+      "id": "fs-alt4",
+      "name": {
+        "en": "Flowseal · ALT4",
+        "ru": "Flowseal · ALT4"
+      },
+      "file": "presets/flowseal/alt4.txt",
+      "game": true,
+      "group": "flowseal",
+      "ipset": true
+    },
+    {
+      "id": "fs-alt6",
+      "name": {
+        "en": "Flowseal · ALT6",
+        "ru": "Flowseal · ALT6"
+      },
+      "file": "presets/flowseal/alt6.txt",
+      "game": true,
+      "group": "flowseal",
+      "ipset": true
+    },
+    {
+      "id": "fs-alt7",
+      "name": {
+        "en": "Flowseal · ALT7",
+        "ru": "Flowseal · ALT7"
+      },
+      "file": "presets/flowseal/alt7.txt",
+      "game": true,
+      "group": "flowseal",
+      "ipset": true
+    },
+    {
+      "id": "fs-alt8",
+      "name": {
+        "en": "Flowseal · ALT8",
+        "ru": "Flowseal · ALT8"
+      },
+      "file": "presets/flowseal/alt8.txt",
+      "game": true,
+      "group": "flowseal",
+      "ipset": true
+    },
+    {
+      "id": "fs-alt9",
+      "name": {
+        "en": "Flowseal · ALT9",
+        "ru": "Flowseal · ALT9"
+      },
+      "file": "presets/flowseal/alt9.txt",
+      "game": true,
+      "group": "flowseal",
+      "ipset": true
+    },
+    {
+      "id": "fs-alt10",
+      "name": {
+        "en": "Flowseal · ALT10",
+        "ru": "Flowseal · ALT10"
+      },
+      "file": "presets/flowseal/alt10.txt",
+      "game": true,
+      "group": "flowseal",
+      "ipset": true
+    },
+    {
+      "id": "fs-alt11",
+      "name": {
+        "en": "Flowseal · ALT11",
+        "ru": "Flowseal · ALT11"
+      },
+      "file": "presets/flowseal/alt11.txt",
+      "game": true,
+      "group": "flowseal",
+      "ipset": true
+    },
+    {
+      "id": "fs-alt12",
+      "name": {
+        "en": "Flowseal · ALT12",
+        "ru": "Flowseal · ALT12"
+      },
+      "file": "presets/flowseal/alt12.txt",
+      "game": true,
+      "group": "flowseal",
+      "ipset": true
+    },
+    {
+      "id": "fs-alt13",
+      "name": {
+        "en": "Flowseal · ALT13",
+        "ru": "Flowseal · ALT13"
+      },
+      "file": "presets/flowseal/alt13.txt",
+      "game": true,
+      "group": "flowseal",
+      "ipset": true
+    },
+    {
+      "id": "fs-fake-tls-auto",
+      "name": {
+        "en": "Flowseal · FAKE TLS AUTO",
+        "ru": "Flowseal · FAKE TLS AUTO"
+      },
+      "file": "presets/flowseal/fake-tls-auto.txt",
+      "game": true,
+      "group": "flowseal",
+      "ipset": true
+    },
+    {
+      "id": "fs-fake-tls-auto-alt",
+      "name": {
+        "en": "Flowseal · FAKE TLS AUTO ALT",
+        "ru": "Flowseal · FAKE TLS AUTO ALT"
+      },
+      "file": "presets/flowseal/fake-tls-auto-alt.txt",
+      "game": true,
+      "group": "flowseal",
+      "ipset": true
+    },
+    {
+      "id": "fs-fake-tls-auto-alt2",
+      "name": {
+        "en": "Flowseal · FAKE TLS AUTO ALT2",
+        "ru": "Flowseal · FAKE TLS AUTO ALT2"
+      },
+      "file": "presets/flowseal/fake-tls-auto-alt2.txt",
+      "game": true,
+      "group": "flowseal",
+      "ipset": true
+    },
+    {
+      "id": "fs-fake-tls-auto-alt3",
+      "name": {
+        "en": "Flowseal · FAKE TLS AUTO ALT3",
+        "ru": "Flowseal · FAKE TLS AUTO ALT3"
+      },
+      "file": "presets/flowseal/fake-tls-auto-alt3.txt",
+      "game": true,
+      "group": "flowseal",
+      "ipset": true
+    },
+    {
+      "id": "fs-simple-fake",
+      "name": {
+        "en": "Flowseal · SIMPLE FAKE",
+        "ru": "Flowseal · SIMPLE FAKE"
+      },
+      "file": "presets/flowseal/simple-fake.txt",
+      "game": true,
+      "group": "flowseal",
+      "ipset": true
+    },
+    {
+      "id": "fs-simple-fake-alt",
+      "name": {
+        "en": "Flowseal · SIMPLE FAKE ALT",
+        "ru": "Flowseal · SIMPLE FAKE ALT"
+      },
+      "file": "presets/flowseal/simple-fake-alt.txt",
+      "game": true,
+      "group": "flowseal",
+      "ipset": true
+    },
+    {
+      "id": "fs-simple-fake-alt2",
+      "name": {
+        "en": "Flowseal · SIMPLE FAKE ALT2",
+        "ru": "Flowseal · SIMPLE FAKE ALT2"
+      },
+      "file": "presets/flowseal/simple-fake-alt2.txt",
+      "game": true,
+      "group": "flowseal",
+      "ipset": true
+    },
+    {
+      "id": "fs-exp",
+      "name": {
+        "en": "Flowseal · EXP",
+        "ru": "Flowseal · EXP"
+      },
+      "file": "presets/flowseal/exp.txt",
+      "game": true,
+      "group": "flowseal",
+      "ipset": true
+    },
+    {
+      "id": "zg-universal-v13",
+      "name": {
+        "en": "Zapret GUI · Universal V13",
+        "ru": "Zapret GUI · Universal V13"
+      },
+      "file": "presets/zapretgui/universal-v13.txt",
+      "game": true,
+      "group": "zapretgui"
+    },
+    {
+      "id": "zg-universal-v13-lite",
+      "name": {
+        "en": "Zapret GUI · Universal V13 Lite",
+        "ru": "Zapret GUI · Universal V13 Lite"
+      },
+      "file": "presets/zapretgui/universal-v13-lite.txt",
+      "game": true,
+      "group": "zapretgui"
+    },
+    {
+      "id": "zg-universal-v12",
+      "name": {
+        "en": "Zapret GUI · Universal V12",
+        "ru": "Zapret GUI · Universal V12"
+      },
+      "file": "presets/zapretgui/universal-v12.txt",
+      "game": true,
+      "group": "zapretgui"
+    },
+    {
+      "id": "zg-universal-v12-lite",
+      "name": {
+        "en": "Zapret GUI · Universal V12 Lite",
+        "ru": "Zapret GUI · Universal V12 Lite"
+      },
+      "file": "presets/zapretgui/universal-v12-lite.txt",
+      "game": true,
+      "group": "zapretgui"
+    },
+    {
+      "id": "zg-universal-v11",
+      "name": {
+        "en": "Zapret GUI · Universal V11",
+        "ru": "Zapret GUI · Universal V11"
+      },
+      "file": "presets/zapretgui/universal-v11.txt",
+      "game": true,
+      "group": "zapretgui"
+    },
+    {
+      "id": "zg-universal-v11-lite",
+      "name": {
+        "en": "Zapret GUI · Universal V11 Lite",
+        "ru": "Zapret GUI · Universal V11 Lite"
+      },
+      "file": "presets/zapretgui/universal-v11-lite.txt",
+      "game": true,
+      "group": "zapretgui"
+    },
+    {
+      "id": "zg-universal-v10",
+      "name": {
+        "en": "Zapret GUI · Universal V10",
+        "ru": "Zapret GUI · Universal V10"
+      },
+      "file": "presets/zapretgui/universal-v10.txt",
+      "game": true,
+      "group": "zapretgui"
+    },
+    {
+      "id": "zg-universal-v9",
+      "name": {
+        "en": "Zapret GUI · Universal V9",
+        "ru": "Zapret GUI · Universal V9"
+      },
+      "file": "presets/zapretgui/universal-v9.txt",
+      "game": true,
+      "group": "zapretgui"
+    },
+    {
+      "id": "zg-universal-v8",
+      "name": {
+        "en": "Zapret GUI · Universal V8",
+        "ru": "Zapret GUI · Universal V8"
+      },
+      "file": "presets/zapretgui/universal-v8.txt",
+      "game": true,
+      "group": "zapretgui"
+    },
+    {
+      "id": "zg-default-v2",
+      "name": {
+        "en": "Zapret GUI · Default v2",
+        "ru": "Zapret GUI · Default v2"
+      },
+      "file": "presets/zapretgui/default-v2.txt",
+      "game": true,
+      "group": "zapretgui"
+    },
+    {
+      "id": "zg-default-v3",
+      "name": {
+        "en": "Zapret GUI · Default v3",
+        "ru": "Zapret GUI · Default v3"
+      },
+      "file": "presets/zapretgui/default-v3.txt",
+      "game": true,
+      "group": "zapretgui"
+    },
+    {
+      "id": "zg-default-v4",
+      "name": {
+        "en": "Zapret GUI · Default v4",
+        "ru": "Zapret GUI · Default v4"
+      },
+      "file": "presets/zapretgui/default-v4.txt",
+      "game": true,
+      "group": "zapretgui"
+    },
+    {
+      "id": "zg-default-v5",
+      "name": {
+        "en": "Zapret GUI · Default v5",
+        "ru": "Zapret GUI · Default v5"
+      },
+      "file": "presets/zapretgui/default-v5.txt",
+      "game": true,
+      "group": "zapretgui"
+    },
+    {
+      "id": "zg-default-yt-noquic",
+      "name": {
+        "en": "Zapret GUI · Default + YouTube no QUIC + wssize",
+        "ru": "Zapret GUI · Default + YouTube no QUIC + wssize"
+      },
+      "file": "presets/zapretgui/default-yt-noquic.txt",
+      "game": true,
+      "group": "zapretgui"
+    },
+    {
+      "id": "zg-all-multisplit-stun",
+      "name": {
+        "en": "Zapret GUI · ALL TCP \u0026 UDP multisplit + STUN",
+        "ru": "Zapret GUI · ALL TCP \u0026 UDP multisplit + STUN"
+      },
+      "file": "presets/zapretgui/all-multisplit-stun.txt",
+      "group": "zapretgui"
+    }
+  ],
+  "services": [
+    {
+      "id": "discord",
+      "name": {
+        "en": "Discord (+ Cloudflare, DoH)",
+        "ru": "Discord (+ Cloudflare, DoH)"
+      },
+      "file": "lists/discord.txt",
+      "default": true,
+      "check": [
+        "https://discord.com/",
+        "https://discordapp.com/"
+      ]
+    },
+    {
+      "id": "youtube",
+      "name": {
+        "en": "YouTube / Google",
+        "ru": "YouTube / Google"
+      },
+      "file": "lists/youtube.txt",
+      "default": true,
+      "check": [
+        "https://www.youtube.com/",
+        "https://i.ytimg.com/",
+        "https://redirector.googlevideo.com/"
+      ]
+    },
+    {
+      "id": "meta",
+      "name": {
+        "en": "Instagram / Facebook",
+        "ru": "Instagram / Facebook"
+      },
+      "file": "lists/zg-meta.txt",
+      "check": [
+        "https://www.instagram.com/",
+        "https://www.facebook.com/"
+      ]
+    },
+    {
+      "id": "x",
+      "name": {
+        "en": "X (Twitter)",
+        "ru": "X (Twitter)"
+      },
+      "file": "lists/zg-x.txt",
+      "check": [
+        "https://x.com/",
+        "https://abs.twimg.com/"
+      ]
+    },
+    {
+      "id": "telegram",
+      "name": {
+        "en": "Telegram (sites, web version)",
+        "ru": "Telegram (сайты, веб-версия)"
+      },
+      "file": "lists/zg-telegram.txt",
+      "check": [
+        "https://telegram.org/",
+        "https://web.telegram.org/"
+      ]
+    },
+    {
+      "id": "whatsapp",
+      "name": {
+        "en": "WhatsApp (web version, media)",
+        "ru": "WhatsApp (веб-версия, медиа)"
+      },
+      "file": "lists/zg-whatsapp.txt",
+      "check": [
+        "https://web.whatsapp.com/"
+      ]
+    },
+    {
+      "id": "signal",
+      "name": {
+        "en": "Signal",
+        "ru": "Signal"
+      },
+      "file": "lists/zg-signal.txt",
+      "check": [
+        "https://signal.org/"
+      ]
+    },
+    {
+      "id": "linkedin",
+      "name": {
+        "en": "LinkedIn",
+        "ru": "LinkedIn"
+      },
+      "file": "lists/zg-linkedin.txt",
+      "check": [
+        "https://www.linkedin.com/"
+      ]
+    },
+    {
+      "id": "rutracker",
+      "name": {
+        "en": "Rutracker",
+        "ru": "Rutracker"
+      },
+      "file": "lists/zg-rutracker.txt",
+      "check": [
+        "https://rutracker.org/"
+      ]
+    },
+    {
+      "id": "tiktok",
+      "name": {
+        "en": "TikTok",
+        "ru": "TikTok"
+      },
+      "file": "lists/zg-tiktok.txt",
+      "check": [
+        "https://www.tiktok.com/"
+      ]
+    }
+  ],
+  "subnets": [
+    {
+      "id": "fs-ipset",
+      "name": {
+        "en": "Flowseal IP list (Cloudflare, Discord, games…)",
+        "ru": "IP-список Flowseal (Cloudflare, Discord, игры…)"
+      },
+      "file": "lists/flowseal-ipset.txt"
+    }
+  ],
+  "vpn": [
+    {
+      "id": "auto",
+      "name": {
+        "en": "Auto (picks per server)",
+        "ru": "Авто (подбирает для каждого сервера)"
+      },
+      "file": "vpn/auto.txt"
+    },
+    {
+      "id": "general",
+      "name": {
+        "en": "General",
+        "ru": "Основной"
+      },
+      "file": "vpn/general.txt"
+    },
+    {
+      "id": "split",
+      "name": {
+        "en": "Split (no fake)",
+        "ru": "Split (без фейка)"
+      },
+      "file": "vpn/split.txt"
+    },
+    {
+      "id": "ig-g01",
+      "name": {
+        "en": "Golden 1 · fake + multisplit · TS",
+        "ru": "Golden 1 · fake + multisplit · TS"
+      },
+      "file": "vpn/igareck/ig-g01.txt",
+      "group": "igareck"
+    },
+    {
+      "id": "ig-g03",
+      "name": {
+        "en": "Golden 3 · fake + multisplit (many cuts) · TS",
+        "ru": "Golden 3 · fake + multisplit (много разрезов) · TS"
+      },
+      "file": "vpn/igareck/ig-g03.txt",
+      "group": "igareck"
+    },
+    {
+      "id": "ig-g04",
+      "name": {
+        "en": "Golden 4 · fake + multisplit (SNI dl.google.com) · TS",
+        "ru": "Golden 4 · fake + multisplit (SNI dl.google.com) · TS"
+      },
+      "file": "vpn/igareck/ig-g04.txt",
+      "group": "igareck"
+    },
+    {
+      "id": "ig-g06",
+      "name": {
+        "en": "Golden 6 · fake + multisplit (SNI dl.google.com) · seq",
+        "ru": "Golden 6 · fake + multisplit (SNI dl.google.com) · seq"
+      },
+      "file": "vpn/igareck/ig-g06.txt",
+      "group": "igareck"
+    },
+    {
+      "id": "ig-g12",
+      "name": {
+        "en": "Golden 12 · fake + multisplit · TS+seq",
+        "ru": "Golden 12 · fake + multisplit · TS+seq"
+      },
+      "file": "vpn/igareck/ig-g12.txt",
+      "group": "igareck"
+    },
+    {
+      "id": "ig-g14",
+      "name": {
+        "en": "Golden 14 · multisplit + multisplit · TS",
+        "ru": "Golden 14 · multisplit + multisplit · TS"
+      },
+      "file": "vpn/igareck/ig-g14.txt",
+      "group": "igareck"
+    },
+    {
+      "id": "ig-g16",
+      "name": {
+        "en": "Golden 16 · multisplit + multisplit (many cuts) · TS",
+        "ru": "Golden 16 · multisplit + multisplit (много разрезов) · TS"
+      },
+      "file": "vpn/igareck/ig-g16.txt",
+      "group": "igareck"
+    },
+    {
+      "id": "ig-g21",
+      "name": {
+        "en": "Golden 21 · fake + multidisorder · TS",
+        "ru": "Golden 21 · fake + multidisorder · TS"
+      },
+      "file": "vpn/igareck/ig-g21.txt",
+      "group": "igareck"
+    },
+    {
+      "id": "ig-g23",
+      "name": {
+        "en": "Golden 23 · hostfakesplit (google.com) · MD5",
+        "ru": "Golden 23 · hostfakesplit (google.com) · MD5"
+      },
+      "file": "vpn/igareck/ig-g23.txt",
+      "group": "igareck"
+    },
+    {
+      "id": "ig-g25",
+      "name": {
+        "en": "Golden 25 · hostfakesplit (vk.com) · TS",
+        "ru": "Golden 25 · hostfakesplit (vk.com) · TS"
+      },
+      "file": "vpn/igareck/ig-g25.txt",
+      "group": "igareck"
+    },
+    {
+      "id": "ig-g26",
+      "name": {
+        "en": "Golden 26 · hostfakesplit (vk.com) · MD5",
+        "ru": "Golden 26 · hostfakesplit (vk.com) · MD5"
+      },
+      "file": "vpn/igareck/ig-g26.txt",
+      "group": "igareck"
+    },
+    {
+      "id": "ig-g29",
+      "name": {
+        "en": "Golden 29 · hostfakesplit (yandex.ru) · TS",
+        "ru": "Golden 29 · hostfakesplit (yandex.ru) · TS"
+      },
+      "file": "vpn/igareck/ig-g29.txt",
+      "group": "igareck"
+    },
+    {
+      "id": "ig-g33",
+      "name": {
+        "en": "Golden 33 · fake + multisplit (SNI google.com, real ClientHello) · TS",
+        "ru": "Golden 33 · fake + multisplit (SNI google.com, реальный ClientHello) · TS"
+      },
+      "file": "vpn/igareck/ig-g33.txt",
+      "group": "igareck"
+    },
+    {
+      "id": "ig-g37",
+      "name": {
+        "en": "Golden 37 · fake + multisplit (SNI vk.com, real ClientHello) · TS",
+        "ru": "Golden 37 · fake + multisplit (SNI vk.com, реальный ClientHello) · TS"
+      },
+      "file": "vpn/igareck/ig-g37.txt",
+      "group": "igareck"
+    }
+  ],
+  "files": {
+    "bin/flowseal/ACTIVE_DISCORD_UDP.bin": "2fe18b3bd20807d36704d0b072092ee49ae84edca907a4420ab9a0f0f28fddcf",
+    "bin/flowseal/ACTIVE_GAME_UDP.bin": "e065870cb0d13152e6132807bbf42218a9e7cd8d96f5602b61674cc540f3a56e",
+    "bin/flowseal/quic_initial_4pda_to.bin": "e065870cb0d13152e6132807bbf42218a9e7cd8d96f5602b61674cc540f3a56e",
+    "bin/flowseal/quic_initial_www_google_com.bin": "f4589c57749f956bb30538197a521d7005f8b0a8723b4707e72405e51ddac50a",
+    "bin/flowseal/stun.bin": "9cd5469309780ca56c0bd97266524a48c7ee529d02c3179cfecb20b260a59641",
+    "bin/flowseal/stun2.bin": "b7c2497496039c541f7337ac8536813f0a1cf52363ab2faa5213b7816d458813",
+    "bin/flowseal/tls_clienthello_4pda_to.bin": "eefeaf09dde8d69b1f176212541f63c68b314a33a335eced99a8a29f17254da8",
+    "bin/flowseal/tls_clienthello_sochi_park.bin": "ad552922acfe029521da884ea29f4bb28bb6bdcee9b1a70b46adbfd266c11d4d",
+    "bin/flowseal/tls_clienthello_www_google_com.bin": "936c2bee4cfb80aa3c426b2dcbcc834b3fbcd1adb17172959dc569c73a14275c",
+    "bin/flowseal/tls_clienthello_www_sferum_ru.bin": "e6dd8d724eecc6a7340bf64e2ebec81c60bc4e078c6f702b4b6ba9bf184180ad",
+    "bin/zapretgui/quic_initial_www_google_com.bin": "f4589c57749f956bb30538197a521d7005f8b0a8723b4707e72405e51ddac50a",
+    "bin/zapretgui/stun.bin": "9cd5469309780ca56c0bd97266524a48c7ee529d02c3179cfecb20b260a59641",
+    "bin/zapretgui/tls_clienthello_4pda_to.bin": "eefeaf09dde8d69b1f176212541f63c68b314a33a335eced99a8a29f17254da8",
+    "bin/zapretgui/tls_clienthello_5.bin": "fc3d6b7ebfcc2c2ffa348737fac7ffaeb951d541806a5efdb518330b856dab8e",
+    "bin/zapretgui/tls_clienthello_7.bin": "42fda11a366a5a47b27a4567f588e62deec67c502e53445e970f8bab7dd77355",
+    "bin/zapretgui/tls_clienthello_max_ru.bin": "4ee0870abe0a0128600b0095189987ba1d210dae8bf963bc725aff49cf922624",
+    "bin/zapretgui/tls_clienthello_www_google_com.bin": "936c2bee4cfb80aa3c426b2dcbcc834b3fbcd1adb17172959dc569c73a14275c",
+    "licenses/GPL-3.0.txt": "8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb65b903",
+    "licenses/flowseal.txt": "fe3983a1e91206ad1a530bcfae01fad207020cb61882edd62c1e3cb5f8d5d430",
+    "licenses/igareck.txt": "bfc6ce8f3e140277354960031dc0c1e95be53761829b87a6da90f0804d8ce1e6",
+    "licenses/zapret-gui.txt": "172b751a4c124636fc22d1f90bef97e246055cf83b8f59b5f7ff1ad481e70c4b",
+    "lists/discord.txt": "535d569a849beebb86490970284b28a4b891067b1775460e7df86acd79b5f8f8",
+    "lists/flowseal-exclude.txt": "ae58af8de82c63f17b9fe1241ba733a427894ceb967d4c5842c475d0ad1e4130",
+    "lists/flowseal-ipset.txt": "3cc04a2921ab490134c68b6609612f49ca7f69524ad3ddd4c144afc6c3e6ca59",
+    "lists/youtube.txt": "883495257c8c4d572e0262a8c690d258242b38e4e6c055a9d58e34b896a7b480",
+    "lists/zapretgui/discord-media.txt": "6e0c7c0fe0e7227756d93c2752c9337f8c23535cbd9121b436da0a17bbf46f9a",
+    "lists/zapretgui/discord-updates.txt": "0918c3f70e09183490f7c898e67689b5c0a98a2ecd946796e14ec6d3760998bf",
+    "lists/zapretgui/discord.txt": "56f8707485b80e66e8f69041799771b94d53a80026bb3c1b65aa97b53e78d40d",
+    "lists/zapretgui/facebook.txt": "05d6c9d2262870c7761d61932e728773984d08b190351827cb7d28eeb73347ad",
+    "lists/zapretgui/googlevideo.txt": "ae839e9808cdcfc7163061aebb85a6ce708140e66ea585bba13cd515add9803a",
+    "lists/zapretgui/instagram.txt": "13e540f8825fb04ee900d710d84febe799be99725ccdfd99b04fb28d973584bc",
+    "lists/zapretgui/ipset-telegram.txt": "c8fe04f1c3b121e7cc69341287089e7edf780ed6799c3bcebdd30043aa9fc1fe",
+    "lists/zapretgui/linkedin.txt": "ed81ac16f436b2b98d7b204e08b69fdb5aafc20caa404277594bd4c5d7103e14",
+    "lists/zapretgui/nz-facebook.txt": "c91022e60a8100d35187d7f0649addabe998e0a3519472c49cda7fc3b9a42b1c",
+    "lists/zapretgui/nz-signal.txt": "e7b9d487865092bb0e03b0709cf50333192ddc007a9199a5c8e5c4944567ae46",
+    "lists/zapretgui/nz-twitter.txt": "2f4105a32c19e033d1cae0612c64e59022a9c20fed50305e9835805fbdf35ae3",
+    "lists/zapretgui/rutracker.txt": "042ca65819d10c30adf97634b1d1a6cf020079935192b416d74fcb72db583c9e",
+    "lists/zapretgui/signal.txt": "43e6e23a15674a02783f724d9521491345350b0e5264b254bc67241f01533583",
+    "lists/zapretgui/static-whatsapp-net.txt": "e3cd1285d5ec4fec3a50d170d6582cb52fbad17ee7bcfde0aa2d5b24f6943564",
+    "lists/zapretgui/telegram.txt": "ed0d58e4ba5af9bc70b901e0943cfb3fd96e102ae7b42aaf05539ebc8d33bcfd",
+    "lists/zapretgui/whatsapp.txt": "a6e27669065dbd013c1cea60287afac798ed2614fae85357fd8b74508e9de257",
+    "lists/zapretgui/youtube.txt": "1d7007c2db2933c63fac2c81b2ad2d26d67eadce57ec4ea9d3d1eebcd5c523b3",
+    "lists/zg-linkedin.txt": "f8c7b22107fdfc5d387c18cd94e6747937f525b79920ac9d34819d932058388e",
+    "lists/zg-meta.txt": "92175df566b8e944d1953467396aa8edd322d575080e5d2e286ab46fddb12525",
+    "lists/zg-rutracker.txt": "76309f4d24693f11672bc47e6900bfc50f4de0e6b64f1b36baf7b57d818b91ee",
+    "lists/zg-signal.txt": "43e6e23a15674a02783f724d9521491345350b0e5264b254bc67241f01533583",
+    "lists/zg-telegram.txt": "e254af2708ead97700bb1491ec32c3e22061d11a16e8402d8d39e8ef79ef205e",
+    "lists/zg-tiktok.txt": "2581eceed26385bd381a904f373d4f5e988fdb64d283845ec8b9d54272cef929",
+    "lists/zg-whatsapp.txt": "dc56939b02c825eeb60871ee2a02573b1d224d5ce467c9c4826f4fcbbcc010fa",
+    "lists/zg-x.txt": "f86e70e4f6b8529722a67df3b842d89ae7427c7e1cc84490dca429d0c848afd5",
+    "lua/vair.lua": "77060e4541f059c16711da9077a7ebb5dc9cd09bc8516b2375696feaa994f0d9",
+    "lua/zapret-antidpi.lua": "6d1fa9168e5de1682fef91fd174f68b58c50f6739ef00f42ca7db2b940b6246d",
+    "lua/zapret-auto.lua": "23a9b99a776d868d92f4cc0ee5110f5c1f12fe746620d9c0337022dbc2f52df0",
+    "lua/zapret-lib.lua": "6bf528fef1f0fc3c65e189216fc8a06bb873f6e25d1c29d2bfa4695a09b73440",
+    "lua/zapret-obfs.lua": "e2d75840a9f1e3bfb74fa7463886932e03eb02ab33c6146d6392d6a231d1cfd5",
+    "lua/zapret-pcap.lua": "6866c37c92fbc62075accf94228da48af618c7f416edc682eba99b2196e05f45",
+    "lua/zapret-tests.lua": "82664cb50a751a531b63dce094ac03de5045b16b489e726ff32a9a1034811459",
+    "presets/auto.txt": "ac33653572e7b85a7673bc304a72924dcb04d13156b0c544cdd7d6b251e0b69e",
+    "presets/flowseal/alt.txt": "ad1da55e825c72ac3addac94398dea18e04918443b6a5d6eb060747b7dd93cc3",
+    "presets/flowseal/alt10.txt": "2608fc412b104bee3e0236ae22c92ee54fe49c0c75e967609703493ad5047388",
+    "presets/flowseal/alt11.txt": "d5395e312e52b2896cce3ff9b3f10dd298b970592f9dcc68b4d129248dbc4cae",
+    "presets/flowseal/alt12.txt": "5d023a2c62ffaaf89cde023f1f5d081e55472ec8ef664d05d619e0647c478daf",
+    "presets/flowseal/alt13.txt": "295b637e78aa046c86d4a93a556fac0d2caa6fdffac887849a4c68a32bb16944",
+    "presets/flowseal/alt2.txt": "37d8e59bc5465c7dd2eed4624dee8a3873242bcaed7b23c5e31da27d543c658e",
+    "presets/flowseal/alt3.txt": "40581df7cd502e3edd9bfb91343870cdf5bfe6bee26c50207cf2bd180c29dc87",
+    "presets/flowseal/alt4.txt": "c1729531874eedf48e7862366c06c552be1cbbeb2400a2fe7b911f0b121758e3",
+    "presets/flowseal/alt6.txt": "c28cf5c01465695ea50c1a8a2b4e433aa9d035fbd7ce3dee3bbbedc40b9e1d60",
+    "presets/flowseal/alt7.txt": "c7e50a19d8953d6ff7861a9125c31c6a0a34060a5a3714acd16a71dbeb1f0923",
+    "presets/flowseal/alt8.txt": "ca81707a60d9e0fc87bfe0c9341ac07d608cfd593b9f661dd07e0832cc6d68a5",
+    "presets/flowseal/alt9.txt": "a15ec6760396d365b233460a9cafd495deb887722a1fd4c7f982412b85152d5d",
+    "presets/flowseal/exp.txt": "d51f1d2852655b2c9f642adb8c2840cdf2b23c9c3a36dc6bead6a26534d6b0a0",
+    "presets/flowseal/fake-tls-auto-alt.txt": "78583a827a50aa055541b3890fdb713e53f5c40afb0ef2e611c6d7e94350b645",
+    "presets/flowseal/fake-tls-auto-alt2.txt": "82bfeaac8e270c2e82caed71932770df57c9eb7cef0eb48b0b7e47f134b6b2e7",
+    "presets/flowseal/fake-tls-auto-alt3.txt": "96478eb6ce49f32b701473b2790b67ef9cd588b4e98077580051077f60ab47d0",
+    "presets/flowseal/fake-tls-auto.txt": "39ab6cf54740f760c6764b6759af3b7d4f39c4edfdcd86f8609122bec9ea95ae",
+    "presets/flowseal/general.txt": "826fca33a28a4cd32a63facead0c3b9a79d84698a5ee783c45d630b046ef3dcc",
+    "presets/flowseal/simple-fake-alt.txt": "5a17fc67322e7e1ebbd4e25c2df3c36b3a7ebd48320cdbec31b12c668be2b3d4",
+    "presets/flowseal/simple-fake-alt2.txt": "c07a20377a2af933a3a1f78fd499f224b9277a0073d8debf5c13a4731c90cadf",
+    "presets/flowseal/simple-fake.txt": "0b57638d312dc05b4c26f2c99019931eda075cfe834d47a0a24a9f07823eba7e",
+    "presets/general.txt": "7e209e84c74702d2e20d5aa8cf0eed3f6b3010125459d874b12071ede4dc4c3c",
+    "presets/general_seqovl.txt": "6220176ca6b5a7a52f2c8fda0808d4b876b05359034bb574d279b03e5c255bd6",
+    "presets/split.txt": "5bfb240949e0345263a29140d3660fb098d8bd4f88f27244dac2a42ef9281bf2",
+    "presets/zapretgui/all-multisplit-stun.txt": "f0322bce384125d3a8c48143524bd23e9336167f4d832f5741c71c8947f20e6b",
+    "presets/zapretgui/default-v2.txt": "030a0c4c5795484d852ed5882a476dc96bc8e8072ca2002be7a85d3ec0d35ed5",
+    "presets/zapretgui/default-v3.txt": "7275c7d7a43707a3fa5564e52a13ab9cb98141f4fdb9a5aa46855e5affd57fb1",
+    "presets/zapretgui/default-v4.txt": "04e069854c998bcca3b64bc5e913aa81faab7a4c940ec205058afd5f480cf275",
+    "presets/zapretgui/default-v5.txt": "55f7a1d0fe89de12d9a79b12fedb9a44fd09187b435fbb25b105ae71492b2885",
+    "presets/zapretgui/default-yt-noquic.txt": "fe9f2514f5f5b669954e2d00d4ea2aa5cf95354d08d1a76855768b9204cdf89d",
+    "presets/zapretgui/universal-v10.txt": "f93277299a5fe93733b713cbc9c030bd9466a58c4104f38957a66d2b7f9a3e11",
+    "presets/zapretgui/universal-v11-lite.txt": "3b78efd7bc7097c1987aa319d9772a5ed6f96e1905f3e62e5fbec21a5f0c6e85",
+    "presets/zapretgui/universal-v11.txt": "b1af5970d10a80e60cf3c24e3047a32d03684abf239f9e233ccb4c2ee2054218",
+    "presets/zapretgui/universal-v12-lite.txt": "3be9cd04055d2e6f8ccff369a21253005f2483f0c49b766f4a08b96d4c583bd7",
+    "presets/zapretgui/universal-v12.txt": "f660962be3f46b3bef09f93f2c2fb430e4bc7239bb612cd46ae7be134328812c",
+    "presets/zapretgui/universal-v13-lite.txt": "90258debaca496a7f108069ba0cf08262ee06d7fdfb0d6c4cf06ba037dbb36a2",
+    "presets/zapretgui/universal-v13.txt": "20b73f823d35613aa2c8bda451b14d8f7e5af49fc0dff87d71edf3e099035cc8",
+    "presets/zapretgui/universal-v8.txt": "a1167479ffa113d4c7154f79ddb1feccc72f182dd0f5251d9a2b0cf41bc95cdb",
+    "presets/zapretgui/universal-v9.txt": "7ec506c9931cae3033381024030037c1c3fb7c6e8a513f8a82bd28505c53b942",
+    "vpn/auto.txt": "6e36fc487eedef087b188a39bff3355be03205428f3bd6850a9fcf56dc20a550",
+    "vpn/general.txt": "c8b74ac3adbf98bcc7c59058ae83e728f2a5fcc6caa28abb771ca71f65e72227",
+    "vpn/igareck/ig-g01.txt": "3022e4180f7391d41dba51939f3674ab5eca2b4349d25071841b57259475df0b",
+    "vpn/igareck/ig-g03.txt": "01e22555d61bb954fa1a123027c8c95e541fbda68a0be101914c929e73d403f7",
+    "vpn/igareck/ig-g04.txt": "4c9ce480616e7c834d07e16273c151aad30390e36113cbe040cdcbd39a7a6b75",
+    "vpn/igareck/ig-g06.txt": "8165511e1c77e333e003afa17ece146dea6f6bf016893f6615acf75b9cb1de03",
+    "vpn/igareck/ig-g12.txt": "97eb42d5df58badf390248328c600b80daa09a9c4defb51612c4a81629a01f8c",
+    "vpn/igareck/ig-g14.txt": "8428680ce8d50fccbd125d8101d368863e01f1e8d05046ef7c95a6a8a5d9f2b6",
+    "vpn/igareck/ig-g16.txt": "44440f3e0bfab5e800543ab4f880fb2fb370df2d0dcae240fb6d2662101a3240",
+    "vpn/igareck/ig-g21.txt": "83d2f8390a09d4d2de50645e6b6ffef7c84c933c7dbecb2273e707ea1d2fc2ff",
+    "vpn/igareck/ig-g23.txt": "8238dd1e0c4dbc689f249836ac407561b618129c656556aab93a5007b0c6d92c",
+    "vpn/igareck/ig-g25.txt": "7f9c67cad07607d87d3cb848a32062e2c642bc2fe853589b51c61f402efc2d8d",
+    "vpn/igareck/ig-g26.txt": "49b6e3278fe2de5a90b907021d4f993ce435bf15f93f06945ac5ad7da3b2ff30",
+    "vpn/igareck/ig-g29.txt": "7f10b415aa2f8ccf845865d7c77fa39803da53bf7a7113b1b9f02e4520844922",
+    "vpn/igareck/ig-g33.txt": "6560deb4ea62b338e132b558f3b2afe3257e39b5f150029fb3bb3bf9f641655a",
+    "vpn/igareck/ig-g37.txt": "23cf3beadcb154cfe4643aaa36cff7161ab93abd463ddaa4a3ec4ccf3f872500",
+    "vpn/split.txt": "371853f1a988e12819f0d5d255e76ee272c61721c58aee704f8fe9d26333a965"
+  }
+}

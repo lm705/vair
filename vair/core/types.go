@@ -22,6 +22,7 @@ const (
 	StatusPending      Status = "pending"
 	StatusTestingPing  Status = "testing_ping"
 	StatusTestingSpeed Status = "testing_speed"
+	StatusTestingExit  Status = "testing_exit"
 	StatusOK           Status = "ok"
 	StatusFailed       Status = "failed"
 	StatusSkipped      Status = "skipped"
@@ -44,6 +45,16 @@ type ConfigEntry struct {
 	SpeedMBps   float64 `json:"speed_mbps"`
 	SpeedErr    string  `json:"speed_err,omitempty"`
 	SpeedLive   float64 `json:"speed_live"`
+	// The exit IP check (the row's IP button): the address the configuration
+	// leaves from as the check IP service sees it, and its country. Kept for
+	// the session only.
+	ExitStatus  Status `json:"exit_status,omitempty"`
+	ExitIP      string `json:"exit_ip,omitempty"`
+	ExitCC      string `json:"exit_cc,omitempty"`
+	ExitCountry string `json:"exit_country,omitempty"`
+	ExitCity    string `json:"exit_city,omitempty"`
+	ExitISP     string `json:"exit_isp,omitempty"`
+	ExitErr     string `json:"exit_err,omitempty"`
 }
 
 func (e *ConfigEntry) snap() ConfigEntry {
@@ -122,6 +133,14 @@ type ConnState struct {
 	// "all traffic through VPN", with no own rules and no programs kept out.
 	// The bar said "all traffic routed" in every routing mode.
 	AllRouted bool `json:"all_routed,omitempty"`
+	// RoutingMode is the routing mode this session was built with — the mode
+	// line holds it against the one now chosen to say "reconnect to apply".
+	RoutingMode string `json:"routing_mode,omitempty"`
+	// DPIStale is set when the DPI bypass has been turned on or off, or its
+	// sites changed, since this session's routes were written: those sites are
+	// routed around the VPN at connect, so the change waits for a reconnect —
+	// in every mode, a full tunnel included (singboxRoutingRulesFor).
+	DPIStale bool `json:"dpi_stale,omitempty"`
 }
 
 type connManager struct {
@@ -178,8 +197,13 @@ func (cm *connManager) snap() ConnState {
 	// Derived for the same reason: a marker on disk, read cheaply, rather than
 	// a flag that could be left behind by the run that set it.
 	s.Blocked = blockStanding()
-	if cm.startedWith != nil {
+	// The facts of the session that is up. While another is connecting they are
+	// the last session's.
+	if cm.startedWith != nil && s.Status != ConnConnecting {
 		s.AllRouted = cm.startedWith.AllTunnelled
+		s.RoutingMode = cm.startedWith.RoutingMode
+		s.DPIStale = s.Status == ConnConnected &&
+			cm.startedWith.DPISig != dpiRoutedSig()
 	}
 	return s
 }
@@ -414,6 +438,7 @@ type AppState struct {
 	singboxBin    string
 	pingRunning   int32
 	speedRunning  int32
+	exitRunning   int32
 	conn          *connManager
 }
 

@@ -55,6 +55,10 @@ type BlockOptions struct {
 	// tunnel's own block honours it — the block that stays after the tunnel
 	// has no tunnel to say "around" of.
 	V6Around bool
+	// Bypass is what the DPI bypass captures while it runs (see SetBypass).
+	// Filled in by OpenSession and InstallPersistent; a caller's value is
+	// replaced.
+	Bypass Bypass
 }
 
 // Weights inside our sublayer: the highest matching filter decides.
@@ -127,6 +131,23 @@ func blockPolicy(o BlockOptions) []wfpFilterSpec {
 		if o.Tunnel != 0 {
 			add(l, "the tunnel", fwpActionPermit, wfpWeightTunnel, condInterface(o.Tunnel))
 		}
+		// The DPI bypass's packets, handed back as System's (see SetBypass): on
+		// the ports it captures and nowhere else, at the programs' weight — they
+		// are the allowed programs' packets.
+		for _, p := range []struct {
+			proto uint8
+			name  string
+			ports []PortRange
+		}{{6, "TCP", o.Bypass.TCP}, {17, "UDP", o.Bypass.UDP}} {
+			if len(p.ports) == 0 {
+				continue
+			}
+			conds := []wfpCond{condApp(systemApp), condProtocol(p.proto)}
+			for _, r := range p.ports {
+				conds = append(conds, condRemotePortRange(r.Lo, r.Hi))
+			}
+			add(l, "the DPI bypass's re-sent packets, "+p.name, fwpActionPermit, wfpWeightApps, conds...)
+		}
 		add(l, "no DNS outside the tunnel", fwpActionBlock, wfpWeightNoDNS, condRemotePort(53))
 		if l.v6 {
 			add(l, "DHCPv6", fwpActionPermit, wfpWeightDHCP, condProtocol(17), condLocalPort(546), condRemotePort(547))
@@ -196,6 +217,17 @@ func appBaseName(path string) string {
 // has no moment with the door shut and nothing allowed, and no moment with it
 // open.
 func InstallPersistent(o BlockOptions) error {
+	bypass.Lock()
+	defer bypass.Unlock()
+	o.Bypass = bypass.cur
+	if err := installPersistent(o); err != nil {
+		return err
+	}
+	bypass.persistent = &o
+	return nil
+}
+
+func installPersistent(o BlockOptions) error {
 	specs := blockPolicy(o)
 	if len(specs) > MaxFilters {
 		return fmt.Errorf("kill-switch policy has %d filters, more than the %d keys reserved", len(specs), MaxFilters)
@@ -230,6 +262,9 @@ func InstallPersistent(o BlockOptions) error {
 // RemovePersistent takes every filter of ours down, and the sublayer and the
 // provider with them, in one transaction.
 func RemovePersistent() error {
+	bypass.Lock()
+	defer bypass.Unlock()
+	bypass.persistent = nil
 	e, err := wfpOpen()
 	if err != nil {
 		return err
@@ -277,6 +312,30 @@ func PersistentPresent() (present, known bool) {
 // does. These filters take whatever keys the engine gives them, so they never
 // meet the persistent set at its fixed keys — the two can stand at once.
 func OpenSession(o BlockOptions) (func(), error) {
+	bypass.Lock()
+	defer bypass.Unlock()
+	o.Bypass = bypass.cur
+	closeFn, err := openSession(o)
+	if err != nil {
+		return nil, err
+	}
+	s := &liveSession{o: o, close: closeFn}
+	bypass.sessions[s] = struct{}{}
+	var once sync.Once
+	return func() {
+		once.Do(func() {
+			bypass.Lock()
+			delete(bypass.sessions, s)
+			c := s.close
+			bypass.Unlock()
+			c()
+		})
+	}, nil
+}
+
+// openSession is OpenSession without the registry: one dynamic session with
+// the policy for o, and what closes it.
+func openSession(o BlockOptions) (func(), error) {
 	sublayer, err := windows.GenerateGUID()
 	if err != nil {
 		return nil, err

@@ -1,0 +1,15 @@
+# Split (no fake) — multisplit with a one-byte sequence overlap and no forged
+# packet at all on TCP. Lighter and stealthier (nothing is faked), for networks
+# where the fake packet causes trouble. The TLS line was checked against
+# meduza.io: 3 of 3.
+--filter-tcp=443,2053,2083,2087,2096,8443 --filter-l7=tls --payload=tls_client_hello --lua-desync=multisplit:pos=1,midsld:seqovl=1 --new
+
+# QUIC cannot be split the way TCP is — a datagram goes out whole — so this
+# preset leaves it alone: a browser whose HTTP/3 attempt is cut falls back to
+# TCP, which the line above handles.
+
+#@game
+# Voice chats (the game filter): the same line as in General. Voice has no
+# no-fake variant; turn the game filter off to keep this preset free of fakes.
+--filter-udp=19294-19344,50000-50100 --filter-l7=discord,stun --payload=stun,discord_ip_discovery --lua-desync=fake:blob=0x00000000000000000000000000000000:repeats=6 --new
+#@end

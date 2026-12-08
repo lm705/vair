@@ -66,6 +66,9 @@ type Capabilities struct {
 	QRScreen       bool `json:"qr_screen"`
 	OpenFolder     bool `json:"open_folder"`
 
+	// TesterReport — a test build, with the testers' report button (report.go).
+	TesterReport bool `json:"tester_report,omitempty"`
+
 	// KillSwitch — the "no traffic outside the tunnel" guarantee can be
 	// enforced. True on Windows, where strict_route installs a WFP filter that
 	// drops anything trying to leave outside the tunnel. False on Linux for now:
@@ -86,6 +89,14 @@ type Capabilities struct {
 	// LAN-remote and LAN-proxy panels must show the command to run by hand
 	// rather than letting the user believe the port was opened.
 	FirewallRules bool `json:"firewall_rules"`
+
+	// DPIBypass — the zapret engine runs under the helper on this platform, so
+	// the dpi control and the DPI settings do something: winws2 on Windows,
+	// nfqws2 on Linux. True on Windows. On Linux it is measured — true once the
+	// helper is up, nft is present and the nfqws2 binary is installed — so the
+	// section stays hidden until the engine can actually run, never shown and
+	// failing.
+	DPIBypass bool `json:"dpi_bypass"`
 
 	// SelfUpdate is how an update can be applied: "inplace" (replace the running
 	// binary), "package" (hand a signed package to the package manager),

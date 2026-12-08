@@ -17,7 +17,7 @@ import (
 // fed through the normal parseNode path so a manual config is indistinguishable
 // from an imported one. configToForm is the inverse, for edit/view prefill.
 type ConfigForm struct {
-	Protocol string `json:"protocol"` // vless | vmess | trojan | ss | hysteria2 | tuic
+	Protocol string `json:"protocol"` // vless | vmess | trojan | ss | hysteria2 | tuic | anytls | …
 	Name     string `json:"name"`
 	Address  string `json:"address"`
 	Port     int    `json:"port"`
@@ -60,10 +60,20 @@ type ConfigForm struct {
 	// edited but leaves no way to change them; these have boxes now.
 	SpiderX  string `json:"spider_x,omitempty"`  // vless reality spx
 	GRPCMode string `json:"grpc_mode,omitempty"` // gun | multi (also the xhttp mode)
-	// mKCP's disguise and shared secret. Neither is tuning: get either wrong and
-	// the far end sees noise.
+	// The link's headerType: mKCP's disguise — which with the shared secret
+	// below is not tuning: get either wrong and the far end sees noise — or, on
+	// a VLESS/Trojan tcp transport, the "http" disguise (vmess keeps that one in
+	// HeaderType, its JSON "type").
 	HeaderTypeKCP string `json:"header_type_kcp,omitempty"`
 	Seed          string `json:"seed,omitempty"`
+	// What xray 26 reads from a link and the form had no box for.
+	VLESSEncryption string `json:"vless_encryption,omitempty"` // encryption= (VLESS Encryption)
+	Authority       string `json:"authority,omitempty"`        // gRPC :authority (vmess: its JSON "host")
+	XHTTPExtra      string `json:"xhttp_extra,omitempty"`      // extra= — a JSON object
+	FinalMask       string `json:"final_mask,omitempty"`       // fm= — a JSON object
+	ECH             string `json:"ech,omitempty"`              // ech= — echConfigList
+	MLDSA65Verify   string `json:"mldsa65_verify,omitempty"`   // pqv= — REALITY's ML-DSA-65 key
+	VerifyCertName  string `json:"verify_cert_name,omitempty"` // vcn= — the name the certificate is checked against
 	PinSHA256     string `json:"pin_sha256,omitempty"` // hysteria2 certificate pin
 	UpMbps        string `json:"up_mbps,omitempty"`    // hysteria2 bandwidth hint
 	DownMbps      string `json:"down_mbps,omitempty"`  // hysteria2 bandwidth hint
@@ -189,6 +199,10 @@ func formToURL(f ConfigForm) (string, error) {
 		return serializeHysteria2(f)
 	case "tuic":
 		return serializeTuic(f)
+	case "hysteria":
+		return serializeHysteria1(f)
+	case "anytls":
+		return serializeAnyTLS(f)
 	case "socks", "http":
 		return serializeProxy(f)
 	case "wireguard", "wg":
@@ -218,10 +232,15 @@ func serializeVless(f ConfigForm) (string, error) {
 	setNonEmpty(q, "mode", f.GRPCMode)
 	setNonEmpty(q, "seed", f.Seed)
 	setNonEmpty(q, "headerType", f.HeaderTypeKCP)
+	setNonEmpty(q, "encryption", strings.TrimSpace(f.VLESSEncryption))
+	setNonEmpty(q, "pqv", strings.TrimSpace(f.MLDSA65Verify))
 	if f.AllowInsecure {
 		q.Set("allowInsecure", "1")
 	}
 	if err := setCertPin(q, f.PinnedCert); err != nil {
+		return "", err
+	}
+	if err := setStreamExtras(q, f); err != nil {
 		return "", err
 	}
 	applyExtra(q, f.Extra)
@@ -251,6 +270,9 @@ func serializeTrojan(f ConfigForm) (string, error) {
 		q.Set("allowInsecure", "1")
 	}
 	if err := setCertPin(q, f.PinnedCert); err != nil {
+		return "", err
+	}
+	if err := setStreamExtras(q, f); err != nil {
 		return "", err
 	}
 	applyExtra(q, f.Extra)
@@ -284,9 +306,38 @@ func serializeVmess(f ConfigForm) (string, error) {
 		V: "2", Ps: f.Name, Add: f.Address, Port: f.Port, ID: f.UUID,
 		Aid: f.AlterID, Scy: f.Encryption, Net: f.Network, Type: f.HeaderType,
 		Host: f.HostHeader, Path: f.Path, TLS: tls, SNI: f.SNI, ALPN: f.ALPN, FP: f.Fingerprint,
+		VCN: strings.TrimSpace(f.VerifyCertName),
 	}
-	if l.Net == "grpc" && l.Path == "" {
+	// "type", "path" and "host" mean a different thing per transport, as the
+	// parser reads them (tryParseVmessBase64): mKCP's disguise and seed, the
+	// gRPC/xhttp mode, the gRPC service name and :authority. The form has a box
+	// for each; written where a vmess link keeps it.
+	switch streamNetwork(f.Network) {
+	// Exactly the box, no fallback to Path or Host: those are not shown for
+	// these transports, and an emptied box has to empty the field.
+	case "kcp":
+		l.Type = f.HeaderTypeKCP
+		l.Path = f.Seed
+	case "xhttp":
+		l.Type = f.GRPCMode
+	case "grpc":
+		l.Type = f.GRPCMode
 		l.Path = f.ServiceName
+		l.Host = strings.TrimSpace(f.Authority)
+	}
+	if tls != "" {
+		// The certificate check, as v2rayN writes it into the JSON.
+		if f.AllowInsecure {
+			l.Insecure = "1"
+		}
+		if pin := strings.TrimSpace(f.PinnedCert); pin != "" {
+			if !validCertPins(pin) {
+				return "", fmt.Errorf("certificate SHA-256: expected 64 hexadecimal characters")
+			}
+			l.PCS = pin
+		}
+	} else {
+		l.VCN = ""
 	}
 	raw, err := json.Marshal(l)
 	if err != nil {
@@ -395,6 +446,8 @@ func configToForm(n *Node) ConfigForm {
 		f.SNI, f.ALPN, f.Fingerprint, f.AllowInsecure = p.SNI, p.ALPN, p.Fingerprint, p.AllowInsecure
 		f.PinnedCert = p.PinnedCertSHA256
 		f.Flow, f.PublicKey, f.ShortID = p.Flow, p.PublicKey, p.ShortID
+		f.VLESSEncryption, f.MLDSA65Verify = p.Encryption, p.Mldsa65Verify
+		streamExtrasToForm(&f, &p.StreamParams)
 	case n.Trojan != nil:
 		p := n.Trojan
 		f.Protocol, f.Password = "trojan", p.Password
@@ -403,15 +456,30 @@ func configToForm(n *Node) ConfigForm {
 		f.SNI, f.ALPN, f.Fingerprint, f.AllowInsecure = p.SNI, p.ALPN, p.Fingerprint, p.AllowInsecure
 		f.PinnedCert = p.PinnedCertSHA256
 		f.PublicKey, f.ShortID = p.PublicKey, p.ShortID // trojan has no flow field
+		streamExtrasToForm(&f, &p.StreamParams)
 	case n.Vmess != nil:
 		p := n.Vmess
 		f.Protocol, f.UUID = "vmess", p.UUID
 		f.Network, f.Security = shownNetwork(p.Network), p.Security
-		// VmessParams.ServiceName is just a copy of Path (grpc producers cram
-		// serviceName into "path"), so we don't map it back — Path carries it.
 		f.Path, f.HostHeader = p.Path, p.Host2
 		f.SNI, f.ALPN, f.Fingerprint = p.SNI, p.ALPN, p.Fingerprint
+		f.AllowInsecure, f.PinnedCert, f.VerifyCertName = p.AllowInsecure, p.PinnedCertSHA256, p.VerifyCertName
 		f.AlterID, f.Encryption, f.HeaderType = p.AlterID, p.Scy, p.HeaderType
+		// The boxes a transport has, filled from where a vmess link keeps them
+		// (serializeVmess writes them back there): mKCP's disguise and seed,
+		// the gRPC/xhttp mode, gRPC's service name and :authority.
+		// The raw "type", "path" and "host" they came from are cleared where
+		// they mean nothing else, so the form holds each value once.
+		switch streamNetwork(p.Network) {
+		case "kcp":
+			f.HeaderTypeKCP, f.Seed = p.HeaderType, p.Seed
+			f.HeaderType, f.Path = "", ""
+		case "xhttp":
+			f.GRPCMode, f.HeaderType = p.Mode, ""
+		case "grpc":
+			f.GRPCMode, f.ServiceName, f.Authority = p.Mode, p.ServiceName, p.Authority
+			f.HeaderType, f.Path, f.HostHeader = "", "", ""
+		}
 	case n.SS != nil:
 		p := n.SS
 		f.Protocol, f.Method, f.Password = "ss", p.Method, p.Password
@@ -425,6 +493,16 @@ func configToForm(n *Node) ConfigForm {
 		f.Protocol, f.UUID, f.Password = "tuic", p.UUID, p.Password
 		f.SNI, f.ALPN, f.AllowInsecure = p.SNI, p.ALPN, p.Insecure
 		f.CongestionControl, f.UDPRelayMode = p.CongestionControl, p.UDPRelayMode
+	case n.Hysteria != nil:
+		p := n.Hysteria
+		f.Protocol, f.Password = "hysteria", p.Auth
+		f.SNI, f.ALPN, f.AllowInsecure = p.SNI, p.ALPN, p.Insecure
+		f.UpMbps, f.DownMbps = strconv.Itoa(p.UpMbps), strconv.Itoa(p.DownMbps)
+		f.ObfsPassword, f.PortHopping = p.Obfs, p.Ports
+	case n.AnyTLS != nil:
+		p := n.AnyTLS
+		f.Protocol, f.Password = "anytls", p.Password
+		f.SNI, f.ALPN, f.Fingerprint, f.AllowInsecure = p.SNI, p.ALPN, p.Fingerprint, p.Insecure
 	case n.WireGuard != nil:
 		p := n.WireGuard
 		f.Protocol = "wireguard"
@@ -452,6 +530,37 @@ func configToForm(n *Node) ConfigForm {
 	}
 	f.Extra = unmodelledParams(n.Raw, f)
 	return f
+}
+
+// streamExtrasToForm fills the boxes for what a VLESS/Trojan link carries for
+// xray alone: gRPC authority, xhttp extra, a finalmask, ECH, the name to check
+// the certificate against.
+func streamExtrasToForm(f *ConfigForm, sp *StreamParams) {
+	f.Authority, f.XHTTPExtra, f.FinalMask = sp.Authority, sp.Extra, sp.FinalMask
+	f.ECH, f.VerifyCertName = sp.ECH, sp.VerifyCertName
+}
+
+// setStreamExtras writes those boxes into a VLESS/Trojan link's query. The two
+// that are JSON are refused when they are not an object: xray would refuse the
+// link, and say so only in its own words.
+func setStreamExtras(q url.Values, f ConfigForm) error {
+	for _, j := range []struct{ key, val, what string }{
+		{"extra", f.XHTTPExtra, "xhttp extra"},
+		{"fm", f.FinalMask, "finalmask"},
+	} {
+		v := strings.TrimSpace(j.val)
+		if v == "" {
+			continue
+		}
+		if jsonObject(v) == nil {
+			return fmt.Errorf("%s: expected a JSON object", j.what)
+		}
+		q.Set(j.key, v)
+	}
+	setNonEmpty(q, "authority", strings.TrimSpace(f.Authority))
+	setNonEmpty(q, "ech", strings.TrimSpace(f.ECH))
+	setNonEmpty(q, "vcn", strings.TrimSpace(f.VerifyCertName))
+	return nil
 }
 
 // unmodelledParams is the part of a link's query that no field of the form

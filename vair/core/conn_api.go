@@ -1,6 +1,7 @@
 package core
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -180,6 +181,9 @@ func shutdown() {
 	// first. stopConnection would do it too — after killing the engines.
 	unsetSystemProxy()
 	stopConnection()
+	// Dropping the DPI connection tells the helper to stop winws2. A single
+	// pipe close, so it is safe even on the bounded unattended exit.
+	closeDPIClient()
 	KillOrphanedXray()
 	// The test results and measurement history waiting for the next flush (it
 	// runs every 0.4 s): written now rather than lost with the process.
@@ -237,6 +241,13 @@ func CheckExit() ExitInfo {
 		}
 	}
 	defer tr.CloseIdleConnections()
+	return fetchExit(context.Background(), tr)
+}
+
+// fetchExit asks the check IP service through tr — the live tunnel, or a
+// configuration's own test engine (the row's IP button) — and reads the
+// answer.
+func fetchExit(ctx context.Context, tr *http.Transport) ExitInfo {
 	client := &http.Client{Transport: tr, Timeout: 8 * time.Second,
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 
@@ -245,7 +256,7 @@ func CheckExit() ExitInfo {
 	// half-dozen services that do this each spell the same five facts
 	// differently, and a preset list whose entries need code is a preset list
 	// that cannot take a custom URL.
-	req, err := http.NewRequest("GET", currentCheckIPURL(), nil)
+	req, err := http.NewRequestWithContext(ctx, "GET", currentCheckIPURL(), nil)
 	if err != nil {
 		// A stored address from before the check on saving: a nil request here
 		// was a panic the window showed as one.

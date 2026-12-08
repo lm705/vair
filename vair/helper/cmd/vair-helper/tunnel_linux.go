@@ -413,6 +413,10 @@ func cleanupLeftovers() error {
 		removeKillSwitch()
 	}
 	removeGuard()         // a guard over no tunnel guards nothing
+	// The DPI engine's queue rules, left by a helper that was killed: they
+	// fail open (bypass), but they still send traffic to a queue nobody reads.
+	// systemd ends a stray nfqws2 itself — it is in the service's cgroup.
+	removeDPINft()
 	os.Remove(rulesPath)  //nolint:errcheck
 	os.Remove(configPath) //nolint:errcheck
 	// Rule-sets staged by a session that no longer exists. /run is a tmpfs, so

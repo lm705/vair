@@ -3,7 +3,6 @@
 package core
 
 import (
-	"encoding/base64"
 	"fmt"
 	"os"
 	"os/exec"
@@ -12,7 +11,7 @@ import (
 	"syscall"
 	"time"
 
-	"golang.org/x/sys/windows"
+	"vair/helper/winsys"
 )
 
 const createBreakawayFromJob = 0x01000000
@@ -36,10 +35,7 @@ func replaceAndRelaunch(newExe string) error {
 	}
 	script := updateHelperScript(os.Getpid(), exe, newExe, isPrivileged())
 
-	enc := base64.StdEncoding.EncodeToString(utf16LE(script))
-	cmd := exec.Command("powershell.exe",
-		"-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden",
-		"-EncodedCommand", enc)
+	cmd := exec.Command("powershell.exe", winsys.PSArgs(script)...)
 	cmd.SysProcAttr = &syscall.SysProcAttr{
 		HideWindow:    true,
 		CreationFlags: createBreakawayFromJob | createNoWindow,
@@ -103,18 +99,4 @@ func CleanupUpdateLeftovers() {
 			os.Remove(exe + ".old")
 		}()
 	}
-}
-
-// utf16LE encodes s as little-endian UTF-16 bytes (no BOM, no NUL terminator)
-// for PowerShell's -EncodedCommand.
-func utf16LE(s string) []byte {
-	u, _ := windows.UTF16FromString(s)
-	out := make([]byte, 0, len(u)*2)
-	for _, c := range u {
-		if c == 0 { // drop the terminating NUL UTF16FromString appends
-			break
-		}
-		out = append(out, byte(c), byte(c>>8))
-	}
-	return out
 }

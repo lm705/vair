@@ -195,9 +195,11 @@ function Mark({ desc, body }: { desc: Desc; body: ReactNode }) {
       // The end of the last line of the label's TEXT, not of its box: the box
       // is the full width of the row when the label is stacked above its
       // control, and half a row of empty space is not where the name ends.
+      // A button names itself with its box: its text ends inside its padding,
+      // and a mark there sat on the button (the DPI panel's pickers).
       const r = document.createRange()
       r.selectNodeContents(label)
-      const rects = r.getClientRects()
+      const rects = label.tagName === 'BUTTON' ? [] : r.getClientRects()
       const last = rects.length ? rects[rects.length - 1] : label.getBoundingClientRect()
       el.classList.add('anchored')
       const own = el.getBoundingClientRect()
@@ -265,6 +267,10 @@ function ownerLabel(from: HTMLElement): HTMLElement | null {
   for (let node: HTMLElement | null = from; node; node = node.parentElement) {
     for (let p = node.previousElementSibling; p; p = p.previousElementSibling) {
       if (p.classList.contains('hint-mark')) return null
+      // A panel outside the settings dialog (the DPI panel) names its own
+      // labels: the element that owns the description, and inside it the
+      // words the mark sits after.
+      if (p.hasAttribute('data-hint-owner')) return p.querySelector<HTMLElement>('[data-hint-name]') || (p as HTMLElement)
       if (p.classList.contains('modal-row')) {
         // Two classes name a setting inside a row — the tab dialog uses the
         // second for its section labels — and where neither is present the
@@ -294,7 +300,8 @@ function ownerLabel(from: HTMLElement): HTMLElement | null {
     if (
       node.classList.contains('settings-section') ||
       node.classList.contains('set-group') ||
-      node.classList.contains('modal-box')
+      node.classList.contains('modal-box') ||
+      node.hasAttribute('data-hint-scope')
     )
       return null
   }
@@ -306,12 +313,30 @@ function ownerLabel(from: HTMLElement): HTMLElement | null {
 // of that setting's pop-up (as an entry of `opts`), so it must not carry a mark
 // of its own — two marks for one setting, one of which comes and goes with the
 // selection, reads as two settings.
+// useHintMarks says whether the descriptions are drawn as marks (the "i")
+// rather than as text under the settings.
+export function useHintMarks(): boolean {
+  return useContext(HintCtx).hide
+}
+
 export function SubHint({ children, style }: { children: (tt: TT) => ReactNode; style?: CSSProperties }) {
   const { lang } = useContext(HintCtx)
   return (
     <div className="modal-hint" style={style}>
       {children((s: string) => t10(lang, s))}
     </div>
+  )
+}
+
+// HintLang gives a part of the window a language of its own — the inspector's
+// EN/RU — for its marks and their pop-up, keeping the app's choice of whether
+// descriptions are shown.
+export function HintLang({ lang, children }: { lang: string; children: ReactNode }) {
+  const { hide } = useContext(HintCtx)
+  return (
+    <HintHost lang={lang} hide={hide}>
+      {children}
+    </HintHost>
   )
 }
 

@@ -1,4 +1,4 @@
-//go:build !windows
+//go:build !windows && !linux
 
 // Command helper-probe drives the Windows helper service; there is nothing to
 // drive elsewhere.

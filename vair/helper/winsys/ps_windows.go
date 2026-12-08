@@ -2,13 +2,11 @@ package winsys
 
 import (
 	"context"
-	"encoding/base64"
 	"fmt"
 	"os/exec"
 	"strings"
 	"syscall"
 	"time"
-	"unicode/utf16"
 )
 
 // createNoWindow keeps a console program from flashing a window.
@@ -25,8 +23,26 @@ func Hide(cmd *exec.Cmd) {
 }
 
 // NL is the newline used when joining a script — PowerShell reads carriage
-// returns fine, but a bare \n keeps the encoded command shorter.
+// returns fine, but a bare \n keeps the command line shorter.
 const NL = "\n"
+
+// PSArgs is how every PowerShell launch of ours passes its script: as the plain
+// text of -Command, without a profile and without waiting on a person.
+//
+// The script used to go as -EncodedCommand, with -ExecutionPolicy Bypass beside
+// it, and that pair is the first thing behaviour monitors and sandbox rules look
+// for: base64 handed to PowerShell, from a service running as SYSTEM, is how
+// malware starts its payload. Neither did anything here that plain text does
+// not. -EncodedCommand is decoded into the very string -Command takes, and the
+// command line reaches PowerShell as UTF-16 either way, so Cyrillic paths and
+// quotes arrive intact (TestPSArgsCarryTheScriptIntact). The execution policy
+// governs script files and module scripts, not a command given on the command
+// line, and the modules we call are Windows' own and load under the strictest
+// local policy (TestPSRunsOurCmdletsUnderTheDefaultPolicy); a policy set by
+// Group Policy wins over -ExecutionPolicy anyway.
+func PSArgs(script string) []string {
+	return []string{"-NoProfile", "-NonInteractive", "-Command", script}
+}
 
 // PSQuote escapes a value for a single-quoted PowerShell string.
 func PSQuote(s string) string { return strings.ReplaceAll(s, "'", "''") }
@@ -55,9 +71,7 @@ func PS(script string) (string, error) { return PSFor(script, PSTimeout) }
 func PSFor(script string, limit time.Duration) (string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), limit)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, "powershell.exe", "-NoProfile", "-NonInteractive",
-		"-ExecutionPolicy", "Bypass", "-EncodedCommand",
-		EncodePS("$ProgressPreference = 'SilentlyContinue'"+NL+script))
+	cmd := exec.CommandContext(ctx, "powershell.exe", PSArgs("$ProgressPreference = 'SilentlyContinue'"+NL+script)...)
 	Hide(cmd)
 	out, err := cmd.CombinedOutput()
 	if ctx.Err() == context.DeadlineExceeded {
@@ -67,16 +81,6 @@ func PSFor(script string, limit time.Duration) (string, error) {
 		return string(out), fmt.Errorf("%v: %s", err, PSErrorText(string(out)))
 	}
 	return string(out), nil
-}
-
-// EncodePS is the UTF-16LE base64 that -EncodedCommand expects.
-func EncodePS(script string) string {
-	units := utf16.Encode([]rune(script))
-	b := make([]byte, 0, len(units)*2)
-	for _, u := range units {
-		b = append(b, byte(u), byte(u>>8))
-	}
-	return base64.StdEncoding.EncodeToString(b)
 }
 
 // PSErrorText pulls the readable part out of what PowerShell writes when its

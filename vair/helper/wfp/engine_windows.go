@@ -101,6 +101,12 @@ type fwpValue0 struct {
 	value uintptr
 }
 
+// fwpRange0 is FWP_RANGE0: the bounds of a FWP_MATCH_RANGE condition.
+type fwpRange0 struct {
+	low  fwpValue0
+	high fwpValue0
+}
+
 type fwpConditionValue0 struct {
 	kind  uint32
 	value uintptr
@@ -159,7 +165,9 @@ const (
 	fwpByteBlobType     = 12
 	fwpV4AddrMask       = 0x100
 	fwpV6AddrMask       = 0x101
+	fwpRangeType        = 0x102
 	fwpMatchEqual       = 0
+	fwpMatchRange       = 5
 	fwpMatchFlagsAllSet = 6
 
 	fwpActionBlock  = 0x1001 // FWP_ACTION_BLOCK  | FWP_ACTION_FLAG_TERMINATING
@@ -377,9 +385,16 @@ type wfpCond struct {
 	u16    uint16
 	u32    uint32
 	u64    uint64
-	app    string       // for an application condition: the program's path
+	app    string       // for an application condition: the program's path, or systemApp
 	prefix netip.Prefix // for an address condition
+	lo, hi uint16       // for a port range condition
 }
+
+// systemApp names the System process in an application condition: the kernel's
+// own traffic, and every packet a driver hands back to the stack — WinDivert's
+// among them. It has no file, so WFP's identifier for it is not a device path
+// but the name itself, as Windows Firewall's own rules for "System" carry it.
+const systemApp = "System"
 
 // wfpFilterSpec is one filter as the policy decides it.
 type wfpFilterSpec struct {
@@ -409,6 +424,15 @@ func condInterface(luid uint64) wfpCond {
 
 func condApp(path string) wfpCond {
 	return wfpCond{field: fwpmConditionALEAppID, match: fwpMatchEqual, kind: fwpByteBlobType, app: path}
+}
+
+// condRemotePortRange is a remote port from lo to hi; a single port when the
+// two are the same.
+func condRemotePortRange(lo, hi uint16) wfpCond {
+	if lo == hi {
+		return condRemotePort(lo)
+	}
+	return wfpCond{field: fwpmConditionIPRemotePort, match: fwpMatchRange, kind: fwpRangeType, lo: lo, hi: hi}
 }
 
 func condLoopback() wfpCond {
@@ -455,12 +479,25 @@ func (e wfpEngine) addFilter(spec wfpFilterSpec, provider *windows.GUID, sublaye
 			keep = append(keep, v)
 			conds[i].conditionValue.value = uintptr(unsafe.Pointer(v))
 		case fwpByteBlobType:
+			if c.app == systemApp {
+				blob := systemAppID()
+				keep = append(keep, blob)
+				conds[i].conditionValue.value = uintptr(unsafe.Pointer(blob))
+				break
+			}
 			blob, free, err := wfpAppID(c.app)
 			if err != nil {
 				return err
 			}
 			frees = append(frees, free)
 			conds[i].conditionValue.value = uintptr(unsafe.Pointer(blob))
+		case fwpRangeType:
+			r := &fwpRange0{
+				low:  fwpValue0{kind: fwpUint16, value: uintptr(c.lo)},
+				high: fwpValue0{kind: fwpUint16, value: uintptr(c.hi)},
+			}
+			keep = append(keep, r)
+			conds[i].conditionValue.value = uintptr(unsafe.Pointer(r))
 		case fwpV4AddrMask:
 			a := c.prefix.Addr().As4()
 			m := &fwpV4AddrAndMask{
@@ -502,6 +539,19 @@ func (e wfpEngine) addFilter(spec wfpFilterSpec, provider *windows.GUID, sublaye
 		return fmt.Errorf("filter %q: %w", spec.name, err)
 	}
 	return nil
+}
+
+// systemAppID is the System process's application identifier: its name in
+// UTF-16 with the terminating zero, the bytes Windows Firewall's filters for
+// "System" carry. The blob and its data are Go memory, kept alive by the caller
+// until the filter is added.
+func systemAppID() *fwpByteBlob {
+	u := windows.StringToUTF16(systemApp) // with the zero
+	b := make([]byte, 2*len(u))
+	for i, c := range u {
+		b[2*i], b[2*i+1] = byte(c), byte(c>>8)
+	}
+	return &fwpByteBlob{size: uint32(len(b)), data: &b[0]}
 }
 
 func prefixMask4(bits int) uint32 {

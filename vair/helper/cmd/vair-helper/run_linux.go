@@ -9,11 +9,13 @@ import (
 	"net"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"sync"
 	"syscall"
 	"time"
 
 	"vair/helper/api"
+	"vair/helper/dpirun"
 	"vair/helper/validate"
 )
 
@@ -66,7 +68,26 @@ func run(o options) error {
 	}
 
 	t := &tunnel{}
-	srv := &server{tunnel: t}
+	// The DPI bundle is persistent state (it survives reboots and is updated out
+	// of band), so it lives under /var/lib, not the /run tmpfs the socket is on.
+	// 0755, not 0700: nfqws2 reads the bundle's Lua and host-lists after dropping
+	// to an unprivileged uid, so the tree has to be world-traversable — the files
+	// it reads are world-readable too (see zapret.Unpack). The engine sits beside
+	// sing-box, installed by the package; both are root-owned and read-only.
+	const dpiBundleDir = "/var/lib/vair/zapret"
+	if err := os.MkdirAll(dpiBundleDir, 0o755); err != nil {
+		return fmt.Errorf("create %s: %w", dpiBundleDir, err)
+	}
+	bundles := dpirun.NewStore(dpiBundleDir, version)
+	bundles.Load()
+	srv := &server{
+		tunnel:  t,
+		dpi:     &dpiEngineLinux{path: filepath.Join(filepath.Dir(EnginePath), "nfqws2")},
+		bundles: bundles,
+		tcpts:   dpirun.NewTCPTimestamps(dpiBundleDir),
+	}
+	// Timestamps an earlier run turned on for a preset and never turned off.
+	srv.tcpts.Recover()
 
 	// A signal must tear the tunnel down, not just stop the process. systemctl
 	// stop, a package upgrade, a reboot — all of them arrive here, and leaving
@@ -76,8 +97,9 @@ func run(o options) error {
 	signal.Notify(sig, syscall.SIGTERM, syscall.SIGINT)
 	go func() {
 		<-sig
-		log.Print("shutting down: tearing the tunnel down first")
+		log.Print("shutting down: tearing the tunnel and the DPI engine down first")
 		t.stop()
+		srv.stopDPIEngine() // ends nfqws2 and drops its nft table
 		ln.Close()
 		os.Remove(api.SocketPath) //nolint:errcheck
 		os.Exit(0)
@@ -111,6 +133,15 @@ type server struct {
 	// which a kill_switch request after start_tun builds the block from.
 	blockIface string
 	blockNets  []string
+
+	// The DPI-bypass engine (protocol 6). One nfqws2 per machine, like the
+	// tunnel, owned by the connection that started it; see dpi_handlers_linux.go.
+	dpi      dpiRunner
+	bundles  *dpirun.Store
+	dpiOwner *session
+	// tcpts holds the machine's TCP timestamps on while a preset that fools
+	// with them runs (see dpi_tcpts.go).
+	tcpts *dpirun.TCPTimestamps
 }
 
 // dropBlock takes the kill-switch down now and stops waiting for a successor.
@@ -161,7 +192,8 @@ type session struct {
 	nc net.Conn
 	mu sync.Mutex // serialises writes: the encoder is not concurrency-safe
 
-	greeted bool
+	greeted  bool
+	protocol int // what the hello agreed on (api.NegotiateProtocol)
 	// ruleSets names the files this session has staged. Touched only by the
 	// serve goroutine, which handles one request at a time, so it needs no lock
 	// of its own — unlike the write path above, which other goroutines share.
@@ -222,6 +254,15 @@ func (srv *server) serve(nc net.Conn) {
 			os.Remove(api.RuleSetPath(name)) //nolint:errcheck
 		}
 		os.Remove(api.RuleSetDir) //nolint:errcheck — only succeeds once empty
+		srv.mu.Lock()
+		dpiMine := srv.dpiOwner == s
+		srv.mu.Unlock()
+		if dpiMine {
+			// The DPI engine goes with the connection that started it, as the
+			// tunnel does; a crashed app does not leave nfqws2 running.
+			log.Printf("DPI owner disconnected (%s): stopping the DPI engine", peer)
+			srv.stopDPIEngine()
+		}
 		log.Printf("client gone (%s)", peer)
 	}()
 
@@ -248,13 +289,20 @@ func (srv *server) serve(nc net.Conn) {
 }
 
 func (srv *server) handle(s *session, req *api.Request) {
+	if err := api.RefuseOp(req.Op, s.protocol); err != nil {
+		s.write(&api.Response{ID: req.ID, Error: err.Error()})
+		return
+	}
 	switch req.Op {
 	case api.OpHello:
 		s.greeted = true
 		// Both sides report their version and each decides for itself; the
 		// helper does not refuse an older GUI here, because the GUI's message
-		// ("reinstall the helper") is the one the user can act on.
-		s.write(&api.Response{ID: req.ID, OK: true, Protocol: api.ProtocolVersion, Version: version})
+		// ("reinstall the helper") is the one the user can act on. It answers
+		// in the GUI's own protocol when it still speaks it, so an older Vair
+		// keeps working with a newer helper (api.MinProtocolVersion).
+		s.protocol = api.NegotiateProtocol(req.Protocol)
+		s.write(&api.Response{ID: req.ID, OK: true, Protocol: s.protocol, Version: version})
 
 	case api.OpStatus:
 		st := srv.tunnel.status()
@@ -312,6 +360,48 @@ func (srv *server) handle(s *session, req *api.Request) {
 			return
 		}
 		s.write(&api.Response{ID: req.ID, OK: true})
+
+	case api.OpPutDPIBundle:
+		if err := srv.putDPIBundle(s, req); err != nil {
+			s.write(&api.Response{ID: req.ID, Error: err.Error()})
+			return
+		}
+		s.write(&api.Response{ID: req.ID, OK: true, DPI: srv.dpiStatus()})
+
+	case api.OpDPIStart:
+		if err := srv.startDPI(s, req); err != nil {
+			s.write(&api.Response{ID: req.ID, Error: err.Error()})
+			return
+		}
+		s.write(&api.Response{ID: req.ID, OK: true, DPI: srv.dpiStatus()})
+
+	case api.OpDPIStop:
+		if err := srv.stopDPI(s); err != nil {
+			s.write(&api.Response{ID: req.ID, Error: err.Error()})
+			return
+		}
+		s.write(&api.Response{ID: req.ID, OK: true, DPI: srv.dpiStatus()})
+
+	case api.OpDPIStatus:
+		s.write(&api.Response{ID: req.ID, OK: true, DPI: srv.dpiStatus()})
+
+	case api.OpDPIManifest:
+		s.write(&api.Response{ID: req.ID, OK: true, DPIManifest: srv.dpiManifest()})
+
+	case api.OpDPILists:
+		lists, err := srv.bundles.ServiceLists(req.Services)
+		if err != nil {
+			s.write(&api.Response{ID: req.ID, Error: err.Error()})
+			return
+		}
+		s.write(&api.Response{ID: req.ID, OK: true, DPILists: lists})
+
+	case api.OpDPIVPNTargets:
+		if err := srv.updateDPIVPNTargets(s, req); err != nil {
+			s.write(&api.Response{ID: req.ID, Error: err.Error()})
+			return
+		}
+		s.write(&api.Response{ID: req.ID, OK: true, DPI: srv.dpiStatus()})
 
 	default:
 		s.write(&api.Response{ID: req.ID, Error: fmt.Sprintf("unknown op %q", req.Op)})
@@ -486,12 +576,20 @@ func (srv *server) startTUN(s *session, req *api.Request) error {
 func (srv *server) watchLease(s *session, lease time.Duration) {
 	tick := time.NewTicker(time.Second)
 	defer tick.Stop()
+	clock := awayClock{last: time.Now()}
 	for range tick.C {
 		srv.mu.Lock()
 		still := srv.owner == s
 		srv.mu.Unlock()
 		if !still {
 			return
+		}
+		if gap, was := clock.away(time.Now()); was {
+			if s.leaseLeft() < leaseAfterAway {
+				s.renew(leaseAfterAway)
+			}
+			log.Printf("the machine was away for %s: the lease waits for the app's next ping", gap.Round(time.Second))
+			continue
 		}
 		if s.leaseLeft() <= 0 {
 			log.Print("lease expired: tearing the tunnel down")
@@ -500,11 +598,26 @@ func (srv *server) watchLease(s *session, lease time.Duration) {
 			// it first put a blocking write in front of the teardown — which is
 			// how a 3-second lease survived twenty seconds in testing.
 			srv.tunnel.stop()
-			srv.dropBlock()
+			// The kill-switch stays for the reconnect the app makes on hearing
+			// of this, as it does on Windows and for a stop with keep_block;
+			// if none comes it goes after BlockHandoverSec. Dropped here, it
+			// let every program out with its own address the moment the
+			// tunnel went — found in the VM, where a 25-second freeze of the
+			// machine outran the 10-second pings.
+			if killSwitchPresent() {
+				srv.keepBlock()
+			} else {
+				srv.dropBlock()
+			}
 			s.write(&api.Response{Log: &api.LogLine{
 				Src: "helper", Lvl: "warn",
 				Text: "lease expired — the app stopped pinging, tunnel closed",
 			}})
+			// The status frame is what the app acts on (tunnelLost). With the
+			// log line alone it went on showing a connection, the kill-switch
+			// and a passed leak check while traffic left with the machine's
+			// own address.
+			s.write(&api.Response{Status: &api.Status{Running: false}})
 			srv.mu.Lock()
 			if srv.owner == s {
 				srv.owner = nil

@@ -232,6 +232,12 @@ func singboxOutboundProxy(p *ProxyParams, tag string) map[string]interface{} {
 	if p.Kind == KindHTTP {
 		typ = "http"
 	}
+	// sing-box's socks outbound has no TLS (its http one has): a SOCKS5 proxy
+	// behind TLS is xray's alone, and sing-box refuses the config outright
+	// ("outbounds[0].tls: unknown field").
+	if p.TLS && typ == "socks" {
+		return nil
+	}
 	out := map[string]interface{}{
 		"type":        typ,
 		"tag":         tag,

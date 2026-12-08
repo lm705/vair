@@ -218,7 +218,14 @@ func RuleStats() RuleStatsDTO {
 // to it. Only the engine's own category databases are opaque to us.
 func ruleEntryTracked(entry string) bool {
 	lower := strings.ToLower(strings.TrimSpace(entry))
-	return !strings.HasPrefix(lower, "geosite:") && !strings.HasPrefix(lower, "geoip:")
+	if strings.HasPrefix(lower, "geosite:") || strings.HasPrefix(lower, "geoip:") {
+		return false
+	}
+	// A port, network or protocol condition: the engine's match line names the
+	// matcher but not in the shape the line was written, so it is not counted
+	// rather than shown as never matched.
+	m, err := parseRule(entry)
+	return err != nil || m.kind == ""
 }
 
 // ─────────────────────── reading the engines' logs ───────────────────────

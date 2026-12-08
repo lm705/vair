@@ -111,6 +111,12 @@ func buildTrayMenu() *application.Menu {
 		})
 	}
 	m.AddSeparator()
+	// The way back when the window's own colours have made it unreadable: the
+	// tray is drawn by the system, which no stylesheet reaches.
+	m.Add(trayT("Reset appearance", "Сбросить оформление")).OnClick(func(_ *application.Context) {
+		core.ResetAppearance()
+		ApplyWindowTheme()
+	})
 	m.Add(trayT("Exit", "Выход")).OnClick(func(_ *application.Context) {
 		core.Shutdown() // stop any connection + clear system proxy before exit
 		theApp.Quit()

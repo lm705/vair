@@ -15,6 +15,8 @@ import (
 	"unsafe"
 
 	"golang.org/x/sys/windows"
+
+	"vair/helper/winsys"
 )
 
 // leakProbe sends the probes and reads the answer.
@@ -111,8 +113,7 @@ func dnsLeakProbe(srcs []leakSource) ([]dnsLeakAsk, error) {
 		}
 		for _, t := range targets {
 			ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-			cmd := exec.CommandContext(ctx, ps, "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
-				"-Command", dnsProbeScript(s.addr, t, query))
+			cmd := exec.CommandContext(ctx, ps, winsys.PSArgs(dnsProbeScript(s.addr, t, query))...)
 			prepareProc(cmd)
 			err := cmd.Run()
 			cancel()

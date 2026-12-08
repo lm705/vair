@@ -32,6 +32,8 @@ type hybridParts struct {
 	isChain     bool
 	chainLabels []string
 	chainRaws   []string
+	// facts is what the session was built with, captured by the connect path.
+	facts *sessionFacts
 }
 
 // stopHybridParts tears down that half. Used when the front-end fails to start

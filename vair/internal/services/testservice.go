@@ -19,10 +19,18 @@ func (t *TestService) SpeedAll(sort, filter string, proto []string) {
 func (t *TestService) PingOne(idx int)  { core.PingOne(idx) }
 func (t *TestService) SpeedOne(idx int) { core.SpeedOne(idx) }
 
+// ExitOne checks a single config's exit IP (the per-row IP button).
+func (t *TestService) ExitOne(idx int) { core.ExitOne(idx) }
+
+// ExitAll checks the exit IP of the configs in the current view (IP ALL);
+// call again to stop.
+func (t *TestService) ExitAll(sort, filter string, proto []string) { core.ExitAll(sort, filter, proto) }
+
 // PingSelected / SpeedSelected test a chosen set (the row context menu).
 // raws are the selected configurations, index for index (see core.PingSelected).
 func (t *TestService) PingSelected(idxs []int, raws []string)  { core.PingSelected(idxs, raws) }
 func (t *TestService) SpeedSelected(idxs []int, raws []string) { core.SpeedSelected(idxs, raws) }
+func (t *TestService) ExitSelected(idxs []int, raws []string)  { core.ExitSelected(idxs, raws) }
 
 // PingConnected re-pings the currently connected config regardless of which
 // tab the UI is showing (the conn-bar ping chip).

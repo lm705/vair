@@ -389,15 +389,18 @@ func importSettings(body []byte, includeTabs bool, path string) (res string) {
 
 	// Replace app settings (atomic on disk + in memory). The file goes through
 	// the checks a settings save makes — it was taken whole, so a value the
-	// window refuses (a fragment length of 0, a test address without a scheme)
+	// window refuses (a test address without a scheme)
 	// arrived from a file unchecked. Two things stay this machine's own: its
 	// traffic totals, and the session mark — the import has just ended the
 	// connection, and the mark carried in the file was the other computer's,
 	// which made the next start restore a session this one never had.
 	settingsMu.Lock()
 	next := imp.AppSettings
-	sanitizeFragmentSettings(&next, appSettings)
 	sanitizeTestURLs(&next, appSettings)
+	// Colours reach a stylesheet, so a file's go through the same checks; the
+	// background picture is this machine's file, and stays.
+	sanitizeTheme(&next)
+	sanitizeBackground(&next, appSettings)
 	next.StatsTotalUp, next.StatsTotalDown = appSettings.StatsTotalUp, appSettings.StatsTotalDown
 	next.LastSessionActive = false
 	// A file exported by an older version is brought up to date as one read

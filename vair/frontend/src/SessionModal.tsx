@@ -90,7 +90,17 @@ const WORD: Record<string, string> = {
   'the VPN server': 'the VPN server',
 }
 
-export default function SessionModal({ onClose, lang }: { onClose: () => void; lang: string }) {
+export default function SessionModal({
+  onClose,
+  lang,
+  embedded,
+}: {
+  onClose: () => void
+  lang: string
+  // Drawn inside the inspector rather than as a dialog over the table: the same
+  // rows, without the overlay, the box and the title the tab already carries.
+  embedded?: boolean
+}) {
   const tt = (en: string) => t10(lang, en)
   const say = (v: string) => (WORD[v] ? tt(WORD[v]) : v)
   const [info, setInfo] = useState<Info | null>(null)
@@ -105,6 +115,34 @@ export default function SessionModal({ onClose, lang }: { onClose: () => void; l
     return () => window.clearInterval(t)
   }, [])
 
+  const rows = !info ? (
+    <div className="hist-say">{tt('Loading…')}</div>
+  ) : (
+    <>
+      {!info.connected && (
+        <div className="sess-say">{tt('Nothing is connected, so this is what the settings would produce.')}</div>
+      )}
+      {info.groups.map((g, i) => (
+        <div key={g}>
+          <div className="hist-cap">{tt(g)}</div>
+          {(info.rows[i] || []).map((r) => (
+            <div className="hist-row" key={r.label}>
+              <span className="hist-label">{tt(r.label)}</span>
+              <span className="hist-value">{say(r.value)}</span>
+              {r.now ? (
+                <span className="sess-changed">
+                  {tt('settings now say')} {say(r.now)}
+                </span>
+              ) : null}
+              {r.note ? <span className="sess-note">{tt(r.note)}</span> : null}
+            </div>
+          ))}
+        </div>
+      ))}
+    </>
+  )
+  if (embedded) return <div className="modal-box sess-box insp-embed">{rows}</div>
+
   return (
     <div className="modal-overlay" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <div className="modal-box sess-box">
@@ -112,34 +150,7 @@ export default function SessionModal({ onClose, lang }: { onClose: () => void; l
           <div className="modal-title">{tt('Session')}</div>
           <CloseX onClick={onClose} title={tt('Close')} />
         </div>
-        {!info ? (
-          <div className="hist-say">{tt('Loading…')}</div>
-        ) : (
-          <>
-            {!info.connected && (
-              <div className="sess-say">
-                {tt('Nothing is connected, so this is what the settings would produce.')}
-              </div>
-            )}
-            {info.groups.map((g, i) => (
-              <div key={g}>
-                <div className="hist-cap">{tt(g)}</div>
-                {(info.rows[i] || []).map((r) => (
-                  <div className="hist-row" key={r.label}>
-                    <span className="hist-label">{tt(r.label)}</span>
-                    <span className="hist-value">{say(r.value)}</span>
-                    {r.now ? (
-                      <span className="sess-changed">
-                        {tt('settings now say')} {say(r.now)}
-                      </span>
-                    ) : null}
-                    {r.note ? <span className="sess-note">{tt(r.note)}</span> : null}
-                  </div>
-                ))}
-              </div>
-            ))}
-          </>
-        )}
+        {rows}
       </div>
     </div>
   )

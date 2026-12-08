@@ -119,6 +119,7 @@ export default function AutoModal({
   tabs,
   lang,
   onClose,
+  embedded,
 }: {
   stg: any
   apply: (patch: Record<string, any>) => void
@@ -129,6 +130,11 @@ export default function AutoModal({
   tabs: any[]
   lang: string
   onClose: () => void
+  // Drawn inside the main window's inspector rather than as a window of its
+  // own: no overlay, no title (the tab says it), no close button (the
+  // inspector has one). What was "Detach" becomes "open as a window" — the
+  // native AUTO window, which is where detaching happens.
+  embedded?: boolean
 }) {
   const tt = (en: string) => t10(lang, en)
   // The description under a setting: the paragraph while descriptions are
@@ -379,15 +385,25 @@ export default function AutoModal({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [poolKey, rankMode])
 
-  return (
-    <div
-      className="modal-overlay"
-      id="auto-modal"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) onClose()
-      }}
-    >
-      <div className="modal-box cardset">
+  const box = (
+      <div className={'modal-box cardset' + (embedded ? ' insp-embed' : '')}>
+        {embedded ? (
+          /* In the inspector: only the way out to the native window, where the
+             panel can be kept apart from the main one. Not from a browser. */
+          IS_REMOTE ? null : (
+            <div className="auto-title-row insp-auto-tools">
+              <div className="auto-title-tools">
+                <button
+                  className="btn ghost sm auto-detach"
+                  title={tt('Open as a separate window')}
+                  onClick={() => AutoService.OpenAuto()}
+                >
+                  ⧉ {tt('Window')}
+                </button>
+              </div>
+            </div>
+          )
+        ) : (
         <div className="auto-title-row">
           <div className="modal-title" style={{ marginBottom: 0 }}>
             {tt('Auto-connect')}
@@ -412,6 +428,7 @@ export default function AutoModal({
           <CloseX className="auto-close-btn" onClick={onClose} title={tt('Close')} />
           </div>
         </div>
+        )}
 
         <Group>
           <div className="modal-row">
@@ -835,9 +852,26 @@ export default function AutoModal({
           </div>
         </div>
       </div>
-      {histRaw ? (
-        <HistoryModal raw={histRaw} nested onClose={() => setHistRaw('')} lang={lang} />
-      ) : null}
+  )
+  const hist = histRaw ? <HistoryModal raw={histRaw} nested={!embedded} onClose={() => setHistRaw('')} lang={lang} /> : null
+  if (embedded) {
+    return (
+      <>
+        {box}
+        {hist}
+      </>
+    )
+  }
+  return (
+    <div
+      className="modal-overlay"
+      id="auto-modal"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose()
+      }}
+    >
+      {box}
+      {hist}
     </div>
   )
 }

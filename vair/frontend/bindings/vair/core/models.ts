@@ -104,6 +104,11 @@ export interface AppSettings {
     "speed_concurrency"?: number;
 
     /**
+     * ExitConcurrency is how many exit IP checks IP ALL runs at once.
+     */
+    "exit_concurrency"?: number;
+
+    /**
      * Customisable test endpoints. Empty → use built-in defaults
      * (pingTestURLDefault / speedTestURLDefault). The dropdown in
      * Settings → Testing lets the user pick a preset or "Custom URL".
@@ -166,13 +171,6 @@ export interface AppSettings {
      * version strictly newer than this is published (see checkForUpdate.Notify).
      */
     "update_dismissed_version"?: string;
-
-    /**
-     * StartupNoticeDismissed: the startup notice about the Telegram channel and
-     * the 3.0.0 test builds was closed with "Don't show again" (2.7.2 only, see
-     * startup_notice.go).
-     */
-    "startup_notice_dismissed"?: boolean;
 
     /**
      * VerboseLogs raises the xray/sing-box log level from warning→info so the
@@ -335,6 +333,14 @@ export interface AppSettings {
     "hide_hints": boolean;
 
     /**
+     * TableColumns is each tab's set of columns in the main table, by tab id:
+     * which the user hid and in what order they stand (sanitizeTableColumns).
+     * The widths are not here: they depend on the screen, and the window keeps
+     * them itself.
+     */
+    "table_columns"?: { [_ in string]?: TableColumns } | null;
+
+    /**
      * SettingsRev is the revision of the settings file, set by migrateSettings.
      * Zero in a file written before revisions existed. Program-owned: no
      * dialog writes it.
@@ -346,6 +352,34 @@ export interface AppSettings {
      * client-side by toggling body.theme-light; the server only stores it.
      */
     "theme"?: string;
+
+    /**
+     * Appearance is what the user chose over each base theme, "dark" and
+     * "light": a ready theme and own colours by role (theme.go).
+     */
+    "appearance"?: { [_ in string]?: Appearance } | null;
+
+    /**
+     * HideLogo takes the logo off the title bar, leaving the name.
+     */
+    "hide_logo"?: boolean;
+
+    /**
+     * The background picture (background.go): BgImage marks which picture is
+     * in the data folder, "" for none — the program's own, set when the
+     * picture is. BgDim is how much of the window's colour lies over it (0–90
+     * %), BgPanels how solid the main window's panels are over it (30–100 %;
+     * 0 until the first picture; the window makes them more solid when the
+     * text would not read), BgBlur how blurred it is under the panels (0–40
+     * px; the picture itself stays sharp), and
+     * BgControls how solid the buttons and the table's marks are over it
+     * (0–100 %, 0 as without a picture).
+     */
+    "bg_image"?: string;
+    "bg_dim"?: number;
+    "bg_panels"?: number;
+    "bg_blur"?: number;
+    "bg_controls"?: number;
 
     /**
      * TUN adapter MTU. Zero / unset / out-of-range → 9000 (current default).
@@ -682,20 +716,6 @@ export interface AppSettings {
     "selected_mode"?: string;
 
     /**
-     * ── TLS fragmentation (DPI evasion) ──────────────────────────────
-     * TLSFragment, when on, routes the xray outbound's connection to its server
-     * through a local "freedom" outbound that splits the TLS ClientHello into
-     * pieces, so a stateful DPI can't match the SNI/handshake in one packet.
-     * Applies only to the xray engine (TCP-family TLS protocols), in proxy and
-     * hybrid-TUN alike (xray makes the real TLS dial in both). Off by default.
-     * Length/Interval are xray's fragment ranges ("min-max" or a single number);
-     * empty falls back to the defaults below.
-     */
-    "tls_fragment"?: boolean;
-    "tls_fragment_length"?: string;
-    "tls_fragment_interval"?: string;
-
-    /**
      * TLSFingerprint is the uTLS ClientHello fingerprint xray mimics for TLS /
      * Reality nodes (chrome, firefox, safari, ios, edge, random, randomized).
      * A config's own fp= always wins; this is the fallback when it has none.
@@ -703,6 +723,125 @@ export interface AppSettings {
      * default is "chrome", the one most traffic looks like. "" → chrome.
      */
     "tls_fingerprint"?: string;
+
+    /**
+     * MuxEnabled packs the programs' connections into a few connections to the
+     * server (xray's Mux.Cool) for the configurations that can take it — see
+     * mux.go. MuxConcurrency is how many share one; 0 → 8.
+     */
+    "mux_enabled"?: boolean;
+    "mux_concurrency"?: number;
+
+    /**
+     * RuleOrder is the order the custom rule lists are checked in: "block",
+     * "direct", "proxy" in any order (rule_order.go). Empty → that order.
+     */
+    "rule_order"?: string[] | null;
+
+    /**
+     * RulesJSONEnabled puts the JSON rules (RulesJSON: an array of xray-style
+     * routing rules) in place of the three custom lists — rules_json.go.
+     */
+    "rules_json_enabled"?: boolean;
+    "rules_json"?: string;
+
+    /**
+     * ── DPI bypass: the zapret engine (3.0.0) ───────────────────────────
+     * DPIEnabled is the "dpi" switch in the main
+     * window: it runs winws2 under the helper to bypass DPI for the sites in
+     * DPIServices and DPIDomains, with or without a VPN. OFF by default.
+     */
+    "dpi_enabled"?: boolean;
+
+    /**
+     * DPIStartWithApp turns the bypass on at every launch, without a server.
+     * OFF by default.
+     */
+    "dpi_start_with_app"?: boolean;
+
+    /**
+     * DPIPreset is the id of the chosen preset in the staged bundle; empty lets
+     * the helper refuse until one is picked, and the UI defaults it to the
+     * bundle's first.
+     */
+    "dpi_preset"?: string;
+
+    /**
+     * DPIServices are the ids of bundle-defined domain sets the user turned on
+     * (youtube, discord…); DPIDomains are the user's own host names. Both are
+     * validated by the helper before the engine sees them.
+     * 
+     * DPIServices has NO omitempty on purpose: nil (never written) means the user
+     * has not chosen, and the app then uses the bundle's default services; an
+     * explicit empty list means the user turned everything off and is left empty.
+     * omitempty would erase that difference on disk and re-select the defaults
+     * after a deliberate clear.
+     */
+    "dpi_services": string[] | null;
+    "dpi_domains"?: string[] | null;
+
+    /**
+     * DPISubnets are the ids of bundle-defined IP sets the user turned on, for
+     * the presets' profiles that select by address (their "#@ipset" sections).
+     * OFF (none) by default: such a set reaches whole networks, not sites.
+     */
+    "dpi_subnets"?: string[] | null;
+
+    /**
+     * DPIGameFilter adds the preset's UDP game section (voice and games), when
+     * the preset has one. ON by default: nil (never set) is on, so only a
+     * choice the user made turns it off. A pointer so that choice survives
+     * omitempty — a plain false used to be the default and was dropped.
+     */
+    "dpi_game_filter"?: boolean | null;
+
+    /**
+     * DPIFallback checks, while a VPN is connected, whether the sites' bypass
+     * still opens the chosen sets, and sends a set it no longer opens through
+     * the VPN until it opens again (dpi_fallback.go). OFF by default.
+     */
+    "dpi_fallback"?: boolean;
+
+    /**
+     * DPIDNS is how the bypass sites' names are resolved while they go around
+     * the tunnel (or the proxy, with the proxy kill-switch): "" — DoH to Quad9
+     * (9.9.9.9), the default; "quad9", "cloudflare", "google", "adguard" — DoH
+     * to that resolver by address; "direct" — Direct DNS, as every other name
+     * that goes around the tunnel; or the user's own DoH address or https URL
+     * (see dpiDoHEndpoint). DoH, because a plain UDP answer for a site the
+     * provider blocks is the easiest thing for the provider to forge.
+     */
+    "dpi_dns"?: string;
+
+    /**
+     * DPIVPN turns on the bypass for the VPN servers' own handshake: the engine
+     * acts on the TLS handshake the VPN engine sends to its server — for the
+     * connection and for the PING and SPEED tests — with the strategy
+     * DPIVPNStrategy names in the bundle's "vpn" list ("" = the first). OFF by
+     * default. Runs in the same engine as the sites' bypass, under the same
+     * switch (DPIEnabled); see dpi_vpn.go.
+     */
+    "dpi_vpn"?: boolean;
+    "dpi_vpn_strategy"?: string;
+
+    /**
+     * DPISitesOff turns the sites' half of the bypass off, leaving the engine
+     * to the VPN servers' (DPIVPN). The two are switched apart in the DPI panel;
+     * the dpi control in the main window turns the bypass off and back on with
+     * whichever of them were on (SetDPIPart). False — the sites — by default,
+     * which is what the bypass was before it had two halves.
+     */
+    "dpi_sites_off"?: boolean;
+
+    /**
+     * DPIPickSets and DPIPickSites are what the preset picker checks: the sets
+     * whose check addresses it opens and the sites it opens by name. Apart from
+     * what the bypass works on, so a check can include a site the bypass is not
+     * used for yet. NO omitempty, as for DPIServices: nil means "as the bypass"
+     * (its chosen sets, its own sites), an empty list means none.
+     */
+    "dpi_pick_sets": string[] | null;
+    "dpi_pick_sites": string[] | null;
 
     /**
      * AutostartEnabled launches Vair at Windows logon (HKCU Run key, started
@@ -726,6 +865,19 @@ export interface AppSettings {
      * opt-in debugging aid, not a default.
      */
     "log_to_file"?: boolean;
+}
+
+/**
+ * Appearance is what the user chose over one base: a background (a ready one,
+ * Surface, or one worked out of the user's colour, Bg — the window colour it
+ * works out to), a colour theme (Preset) and own colours by role. A colour
+ * theme never touches the background.
+ */
+export interface Appearance {
+    "surface"?: string;
+    "bg"?: string;
+    "preset"?: string;
+    "colors"?: { [_ in string]?: string } | null;
 }
 
 /**
@@ -900,6 +1052,11 @@ export interface Capabilities {
     "open_folder": boolean;
 
     /**
+     * TesterReport — a test build, with the testers' report button (report.go).
+     */
+    "tester_report"?: boolean;
+
+    /**
      * KillSwitch — the "no traffic outside the tunnel" guarantee can be
      * enforced. True on Windows, where strict_route installs a WFP filter that
      * drops anything trying to leave outside the tunnel. False on Linux for now:
@@ -925,6 +1082,16 @@ export interface Capabilities {
      * rather than letting the user believe the port was opened.
      */
     "firewall_rules": boolean;
+
+    /**
+     * DPIBypass — the zapret engine runs under the helper on this platform, so
+     * the dpi control and the DPI settings do something: winws2 on Windows,
+     * nfqws2 on Linux. True on Windows. On Linux it is measured — true once the
+     * helper is up, nft is present and the nfqws2 binary is installed — so the
+     * section stays hidden until the engine can actually run, never shown and
+     * failing.
+     */
+    "dpi_bypass": boolean;
 
     /**
      * SelfUpdate is how an update can be applied: "inplace" (replace the running
@@ -954,7 +1121,7 @@ export interface Capabilities {
  */
 export interface ConfigForm {
     /**
-     * vless | vmess | trojan | ss | hysteria2 | tuic
+     * vless | vmess | trojan | ss | hysteria2 | tuic | anytls | …
      */
     "protocol": string;
     "name": string;
@@ -1071,11 +1238,49 @@ export interface ConfigForm {
     "grpc_mode"?: string;
 
     /**
-     * mKCP's disguise and shared secret. Neither is tuning: get either wrong and
-     * the far end sees noise.
+     * The link's headerType: mKCP's disguise — which with the shared secret
+     * below is not tuning: get either wrong and the far end sees noise — or, on
+     * a VLESS/Trojan tcp transport, the "http" disguise (vmess keeps that one in
+     * HeaderType, its JSON "type").
      */
     "header_type_kcp"?: string;
     "seed"?: string;
+
+    /**
+     * What xray 26 reads from a link and the form had no box for.
+     * encryption= (VLESS Encryption)
+     */
+    "vless_encryption"?: string;
+
+    /**
+     * gRPC :authority (vmess: its JSON "host")
+     */
+    "authority"?: string;
+
+    /**
+     * extra= — a JSON object
+     */
+    "xhttp_extra"?: string;
+
+    /**
+     * fm= — a JSON object
+     */
+    "final_mask"?: string;
+
+    /**
+     * ech= — echConfigList
+     */
+    "ech"?: string;
+
+    /**
+     * pqv= — REALITY's ML-DSA-65 key
+     */
+    "mldsa65_verify"?: string;
+
+    /**
+     * vcn= — the name the certificate is checked against
+     */
+    "verify_cert_name"?: string;
 
     /**
      * hysteria2 certificate pin
@@ -1272,6 +1477,20 @@ export interface ConnState {
      * The bar said "all traffic routed" in every routing mode.
      */
     "all_routed"?: boolean;
+
+    /**
+     * RoutingMode is the routing mode this session was built with — the mode
+     * line holds it against the one now chosen to say "reconnect to apply".
+     */
+    "routing_mode"?: string;
+
+    /**
+     * DPIStale is set when the DPI bypass has been turned on or off, or its
+     * sites changed, since this session's routes were written: those sites are
+     * routed around the VPN at connect, so the change waits for a reconnect —
+     * in every mode, a full tunnel included (singboxRoutingRulesFor).
+     */
+    "dpi_stale"?: boolean;
 }
 
 export enum ConnStatus {
@@ -1302,6 +1521,227 @@ export interface ConnTotalRow {
      * since it was last seen
      */
     "seconds": number;
+}
+
+/**
+ * DPIInfo is what the window shows of the bypass: whether it runs, with what,
+ * and — when it does not although it was on — why.
+ */
+export interface DPIInfo {
+    "running": boolean;
+
+    /**
+     * Preset, Services, OwnDomains and Game are what the engine runs with, or,
+     * while it is off, what a start would run with: the stored choice checked
+     * against the installed sets, so the window never names a preset the engine
+     * would not use.
+     */
+    "preset": string;
+    "services": string[] | null;
+    "own_domains": number;
+    "game": boolean;
+
+    /**
+     * Routed is how many sites go around the VPN for the bypass while it runs.
+     */
+    "routed": number;
+    "bundle_version"?: string;
+
+    /**
+     * Conflict names another bypass tool that is why the engine is not running.
+     */
+    "conflict"?: string;
+
+    /**
+     * Note says why the bypass stopped without being asked to.
+     */
+    "note"?: string;
+
+    /**
+     * Warn says that the last change of settings was not applied, and why; the
+     * engine is still running on the previous ones.
+     */
+    "warn"?: string;
+
+    /**
+     * Since is when the engine started, Unix seconds.
+     */
+    "since"?: number;
+
+    /**
+     * VPNOn is the VPN servers' bypass switch; VPN the strategy it runs with,
+     * or would; VPNTargets how many servers the running engine has; VPNNone
+     * says the installed sets offer no strategy for it.
+     */
+    "vpn_on"?: boolean;
+
+    /**
+     * SitesOn is the sites' half as chosen (DPISitesOff turned around): the
+     * panel shows each half on while the engine runs with it.
+     */
+    "sites_on": boolean;
+    "vpn"?: string;
+    "vpn_targets"?: number;
+    "vpn_none"?: boolean;
+
+    /**
+     * TCPTimestamps: the helper turned the machine's TCP timestamps on for the
+     * running preset, which fools the DPI with them, and turns them off when the
+     * bypass stops. False when they were on already, or the preset does not use
+     * them.
+     */
+    "tcp_timestamps"?: boolean;
+
+    /**
+     * Fallback is the fallback-to-the-VPN switch; FallbackVia the sets it has
+     * sent through the VPN (a set's id, or "*own" for the user's own sites);
+     * FallbackChecked when it last checked, Unix seconds; FallbackNote why it
+     * cannot check now (a fixed phrase), empty when it can.
+     */
+    "fallback"?: boolean;
+    "fallback_via"?: string[] | null;
+    "fallback_checked"?: number;
+    "fallback_note"?: string;
+}
+
+/**
+ * DPIPickProbe is one address tried once.
+ */
+export interface DPIPickProbe {
+    "ok": boolean;
+    "ms"?: number;
+
+    /**
+     * Err says how it failed: dns, timeout, reset, refused, tls or other.
+     */
+    "err"?: string;
+}
+
+/**
+ * DPIPickRow is one pass over the addresses: with the bypass off (the baseline)
+ * or with the engine on one preset.
+ */
+export interface DPIPickRow {
+    "preset": string;
+    "probes": DPIPickProbe[] | null;
+
+    /**
+     * Passed counts the addresses that opened; Unblocked, those of them that did
+     * not open without the bypass — what the preset is for.
+     */
+    "passed": number;
+    "unblocked": number;
+    "avg_ms"?: number;
+
+    /**
+     * Error: the engine would not start on this preset, so nothing was tried.
+     */
+    "error"?: string;
+}
+
+/**
+ * DPIPickState is the picker's progress and result, sent to the window as
+ * dpi_pick events and kept until the next run.
+ */
+export interface DPIPickState {
+    "running": boolean;
+
+    /**
+     * Step counts the passes done, of Steps (the baseline and every preset).
+     */
+    "step": number;
+    "steps": number;
+
+    /**
+     * Current is what is being tried now: "" for the baseline, else a preset.
+     */
+    "current": string;
+    "targets": DPIPickTarget[] | null;
+    "baseline"?: DPIPickRow | null;
+    "rows": DPIPickRow[] | null;
+
+    /**
+     * Blocked counts the addresses that did not open without the bypass.
+     */
+    "blocked": number;
+
+    /**
+     * Working are the presets that opened every blocked address; Best is the one
+     * offered first (most opened, then fastest). Empty when nothing is blocked
+     * or no preset helped.
+     */
+    "working": string[] | null;
+    "best"?: string;
+    "error"?: string;
+    "cancelled"?: boolean;
+    "finished"?: number;
+}
+
+/**
+ * DPIPickTarget is one address the picker opens — or, Kind "voice", Discord's
+ * voice servers, asked over UDP (dpi_pick_voice.go).
+ */
+export interface DPIPickTarget {
+    "host": string;
+    "url": string;
+    "kind"?: string;
+}
+
+/**
+ * DPIUpdate is the outcome of a check for newer sets.
+ */
+export interface DPIUpdate {
+    /**
+     * what is installed after the check
+     */
+    "version": string;
+
+    /**
+     * false when it already was the newest
+     */
+    "updated": boolean;
+}
+
+/**
+ * DPIVPNPickRow is one pass: with the bypass off (Strategy "") or on one
+ * strategy.
+ */
+export interface DPIVPNPickRow {
+    "strategy": string;
+
+    /**
+     * Alive counts the servers that answered; Revived, those of them that did
+     * not without the bypass — what the strategy is for.
+     */
+    "alive": number;
+    "revived": number;
+    "median_ms"?: number;
+
+    /**
+     * Error: the engine would not start on this strategy.
+     */
+    "error"?: string;
+}
+
+/**
+ * DPIVPNPickState is the picker's progress and result, sent as dpi_vpn_pick
+ * events and kept until the next run.
+ */
+export interface DPIVPNPickState {
+    "running": boolean;
+    "step": number;
+    "steps": number;
+    "current": string;
+
+    /**
+     * Servers is how many servers a pass pings.
+     */
+    "servers": number;
+    "baseline"?: DPIVPNPickRow | null;
+    "rows": DPIVPNPickRow[] | null;
+    "best"?: string;
+    "cancelled"?: boolean;
+    "finished"?: number;
 }
 
 /**
@@ -1573,6 +2013,18 @@ export interface Row {
     "speed_err": string;
 
     /**
+     * The exit IP check: "" | testing_exit | ok | failed, the address, its
+     * country (code and name), city and network, or why it failed.
+     */
+    "exit_st"?: string;
+    "exit_ip"?: string;
+    "exit_cc"?: string;
+    "exit_country"?: string;
+    "exit_city"?: string;
+    "exit_isp"?: string;
+    "exit_err"?: string;
+
+    /**
      * floated to the top + starred
      */
     "fav": boolean;
@@ -1632,6 +2084,24 @@ export interface RuleHitDTO {
 }
 
 /**
+ * RuleLists are the three custom lists with their switches and their order,
+ * as Settings holds them.
+ */
+export interface RuleLists {
+    "direct": string[] | null;
+    "proxy": string[] | null;
+    "block": string[] | null;
+    "direct_off": boolean;
+    "proxy_off": boolean;
+    "block_off": boolean;
+
+    /**
+     * Order is the order the lists are checked in; empty is the default one.
+     */
+    "order": string[] | null;
+}
+
+/**
  * RuleStatsDTO is the whole answer for the settings screen.
  */
 export interface RuleStatsDTO {
@@ -1645,6 +2115,32 @@ export interface RuleStatsDTO {
     "observed": number;
     "since": number;
     "lists": { [_ in string]?: { [_ in string]?: RuleHitDTO } | null } | null;
+}
+
+/**
+ * RulesFromJSON is the JSON rules written back into the lists.
+ */
+export interface RulesFromJSON {
+    "lists": RuleLists;
+
+    /**
+     * Lost are the numbers of the rules the lists cannot hold.
+     */
+    "lost"?: number[] | null;
+
+    /**
+     * Error: the text is not rules at all, and nothing was carried.
+     */
+    "error"?: string;
+}
+
+/**
+ * RulesJSONCheck is the settings screen's answer for the JSON rules as typed.
+ */
+export interface RulesJSONCheck {
+    "rules": number;
+    "error"?: string;
+    "warnings"?: string[] | null;
 }
 
 /**
@@ -1768,6 +2264,7 @@ export enum Status {
     StatusPending = "pending",
     StatusTestingPing = "testing_ping",
     StatusTestingSpeed = "testing_speed",
+    StatusTestingExit = "testing_exit",
     StatusOK = "ok",
     StatusFailed = "failed",
     StatusSkipped = "skipped",
@@ -1891,6 +2388,26 @@ export interface TabSettingsReq {
 export interface TabUndoResult {
     "name": string;
     "reason"?: string;
+}
+
+/**
+ * TableColumns is how one tab's table shows its columns: the ones the user
+ * hid, and the order they stand in. Both name columns by the ids the window
+ * uses for them.
+ */
+export interface TableColumns {
+    "hidden"?: string[] | null;
+    "order"?: string[] | null;
+}
+
+/**
+ * TesterReportInput is what the tester adds in the report dialog.
+ */
+export interface TesterReportInput {
+    "note": string;
+    "provider": string;
+    "city": string;
+    "with_log": boolean;
 }
 
 /**

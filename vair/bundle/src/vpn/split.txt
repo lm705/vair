@@ -1,0 +1,6 @@
+# Split (VPN): no fake at all — the handshake cut in pieces at the server name,
+# the second overlapping the first by one byte. The gentlest of the lot: nothing
+# extra reaches the server.
+
+--payload=tls_client_hello
+--lua-desync=multisplit:pos=1,midsld:seqovl=1

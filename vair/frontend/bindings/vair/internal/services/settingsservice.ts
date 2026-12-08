@@ -20,6 +20,13 @@ import * as core$0 from "../../core/models.js";
 import * as $models from "./models.js";
 
 /**
+ * BackgroundImage is the background picture as a data URL, "" with none.
+ */
+export function BackgroundImage(): $CancellablePromise<string> {
+    return $Call.ByID(1321286367);
+}
+
+/**
  * BackupProgress is how far a running export or import has got, for a
  * settings window opened in the middle of one.
  */
@@ -62,10 +69,18 @@ export function CheckRules(entries: string[] | null): $CancellablePromise<core$0
 }
 
 /**
- * DismissStartupNotice records "Don't show again" on the 2.7.2 startup notice.
+ * CheckRulesJSON reads the JSON rules as typed, the way a connection will: how
+ * many rules it takes, what is wrong, what it leaves out.
  */
-export function DismissStartupNotice(): $CancellablePromise<void> {
-    return $Call.ByID(673956219);
+export function CheckRulesJSON(text: string): $CancellablePromise<core$0.RulesJSONCheck> {
+    return $Call.ByID(1466737499, text);
+}
+
+/**
+ * ClearBackgroundImage takes the background picture away.
+ */
+export function ClearBackgroundImage(): $CancellablePromise<core$0.AppSettings> {
+    return $Call.ByID(3055563156);
 }
 
 /**
@@ -120,6 +135,13 @@ export function OpenDataFolder(): $CancellablePromise<void> {
 }
 
 /**
+ * OpenReportFolder shows the folder reports are saved to.
+ */
+export function OpenReportFolder(): $CancellablePromise<void> {
+    return $Call.ByID(1606962860);
+}
+
+/**
  * OpenURL opens a link in the user's default browser (the WebView must never
  * navigate away from the app).
  */
@@ -170,10 +192,35 @@ export function RuleStats(): $CancellablePromise<core$0.RuleStatsDTO> {
 }
 
 /**
+ * RulesFromJSON writes the JSON rules back into the custom lists, and says
+ * which rules the lists cannot hold: what the lists get when the JSON rules
+ * are switched off.
+ */
+export function RulesFromJSON(text: string): $CancellablePromise<core$0.RulesFromJSON> {
+    return $Call.ByID(2819379675, text);
+}
+
+/**
+ * RulesToJSON writes the custom lists as JSON rules: what the JSON rules start
+ * from when they are switched on.
+ */
+export function RulesToJSON(l: core$0.RuleLists): $CancellablePromise<string> {
+    return $Call.ByID(2025736558, l);
+}
+
+/**
  * Set applies a settings save and returns the applied settings.
  */
 export function Set(ns: core$0.AppSettings): $CancellablePromise<core$0.AppSettings> {
     return $Call.ByID(275699082, ns);
+}
+
+/**
+ * SetBackgroundImage keeps the picture the window sends (a JPEG data URL,
+ * already shrunk and stripped of its metadata) as the window's background.
+ */
+export function SetBackgroundImage(dataURL: string): $CancellablePromise<core$0.AppSettings> {
+    return $Call.ByID(2964361599, dataURL);
 }
 
 /**
@@ -191,6 +238,14 @@ export function SetSelectedMode(mode: string): $CancellablePromise<void> {
  */
 export function TakePendingDeepLink(): $CancellablePromise<string> {
     return $Call.ByID(335586366);
+}
+
+/**
+ * TesterReport saves a testers' report (a test build only) and returns its
+ * path; see core.TesterReport for what it holds.
+ */
+export function TesterReport($in: core$0.TesterReportInput): $CancellablePromise<string> {
+    return $Call.ByID(3819305619, $in);
 }
 
 /**

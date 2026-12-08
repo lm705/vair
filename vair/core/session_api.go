@@ -46,15 +46,19 @@ type sessionFacts struct {
 	RulesSig string
 	AppsSig  string
 	// DPI bypass: the ClientHello as the session sends it.
-	Fragment     bool
-	FragLength   string
-	FragInterval string
-	Fingerprint  string
+	Fingerprint string
 	// AllTunnelled: everything through the VPN, nothing kept out by own rules
 	// or by the programs list. What the bar's "all traffic routed" claims.
 	AllTunnelled bool
 	// ProxyKS is the proxy-mode kill-switch, shown for a proxy session.
 	ProxyKS bool
+	// DPISig and DPISites: the sites the DPI bypass had routed around the VPN
+	// when this session's routes were written (a signature of the list, and its
+	// length). Empty and zero when the bypass was off. The routes are fixed at
+	// connect, so a bypass turned on, off or re-aimed since then is something
+	// this session has not seen.
+	DPISig   string
+	DPISites int
 }
 
 // listOnlyMode reports whether a routing mode sends only listed sites through
@@ -110,24 +114,19 @@ func captureSessionFacts(engine string) *sessionFacts {
 		appSettings.ProxyDomains, appSettings.ProxyDomainsDisabled, appSettings.BlockDomains, appSettings.BlockDomainsDisabled,
 		appSettings.BypassCountries, appSettings.BlocklistURLs, appSettings.BlocklistURLsDisabled)
 	f.AppsSig = fmt.Sprintf("%q %v", appSettings.DirectApps, appSettings.DirectAppsDisabled)
-	// The values the engines get, not the text in the fields (see
-	// currentTLSFragmentParams and currentTLSFingerprint, which take the lock
-	// this already holds).
-	f.Fragment = appSettings.TLSFragment
-	var ok bool
-	if f.FragLength, ok = normalizeFragmentSpec(appSettings.TLSFragmentLength, fragLengthMin, fragLengthMax); !ok {
-		f.FragLength = defaultTLSFragmentLength
-	}
-	if f.FragInterval, ok = normalizeFragmentSpec(appSettings.TLSFragmentInterval, fragIntervalMin, fragIntervalMax); !ok {
-		f.FragInterval = defaultTLSFragmentInterval
-	}
+	// The value the engines get, not the text in the field (see
+	// currentTLSFingerprint, which takes the lock this already holds).
 	f.Fingerprint = strings.TrimSpace(appSettings.TLSFingerprint)
 	if !validTLSFingerprints[f.Fingerprint] {
 		f.Fingerprint = "chrome"
 	}
+	f.DPISig, f.DPISites = dpiRoutedSig(), len(dpiRoutedDomains())
+	// The bypass's sites leave around the VPN in every mode, so with any of them
+	// routed it is not "all traffic".
 	f.AllTunnelled = f.RoutingMode == "proxy_all" &&
 		(appSettings.DirectDomainsDisabled || len(appSettings.DirectDomains) == 0) &&
-		(appSettings.DirectAppsDisabled || len(appSettings.DirectApps) == 0)
+		(appSettings.DirectAppsDisabled || len(appSettings.DirectApps) == 0) &&
+		f.DPISites == 0
 	f.ProxyKS = appSettings.ProxyKillSwitch
 	return f
 }
@@ -301,6 +300,11 @@ func SessionInfo() SessionInfoDTO {
 	} else {
 		conn = append(conn, SessionFactRow{Label: "Mode", Value: "not connected"})
 	}
+	if cs.Status == ConnConnected || cs.Status == ConnConnecting {
+		// How the engine introduces itself to the VPN server: a setting of the
+		// connection (Settings → Connection), not of the DPI bypass.
+		conn = append(conn, SessionFactRow{Label: "TLS fingerprint (uTLS)", Value: f.Fingerprint, Now: cmp(f.Fingerprint, now.Fingerprint)})
+	}
 	add("Connection", conn...)
 
 	add("Routing",
@@ -309,6 +313,7 @@ func SessionInfo() SessionInfoDTO {
 		// notice only the without-VPN list growing or shrinking.
 		listRow("Own rules (without VPN / through / blocked)", ruleCounts(f), ruleCounts(now), f.RulesSig, now.RulesSig),
 		listRow("Apps without VPN", itoa(f.DirectApps), itoa(now.DirectApps), f.AppsSig, now.AppsSig),
+		listRow("DPI-bypass sites around the VPN", itoa(f.DPISites), itoa(now.DPISites), f.DPISig, now.DPISig),
 		SessionFactRow{Label: "IPv6", Value: f.IPv6, Now: cmp(f.IPv6, now.IPv6)},
 	)
 
@@ -331,9 +336,10 @@ func SessionInfo() SessionInfoDTO {
 		if now.KillSwitch && !now.LeakProtect {
 			ks.Note = ksNeedsLeakProtection
 		}
+		pks := SessionFactRow{Label: "Persistent kill-switch", Value: yes(now.Persistent && now.KillSwitch && now.LeakProtect)}
 		add("Tunnel",
 			ks,
-			SessionFactRow{Label: "Persistent kill-switch", Value: yes(now.Persistent && now.KillSwitch && now.LeakProtect)},
+			pks,
 			// What that block is actually doing, which is a different question
 			// from what was asked for: Windows applies an outbound default only on
 			// profiles whose firewall is switched on, so a machine can accept every
@@ -371,17 +377,7 @@ func SessionInfo() SessionInfoDTO {
 		)
 	}
 
-	dpi := []SessionFactRow{
-		{Label: "TLS fragmentation (DPI bypass)", Value: yes(f.Fragment), Now: cmp(yes(f.Fragment), yes(now.Fragment))},
-	}
-	if f.Fragment || now.Fragment {
-		dpi = append(dpi,
-			SessionFactRow{Label: "Fragment length", Value: f.FragLength, Now: cmp(f.FragLength, now.FragLength)},
-			SessionFactRow{Label: "Fragment interval (ms)", Value: f.FragInterval, Now: cmp(f.FragInterval, now.FragInterval)},
-		)
-	}
-	dpi = append(dpi, SessionFactRow{Label: "TLS fingerprint (uTLS)", Value: f.Fingerprint, Now: cmp(f.Fingerprint, now.Fingerprint)})
-	add("DPI bypass", dpi...)
+	add("DPI bypass", sitesBypassRow(), vpnBypassRow())
 
 	xray, singbox := engineBins()
 	engines := []SessionFactRow{}

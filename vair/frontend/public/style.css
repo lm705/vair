@@ -52,13 +52,14 @@
      #4a4a4a, about 2:1, which read as decoration rather than as words. */
   --text:#c8c8c8;--dim:#808080;--dim2:#303030;
   --accent:#e8c547;--green:#4ade80;--red:#f87171;
-  --blue:#60a5fa;--orange:#fb923c;--purple:#c084fc;--teal:#2dd4bf;
+  --blue:#60a5fa;--orange:#fb923c;--purple:#c084fc;--teal:#2dd4bf;--indigo:#818cf8;
   --font:'Twemoji Country Flags','JetBrains Mono',Consolas,monospace;
   /* Connection-bar state tints + row highlights. Defined as variables so the
      light theme can override them (the dark defaults are near-black greens/blues
      that look wrong on a light background). */
   --cbar-cp:#071a09;--cbar-cp-bd:#1a3a20;
   --cbar-tun:#060f1f;--cbar-tun-bd:#1a2a40;
+  --cbar-dpi:#04171a;--cbar-dpi-bd:#12383c;
   --cbar-cc:#12120a;--cbar-cc-bd:#2a2a12;
   --cbar-ce:#1a0707;--cbar-ce-bd:#3a1212;
   --row-cp:#071a09;--row-ct:#060f1f;
@@ -77,14 +78,22 @@ body.theme-light{
      shades tried for text (#86620a, then #866400) read as brown. */
   --text:#1d1d20;--dim:#65656b;--dim2:#c8c8cc;
   --accent:#b8860b;--green:#15803d;--red:#dc2626;
-  --blue:#2563eb;--orange:#ea580c;--purple:#9333ea;--teal:#0d9488;
+  --blue:#2563eb;--orange:#ea580c;--purple:#9333ea;--teal:#0d9488;--indigo:#4f46e5;
   --cbar-cp:#dcf5e2;--cbar-cp-bd:#a8d8b4;
   --cbar-tun:#dde9fb;--cbar-tun-bd:#a8c2e8;
+  --cbar-dpi:#daf3ef;--cbar-dpi-bd:#a5d5cd;
   --cbar-cc:#f7f2d8;--cbar-cc-bd:#e0d49a;
   --cbar-ce:#fbe0e0;--cbar-ce-bd:#e8a8a8;
   --row-cp:#e6f6ea;--row-ct:#e6effb;
   --shadow:rgba(0,0,0,.18);--overlay:rgba(0,0,0,.35);
 }
+/* The modes' own colours, apart from what the same hues mean elsewhere (green
+   success, a purple REALITY badge): the user may give each mode a colour of
+   its own (theme.ts) without repainting those. On body, where the light
+   theme's palette is declared, so they follow whichever base is on screen. */
+body{--m-proxy:var(--green);--m-tun:var(--blue);--m-dpi:var(--teal)}
+/* The logo can be taken off the title bar (Appearance), leaving the name. */
+body.no-logo .tb-logo{display:none}
 html,body{height:100%;background:var(--bg);color:var(--text);font-family:var(--font);font-size:var(--app-fs-base);line-height:1.4;user-select:none;-webkit-user-select:none}
 /* The header (stats + controls) and conn-bar need room to lay out in one row;
    min-width pins the whole app to that floor, and if the CSS viewport is
@@ -106,34 +115,39 @@ input,textarea{user-select:text;-webkit-user-select:text}
 }
 #conn-bar.cp{background:var(--cbar-cp);border-top-color:var(--cbar-cp-bd)}
 #conn-bar.conn-tun{background:var(--cbar-tun);border-top-color:var(--cbar-tun-bd)}
+/* The bypass running with no VPN: traffic is being handled, so the bar is not
+   the idle grey. Teal — in the palette already, and no other state's colour. */
+#conn-bar.conn-dpi{background:var(--cbar-dpi);border-top-color:var(--cbar-dpi-bd)}
 #conn-bar.cc{background:var(--cbar-cc);border-top-color:var(--cbar-cc-bd)}
 #conn-bar.ce{background:var(--cbar-ce);border-top-color:var(--cbar-ce-bd)}
 /* Ping chip in the connection bar — shows the connected config's latest
    delay; click to re-ping it. Colour mirrors the table ping pills. */
 .cping{flex-shrink:0;cursor:pointer;font-size:calc(var(--app-fs-base) - 2px);font-weight:700;padding:2px 9px;border-radius:5px;border:1px solid var(--border2);color:var(--dim);user-select:none;white-space:nowrap;transition:color .15s,border-color .15s}
 .cping:hover{border-color:var(--accent);color:var(--accent)}
-.cping.ok{color:var(--green);border-color:rgba(80,200,120,.4)}
-.cping.failed{color:var(--red);border-color:rgba(220,80,80,.4)}
-.cping.testing{color:var(--accent);border-color:rgba(232,197,71,.4)}
+.cping.ok{color:var(--green);border-color:color-mix(in srgb,var(--green) 40%,transparent)}
+.cping.failed{color:var(--red);border-color:color-mix(in srgb,var(--red) 40%,transparent)}
+.cping.testing{color:var(--accent);border-color:color-mix(in srgb,var(--accent) 40%,transparent)}
 /* Copy-the-connected-config chip (same pill shape as the ping chip). */
 .ccopy{letter-spacing:.04em}
-.ccopy.ok{color:var(--green);border-color:rgba(80,200,120,.4)}
+.ccopy.ok{color:var(--green);border-color:color-mix(in srgb,var(--green) 40%,transparent)}
 .cexit{flex-shrink:0;cursor:pointer;font-size:calc(var(--app-fs-base) - 2px);font-weight:700;padding:2px 9px;border-radius:5px;border:1px solid var(--border2);color:var(--dim);user-select:none;white-space:nowrap;transition:color .15s,border-color .15s}
 .cexit:hover{border-color:var(--accent);color:var(--accent)}
-.cexit.ok{color:var(--green);border-color:rgba(80,200,120,.4)}
-.cexit.failed{color:var(--red);border-color:rgba(220,80,80,.4)}
-.cexit.testing{color:var(--accent);border-color:rgba(232,197,71,.4)}
+.cexit.ok{color:var(--green);border-color:color-mix(in srgb,var(--green) 40%,transparent)}
+.cexit.failed{color:var(--red);border-color:color-mix(in srgb,var(--red) 40%,transparent)}
+.cexit.testing{color:var(--accent);border-color:color-mix(in srgb,var(--accent) 40%,transparent)}
 
 .cdot{width:8px;height:8px;min-width:8px;max-width:8px;border-radius:50%;flex-shrink:0;align-self:center;background:var(--dim2);transition:background .3s}
-.cdot.cp{background:var(--green);animation:pulse 2s infinite}
-.cdot.conn-tun{background:var(--blue);animation:pulse 2s infinite}
+.cdot.cp{background:var(--m-proxy);animation:pulse 2s infinite}
+.cdot.conn-tun{background:var(--m-tun);animation:pulse 2s infinite}
+.cdot.conn-dpi{background:var(--m-dpi);animation:pulse 2s infinite}
 .cdot.cc{background:var(--accent);animation:blink .7s infinite}
 .cdot.ce{background:var(--red)}
 @keyframes pulse{0%,100%{opacity:1}50%{opacity:.4}}
 
 #clabel{font-size:calc(var(--app-fs-base) - 2px);font-weight:700;letter-spacing:.07em;color:var(--dim);white-space:nowrap;min-width:88px;flex-shrink:0}
-#clabel.cp{color:var(--green)}
-#clabel.conn-tun{color:var(--blue)}
+#clabel.cp{color:var(--m-proxy)}
+#clabel.conn-tun{color:var(--m-tun)}
+#clabel.conn-dpi{color:var(--m-dpi)}
 #clabel.cc{color:var(--accent)}
 #clabel.ce{color:var(--red)}
 #cdetail{font-size:calc(var(--app-fs-base) - 2px);color:var(--dim);flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
@@ -148,12 +162,12 @@ input,textarea{user-select:text;-webkit-user-select:text}
 /* The firewall block standing with nothing connected. Red rather than the
    usual chip colour: it is the reason the machine has no network, not a
    control someone is meant to browse past. */
-.blocked-chip{color:var(--red);border-color:rgba(248,113,113,.5)}
-.blocked-chip:hover{border-color:var(--red);background:rgba(248,113,113,.1)}
+.blocked-chip{color:var(--red);border-color:color-mix(in srgb,var(--red) 50%,transparent)}
+.blocked-chip:hover{border-color:var(--red);background:color-mix(in srgb,var(--red) 10%,transparent)}
 /* A live connection whose server has stopped answering: a warning, not a
    control — nothing to click, the hover says what to do. */
-.silent-chip{color:var(--orange);border-color:rgba(251,146,60,.5);cursor:default}
-.silent-chip:hover{border-color:rgba(251,146,60,.5)}
+.silent-chip{color:var(--orange);border-color:color-mix(in srgb,var(--orange) 50%,transparent);cursor:default}
+.silent-chip:hover{border-color:color-mix(in srgb,var(--orange) 50%,transparent)}
 
 
 /* mode pills */
@@ -168,18 +182,196 @@ input,textarea{user-select:text;-webkit-user-select:text}
 }
 .mpill:hover{color:var(--text);background:var(--bg4)}
 .mpill:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
-.mpill.sel-proxy{color:var(--green);background:color-mix(in srgb,var(--green) 10%,transparent);box-shadow:inset 0 -2px 0 var(--green)}
-.mpill.sel-proxy:hover{background:color-mix(in srgb,var(--green) 16%,transparent)}
-.mpill.sel-tun{color:var(--blue);background:color-mix(in srgb,var(--blue) 10%,transparent);box-shadow:inset 0 -2px 0 var(--blue)}
-.mpill.sel-tun:hover{background:color-mix(in srgb,var(--blue) 16%,transparent)}
+.mpill.sel-proxy{color:var(--m-proxy);background:linear-gradient(color-mix(in srgb,var(--m-proxy) 10%,transparent),color-mix(in srgb,var(--m-proxy) 10%,transparent)) var(--ctl-fill,transparent);box-shadow:inset 0 -2px 0 var(--m-proxy)}
+.mpill.sel-proxy:hover{background:linear-gradient(color-mix(in srgb,var(--m-proxy) 16%,transparent),color-mix(in srgb,var(--m-proxy) 16%,transparent)) var(--ctl-fill,transparent)}
+.mpill.sel-tun{color:var(--m-tun);background:linear-gradient(color-mix(in srgb,var(--m-tun) 10%,transparent),color-mix(in srgb,var(--m-tun) 10%,transparent)) var(--ctl-fill,transparent);box-shadow:inset 0 -2px 0 var(--m-tun)}
+.mpill.sel-tun:hover{background:linear-gradient(color-mix(in srgb,var(--m-tun) 16%,transparent),color-mix(in srgb,var(--m-tun) 16%,transparent)) var(--ctl-fill,transparent)}
 .mpill.off{opacity:1;cursor:pointer;color:var(--dim)}
 .mpill.off:hover{color:var(--text)}
 .mode-wrap .mtip{
-  font-size:calc(var(--app-fs-base) - 3px);color:var(--accent);border:1px solid rgba(232,197,71,.3);border-radius:5px;
-  padding:2px 7px;background:rgba(232,197,71,.06);white-space:nowrap;cursor:pointer;
+  font-size:calc(var(--app-fs-base) - 3px);color:var(--accent);border:1px solid color-mix(in srgb,var(--accent) 30%,transparent);border-radius:5px;
+  padding:2px 7px;background:color-mix(in srgb,var(--accent) 6%,transparent);white-space:nowrap;cursor:pointer;
   transition:all .15s;
 }
-.mode-wrap .mtip:hover{background:rgba(232,197,71,.12);border-color:rgba(232,197,71,.5)}
+.mode-wrap .mtip:hover{background:color-mix(in srgb,var(--accent) 12%,transparent);border-color:color-mix(in srgb,var(--accent) 50%,transparent)}
+
+/* The proxy/tun tabs and body inside the mode explainer popover. The mark
+   itself is the app's standard .hint-i and the popover its .hint-pop — both
+   reused, so the "i" looks the same as everywhere and the window is placed and
+   kept in bounds the same way the setting hints are. */
+.mi-tabs{flex:1}
+.mi-tab{all:unset;cursor:pointer;flex:1;text-align:center;padding:2px 8px;color:var(--dim);font-size:calc(var(--modal-fs-base) - 3px);font-weight:800;text-transform:uppercase;letter-spacing:.04em;transition:background .15s,color .15s}
+.bgroup > .mi-tab + .mi-tab{border-left:1px solid var(--border2)}
+.mi-tab:hover{color:var(--text);background:var(--bg4)}
+.mi-tab.on{color:var(--accent);background:color-mix(in srgb,var(--accent) 8%,transparent);box-shadow:inset 0 -2px 0 var(--accent)}
+.mode-info-body{white-space:pre-line;line-height:1.5;max-height:50vh;overflow-y:auto}
+
+
+/* ── AUTO and DPI in the header (3.0.0) ──────────────────────────────────
+   Each is a switch and a ▾ in one frame: the switch turns the mode on or off,
+   ▾ opens the inspector on that mode's tab. */
+.btn.caret{padding-left:7px;padding-right:7px;color:var(--dim);font-size:calc(var(--app-fs-base) - 4px)}
+.btn.caret:hover{color:var(--text)}
+.btn.caret.on{color:var(--accent)}
+.btn.busy{color:var(--accent);opacity:.85}
+.btn.fail{color:var(--red);box-shadow:inset 0 -2px 0 var(--red)}
+#btn-dpi.switching{color:var(--orange);box-shadow:inset 0 -2px 0 var(--orange)}
+/* The state dot, used by the inspector's tabs and the bypass chip. Each state
+   differs in shape as well as colour — a ring for off, full for on — so it reads
+   without colour. */
+.ml-dot{width:7px;height:7px;border-radius:50%;flex-shrink:0;display:inline-block;box-shadow:inset 0 0 0 1.5px var(--dim)}
+.ml-dot.on{background:var(--accent);box-shadow:none}
+.ml-dot.dpi{background:var(--m-dpi);box-shadow:none}
+.ml-dot.warn{background:var(--orange);box-shadow:none}
+.ml-dot.fail{background:var(--red);box-shadow:none}
+.ml-dot.busy{background:linear-gradient(90deg,var(--accent) 50%,transparent 50%);box-shadow:inset 0 0 0 1.5px var(--accent);animation:blink .7s infinite}
+/* A change the running session has not taken in yet. */
+.pend-chip{color:var(--accent);border-color:color-mix(in srgb,var(--accent) 45%,transparent);cursor:default}
+.pend-chip:hover{border-color:color-mix(in srgb,var(--accent) 45%,transparent)}
+
+/* ── the work area and the inspector (3.0.0) ───────────────────────────────
+   The list (toolbar, table, dock) and, at its right, the inspector: SESSION,
+   AUTO and DPI, the things that change by themselves while the program runs.
+   Closed until asked for; its width is the user's (the edge between the two
+   drags), and in a narrow window it lies over the table instead of taking its
+   width, so the list never shrinks to nothing. */
+.main-row{flex:1 1 auto;min-height:0;display:flex;position:relative}
+.main-col{flex:1 1 auto;min-width:0;display:flex;flex-direction:column}
+.insp-edge{flex:none;width:5px;cursor:ew-resize;background:var(--bg);border-left:1px solid var(--border2);touch-action:none}
+.insp-edge:hover{background:var(--accent)}
+.insp-wrap{flex:none;min-width:0;display:flex;background:var(--bg2)}
+.insp{flex:1;min-width:0;display:flex;flex-direction:column;font-family:var(--font)}
+.insp-tabs{flex:none;display:flex;flex-wrap:wrap;align-items:center;gap:2px;row-gap:4px;padding:5px 8px 5px 10px;border-bottom:1px solid var(--border)}
+.insp-tools{display:flex;align-items:center;margin-left:auto;flex:none}
+.insp-tab{
+  all:unset;cursor:pointer;box-sizing:border-box;height:var(--ctl-h);padding:0 10px;border-radius:5px;
+  display:inline-flex;align-items:center;gap:6px;color:var(--dim);
+  font-size:calc(var(--app-fs-base) - 3px);font-weight:700;text-transform:uppercase;letter-spacing:.06em;
+  transition:background .15s,color .15s,box-shadow .15s;
+}
+.insp-tab:hover{color:var(--text);background:var(--bg4)}
+.insp-tab.on{color:var(--accent);background:color-mix(in srgb,var(--accent) 8%,transparent);box-shadow:inset 0 -2px 0 var(--accent)}
+.insp-tab:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+.insp .insp-report{all:unset;cursor:pointer;margin-right:6px;padding:0 8px;height:var(--ctl-h);display:flex;align-items:center;box-sizing:border-box;border:1px dashed var(--border2);border-radius:5px;color:var(--orange);font-weight:700;text-transform:uppercase;letter-spacing:.05em;font-size:calc(var(--app-fs-base) - 3px)}
+.insp .insp-report:hover{background:var(--bg4)}
+.insp .insp-lang{margin-left:0;height:var(--ctl-h);box-sizing:border-box}
+.insp .insp-lang .seg-btn{display:flex;align-items:center;padding:0 8px;font-size:calc(var(--app-fs-base) - 3px)}
+.insp .insp-x{margin-left:6px}
+/* Its scrollbar kept off the window's edge, as the table's is (.tw): the
+   runtime takes the last few pixels of the window for resizing it, and a
+   scrollbar there took the mouse instead. */
+.insp-body{flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;scrollbar-gutter:stable;margin-right:var(--tgap,4px)}
+/* The panels drawn here are the dialogs' own (Session, AUTO): their box gives
+   up its frame, width and height cap, and sits flush in the panel. */
+.insp .insp-embed{width:auto;max-width:none;max-height:none;overflow:visible;border:0;border-radius:0;background:transparent;box-shadow:none;padding:12px 14px 16px}
+.insp .insp-embed .auto-title-row.insp-auto-tools{justify-content:flex-end;margin-bottom:8px}
+.insp .sess-box.insp-embed .hist-cap:first-child{margin-top:0}
+@media (max-width:980px){
+  .insp-edge{display:none}
+  .insp-wrap{position:absolute;top:0;right:0;bottom:0;z-index:40;max-width:calc(100% - 24px);
+    border-left:1px solid var(--border2);box-shadow:-10px 0 28px var(--shadow)}
+}
+body.auto-standalone .main-row{display:none!important}
+
+/* The DPI tab, in the blocks Settings and AUTO use (.cardset, setgroup.tsx):
+   the two switches on top, a tab at a time below them. Applies at once. */
+.dpi-panel{padding:12px 14px 16px;display:grid;grid-template-columns:minmax(0,1fr);gap:14px;color:var(--text);font-family:var(--font)}
+/* An id here too: the blocks' own margin comes from :is(#settings-modal,
+   .cardset), which counts as an id; the panel's grid gap spaces them. */
+#dpi-panel.dpi-panel .set-group{margin:0;min-width:0}
+.dpi-pane{display:grid;grid-template-columns:minmax(0,1fr);gap:14px;min-width:0}
+/* A switch's row: the bypass's name, and under it what it is doing; a bypass
+   that runs has the accent edge the cards had. */
+.dpi-sw .modal-row-label{display:flex;flex-direction:column;gap:2px;min-width:0}
+.cardset .set-card .modal-row.dpi-sw{gap:12px}
+.dpi-sw-name{font-weight:700}
+.dpi-sw-st{font-size:calc(var(--modal-fs-base) - 1px);color:var(--set-soft);line-height:1.4;overflow-wrap:anywhere}
+.dpi-sw-st.on{color:var(--green)}
+.dpi-sw-st.busy{color:var(--accent)}
+.cardset .set-card .modal-row.dpi-sw.on{box-shadow:inset 3px 0 0 var(--accent)}
+/* The tabs: the whole width, Settings' segmented control. */
+.dpi-tabs{display:flex;margin:0}
+.dpi-tabs .seg-btn{flex:1;display:flex;align-items:center;justify-content:center;padding:6px 4px;text-align:center}
+/* A row whose control sits under its name (a list, the chips, a field). */
+.cardset .set-card .modal-row.dpi-stack{display:flex;flex-direction:column;align-items:stretch;gap:7px}
+.dpi-panel .auto-tabs-wrap{margin:0}
+.dpi-panel .auto-collapse-head{margin:0}
+.dpi-panel .auto-tab-pill{gap:5px}
+.dpi-panel .auto-tab-pill:disabled{opacity:.5;cursor:default}
+.dpi-fold-val{margin-left:auto;min-width:0;font-weight:400;font-size:calc(var(--modal-fs-base) - 1px);color:var(--set-soft);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+/* The modes a bypass works in, before the name of its first block — Settings'
+   mode marks, drawn lit. A mode it works in only in part is a plain outline —
+   dashed, dim, no fill — so the two read apart at a glance; its title says
+   which part. */
+/* An id in the selector: the settings blocks mark modes with :is(#settings-modal,
+   .cardset) .mode-tag, which counts as an id and would grey these out. */
+#dpi-panel.dpi-panel .mode-tag{display:inline-block;font-size:calc(var(--modal-fs-base) - 4px);line-height:1.5;letter-spacing:.06em;font-weight:600;color:var(--accent);border:1px solid color-mix(in srgb,var(--accent) 55%,transparent);background:color-mix(in srgb,var(--accent) 12%,transparent);border-radius:5px;padding:0 4px;margin-right:5px;vertical-align:1px}
+#dpi-panel.dpi-panel .mode-tag.part{color:var(--dim);font-weight:400;background:none;border:1px dashed var(--dim2)}
+.dpi-select{width:100%;box-sizing:border-box}
+/* Site names edited in place; a field in a card, a shade from it. */
+.dpi-chips{display:flex;flex-wrap:wrap;gap:5px;align-items:center;border:1px solid var(--border2);border-radius:6px;background:var(--bg2);padding:5px 6px;min-height:22px}
+.dpi-chip{display:inline-flex;align-items:center;gap:4px;padding:1px 4px 1px 8px;border-radius:4px;background:var(--bg4);border:1px solid var(--border2);word-break:break-all}
+.dpi-chip-x{all:unset;cursor:pointer;color:var(--dim);padding:0 3px;line-height:1}
+.dpi-chip-x:hover{color:var(--red)}
+.dpi-chip-in{flex:1;min-width:120px;background:none;border:0;outline:none;color:var(--text);font:inherit;padding:2px 2px}
+/* The strategies: the filter by source, then the list, scrolled in place. */
+.dpi-filt{display:flex;flex-wrap:wrap;gap:6px}
+.dpi-n{color:var(--set-soft);font-weight:400}
+.dpi-n.ok{color:var(--green)}
+.dpi-list{position:relative;border:1px solid var(--border2);border-radius:6px;background:var(--bg2);max-height:264px;overflow:auto;overscroll-behavior:contain}
+.dpi-src{display:contents}
+.dpi-src-head{position:sticky;top:0;z-index:1;padding:5px 10px 4px;font-size:calc(var(--modal-fs-base) - 1px);font-weight:700;color:var(--set-soft);background:var(--bg3);border-top:1px solid var(--border)}
+.dpi-list > .dpi-src:first-child > .dpi-src-head{border-top:0}
+.dpi-opt{all:unset;box-sizing:border-box;width:100%;cursor:pointer;display:flex;align-items:center;gap:9px;padding:7px 10px;color:var(--text);border-top:1px solid var(--border)}
+.dpi-list > .dpi-src:first-child > .dpi-opt:first-child{border-top:0}
+.dpi-opt:hover{background:var(--bg4)}
+.dpi-opt.on{color:var(--accent)}
+.dpi-opt:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+.dpi-opt:disabled{cursor:default;opacity:.7}
+.dpi-opt-name{flex:1;min-width:0;overflow-wrap:anywhere}
+.dpi-radio{width:11px;height:11px;border-radius:50%;flex:none;box-shadow:inset 0 0 0 1.5px var(--dim)}
+.dpi-radio.on{box-shadow:inset 0 0 0 3.5px var(--accent)}
+.dpi-pad{display:block;padding:7px 10px}
+.dpi-note{line-height:1.45;font-size:calc(var(--modal-fs-base) - 2px)}
+.dpi-link{all:unset;cursor:pointer;color:var(--accent);white-space:nowrap}
+.dpi-link:hover{text-decoration:underline}
+.dpi-link:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.dpi-dim{color:var(--dim)}
+.dpi-pop-msg{color:var(--set-soft);line-height:1.4}
+/* The engine's own state, when it has one to tell: a blocking tool, a stop. */
+.dpi-pop-state{color:var(--dim);line-height:1.45}
+.dpi-pop-state.on{color:var(--green)}
+.dpi-pop-state.busy{color:var(--accent)}
+.dpi-pop-state.warn{color:var(--orange)}
+.dpi-pop-state.fail{color:var(--red)}
+#dpi-panel.dpi-panel .dpi-exp{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 10px;padding:8px 12px;border:1px solid color-mix(in srgb,var(--orange) 45%,transparent);border-radius:8px;background:color-mix(in srgb,var(--orange) 8%,transparent);line-height:1.45;font-size:calc(var(--modal-fs-base) - 1px)}
+#dpi-panel.dpi-panel .dpi-exp-tag{color:var(--orange);font-weight:600;text-transform:uppercase;letter-spacing:.04em;font-size:.86em}
+/* The picker: a mark against each strategy, and its row under the list. */
+.pick-choice{display:grid;gap:6px;border-top:1px solid var(--border);padding-top:8px}
+.pick-edit{display:grid;gap:6px}
+.pick-badge{flex:none;font-size:calc(var(--modal-fs-base) - 2px);font-weight:700;padding:1px 7px;border-radius:4px;border:1px solid var(--border2);white-space:nowrap}
+.pick-badge.ok{color:var(--green);border-color:color-mix(in srgb,var(--green) 45%,transparent);background:color-mix(in srgb,var(--green) 8%,transparent)}
+.pick-badge.part{color:var(--orange);border-color:color-mix(in srgb,var(--orange) 45%,transparent)}
+.pick-badge.bad{color:var(--red);border-color:color-mix(in srgb,var(--red) 40%,transparent)}
+.pick-badge.dim{color:var(--dim)}
+.pick-badge.run{color:var(--accent);border-color:color-mix(in srgb,var(--accent) 45%,transparent);animation:blink 1.2s infinite}
+.pick-line{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.pick-sum{line-height:1.45}
+.pick-sum b{color:var(--green);font-weight:700}
+.pick-bad{color:var(--red)}
+.pick-run{color:var(--accent)}
+.pick-tools{display:flex;gap:12px;margin-left:auto}
+.pick-bar{height:3px;border-radius:2px;background:var(--border2);overflow:hidden}
+.pick-bar i{display:block;height:100%;background:var(--accent);transition:width .3s}
+.pick-grid{display:grid;gap:8px;border-top:1px solid var(--border);padding-top:8px}
+.pick-host{font-weight:700;margin-bottom:3px;word-break:break-all}
+.pick-cells{display:flex;flex-wrap:wrap;gap:4px}
+.pick-cell{font-size:calc(var(--modal-fs-base) - 3px);padding:1px 6px;border-radius:4px;border:1px solid var(--border2);white-space:nowrap}
+.pick-cell.ok{color:var(--green)}
+.pick-cell.bad{color:var(--red)}
+.pick-cell.dim{color:var(--dim)}
+/* The bypass chip in the connection bar. */
+.dpi-chip{display:inline-flex;align-items:center;gap:6px}
 
 /* header */
 header{
@@ -198,8 +390,8 @@ header{
 .stat{display:flex;flex-direction:column;align-items:flex-end;gap:1px;white-space:nowrap}
 .sv{font-size:calc(var(--app-fs-base) + 3px);font-weight:700;line-height:1}
 .sl{font-size:calc(var(--app-fs-base) - 4px);color:var(--dim);text-transform:uppercase;letter-spacing:.1em}
-.sv.ok{color:var(--green)}.sv.err{color:var(--red)}.sv.ms{color:var(--accent)}.sv.sp{color:var(--teal)}
-.sv.tx{color:var(--teal);font-variant-numeric:tabular-nums;font-size:calc(var(--app-fs-base) - 1px);line-height:1.1}
+.sv.ok{color:var(--green)}.sv.err{color:var(--red)}.sv.ms{color:var(--accent)}.sv.sp{color:var(--c-speed,var(--teal))}
+.sv.tx{color:var(--c-traffic,var(--teal));font-variant-numeric:tabular-nums;font-size:calc(var(--app-fs-base) - 1px);line-height:1.1}
 .stat.traf{margin-left:8px;padding-left:14px;border-left:1px solid var(--border2)}
 .stat.traf .sv{white-space:nowrap}
 /* The header is the part that changes shape as the window narrows, and it did
@@ -255,23 +447,23 @@ button:focus-visible,a[href]:focus-visible,[role=button]:focus-visible,[role=tab
 .gtable:focus{outline:none}
 .gtable:focus-visible{box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--accent) 45%,transparent)}
 .gtable:focus .grow.kbd-cur{outline:1px solid var(--accent);outline-offset:-1px}
-.btn.ghost  {background:transparent;color:var(--text);border-color:var(--border2)}
+.btn.ghost  {background:var(--ctl-fill,transparent);color:var(--text);border-color:var(--border2)}
 .btn.ghost:hover{background:var(--bg4)}
 .btn.ghost:active{background:var(--bg3)}
-.btn.on{color:var(--accent);background:color-mix(in srgb,var(--accent) 8%,transparent);box-shadow:inset 0 -2px 0 var(--accent)}
-.btn.on:hover{background:color-mix(in srgb,var(--accent) 14%,transparent)}
+.btn.on{color:var(--accent);background:linear-gradient(color-mix(in srgb,var(--accent) 8%,transparent),color-mix(in srgb,var(--accent) 8%,transparent)) var(--ctl-fill,transparent);box-shadow:inset 0 -2px 0 var(--accent)}
+.btn.on:hover{background:linear-gradient(color-mix(in srgb,var(--accent) 14%,transparent),color-mix(in srgb,var(--accent) 14%,transparent)) var(--ctl-fill,transparent)}
 /* Lit at once, not faded in: the panel it opens appears in the same frame, and
    a button still catching up with it read as a delay. Going out still fades. */
 .btn.on{transition:none}
 /* The action a dialog exists for — Save, Add, Check: framed in the accent,
    so it is found without reading the others. */
-.btn.primary{color:var(--accent);border-color:color-mix(in srgb,var(--accent) 60%,transparent);background:color-mix(in srgb,var(--accent) 9%,transparent)}
-.btn.primary:hover{background:color-mix(in srgb,var(--accent) 17%,transparent)}
-.btn.red    {background:color-mix(in srgb,var(--red) 12%,transparent);color:var(--red);border-color:color-mix(in srgb,var(--red) 40%,transparent)}
-.btn.red:hover{background:color-mix(in srgb,var(--red) 20%,transparent)}
+.btn.primary{color:var(--accent);border-color:color-mix(in srgb,var(--accent) 60%,transparent);background:linear-gradient(color-mix(in srgb,var(--accent) 9%,transparent),color-mix(in srgb,var(--accent) 9%,transparent)) var(--ctl-fill,transparent)}
+.btn.primary:hover{background:linear-gradient(color-mix(in srgb,var(--accent) 17%,transparent),color-mix(in srgb,var(--accent) 17%,transparent)) var(--ctl-fill,transparent)}
+.btn.red    {background:linear-gradient(color-mix(in srgb,var(--red) 12%,transparent),color-mix(in srgb,var(--red) 12%,transparent)) var(--ctl-fill,transparent);color:var(--red);border-color:color-mix(in srgb,var(--red) 40%,transparent)}
+.btn.red:hover{background:linear-gradient(color-mix(in srgb,var(--red) 20%,transparent),color-mix(in srgb,var(--red) 20%,transparent)) var(--ctl-fill,transparent)}
 .btn.sm     {padding:3px 8px;font-size:calc(var(--app-fs-base) - 3px);letter-spacing:.05em}
-.btn.sm-disc{padding:3px 9px;font-size:calc(var(--app-fs-base) - 3px);background:color-mix(in srgb,var(--red) 10%,transparent);color:var(--red);border-color:color-mix(in srgb,var(--red) 35%,transparent)}
-.btn.sm-disc:hover{background:color-mix(in srgb,var(--red) 18%,transparent)}
+.btn.sm-disc{padding:3px 9px;font-size:calc(var(--app-fs-base) - 3px);background:linear-gradient(color-mix(in srgb,var(--red) 10%,transparent),color-mix(in srgb,var(--red) 10%,transparent)) var(--ctl-fill,transparent);color:var(--red);border-color:color-mix(in srgb,var(--red) 35%,transparent)}
+.btn.sm-disc:hover{background:linear-gradient(color-mix(in srgb,var(--red) 18%,transparent),color-mix(in srgb,var(--red) 18%,transparent)) var(--ctl-fill,transparent)}
 /* A group: one frame, hairlines between. The buttons inside give up their own
    frame and corners, so a group is exactly as tall as a button on its own. */
 .bgroup{display:inline-flex;align-items:stretch;flex-shrink:0;border:1px solid var(--border2);border-radius:5px;overflow:hidden}
@@ -388,7 +580,7 @@ button:focus-visible,a[href]:focus-visible,[role=button]:focus-visible,[role=tab
    right-click), so iOS must not answer the same gesture with its own callout. */
 .tab-btn,.tab-dd-trigger,#tb tr{-webkit-touch-callout:none}
 .tab-btn:hover{color:var(--text);background:var(--bg4)}
-.tab-btn.active{color:var(--accent);background:color-mix(in srgb,var(--accent) 8%,transparent);box-shadow:inset 0 -2px 0 var(--accent)}
+.tab-btn.active{color:var(--accent);background:linear-gradient(color-mix(in srgb,var(--accent) 8%,transparent),color-mix(in srgb,var(--accent) 8%,transparent)) var(--ctl-fill,transparent);box-shadow:inset 0 -2px 0 var(--accent)}
 .tab-add{
   all:unset;cursor:pointer;font-family:var(--font);font-size:calc(var(--app-fs-base) - 3px);font-weight:700;
   box-sizing:border-box;height:var(--ctl-h);width:var(--ctl-h);padding:0;display:flex;align-items:center;justify-content:center;
@@ -459,7 +651,7 @@ button:focus-visible,a[href]:focus-visible,[role=button]:focus-visible,[role=tab
    the class itself, not a specific element. */
 .file-drop-target-active::after{
   content:'';position:fixed;inset:0;z-index:99998;pointer-events:none;
-  border:2px dashed var(--accent);background:rgba(232,197,71,.07);
+  border:2px dashed var(--accent);background:color-mix(in srgb,var(--accent) 7%,transparent);
 }
 
 /* tab context menu */
@@ -476,7 +668,7 @@ button:focus-visible,a[href]:focus-visible,[role=button]:focus-visible,[role=tab
 }
 .ctx-menu-item:hover{background:var(--bg4)}
 .ctx-menu-item.danger{color:var(--red)}
-.ctx-menu-item.danger:hover{background:rgba(248,113,113,.1)}
+.ctx-menu-item.danger:hover{background:color-mix(in srgb,var(--red) 10%,transparent)}
 .ctx-sep{height:1px;background:var(--border2);margin:3px 0}
 
 /* tab settings modal */
@@ -552,6 +744,9 @@ button:focus-visible,a[href]:focus-visible,[role=button]:focus-visible,[role=tab
    can't drag the modal wider by accident. */
 textarea.modal-input{resize:vertical;min-width:0}
 .modal-input:focus{border-color:var(--accent)}
+/* A dropdown beside its label in a row: the row keeps the spacing, so the
+   field's own margin under it was room twice (TLS fingerprint, the base). */
+.modal-row > .vsel.modal-input{margin-bottom:0}
 /* GitHub PAT field + its show/hide button on one row. */
 .gh-pat-row{display:flex;gap:6px;align-items:stretch;margin-bottom:12px}
 .gh-pat-row .modal-input{margin-bottom:0;flex:1}
@@ -570,6 +765,10 @@ textarea.modal-input{resize:vertical;min-width:0}
 .toggle-thumb{position:absolute;top:2px;left:2px;width:16px;height:16px;background:#fff;border-radius:50%;transition:.2s}
 .toggle input:checked~.toggle-thumb{left:18px}
 .toggle-wrap{display:inline-flex}
+/* Flipped, and what it turns on is still starting: the new position, pulsing. */
+.toggle.busy{cursor:progress}
+.toggle.busy input{cursor:progress}
+.toggle.busy .toggle-thumb{animation:blink 1s infinite}
 .toggle-wrap.off-limits{opacity:.45;pointer-events:none}
 /* chip lists allow text selection so entries can be selected + copied. The
    copy handler reconstructs the selection as a newline column (see
@@ -579,15 +778,15 @@ textarea.modal-input{resize:vertical;min-width:0}
    multi-selection, Ctrl+C to copy. The input keeps its own native editing. */
 .chips-wrap{display:flex;flex-wrap:wrap;gap:4px;margin-bottom:10px;min-height:26px;padding:4px 6px;background:var(--bg3);border:1px solid var(--border2);border-radius:5px;user-select:none;-webkit-user-select:none;cursor:text}
 .chip{display:inline-flex;align-items:center;gap:3px;font-size:calc(var(--modal-fs-base) - 1px);font-weight:700;
-  padding:2px 6px 2px 8px;border-radius:5px;background:rgba(232,197,71,.12);color:var(--accent);border:1px solid rgba(232,197,71,.3);
+  padding:2px 6px 2px 8px;border-radius:5px;background:color-mix(in srgb,var(--accent) 12%,transparent);color:var(--accent);border:1px solid color-mix(in srgb,var(--accent) 30%,transparent);
   user-select:none;-webkit-user-select:none;cursor:pointer;
   /* Never shrink (a squeezed chip used to collapse into a thin amber sliver with
      clipped text); keep the value on one line. */
   flex:0 0 auto;white-space:nowrap;max-width:100%}
 /* A selected chip. */
-.chip.sel{background:rgba(232,197,71,.32);border-color:var(--accent);box-shadow:0 0 0 1px rgba(232,197,71,.55)}
+.chip.sel{background:color-mix(in srgb,var(--accent) 32%,transparent);border-color:var(--accent);box-shadow:0 0 0 1px color-mix(in srgb,var(--accent) 55%,transparent)}
 .chip-tag{font-size:calc(var(--modal-fs-base) - 3px);text-transform:uppercase;letter-spacing:.04em;opacity:.85;font-weight:800;margin-right:2px}
-.chip.col-name{background:rgba(232,197,71,.12);color:var(--accent);border-color:rgba(232,197,71,.3)}
+.chip.col-name{background:color-mix(in srgb,var(--accent) 12%,transparent);color:var(--accent);border-color:color-mix(in srgb,var(--accent) 30%,transparent)}
 .chip.col-type{background:rgba(96,165,250,.14);color:#7bb6ff;border-color:rgba(96,165,250,.35)}
 .chip.col-host{background:rgba(132,204,22,.14);color:#9fd84a;border-color:rgba(132,204,22,.35)}
 .chip.col-transport{background:rgba(168,85,247,.14);color:#b387f0;border-color:rgba(168,85,247,.35)}
@@ -655,7 +854,7 @@ textarea.modal-input{resize:vertical;min-width:0}
 .conns-table .num{text-align:right;font-variant-numeric:tabular-nums}
 .conns-table .via.proxy{color:var(--accent)}
 .conns-table .via.direct{color:var(--dim)}
-.conns-table .via.blocked{color:#f08a8a}
+.conns-table .via.blocked{color:var(--red)}
 /* Above the column-line overlay (z-index 5), and outside the table: a cell
    cannot rise above the overlay, because the table is a stacking context of
    its own. It covers the body of the box, so the lines stop at the heading. */
@@ -694,7 +893,7 @@ textarea.modal-input{resize:vertical;min-width:0}
 /* The scope radios: the browser's own, tinted to match the checkbox next to
    them. A radio is a different question from a checkbox and should stay
    visibly different, but not a different colour. */
-.unlock-pick.on{border-color:var(--accent);color:var(--accent);background:rgba(232,197,71,.10)}
+.unlock-pick.on{border-color:var(--accent);color:var(--accent);background:color-mix(in srgb,var(--accent) 10%,transparent)}
 .unlock-pick input{margin:0}
 .unlock-scope{display:flex;align-items:center;gap:14px;margin:2px 0 8px;font-size:var(--modal-fs-base);color:var(--dim)}
 .unlock-scope .seg-group{margin-left:0;align-self:stretch}
@@ -707,12 +906,12 @@ textarea.modal-input{resize:vertical;min-width:0}
 .conns-table td.busy{opacity:.55}
 .ug{font-weight:800}
 .ug.open{color:#9fd84a}
-.ug.blocked{color:#f08a8a}
+.ug.blocked{color:var(--red)}
 .ug.failed{color:var(--dim2)}
 .ug.pending{color:var(--dim2);opacity:.6}
 .unlock-legend{display:flex;gap:16px;font-size:calc(var(--modal-fs-base) - 1px);color:var(--dim);margin-top:6px}
 .stab-pct{font-size:calc(var(--app-fs-base) - 2px);font-weight:700;color:var(--dim)}
-.stab-pct.poor{color:#f08a8a}
+.stab-pct.poor{color:var(--red)}
 /* The cell opens the full record, so it has to look like it does something. */
 .stab-pct.clickable{cursor:pointer}
 .stab-pct.clickable:hover{color:var(--accent)}
@@ -828,15 +1027,15 @@ textarea.modal-input{resize:vertical;min-width:0}
 .hist-run.stale .hist-when{color:var(--orange)}
 .hist-run.stale .hist-seq{color:var(--dim)}
 .chip-hit{font-size:calc(var(--modal-fs-base) - 3px);font-weight:800;line-height:1;padding:1px 4px;border-radius:5px;
-  background:rgba(232,197,71,.25);color:var(--accent);cursor:default}
+  background:color-mix(in srgb,var(--accent) 25%,transparent);color:var(--accent);cursor:default}
 /* Never matched: the one state worth interrupting for — a rule with a typo in
    it is indistinguishable from a working one until this says otherwise. */
-.chip-hit.never{background:rgba(244,114,114,.22);color:#f08a8a}
+.chip-hit.never{background:color-mix(in srgb,var(--red) 22%,transparent);color:var(--red)}
 /* A rule line the program cannot read: kept where it is, marked, and left out
    of the configuration until it is fixed or removed. */
-.chip.bad{background:rgba(244,114,114,.14);color:#f08a8a;border-color:rgba(244,114,114,.45);text-decoration:line-through}
+.chip.bad{background:color-mix(in srgb,var(--red) 14%,transparent);color:var(--red);border-color:color-mix(in srgb,var(--red) 45%,transparent);text-decoration:line-through}
 /* Why the text left in the field was not added. A row of its own in the box. */
-.chip-err{flex:1 1 100%;font-size:calc(var(--modal-fs-base) - 2px);color:#f08a8a;padding:2px 2px 0;user-select:text;-webkit-user-select:text}
+.chip-err{flex:1 1 100%;font-size:calc(var(--modal-fs-base) - 2px);color:var(--red);padding:2px 2px 0;user-select:text;-webkit-user-select:text}
 /* Nothing to say yet: not loaded, not countable, or nothing routed so far. */
 .chip-hit.muted,.chip-hit.pending{background:transparent;color:var(--text);opacity:.45;font-weight:700}
 .chip-x{cursor:pointer;opacity:.5;font-size:calc(var(--modal-fs-base) - 2px);user-select:none;-webkit-user-select:none}.chip-x:hover{opacity:1;color:var(--red)}
@@ -1071,17 +1270,6 @@ body.no-hints .hist-foot{display:none}
 .upd-bar{height:6px;background:var(--bg3);border:1px solid var(--border2);border-radius:3px;overflow:hidden;margin:2px 0 10px}
 .upd-fill{height:100%;width:0;background:var(--accent);transition:width .2s}
 /* A vair:// link waiting for a yes: what it holds, where it goes, the warning. */
-/* The 2.7.2 startup notice (StartupNotice.tsx; not in 3.0.0). */
-.startup-notice{width:min(520px,94vw)}
-.startup-notice .notice-body{color:var(--text);margin:0 0 14px}
-.startup-notice .notice-body p{margin:0 0 8px}
-.startup-notice .notice-channel{font-size:calc(var(--modal-fs-base) + 2px);font-weight:700}
-.startup-notice .notice-link{color:var(--accent);cursor:pointer;text-decoration:none;user-select:text}
-.startup-notice .notice-link:hover{text-decoration:underline}
-.startup-notice .notice-where{margin-bottom:4px}
-.startup-notice .notice-list{margin:0 0 10px;padding-left:18px}
-.startup-notice .notice-list li{margin:2px 0}
-.startup-notice .notice-optional{color:var(--dim);font-size:calc(var(--modal-fs-base) - 1px);margin-bottom:0}
 .link-confirm{width:min(520px,94vw)}
 .link-confirm .link-confirm-what{display:flex;flex-direction:column;gap:3px;margin:0 0 10px;color:var(--text)}
 .link-confirm .link-confirm-url{font-family:var(--mono,ui-monospace,Consolas,monospace);word-break:break-all;color:var(--dim);user-select:text}
@@ -1139,9 +1327,9 @@ body.no-hints .hist-foot{display:none}
 .url-row .modal-input{flex:1;margin-bottom:0}
 .url-rm{all:unset;cursor:pointer;color:var(--dim);font-size:var(--modal-fs-base);width:1.6em;height:1.6em;flex:none;display:flex;align-items:center;justify-content:center;border-radius:5px}
 .url-rm svg{width:1.05em;height:1.05em;display:block}
-.url-rm:hover{color:var(--red);background:rgba(248,113,113,.1)}
+.url-rm:hover{color:var(--red);background:color-mix(in srgb,var(--red) 10%,transparent)}
 .url-qr{all:unset;cursor:pointer;color:var(--dim);font-size:calc(var(--modal-fs-base) - 1px);font-weight:700;padding:0 6px;height:18px;display:flex;align-items:center;justify-content:center;border-radius:5px;text-transform:uppercase;letter-spacing:.03em}
-.url-qr:hover{color:var(--accent);background:rgba(232,197,71,.1)}
+.url-qr:hover{color:var(--accent);background:color-mix(in srgb,var(--accent) 10%,transparent)}
 /* Read-only SOURCES URL rows (built-in, copy-only). COPY/QR use the same
    borderless .url-qr style as the user-tab QR button, vertically centered next
    to the URL field. */
@@ -1164,7 +1352,7 @@ body.no-hints .hist-foot{display:none}
 .file-row .file-ico{color:var(--dim);flex-shrink:0;font-size:var(--modal-fs-base)}
 .file-row .file-name{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .file-row .file-size{color:var(--dim);font-size:calc(var(--modal-fs-base) - 1px);flex-shrink:0;margin-right:2px}
-.file-row.new{border-color:rgba(74,222,128,.35);background:rgba(74,222,128,.05)}
+.file-row.new{border-color:color-mix(in srgb,var(--green) 35%,transparent);background:color-mix(in srgb,var(--green) 5%,transparent)}
 .file-line{display:flex;flex-wrap:wrap;gap:4px;align-items:center;margin-bottom:4px}
 .file-line .file-row{flex:1;margin-bottom:0}
 .file-line .ms-url-on{flex:none;width:14px;height:14px;cursor:pointer;accent-color:var(--accent)}
@@ -1185,7 +1373,7 @@ body.no-hints .hist-foot{display:none}
 .modal-box .log-head .btn,.modal-box .auto-log-head .btn{font-size:calc(var(--modal-fs-base) - 1px)}
 
 /* row selection */
-.grow.selected{background:rgba(232,197,71,.08)!important;box-shadow:inset 3px 0 0 var(--accent)}
+.grow.selected{background:color-mix(in srgb,var(--accent) 8%,transparent)!important;box-shadow:inset 3px 0 0 var(--accent);--rowbg:color-mix(in srgb,var(--accent) 8%,var(--bg))!important}
 
 .toolbar{
   flex-shrink:0;background:var(--bg2);border-bottom:1px solid var(--border);
@@ -1250,7 +1438,7 @@ body.no-hints .hist-foot{display:none}
    looking at the part being tested, because that is where the rows move. */
 /* At least three rows: when the window gets short the dock gives way, not the
    table (and not the connection bar below it). */
-.tw{flex:1;min-height:calc(var(--app-fs-base,13px) * 7.6);overflow-y:auto;overflow-x:hidden;scrollbar-gutter:stable;margin-right:var(--tgap,4px);
+.tw{flex:1;min-height:calc(var(--app-fs-base,13px) * 7.6);overflow-y:auto;overflow-x:auto;scrollbar-gutter:stable;margin-right:var(--tgap,4px);
   overflow-anchor:none}
 
 /* ── the table, as a grid ──────────────────────────────────────────────
@@ -1263,12 +1451,15 @@ body.no-hints .hist-foot{display:none}
    cells by hand, widths computed in JavaScript because a <col> understands
    neither minmax() nor max-content, and two tables whose widths differed by
    the width of a scrollbar. */
-.gtable{display:block}
+.gtable{display:block;min-width:var(--row-w,0)}
 /* The floors the two flexible columns may not go below, in characters, and the
    least room the action buttons keep on their right. Written here so the narrow
    layout can say something different without the measuring pass in App.tsx
    holding a second opinion. */
-:root{--cn-floor:15;--ch-floor:13;--act-gap-min:10}
+/* --act-gap-min is the room left of ACTIONS' buttons less the 4 px the
+   measured ink of the cell already carries: the buttons then stand 10 px into
+   their cell, as every other column's content does. */
+:root{--cn-floor:15;--ch-floor:13;--act-gap-min:6}
 /* Switching tabs (App.tsx, tabFade): the table dims at once and comes back up
    as the incoming tab's rows arrive. */
 .tw,.thw{transition:opacity .16s ease-out}
@@ -1330,14 +1521,59 @@ body.row-dragging,body.row-dragging *{cursor:grabbing!important;user-select:none
 .gh{padding:6px 10px;font-size:calc(var(--app-fs-base) - 4px);text-transform:uppercase;
   letter-spacing:.12em;color:var(--dim)}
 .gc.ci{color:var(--dim);font-size:calc(var(--app-fs-base) - 2px)}
+/* The exit IP: a flag and the address, cut short with an ellipsis in a
+   column dragged narrower; the full answer is in the title. */
+.exit-ip{display:inline-block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+  vertical-align:middle;font-variant-numeric:tabular-nums;color:var(--text)}
 .gc.cpr,.gh.cpr,.gc.ct,.gh.ct,.gc.cs,.gh.cs,
-.gc.cp2,.gh.cp2,.gc.cst,.gh.cst,.gc.csp,.gh.csp,.gh.ca{text-align:center}
+.gc.cp2,.gh.cp2,.gc.cst,.gh.cst,.gc.csp,.gh.csp,.gc.cip,.gh.cip,.gh.ca{text-align:center}
 /* No side padding of its own: the room on the right is --act-gap, held by the
    buttons' own box, and the room on the left is what is left over — which is
    --act-room until the button wears the longer word and takes it. The heading
    keeps the same two rooms, so ACTIONS stands centred over the buttons. */
 .gc.ca{text-align:right;padding-left:0;padding-right:0}
+/* ACTIONS is the last track — the one before it is the room the columns leave
+   — and stays at the window's right edge when the row is wider than the
+   window, on its row's own colour so what scrolls under it does not show. */
+.gc.ca,.gh.ca{grid-column:-2/-1}
+.grow{--rowbg:var(--bg)}
+.grow > .gc.ca{position:sticky;right:0;z-index:2;background:var(--rowbg);transition:background-color .08s}
+.ghead > .gh.ca{position:sticky;right:0;z-index:2;background:var(--bg2)}
+/* The heading row's own right padding (the rows' scrollbar gutter) is past the
+   point ACTIONS sticks to; headings scrolled under it showed in that strip.
+   The cell's colour is carried over it. */
+.ghead > .gh.ca::after{content:'';position:absolute;top:0;bottom:0;left:100%;
+  width:calc(var(--sbw,8px) + var(--tgap,4px));background:inherit;pointer-events:none}
+/* Over a background picture the table is glass (the background section at
+   the end) and ACTIONS is left clear, so it is its row's colour as the rest
+   of the row is, hovered or not. Only while the table is wider than the
+   window does it need a background of its own, to cover the columns that
+   scroll under it: then it draws the glass fixed to the window, with the
+   row's tint on top (--rowtint) — background.ts writes those. The heading
+   row is not lit when hovered, over a picture as without one. */
+body.has-bg .grow{--rowtint:transparent;transition:none}
+body.has-bg .grow.ghead:hover{background:transparent}
+body.has-bg .grow > .gc.ca,body.has-bg .ghead > .gh.ca,body.has-bg .ghead > .gh.ca::after{background:transparent;transition:none}
+/* The new row's flash, over the picture: ACTIONS, clear, flashes with its
+   row. With a background of its own it lays the green over the cell and takes
+   it away, as the row's own (flashNew) — an animated background would
+   replace the glass with a solid colour. */
+body.has-bg .grow.row-new > .gc.ca{animation:none}
+html[data-hx] body.has-bg .grow.row-new > .gc.ca{animation:flashNewCellOver 2.5s ease-out}
+@keyframes flashNewCellOver{
+  0%{box-shadow:inset 0 0 0 100vmax color-mix(in srgb,var(--green) 30%,transparent)}
+  100%{box-shadow:inset 0 0 0 100vmax transparent}
+}
+/* Any column can be dragged narrower than what is in it: it clips. The text
+   columns end in an ellipsis (above); a badge ends in one of its own, inside
+   its frame — an ellipsis on the cell put "…" beside a badge that fitted. */
+.gc:not(.ca),.gh:not(.ca){overflow:hidden}
+.gh:not(.ca){text-overflow:ellipsis}
+.pb,.nb{max-width:100%;overflow:hidden;text-overflow:ellipsis;box-sizing:border-box}
 .gh.ca{padding-left:var(--act-room,10px);padding-right:var(--act-gap,10px)}
+/* The column button sits at the end of the heading row, over the right of
+   this cell: the heading keeps clear of it, centred in what is left. */
+.ghead .gh.ca{padding-right:calc(var(--act-gap,10px) + 32px)}
 /* The heading row: outside the scroller, padded on the right by exactly the
    gutter the rows' scrollbar takes, so the two grids resolve to the same
    width and their tracks land on the same pixels. */
@@ -1347,16 +1583,16 @@ body.row-dragging,body.row-dragging *{cursor:grabbing!important;user-select:none
    The content box still ends where the rows' does — that is what the two
    grids share — but the box itself now goes all the way. */
 .thw{flex:none;background:var(--bg2);border-bottom:1px solid var(--border);
-  padding-right:calc(var(--sbw,8px) + var(--tgap,4px))}
+  padding-right:calc(var(--sbw,8px) + var(--tgap,4px));overflow:hidden}
 /* The heading row does NOT size itself: it wears the widths the rows resolved
    to. Its own content — the words TRANSPORT, STABILITY — is wider than the
    values beneath it, and a grid that sized itself by that would put its
    headings on different pixels from its columns. */
-.thw .grow{grid-template-columns:var(--cols-head,var(--cols))}
+.thw .grow{grid-template-columns:var(--cols-head,var(--cols));min-width:var(--row-w,0)}
 .thw .grow{border-bottom:none}
 /* Spacers for the virtual scroll: plain blocks, no grid, no border. */
 .gtable > .vspacer{display:block}
-.grow:hover{background:var(--bg3)}
+.grow:hover{background:var(--bg3);--rowbg:var(--bg3)}
 .ghead:hover{background:transparent}
 table{width:100%;border-collapse:collapse;table-layout:fixed}
 /* virtual scroll spacer rows — no borders, no hover */
@@ -1381,6 +1617,40 @@ thead th.sortable{cursor:pointer;user-select:none;transition:color .12s}
 thead th.sortable:hover{color:var(--text)}
 thead th.sortable.sorted{color:var(--accent)}
 .gh.sortable{cursor:pointer;user-select:none;transition:color .12s}
+/* Each tab sets its own columns: the handle on the right edge of a heading drags the
+   width, and the button at the end of the heading row opens the menu. */
+.ghead .gh{position:relative}
+.col-rz{position:absolute;top:0;bottom:0;right:0;width:7px;cursor:col-resize;z-index:2;touch-action:none}
+.col-rz::after{content:"";position:absolute;right:0;top:22%;bottom:22%;width:2px;border-radius:1px;background:transparent;transition:background .1s}
+.ghead:hover .col-rz::after{background:var(--border2)}
+.col-rz:hover::after,.col-rz.on::after{background:var(--accent)}
+body.col-resizing,body.col-resizing *{cursor:col-resize!important;user-select:none!important;-webkit-user-select:none!important}
+/* Its right edge on the line the type filter and the settings button end on
+   (--colbtn-right, measured with the columns), and framed as the type filter
+   is: no fill of its own. */
+.col-btn{position:absolute;right:var(--colbtn-right,2px);top:50%;transform:translateY(-50%);width:20px;height:18px;padding:0;display:grid;place-items:center;
+  border:1px solid var(--border2);border-radius:3px;background:transparent;color:var(--dim);font:inherit;font-size:calc(var(--app-fs-base) - 2px);line-height:1;cursor:pointer;z-index:3}
+.col-btn:hover{color:var(--text);background:var(--bg4)}
+.col-btn.on{color:var(--accent);border-color:color-mix(in srgb,var(--accent) 55%,transparent)}
+.colm{position:fixed;z-index:80;min-width:230px;max-width:320px;max-height:72vh;overflow:auto;background:var(--bg3);border:1px solid var(--border2);
+  border-radius:6px;box-shadow:0 10px 30px var(--shadow);padding:6px;font-size:calc(var(--app-fs-base) - 1px);color:var(--text)}
+.colm-ttl{font-size:.82em;color:var(--dim);letter-spacing:.06em;text-transform:uppercase;padding:2px 6px 6px}
+.colm-row{display:flex;align-items:center;gap:6px;padding:3px 4px;border-radius:4px;position:relative}
+.colm-row:hover{background:var(--bg4)}
+.colm-row.dragging{opacity:.45}
+.colm-row.drop-before::before,.colm-row.drop-after::after{content:"";position:absolute;left:4px;right:4px;height:2px;background:var(--accent);pointer-events:none}
+.colm-row.drop-before::before{top:-1px}
+.colm-row.drop-after::after{bottom:-1px}
+.colm-check{display:flex;align-items:center;gap:8px;flex:1;min-width:0;cursor:pointer}
+.colm-check.locked{cursor:default}
+.colm-check input{accent-color:var(--accent);margin:0}
+.colm-note{color:var(--dim);font-size:.88em}
+.colm-grip{cursor:grab;color:var(--dim);padding:0 4px;letter-spacing:-2px;touch-action:none}
+.colm-grip:hover{color:var(--accent)}
+.colm-sep{height:1px;background:var(--border2);margin:6px 2px}
+.colm-reset{all:unset;display:block;width:100%;box-sizing:border-box;padding:4px 6px;border-radius:4px;color:var(--text);cursor:pointer}
+.colm-reset:hover{background:var(--bg4);color:var(--accent)}
+.colm-hint{color:var(--dim);font-size:.88em;line-height:1.4;padding:6px 6px 2px;white-space:normal}
 .gh.sortable:hover{color:var(--text)}
 .gh.sortable.sorted{color:var(--accent)}
 .th-label{vertical-align:middle}
@@ -1398,11 +1668,12 @@ thead th.sortable.sorted{color:var(--accent)}
 .gh.sortable.cs  .th-arrow,
 .gh.sortable.cp2 .th-arrow,
 .gh.sortable.cst .th-arrow,
-.gh.sortable.csp .th-arrow{margin-left:2px;margin-right:-11px}
+.gh.sortable.csp .th-arrow,
+.gh.sortable.cip .th-arrow{margin-left:2px;margin-right:-11px}
 
 
-.grow.row-cp{background:var(--row-cp)!important;box-shadow:inset 3px 0 0 var(--green)}
-.grow.row-ct{background:var(--row-ct)!important;box-shadow:inset 3px 0 0 var(--blue)}
+.grow.row-cp{background:var(--row-cp)!important;box-shadow:inset 3px 0 0 var(--m-proxy);--rowbg:var(--row-cp)!important}
+.grow.row-ct{background:var(--row-ct)!important;box-shadow:inset 3px 0 0 var(--m-tun);--rowbg:var(--row-ct)!important}
 /* RELOAD highlight: newly-added configs glow green and fade out. The fade is
    driven by a single global --flash-alpha variable (animated in JS), NOT a
    per-row CSS animation — so re-rendering a row while scrolling reads the
@@ -1506,7 +1777,7 @@ thead th.sortable.sorted{color:var(--accent)}
 .log-line{display:block}
 .log-line .lt{color:var(--dim2)}
 .log-line .ls{font-weight:700;margin:0 6px}
-.log-line.lvl-error{color:#f08a8a}
+.log-line.lvl-error{color:var(--red)}
 .log-line.lvl-warn{color:var(--accent)}
 .log-line.lvl-info{color:var(--dim)}
 .log-line.lvl-raw{color:var(--text)}
@@ -1519,8 +1790,8 @@ thead th.sortable.sorted{color:var(--accent)}
 .auto-status{font-size:var(--modal-fs-base);line-height:1.5;padding:8px 10px;border:1px solid var(--border2);border-radius:6px;background:var(--bg2)}
 .auto-status .as-dot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:7px;background:var(--dim);vertical-align:middle}
 .auto-status.ok .as-dot{background:var(--accent)}
-.auto-status.ok.m-proxy .as-dot{background:var(--green)}
-.auto-status.ok.m-tun .as-dot{background:var(--blue)}
+.auto-status.ok.m-proxy .as-dot{background:var(--m-proxy)}
+.auto-status.ok.m-tun .as-dot{background:var(--m-tun)}
 .auto-status.warn .as-dot{background:#f0b429}
 .auto-status.down .as-dot{background:#e5484d}
 /* The pool test under the status: a count and the main window's thin bar. */
@@ -1531,7 +1802,7 @@ thead th.sortable.sorted{color:var(--accent)}
 .auto-cands{margin-top:8px;display:flex;flex-direction:column;gap:2px;max-height:168px;overflow-y:auto}
 .auto-cand{display:flex;align-items:center;gap:8px;font-size:var(--modal-fs-base);padding:4px 8px;border:1px solid var(--border2);border-radius:5px;background:var(--bg2);cursor:pointer;transition:border-color .12s,background .12s}
 .auto-cand:hover{border-color:var(--dim);background:var(--bg3)}
-.auto-cand.current{border-color:var(--accent);background:rgba(232,197,71,.08)}
+.auto-cand.current{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 8%,transparent)}
 .auto-cand.current:hover{border-color:var(--accent)}
 .auto-cand .ac-rank{flex:0 0 auto;width:18px;text-align:center;color:var(--dim);font-size:calc(var(--modal-fs-base) - 1px)}
 .auto-cand .ac-name{flex:1 1 auto;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--text)}
@@ -1644,34 +1915,6 @@ td{padding:5px 10px;vertical-align:middle;font-size:calc(var(--app-fs-base) - 1p
   td,th{padding-left:7px;padding-right:7px}
 }
 
-/* The one thing that cannot be interpolated: the buttons' labels.
-   The switch is made by measurement, not by window width — sizeColumns puts
-   .acts-tight on the table as soon as the ACTIONS column drops below what
-   three full-word buttons need, so the words never disappear while there is
-   still room for them, and never survive past it. */
-/* Written as .btn .lbl-* and not as .lbl-* alone: the base rule that hides the
-   short labels sits further down this file, and at equal specificity the later
-   rule wins. It did — and the connect button spent every width between the two
-   thresholds as an empty rectangle, with both of its labels switched off. */
-.acts-tight .btn .lbl-full{display:none}
-.acts-tight .btn .lbl-short{display:inline}
-.acts-tight .cpb{display:none}
-.acts-tight .btn.sm.act-ping,.acts-tight .btn.sm.act-speed{padding:2px 4px}
-.acts-tight .act-ping .lbl-short,.acts-tight .act-speed .lbl-short{display:inline-block;width:12px;text-align:center}
-/* There is no window-width rule beside it on purpose. A second threshold would
-   mean two answers to the same question, and the measured one is the only one
-   that knows how wide these buttons are in this language at this font size. */
-
-/* Columns are given up one at a time as the room runs out — the row number
-   first, then the transport, the security, the host — and which ones go is
-   decided by the fit check in App.tsx, which simply adds up what the visible
-   columns need and compares it with the box. The cells of a departing column
-   are not hidden here: they stop being rendered. What this does is fade them
-   over a tenth of a second first, so the step has an edge to be seen by. */
-@media (prefers-reduced-motion:no-preference){
-  .gc.ci,.gc.ct,.gc.cs,.gc.ch,.gh.ci,.gh.ct,.gh.cs,.gh.ch{transition:opacity .11s ease}
-  .fade-ci .ci,.fade-ct .ct,.fade-cs .cs,.fade-ch .ch{opacity:0}
-}
 }
 
 /* A row fetched under a view that no longer exists. It stays on screen so the
@@ -1694,34 +1937,36 @@ td{padding:5px 10px;vertical-align:middle;font-size:calc(var(--app-fs-base) - 1p
 .nh{display:block;max-width:100%;color:var(--dim);font-size:calc(var(--app-fs-base) - 3px);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 /* "last connected" badge — fixed size at the end of the name column; the
    adjacent name clips before it instead of overlapping. */
-.last-badge{flex:0 0 auto;font-size:calc(var(--app-fs-base) - 5px);font-weight:800;text-transform:uppercase;letter-spacing:.04em;color:var(--accent);background:rgba(232,197,71,.14);border:1px solid rgba(232,197,71,.35);border-radius:5px;padding:0 3px;line-height:13px}
+.last-badge{flex:0 0 auto;font-size:calc(var(--app-fs-base) - 5px);font-weight:800;text-transform:uppercase;letter-spacing:.04em;color:var(--accent);background:color-mix(in srgb,var(--accent) 14%,transparent);border:1px solid color-mix(in srgb,var(--accent) 35%,transparent);border-radius:5px;padding:0 3px;line-height:13px}
 .et{font-size:calc(var(--app-fs-base) - 3px);color:var(--red);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:205px}
 
 .vc{display:flex;align-items:center;justify-content:center;gap:5px}
 .pill{font-size:calc(var(--app-fs-base) - 3px);font-weight:700;padding:2px 7px;border-radius:5px;min-width:66px;text-align:center;letter-spacing:.02em;border:1px solid;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-/* Both chips are one size whatever they hold: the readings — "12.34 MB/s",
-   "1234ms", the word while a test runs — are never cut, and an error long
-   enough to need it ends in an ellipsis instead of setting the column's width.
-   Each width is measured in App.tsx from the longest reading it must hold. */
-.csp .pill{--fixed:1;width:var(--speed-w,88px);flex:none}
-.cp2 .pill{--fixed:1;width:var(--ping-w,80px);flex:none}
-.pill.pending  {color:var(--dim);border-color:var(--dim2);background:transparent}
-.pill.tp       {color:var(--orange);border-color:rgba(251,146,60,.4);background:rgba(251,146,60,.07);animation:blink .9s infinite}
-.pill.ts       {color:var(--teal);border-color:rgba(45,212,191,.4);background:rgba(45,212,191,.07);animation:blink .9s infinite}
+/* The chips in PING, SPEED and EXIT IP are one size in their column: the
+   column's own width, which is at least the longest reading the chip must
+   hold (measured in App.tsx) — so a reading is never cut, a column dragged
+   wider shows more of an error, and an error longer than that ends in an
+   ellipsis instead of setting the column's width. The whole text is in the
+   title. */
+.csp .pill,.cp2 .pill,.cip .pill{--fixed:1;width:100%;max-width:100%;box-sizing:border-box;flex:none}
+.csp .vc,.cp2 .vc,.cip .vc{width:100%}
+.pill.pending  {color:var(--dim);border-color:var(--dim2);background:var(--ctl-fill,transparent)}
+.pill.tp       {color:var(--orange);border-color:color-mix(in srgb,var(--orange) 40%,transparent);background:linear-gradient(color-mix(in srgb,var(--orange) 7%,transparent),color-mix(in srgb,var(--orange) 7%,transparent)) var(--ctl-fill,transparent);animation:blink .9s infinite}
+.pill.ts       {color:var(--c-speed,var(--teal));border-color:color-mix(in srgb,var(--c-speed,var(--teal)) 40%,transparent);background:linear-gradient(color-mix(in srgb,var(--c-speed,var(--teal)) 7%,transparent),color-mix(in srgb,var(--c-speed,var(--teal)) 7%,transparent)) var(--ctl-fill,transparent);animation:blink .9s infinite}
 
-.pill.ok-fast  {color:var(--green); border-color:rgba(74,222,128,.4);  background:rgba(74,222,128,.08)}
-.pill.ok-ping  {color:var(--accent);border-color:rgba(232,197,71,.4);  background:rgba(232,197,71,.07)}
-.pill.ok-speed {color:var(--teal);border-color:rgba(45,212,191,.3);background:rgba(45,212,191,.07)}
-.pill.failed   {color:var(--red);border-color:rgba(248,113,113,.3);background:rgba(248,113,113,.07)}
-.pill.skipped  {color:var(--dim);border-color:var(--dim2);background:transparent;font-style:italic}
+.pill.ok-fast  {color:var(--c-ping-fast,var(--green));border-color:color-mix(in srgb,var(--c-ping-fast,var(--green)) 40%,transparent);background:linear-gradient(color-mix(in srgb,var(--c-ping-fast,var(--green)) 8%,transparent),color-mix(in srgb,var(--c-ping-fast,var(--green)) 8%,transparent)) var(--ctl-fill,transparent)}
+.pill.ok-ping  {color:var(--c-ping-slow,var(--accent));border-color:color-mix(in srgb,var(--c-ping-slow,var(--accent)) 40%,transparent);background:linear-gradient(color-mix(in srgb,var(--c-ping-slow,var(--accent)) 7%,transparent),color-mix(in srgb,var(--c-ping-slow,var(--accent)) 7%,transparent)) var(--ctl-fill,transparent)}
+.pill.ok-speed {color:var(--c-speed,var(--teal));border-color:color-mix(in srgb,var(--c-speed,var(--teal)) 30%,transparent);background:linear-gradient(color-mix(in srgb,var(--c-speed,var(--teal)) 7%,transparent),color-mix(in srgb,var(--c-speed,var(--teal)) 7%,transparent)) var(--ctl-fill,transparent)}
+.pill.failed   {color:var(--red);border-color:color-mix(in srgb,var(--red) 30%,transparent);background:linear-gradient(color-mix(in srgb,var(--red) 7%,transparent),color-mix(in srgb,var(--red) 7%,transparent)) var(--ctl-fill,transparent)}
+.pill.skipped  {color:var(--dim);border-color:var(--dim2);background:var(--ctl-fill,transparent);font-style:italic}
 @keyframes blink{0%,100%{opacity:1}50%{opacity:.3}}
 
 .nb{font-size:calc(var(--app-fs-base) - 3px);padding:1px 5px;border-radius:5px;border:1px solid var(--border);color:var(--dim)}
-.nb.ws{color:#818cf8;border-color:rgba(129,140,248,.4)}
-.nb.grpc{color:var(--orange);border-color:rgba(251,146,60,.4)}
-.nb.h2{color:var(--blue);border-color:rgba(96,165,250,.4)}
-.nb.tcp{color:var(--green);border-color:rgba(74,222,128,.4)}
-.nb.httpupgrade,.nb.splithttp,.nb.xhttp{color:var(--purple);border-color:rgba(192,132,252,.4)}
+.nb.ws{color:var(--c-tr,var(--indigo));border-color:color-mix(in srgb,var(--c-tr,var(--indigo)) 40%,transparent)}
+.nb.grpc{color:var(--c-tr,var(--orange));border-color:color-mix(in srgb,var(--c-tr,var(--orange)) 40%,transparent)}
+.nb.h2{color:var(--c-tr,var(--blue));border-color:color-mix(in srgb,var(--c-tr,var(--blue)) 40%,transparent)}
+.nb.tcp{color:var(--c-tr,var(--green));border-color:color-mix(in srgb,var(--c-tr,var(--green)) 40%,transparent)}
+.nb.httpupgrade,.nb.splithttp,.nb.xhttp{color:var(--c-tr,var(--purple));border-color:color-mix(in srgb,var(--c-tr,var(--purple)) 40%,transparent)}
 /* Clipped to its cell: the column is measured on the rows in view and kept
    under a sort or a scroll, so a row brought in later can hold a longer cipher
    (chacha20-ietf-poly1305) than the column was measured for; it ran over the
@@ -1730,16 +1975,23 @@ td{padding:5px 10px;vertical-align:middle;font-size:calc(var(--app-fs-base) - 1p
 .sb{font-size:calc(var(--app-fs-base) - 3px);padding:1px 5px;border-radius:5px;color:var(--dim);
   display:inline-block;white-space:nowrap;vertical-align:middle;
   max-width:100%;overflow:hidden;text-overflow:ellipsis}
-.sb.tls{color:var(--blue)}.sb.reality{color:var(--purple);font-weight:700}
+.sb.tls{color:var(--c-sec,var(--blue))}.sb.reality{color:var(--c-sec,var(--purple));font-weight:700}
 
 .pb{font-size:calc(var(--app-fs-base) - 3px);padding:1px 5px;border-radius:5px;border:1px solid var(--border);color:var(--dim);font-weight:600;text-transform:uppercase;letter-spacing:.04em;display:inline-block;white-space:nowrap;vertical-align:middle}
-.pb.vless{color:var(--accent);border-color:rgba(232,197,71,.4)}
-.pb.vmess{color:#818cf8;border-color:rgba(129,140,248,.4)}
-.pb.trojan{color:var(--red);border-color:rgba(248,113,113,.4)}
-.pb.ss{color:var(--teal);border-color:rgba(45,212,191,.4)}
-.pb.ss2022{color:var(--green);border-color:rgba(74,222,128,.4)}
-.pb.hysteria2{color:var(--orange);border-color:rgba(251,146,60,.4)}
-.pb.tuic{color:var(--purple);border-color:rgba(192,132,252,.4)}
+.pb.vless{color:var(--c-proto,var(--accent));border-color:color-mix(in srgb,var(--c-proto,var(--accent)) 40%,transparent)}
+.pb.vmess{color:var(--c-proto,var(--indigo));border-color:color-mix(in srgb,var(--c-proto,var(--indigo)) 40%,transparent)}
+.pb.trojan{color:var(--c-proto,var(--red));border-color:color-mix(in srgb,var(--c-proto,var(--red)) 40%,transparent)}
+.pb.ss{color:var(--c-proto,var(--teal));border-color:color-mix(in srgb,var(--c-proto,var(--teal)) 40%,transparent)}
+.pb.ss2022{color:var(--c-proto,var(--green));border-color:color-mix(in srgb,var(--c-proto,var(--green)) 40%,transparent)}
+.pb.hysteria2{color:var(--c-proto,var(--orange));border-color:color-mix(in srgb,var(--c-proto,var(--orange)) 40%,transparent)}
+.pb.tuic{color:var(--c-proto,var(--purple));border-color:color-mix(in srgb,var(--c-proto,var(--purple)) 40%,transparent)}
+/* Every protocol follows the theme's protocol colour (--c-proto); without one,
+   each has its own. Hysteria v1 shares Hysteria2's; the plain proxies and raw
+   JSON configs stay grey. */
+.pb.anytls{color:var(--c-proto,var(--blue));border-color:color-mix(in srgb,var(--c-proto,var(--blue)) 40%,transparent)}
+.pb.hysteria{color:var(--c-proto,var(--orange));border-color:color-mix(in srgb,var(--c-proto,var(--orange)) 40%,transparent)}
+.pb.wireguard{color:var(--c-proto,var(--green));border-color:color-mix(in srgb,var(--c-proto,var(--green)) 40%,transparent)}
+.pb.socks,.pb.http,.pb.json{color:var(--c-proto,var(--dim));border-color:color-mix(in srgb,var(--c-proto,var(--border)) 40%,transparent)}
 
 /* No flex-wrap here: keeps the 8 pills in a single row so they don't
    blow out toolbar-right's fixed height (26px) and break the vertical
@@ -1751,16 +2003,18 @@ td{padding:5px 10px;vertical-align:middle;font-size:calc(var(--app-fs-base) - 1p
   padding:0 8px;border-radius:2px;color:var(--dim);border:1px solid var(--border2);transition:all .15s;text-transform:lowercase;
 }
 .proto-btn:hover{color:var(--text);border-color:var(--dim)}
-.proto-btn.active{color:var(--accent);border-color:var(--accent);background:rgba(232,197,71,.08)}
+.proto-btn.active{color:var(--accent);border-color:var(--accent);background:color-mix(in srgb,var(--accent) 8%,transparent)}
 /* When Ctrl-clicking we may have several pills active at once. Tinted bg
    makes the selected set visually distinct from a single-select look. */
-.proto-btn#proto-vless.active{color:var(--accent);border-color:var(--accent);background:rgba(232,197,71,.08)}
-.proto-btn#proto-vmess.active{color:#a5b1ff;border-color:rgba(129,140,248,.7);background:rgba(129,140,248,.10)}
-.proto-btn#proto-trojan.active{color:var(--red);border-color:rgba(248,113,113,.7);background:rgba(248,113,113,.10)}
-.proto-btn#proto-ss.active{color:var(--teal);border-color:rgba(45,212,191,.7);background:rgba(45,212,191,.10)}
-.proto-btn#proto-ss2022.active{color:var(--green);border-color:rgba(74,222,128,.7);background:rgba(74,222,128,.10)}
-.proto-btn#proto-hysteria2.active{color:var(--orange);border-color:rgba(251,146,60,.7);background:rgba(251,146,60,.10)}
-.proto-btn#proto-tuic.active{color:var(--purple);border-color:rgba(192,132,252,.7);background:rgba(192,132,252,.10)}
+.proto-btn#proto-vless.active{color:var(--accent);border-color:var(--accent);background:color-mix(in srgb,var(--accent) 8%,transparent)}
+.proto-btn#proto-vmess.active{color:var(--indigo);border-color:color-mix(in srgb,var(--indigo) 70%,transparent);background:color-mix(in srgb,var(--indigo) 10%,transparent)}
+.proto-btn#proto-trojan.active{color:var(--red);border-color:color-mix(in srgb,var(--red) 70%,transparent);background:color-mix(in srgb,var(--red) 10%,transparent)}
+.proto-btn#proto-ss.active{color:var(--teal);border-color:color-mix(in srgb,var(--teal) 70%,transparent);background:color-mix(in srgb,var(--teal) 10%,transparent)}
+.proto-btn#proto-ss2022.active{color:var(--green);border-color:color-mix(in srgb,var(--green) 70%,transparent);background:color-mix(in srgb,var(--green) 10%,transparent)}
+.proto-btn#proto-hysteria2.active{color:var(--orange);border-color:color-mix(in srgb,var(--orange) 70%,transparent);background:color-mix(in srgb,var(--orange) 10%,transparent)}
+.proto-btn#proto-tuic.active{color:var(--purple);border-color:color-mix(in srgb,var(--purple) 70%,transparent);background:color-mix(in srgb,var(--purple) 10%,transparent)}
+.proto-btn#proto-anytls.active{color:var(--blue);border-color:color-mix(in srgb,var(--blue) 70%,transparent);background:color-mix(in srgb,var(--blue) 10%,transparent)}
+.proto-btn#proto-hysteria.active{color:var(--orange);border-color:color-mix(in srgb,var(--orange) 70%,transparent);background:color-mix(in srgb,var(--orange) 10%,transparent)}
 
 /* The buttons hang from the right-hand end of their column. PING and SPEED
    therefore stand in one place whatever the first button says, and connect
@@ -1890,12 +2144,19 @@ td{padding:5px 10px;vertical-align:middle;font-size:calc(var(--app-fs-base) - 1p
    verbatim row-new rule above uses var(--flash-alpha,0)=transparent, so this
    animation supplies the visible fade. */
 .grow.row-new{animation:flashNew 2.5s ease-out forwards}
+/* ACTIONS has its own colour, held at the window's edge, so it flashes too —
+   from the row's colour with green over it back to the row's colour. */
+.grow.row-new > .gc.ca{animation:flashNewCell 2.5s ease-out}
+@keyframes flashNewCell{
+  0%{background:color-mix(in srgb,var(--green) 30%,var(--rowbg))}
+  100%{background:var(--rowbg)}
+}
 /* NB: no !important in the keyframes — per the CSS spec a keyframe declaration
    carrying !important is DROPPED entirely, which left the fade with no
    background (only the left box-shadow bar showed). A plain animated background
    already outranks the normal-author row striping in the cascade. */
 @keyframes flashNew{
-  0%{background:rgba(80,200,120,.30)}
+  0%{background:color-mix(in srgb,var(--green) 30%,transparent)}
   100%{background:transparent}
 }
 
@@ -2021,8 +2282,9 @@ body.theme-light .tw::-webkit-scrollbar-button:single-button:vertical:increment:
      Note box-sizing is content-box here: min-width would size the CONTENT and
      add padding on top, so the glyph span is what carries the fixed width —
      that also makes both icon buttons exactly the same size. */
-  .btn.sm.act-ping,.btn.sm.act-speed{padding:2px 4px}
+  .btn.sm.act-ping,.btn.sm.act-speed,.btn.sm.act-ip{padding:2px 4px}
   .act-ping .lbl-short,.act-speed .lbl-short{display:inline-block;width:12px;text-align:center}
+  .act-ip .lbl-short{font-size:.85em;letter-spacing:0}
   .act-cell{gap:4px}
   .pb{padding:1px 5px;font-size:calc(var(--app-fs-base) - 4px)} /* the protocol badge, tightened to fit */
   /* The ping/speed values lose their pill on a phone and become plain coloured
@@ -2415,3 +2677,133 @@ body.theme-light .tw::-webkit-scrollbar-button:single-button:vertical:increment:
      the phone layout. */
   .row-grip{display:none}
 }
+
+/* The testers' report dialog. */
+.report-modal{width:min(540px,94vw);display:grid;gap:8px}
+/* The dialog's EN/RU, as the inspector's: beside the close button. */
+.report-modal .report-lang{margin-left:0}
+.report-modal .report-lang .seg-btn{display:flex;align-items:center;padding:3px 8px;font-size:calc(var(--modal-fs-base) - 2px)}
+.report-note{width:100%;box-sizing:border-box;resize:vertical;font:inherit}
+.report-row{display:flex;gap:8px}
+.report-row .modal-input{flex:1;min-width:0}
+.report-what ul{margin:4px 0 6px;padding-left:18px}
+.report-path{font-family:var(--mono,ui-monospace,Consolas,monospace);word-break:break-all;user-select:text;color:var(--text)}
+
+/* Settings → Appearance → Colours (ThemeEditor.tsx): the ready themes as
+   cards, then a block per role — its name, its contrast with the panels, ↺,
+   a line on what it colours, and the colours offered with the user's own. */
+.te-gname{font-size:.82em;color:var(--dim);letter-spacing:.06em;text-transform:uppercase;margin:12px 0 6px}
+.te-presets{display:grid;grid-template-columns:repeat(auto-fill,minmax(110px,1fr));gap:8px;margin-bottom:6px}
+.te-preset{all:unset;box-sizing:border-box;border:1px solid var(--border2);border-radius:6px;overflow:hidden;cursor:pointer;background:var(--bg4)}
+.te-preset.on{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}
+.te-preset:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.te-preset-sw{display:flex;height:30px}
+.te-preset-sw span{flex:1}
+.te-preset-name{display:block;padding:4px 8px;font-size:.9em;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.te-preset.on .te-preset-name{color:var(--accent)}
+/* The user's own background: the card is the colour picker. */
+.te-own{position:relative}
+.te-own input{position:absolute;inset:0;opacity:0;cursor:pointer;width:100%;height:100%;border:0;padding:0}
+.te-preset-sw .te-own-plus{display:grid;place-items:center;color:var(--dim);font-size:18px;line-height:1}
+.te-role{padding:10px 0;border-top:1px solid var(--border2)}
+/* A group of roles: a button that opens it, with how many of its colours are
+   the user's own. */
+.te-group{border-top:1px solid var(--border2)}
+.te-gtoggle{all:unset;box-sizing:border-box;width:100%;display:flex;align-items:center;gap:8px;padding:9px 0;cursor:pointer;color:var(--text);font-weight:600}
+.te-gtoggle:hover .te-gtitle{color:var(--accent)}
+.te-gtoggle:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.te-gchev{display:inline-block;width:10px;color:var(--dim);transition:transform .15s}
+.te-group.open .te-gchev{transform:rotate(90deg)}
+.te-gtitle{flex:1}
+.te-gown{font-weight:400;font-size:.88em;color:var(--accent)}
+.te-role-head{display:flex;align-items:center;gap:10px}
+.te-role-name{flex:1;font-weight:600}
+.te-role.own .te-role-name{color:var(--accent)}
+.te-contrast{font-size:.85em;color:var(--dim);font-variant-numeric:tabular-nums}
+.te-contrast.good{color:var(--green)}
+.te-contrast.bad{color:var(--orange)}
+.te-role-desc{color:var(--dim);font-size:.88em;margin:2px 0 7px}
+.te-swatches{display:flex;flex-wrap:wrap;gap:7px;align-items:center}
+.te-sw{all:unset;box-sizing:border-box;width:24px;height:24px;border-radius:50%;cursor:pointer;border:2px solid transparent;box-shadow:0 0 0 1px var(--border2)}
+.te-sw.on{border-color:var(--bg2);box-shadow:0 0 0 2px var(--text)}
+.te-sw:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.te-custom{position:relative;display:grid;place-items:center;color:var(--dim);background:var(--bg4);font-size:14px;line-height:1}
+.te-custom input{position:absolute;inset:0;opacity:0;cursor:pointer;width:100%;height:100%;border:0;padding:0}
+.te-undo{all:unset;cursor:pointer;color:var(--dim);font-size:1.1em;line-height:1;padding:0 2px}
+.te-undo:disabled{opacity:.25;cursor:default}
+.te-undo:not(:disabled):hover{color:var(--accent)}
+.te-actions{display:flex;justify-content:flex-end;padding:12px 0 14px;border-top:1px solid var(--border2)}
+/* The base's select sits on its label's line, as the other rows' selects do. */
+.te > .modal-row .modal-input{margin:0;width:auto;min-width:160px}
+
+/* ── Background picture (background.ts) ──
+   background.ts puts the picture behind everything on a fixed layer of its
+   own: the picture sharp, the same picture blurred — cut to the outlines of
+   the main window's panels, so they are glass over it — and the window's
+   colour over both (the dimming). Both copies are drawn once into canvases
+   the size of the screen and scaled to the window here, as a picture
+   covering it. The panels' own colours, as solid as the settings say, are in
+   background.ts's stylesheet (#bg-look): a slider moved rewrites a rule or
+   two there instead of a property the whole window inherits. Dialogs and
+   menus keep their solid colours: they sit over other text. */
+#app-bg{position:fixed;inset:0;z-index:-1;overflow:hidden;pointer-events:none;background:var(--bg);contain:strict}
+#app-bg > canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:50% 50%}
+#app-bg > .bg-veil{position:absolute;inset:0}
+body.has-bg{
+  background:transparent;
+  --gap:8px;--rad:10px;
+  /* A thin light edge round glass on the dark base; on the light base a dark
+     one and a soft shadow, since a light panel has no darker ground to stand
+     out from. */
+  --card-edge:0 0 0 1px rgba(255,255,255,.07);
+  --card-lift:0 10px 24px -14px rgba(0,0,0,.6);
+}
+body.has-bg.theme-light{--card-edge:0 0 0 1px rgba(0,0,0,.08);--card-lift:0 8px 22px -12px rgba(0,0,0,.3)}
+body.has-bg #conn-bar.cp{border-color:var(--cbar-cp-bd)}
+body.has-bg #conn-bar.conn-tun{border-color:var(--cbar-tun-bd)}
+body.has-bg #conn-bar.conn-dpi{border-color:var(--cbar-dpi-bd)}
+body.has-bg #conn-bar.cc{border-color:var(--cbar-cc-bd)}
+body.has-bg #conn-bar.ce{border-color:var(--cbar-ce-bd)}
+body.has-bg :is(.conns-pane .conns-body,.log-view){background:transparent}
+body.has-bg ::-webkit-scrollbar-corner{background:transparent}
+/* The panels as cards. The title bar stays a band across the top, as a window's
+   frame. The cards keep the table's scrollbar off the window's resizing edge,
+   so the table needs no gap of its own there (--tgap). The progress line runs
+   in the gap under the header. */
+body.has-bg #titlebar{border-bottom:0}
+body.has-bg header{margin:var(--gap) var(--gap) 0;border-radius:var(--rad);box-shadow:var(--card-edge),var(--card-lift)}
+body.has-bg .pbar-row{background:transparent;margin:3px calc(var(--gap) + var(--rad)) 0}
+body.has-bg .main-row{padding:calc(var(--gap) - 5px) var(--gap) 0}
+body.has-bg .main-col{--tgap:0px}
+body.has-bg #toolbar{border-bottom:0;border-radius:var(--rad);box-shadow:var(--card-edge),var(--card-lift)}
+body.has-bg #sub-bar{border-bottom:0;margin-top:var(--gap);border-radius:var(--rad);box-shadow:var(--card-edge)}
+body.has-bg .thw{margin-top:var(--gap);border-radius:var(--rad) var(--rad) 0 0;box-shadow:var(--card-edge)}
+body.has-bg .tw{margin-top:var(--gap);border-radius:var(--rad);box-shadow:var(--card-edge),var(--card-lift)}
+body.has-bg .thw + .tw{margin-top:0;border-radius:0 0 var(--rad) var(--rad)}
+body.has-bg #dock{margin-top:var(--gap);border-top:0;border-radius:var(--rad);box-shadow:var(--card-edge),var(--card-lift)}
+body.has-bg .dock-split{background:transparent}
+body.has-bg .dock-split:hover{background:var(--accent)}
+body.has-bg .insp-edge{width:var(--gap);background:transparent;border-left:0}
+body.has-bg .insp-edge:hover{background:linear-gradient(90deg,transparent 3px,var(--accent) 3px,var(--accent) 5px,transparent 5px)}
+body.has-bg .insp-wrap{border-radius:var(--rad);overflow:hidden;box-shadow:var(--card-edge),var(--card-lift)}
+@media (max-width:980px){
+  body.has-bg .insp-wrap{top:calc(var(--gap) - 5px);right:var(--gap);border-left:0}
+}
+body.has-bg #conn-bar{margin:var(--gap);border:1px solid var(--border);border-radius:var(--rad);box-shadow:var(--card-lift)}
+/* Buttons and the table's marks — type, transport, security, ping, speed —
+   get a fill of the panels' colour under their own tint (Buttons and marks,
+   0% by default: as without a picture). Only in the main window: --ctl-fill
+   (background.ts) does not exist in dialogs, so their buttons stay as they
+   are. */
+body.has-bg :where(#titlebar,header,.main-row,#conn-bar,#dock) :where(.btn,.pb,.nb,.sb,.pill,.mpill,.tab-btn,.tab-add,.cping,.ccopy,.cexit,.cpb){background-color:var(--ctl-fill)}
+/* Settings → Appearance → Background picture (BackgroundEditor.tsx). */
+.bg-btns{display:flex;gap:8px;flex:none}
+.bg-err{color:var(--red);font-size:.9em;padding:0 0 8px}
+.bg-note{color:var(--dim);font-size:.9em;padding:0 0 6px}
+.bg-slider{gap:12px}
+/* The labels share one width, so the sliders start on one line, with room
+   after the longest name for the description's mark (hints.tsx puts it 6px
+   after the text, 16px wide). */
+#settings-modal .bg-slider .modal-row-label{flex:0 0 160px;box-sizing:border-box;padding-right:26px}
+.te-range{flex:1;min-width:100px;accent-color:var(--accent);cursor:pointer}
+.bg-val{flex:none;min-width:48px;text-align:right;color:var(--dim);font-variant-numeric:tabular-nums}

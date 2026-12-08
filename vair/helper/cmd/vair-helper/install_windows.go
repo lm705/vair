@@ -12,6 +12,7 @@ import (
 	"golang.org/x/sys/windows/svc/mgr"
 
 	"vair/helper/api"
+	"vair/helper/dpirun"
 	"vair/helper/wfp"
 	"vair/helper/winsys"
 )
@@ -188,7 +189,7 @@ func uninstallService() error {
 	for _, line := range winsys.RemoveProgramRules(p.app, p.engine, p.xray) {
 		fmt.Println(line)
 	}
-	winsys.RunSweep(winsys.GhostSweepScript([]string{p.engine, p.xray}))
+	winsys.GhostSweep([]string{p.engine, p.xray})
 	fmt.Println("TUN adapters: swept")
 
 	if m, err := mgr.Connect(); err == nil {
@@ -202,6 +203,9 @@ func uninstallService() error {
 		}
 		m.Disconnect() //nolint:errcheck
 	}
+	// TCP timestamps a DPI preset needed, if the stopped service could not turn
+	// them back off: its marker goes with the data, so they are put back first.
+	dpirun.NewTCPTimestamps(p.zapretDir).Recover()
 	if err := os.RemoveAll(p.dataDir); err != nil {
 		fmt.Println("data:", err)
 	}

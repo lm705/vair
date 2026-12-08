@@ -79,7 +79,7 @@ func main() {
 
 	app := application.New(application.Options{
 		Name:        "Vair",
-		Description: "Vair 2.7.2",
+		Description: "Vair 3.0.0",
 		Services: []application.Service{
 			application.NewService(&services.ConfigService{}),
 			application.NewService(&services.TabService{}),
@@ -93,6 +93,7 @@ func main() {
 			application.NewService(&services.UpdateService{}),
 			application.NewService(&services.ConnectionsService{}),
 			application.NewService(&services.UnlockService{}),
+			application.NewService(&services.DPIService{}),
 		},
 		Assets: application.AssetOptions{
 			Handler: application.AssetFileServerFS(assets),

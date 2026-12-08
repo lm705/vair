@@ -1,0 +1,8 @@
+# Igareck AntiDPI, strategy 6 (Golden): fake + multisplit.
+# From the catalogue 20261023_public_v1 of github.com/igareck/anti-dpi-for-russia at 6ebb6cb.
+# © Igor Krauch, GPL-3.0 — see licenses/igareck.txt.
+# Changed for Vair: the fake's server name dl.google.com is set by fake's tls_mod instead of a --lua-init line.
+
+--payload=tls_client_hello
+--lua-desync=fake:blob=fake_default_tls:tls_mod=sni=dl.google.com:tcp_seq=1000000:repeats=1
+--lua-desync=multisplit:pos=1,midsld

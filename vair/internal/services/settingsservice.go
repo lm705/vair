@@ -19,8 +19,17 @@ func (s *SettingsService) Get() core.AppSettings {
 // without sending a whole settings object back for it.
 func (s *SettingsService) SetSelectedMode(mode string) { core.SetSelectedMode(mode) }
 
-// DismissStartupNotice records "Don't show again" on the 2.7.2 startup notice.
-func (s *SettingsService) DismissStartupNotice() { core.DismissStartupNotice() }
+// SetBackgroundImage keeps the picture the window sends (a JPEG data URL,
+// already shrunk and stripped of its metadata) as the window's background.
+func (s *SettingsService) SetBackgroundImage(dataURL string) (core.AppSettings, error) {
+	return core.SetBackgroundImage(dataURL)
+}
+
+// ClearBackgroundImage takes the background picture away.
+func (s *SettingsService) ClearBackgroundImage() core.AppSettings { return core.ClearBackgroundImage() }
+
+// BackgroundImage is the background picture as a data URL, "" with none.
+func (s *SettingsService) BackgroundImage() string { return core.BackgroundImage() }
 
 // Set applies a settings save and returns the applied settings.
 func (s *SettingsService) Set(ns core.AppSettings) core.AppSettings {
@@ -50,9 +59,12 @@ func afterSettingsChange(old, applied core.AppSettings) {
 	// Turning a block's switch off means off now, not at the next disconnect —
 	// unless the other switch still wants the same block (see core).
 	core.AfterBlockSettingsChange(old, applied)
+	// A changed preset, set of sites or game filter restarts a running bypass
+	// on the new choice.
+	core.AfterDPISettingsChange(old, applied)
 	// Theme changed → re-sync the native window/webview background, else a live
 	// resize flashes the previous theme's colour at the lagging edges.
-	if applied.Theme != old.Theme {
+	if applied.Theme != old.Theme || core.ThemeSignature(applied) != core.ThemeSignature(old) {
 		shell.ApplyWindowTheme()
 	}
 	// LAN remote-control toggle / port change → restart the server to match
@@ -152,9 +164,37 @@ func (s *SettingsService) CheckRules(entries []string) []core.RuleCheck {
 	return core.CheckRules(entries)
 }
 
+// CheckRulesJSON reads the JSON rules as typed, the way a connection will: how
+// many rules it takes, what is wrong, what it leaves out.
+func (s *SettingsService) CheckRulesJSON(text string) core.RulesJSONCheck {
+	return core.CheckRulesJSON(text)
+}
+
+// RulesToJSON writes the custom lists as JSON rules: what the JSON rules start
+// from when they are switched on.
+func (s *SettingsService) RulesToJSON(l core.RuleLists) string { return core.RuleListsToJSON(l) }
+
+// RulesFromJSON writes the JSON rules back into the custom lists, and says
+// which rules the lists cannot hold: what the lists get when the JSON rules
+// are switched off.
+func (s *SettingsService) RulesFromJSON(text string) core.RulesFromJSON {
+	return core.RuleListsFromJSON(text)
+}
+
 // OpenDataFolder shows the app's data directory in the file manager.
 func (s *SettingsService) OpenDataFolder() {
 	shell.OpenPath(core.DataDir())
+}
+
+// TesterReport saves a testers' report (a test build only) and returns its
+// path; see core.TesterReport for what it holds.
+func (s *SettingsService) TesterReport(in core.TesterReportInput) (string, error) {
+	return core.TesterReport(in)
+}
+
+// OpenReportFolder shows the folder reports are saved to.
+func (s *SettingsService) OpenReportFolder() {
+	shell.OpenPath(core.ReportDir())
 }
 
 // Export saves tabs + tab settings + app settings to a JSON file picked in the

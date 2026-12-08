@@ -2,6 +2,7 @@
 // ids/classes, so style.css is the verbatim 1.10 stylesheet). The main window
 // stays English on purpose (as in 1.10); context menus/chips translate via t10.
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import type { PointerEvent as RPointerEvent, ReactNode } from 'react'
 import { flushSync } from 'react-dom'
 import Check from './Check'
 import { Events, Window } from '@wailsio/runtime'
@@ -18,20 +19,53 @@ import {
   SettingsService,
   UpdateService,
   ClipboardService,
+  DPIService,
 } from '../bindings/vair/internal/services'
 import { t10, countConfigs } from './i18n'
+import { callError } from './callerr'
 import { copyText } from './clipboard'
-import { checkExit, exitChecking } from './exitcheck'
+import { checkExit, exitChecking, flagEmoji } from './exitcheck'
 import SettingsModal from './SettingsModal'
+import ModeInfo from './ModeInfo'
+import Inspector, { type InspTab } from './Inspector'
+import ReportModal from './ReportModal'
+
+// routeOf reads the routing mode the way the engines do: the pre-2.1 name and
+// the older "Russian sites directly" switch are the country mode.
+function routeOf(raw: string | undefined, ruDirect?: boolean): string {
+  switch (raw) {
+    case 'proxy_all':
+    case 'only_blocked':
+    case 'only_blocked_cn':
+    case 'only_selected':
+    case 'bypass_countries':
+      return raw
+    case 'bypass_ru':
+      return 'bypass_countries'
+  }
+  return ruDirect ? 'bypass_countries' : 'proxy_all'
+}
+
+// What the connection bar's routing chip says for each routing mode of a TUN
+// session that does not send everything through the tunnel.
+const ROUTE_CHIP: Record<string, string> = {
+  proxy_all: 'by the routing rules',
+  bypass_countries: 'all but the chosen countries',
+  only_blocked: 'only blocked sites',
+  only_blocked_cn: 'only blocked sites',
+  only_selected: 'only selected sites',
+}
 import TabModal from './TabModal'
 import SourcesModal from './SourcesModal'
 import AutoModal from './AutoModal'
 import ConfigModal from './ConfigModal'
 import ConnectionsPanel from './ConnectionsPanel'
+import ColumnsMenu from './ColumnsMenu'
+import { applyAppearance } from './theme'
+import { applyBackgroundLook, lookOf, setBackgroundPicture, validPicture } from './background'
+import { COL_MAX_CH, COL_MIN_CH, orderColumns, hiddenColumns, loadColWidths, saveColWidths, type ColWidths } from './tablecols'
 import LinkConfirm from './LinkConfirm'
-import StartupNotice from './StartupNotice'
 import HistoryModal from './HistoryModal'
-import SessionModal from './SessionModal'
 import UnlockModal from './UnlockModal'
 import Select from './Select'
 import CloseX from './closex'
@@ -57,7 +91,7 @@ type Row = NonNullable<Awaited<ReturnType<typeof ConfigService.Window>>>[number]
 // Sort is "idx" (original order) or "<column>" / "<column>:desc" — the table
 // header cycles a column through natural → reversed → off. SORT_COLS lists the
 // sortable columns; the backend (core/memstore.go lessKey) knows the same names.
-type SortCol = 'type' | 'name' | 'host' | 'transport' | 'security' | 'ping' | 'stab' | 'speed'
+type SortCol = 'type' | 'name' | 'host' | 'transport' | 'security' | 'ping' | 'stab' | 'speed' | 'exit'
 type Sort = 'idx' | SortCol | `${SortCol}:desc`
 type Menu =
   | { kind: 'row'; x: number; y: number; idx: number }
@@ -99,7 +133,9 @@ const PROTOS: [string, string][] = [
   ['ss', 'ss'],
   ['ss2022', 'ss2022'],
   ['hy2', 'hysteria2'],
+  ['hy1', 'hysteria'],
   ['tuic', 'tuic'],
+  ['anytls', 'anytls'],
   ['wg', 'wireguard'],
   ['socks', 'socks'],
   ['http', 'http'],
@@ -332,6 +368,7 @@ function stabTitle(tt: (s: string) => string, st: any): string {
 
 function protoLabel(pr: string): string {
   if (pr === 'hysteria2') return 'hy2'
+  if (pr === 'hysteria') return 'hy1'
   if (pr === 'wireguard') return 'wg'
   return pr
 }
@@ -351,7 +388,7 @@ function containsNodeURL(text: string): boolean {
   // socks5 before socks so the alternation cannot match the shorter one first.
   // http(s) is absent on purpose: a pasted subscription link is a source, not a
   // node, and subURLsIn below is what handles those.
-  return /(vair-json|vless|vmess|trojan|ss|hysteria2|hy2|tuic|wireguard|wg|socks5|socks):\/\//i.test(text)
+  return /(vair-json|vless|vmess|trojan|ss|hysteria2|hysteria|hy2|tuic|anytls|wireguard|wg|socks5|socks):\/\//i.test(text)
 }
 // subURLsIn returns every http(s) link in the text, one per line — so pasting a
 // whole list of subscriptions adds them all. Every non-blank line has to BEGIN
@@ -392,6 +429,8 @@ function pasteworthy(text: string): boolean {
   // A JSON configuration: an outbound, a whole xray / sing-box config, or an
   // array of them. The backend decides what in it is a server.
   if (/^\s*[[{]/.test(text) && /"(protocol|type|outbounds)"\s*:/.test(text)) return true
+  // A Clash / mihomo document: a top-level "proxies:" list (core clash.go).
+  if (/^proxies\s*:/m.test(text)) return true
   // base64-encoded subscription body
   const t = text.trim()
   return t.length > 50 && /^[A-Za-z0-9+/=\r\n]+$/.test(t)
@@ -436,6 +475,23 @@ function BlockedChip({ tt }: { tt: (s: string) => string }) {
     </button>
   )
 }
+
+// shortReason is the last part of an error — "…: EOF" says EOF — as a test's
+// chip shows it; the whole message goes in the title.
+function shortReason(s?: string): string {
+  if (!s) return ''
+  const i = s.lastIndexOf(': ')
+  const tail = i >= 0 && i < s.length - 2 ? s.slice(i + 2) : s
+  return /deadline|timeout/i.test(s) && tail.length > 24 ? 'timeout' : tail
+}
+
+// No column is ever given up for room (see the columns, in App).
+const NO_COLUMNS_DROPPED: Set<string> = new Set()
+// NAME's and HOST's own widths, in characters, until one is dragged.
+const NAME_CH = 22
+const HOST_CH = 19
+// The exit IP column: an IPv4 address and its country.
+const EXIT_CH = 17
 
 export default function App() {
   // table / view state
@@ -491,10 +547,23 @@ export default function App() {
   const [selectedMode, setSelectedMode] = useState<'proxy' | 'tun'>('proxy')
   const [lastRaw, setLastRaw] = useState('') // most recently connected raw → "last" badge
   const [auto, setAuto] = useState(false)
+  // The DPI-bypass engine's state behind the header `dpi` control: running, the
+  // preset it runs, and a conflicting tool if one blocks it (see DPIService).
+  const [dpi, setDpi] = useState<any>({ running: false })
+  // What the installed sets offer (preset and set names), for the mode line's
+  // DPI control and its panel; and whether a start or stop is under way — the
+  // engine takes a few seconds to say it is up.
+  const [dpiMan, setDpiMan] = useState<any>({})
+  const [dpiBusy, setDpiBusy] = useState(false)
+  // The dpi button's own action while it runs: true starting, false stopping.
+  const [dpiToggle, setDpiToggle] = useState<boolean | null>(null)
+  // The preset picker's progress and last result (dpi_pick events).
+  const [dpiPick, setDpiPick] = useState<any>({})
+  // The same for the VPN servers' strategies (dpi_vpn_pick events).
+  const [dpiVPNPick, setDpiVPNPick] = useState<any>({})
   const [autoLast, setAutoLast] = useState<any>({}) // latest auto_update payload
   // Browser (phone) mode can't open the native AUTO window — the panel renders
   // as an in-page modal there instead.
-  const [remoteAutoOpen, setRemoteAutoOpen] = useState(false)
   // selection / menus / rename
   const [selected, setSelected] = useState<Set<number>>(new Set())
   // Rows being dragged to a new place, and where they would land: before or
@@ -555,11 +624,23 @@ export default function App() {
   // Brief ✓ after copying the connected config from the conn-bar.
   const [connCopied, setConnCopied] = useState(false)
   // The session panel behind the mark on the connection bar.
-  const [sessionOpen, setSessionOpen] = useState(false)
+  // The inspector at the right of the table: which tab it shows, or null while
+  // it is closed. Closed at every start — it is opened when wanted, not kept
+  // open (the window is the list of servers first). The last tab and the width
+  // are remembered for the next time it opens.
+  const [inspTab, setInspTab] = useState<InspTab | null>(null)
+  // The testers' report dialog (a test build only).
+  const [reportOpen, setReportOpen] = useState(false)
+  const [inspW, setInspW] = useState<number>(() => {
+    try {
+      const v = Number(localStorage.getItem('vair.insp.w'))
+      return v >= 280 && v <= 720 ? v : 360
+    } catch {
+      return 360
+    }
+  })
   // A vair:// link waiting for the user's yes (see LinkConfirm).
   const [linkPending, setLinkPending] = useState<string | null>(null)
-  // The 2.7.2 startup notice, closed for this run (StartupNotice).
-  const [noticeClosed, setNoticeClosed] = useState(false)
   // The "star it on GitHub" line in the header is shown only while the room
   // between the figures and the buttons holds it whole. Measured rather than
   // guessed from the window width: the room depends on which figures are shown,
@@ -597,12 +678,53 @@ export default function App() {
   const [qrSrc, setQrSrc] = useState<string | null>(null)
   const [qrPx, setQrPx] = useState(260) // the code's shown width, from its module count
   const [settingsOpen, setSettingsOpen] = useState(false)
+  // The section Settings opens on when something other than the gear opened it
+  // (the mode line's "lists and rules", the DPI panel's "all settings").
+  const [settingsTab, setSettingsTab] = useState<string | undefined>(undefined)
   const [stg, setStg] = useState<any>(null)
+  // The user's colours for the base on screen (theme.ts), and the logo, after
+  // every change of the settings — this window's, another window's, the tray's
+  // reset.
+  useEffect(() => {
+    const base = stg?.theme === 'light' ? 'light' : 'dark'
+    applyAppearance(base, stg?.appearance?.[base])
+  }, [stg?.theme, stg?.appearance])
+  useEffect(() => {
+    document.body.classList.toggle('no-logo', !!stg?.hide_logo)
+  }, [stg?.hide_logo])
+  // The background picture (background.ts): fetched when the settings say
+  // another one is there, and how it shows after every change.
+  const [bgUrl, setBgUrl] = useState('')
+  useEffect(() => {
+    if (!stg?.bg_image) {
+      setBgUrl('')
+      return
+    }
+    let gone = false
+    SettingsService.BackgroundImage()
+      .then((u: string) => {
+        if (!gone) setBgUrl(validPicture(u) ? u : '')
+      })
+      .catch(() => {})
+    return () => {
+      gone = true
+    }
+  }, [stg?.bg_image])
+  // background.ts draws it on a layer of its own, outside React, and shows it
+  // as the settings say — again when the theme or its colours change, since
+  // the panels' colours and the text over them are worked out from them.
+  useEffect(() => {
+    setBackgroundPicture(bgUrl)
+  }, [bgUrl])
+  useEffect(() => {
+    applyBackgroundLook(lookOf(stg))
+  }, [stg?.bg_dim, stg?.bg_panels, stg?.bg_blur, stg?.bg_controls, stg?.theme, stg?.appearance])
   const [version, setVersion] = useState('')
   const [lang, setLang] = useState('en') // 1.10 default; settings.language overrides
   // bulk test progress
   const [barPct, setBarPct] = useState(0)
   const [pingRunning, setPingRunning] = useState(false)
+  const [exitRunning, setExitRunning] = useState(false)
   const [speedRunning, setSpeedRunning] = useState(false)
 
   const tt = (en: string) => t10(lang, en) // exact 1.10 dict (EN keys)
@@ -784,7 +906,7 @@ export default function App() {
   // as whole strings they were left in the order the run started with.
   const scheduleResort = () => {
     const field = sortRef.current.split(':')[0]
-    if (resortTimer.current || (field !== 'ping' && field !== 'speed' && field !== 'stab')) return
+    if (resortTimer.current || (field !== 'ping' && field !== 'speed' && field !== 'stab' && field !== 'exit')) return
     resortTimer.current = window.setTimeout(() => {
       resortTimer.current = 0
       setReloadKey((k) => k + 1)
@@ -974,56 +1096,108 @@ export default function App() {
     { cls: 'cp2', track: 'max-content', floor: 9.5 },
     { cls: 'cst', track: 'max-content', floor: 10.5 },
     { cls: 'csp', track: 'max-content', floor: 11.5 },
+    { cls: 'cip', track: 'max-content', floor: 14 },
     { cls: 'ca', track: 'max-content', floor: 18 },
   ]
-  // What is given up when the row stops fitting, least useful first. The
-  // decision is taken from the row itself — does it overflow its box — not from
-  // a window width: the same question the layout is already answering.
-  // TYPE is the last of the descriptive columns: on a phone it is the only one
-  // left to give, and the old stylesheet hid it there for the same reason.
-  // Stability comes after it — a measurement, like ping and speed, but the one
-  // the others make up for; on a phone it kept the name column at a few
-  // letters when nothing else was left to drop.
-  const DROP_ORDER = ['ci', 'ct', 'cs', 'ch', 'cpr', 'cst']
-  const [dropped, setDropped] = useState<Set<string>>(new Set())
-  const actWordsRef = useRef(0)
-  const natRef = useRef<Record<string, number>>({})
+  // Nothing is given up for room any more: a table wider than the window
+  // scrolls sideways, as v2rayN's and Throne's do. (A narrow window used to
+  // drop columns one by one and shorten the buttons' words.)
+  const dropped = NO_COLUMNS_DROPPED
+  // The tab's own columns (tablecols.ts): which it shows and in what order —
+  // the tab's settings — and the widths dragged by hand, this window's own.
+  // Hidden by the user is not the same as given up for room: a hidden column is
+  // left out of the room-making below entirely, and comes back only when the
+  // user brings it back.
+  const tabCols = stg?.table_columns?.[activeTab]
+  const colOrder = orderColumns(tabCols?.order)
+  const colHidden = hiddenColumns(tabCols?.hidden)
+  const [colW, setColW] = useState<ColWidths>(loadColWidths)
+  const tabColW: Record<string, number> = colW[activeTab] || {}
+  const colOrderRef = useRef(colOrder)
+  colOrderRef.current = colOrder
+  const colHiddenRef = useRef(colHidden)
+  colHiddenRef.current = colHidden
+  const tabColWRef = useRef(tabColW)
+  tabColWRef.current = tabColW
+  const colSig = colOrder.join(',') + '|' + Array.from(colHidden).join(',') + '|' + JSON.stringify(tabColW)
+  const [colMenu, setColMenu] = useState<{ right: number; top: number } | null>(null)
   const wRef = useRef<Record<string, number>>({})
   const widthsBySigRef = useRef<Map<string, Record<string, number>>>(new Map())
   const sigRef = useRef('')
   const droppedRef = useRef(dropped)
   droppedRef.current = dropped
-  // How wide the table was when each column — and the short button labels
-  // ('tight') — had to go. A column comes back only once the table is clearly
-  // wider than that. Without it the measurements decided both ways, and they
-  // do not agree: the widths remembered for a view without the column are not
-  // the ones the row takes with it, so between about 560 and 620 px the HOST
-  // column was dropped and brought back fifty times a second, the row stayed
-  // wider than the table and the page kept a core busy. Forgotten when what
-  // the columns hold changes (tab, language, font size).
-  const dropBoxRef = useRef<Record<string, number>>({})
-  const dropContentRef = useRef('')
-  // The one column fade in flight. A pass that found the row too wide used to
-  // start another every time, and the timers piled up.
-  const colFadeRef = useRef(0)
+  // NAME takes what the other columns leave of the window. That share is
+  // worked out again when the window changes width or the columns change —
+  // another tab, order, hidden set, font, language, an automatic width given
+  // back — and NAME also takes up what the measured columns gain or give as
+  // their contents change. It is NOT worked out again when a column is
+  // dragged: then the dragged border follows the pointer, the columns to its
+  // right move with it, and the table scrolls sideways or leaves room at its
+  // right end until the window next changes width.
+  const nameFillRef = useRef<number | null>(null)
+  const typeBadgeRef = useRef(0)
+  const fitWRef = useRef(0)
+  const fitSigRef = useRef('')
+  const fitColsRef = useRef<Record<string, number>>({})
+  const fitHandRef = useRef<Set<string>>(new Set())
+  const colResizingRef = useRef(false)
+  const [refitTick, setRefitTick] = useState(0)
+  const refitTickRef = useRef(0)
+  refitTickRef.current = refitTick
 
   useLayoutEffect(() => {
     // One pass changes one thing — a label form, or one column — and then asks
     // to be run again. A window dragged from wide to narrow in a single motion
     // therefore steps through the same sequence it would step through slowly,
     // instead of stopping at the first change and leaving the row overflowing.
+    // Whether the table scrolls sideways: over a background picture ACTIONS
+    // then covers the columns under it (background.ts), and is otherwise left
+    // clear, as the rest of its row. Marked by every pass, and at once when
+    // the window changes size — before that frame is drawn, since the pass
+    // comes a frame later and a narrower window would show the columns under
+    // a clear ACTIONS until it did.
+    const markOverflow = (rowW: number, box: number) => {
+      document.documentElement.toggleAttribute('data-hx', rowW > box + 0.5)
+    }
+    const markNow = () => {
+      const el = document.querySelector('.tw') as HTMLElement | null
+      const rowW = parseFloat(document.documentElement.style.getPropertyValue('--row-w'))
+      if (el && Number.isFinite(rowW)) markOverflow(rowW, el.clientWidth)
+    }
     let pending = 0
     const schedule = () => {
       if (pending) return
       pending = window.setTimeout(() => {
         pending = 0
         write()
-        fit()
       }, 16)
     }
     const cssNum = (name: string, dflt: number) => {
       const v = parseFloat(getComputedStyle(document.documentElement).getPropertyValue(name))
       return Number.isFinite(v) && v > 0 ? v : dflt
+    }
+    // The columns on screen, in the tab's order: neither hidden by the user nor
+    // given up for room.
+    const shownSpec = (drop: Set<string>) =>
+      colOrderRef.current
+        .map((id) => COLSPEC.find((c) => c.cls === id))
+        .filter((c): c is (typeof COLSPEC)[number] => !!c && !drop.has(c.cls) && !colHiddenRef.current.has(c.cls))
+    // A width dragged by hand, in ch; never ACTIONS' (its buttons decide).
+    const handW = (cls: string): number => (cls === 'ca' ? 0 : tabColWRef.current[cls] || 0)
+    // What one "0" is wide in the table's own font. The floors are written in
+    // ch so they follow the font-size setting; this is what turns them into the
+    // pixels the fit check adds up.
+    const chPx = () => {
+      let probe = document.getElementById('ch-probe') as HTMLElement | null
+      const host = document.querySelector('.tw')
+      if (!probe && host) {
+        probe = document.createElement('div')
+        probe.id = 'ch-probe'
+        probe.style.cssText = 'position:absolute;visibility:hidden;pointer-events:none;width:10ch'
+        host.appendChild(probe)
+      }
+      const w = probe ? probe.getBoundingClientRect().width / 10 : 7
+      return w > 0 ? w : 7
     }
     const write = () => {
       const el = document.querySelector('.tw') as HTMLElement | null
@@ -1033,14 +1207,6 @@ export default function App() {
       // much room the action buttons keep. Both change with the layout.
       for (const c of COLSPEC) {
         if (c.floorVar) c.floor = cssNum(c.floorVar, c.floor)
-      }
-      // A fade only ever belongs to a column on its way out. If one is still
-      // marked while its column is gone, clear it: a column that is present and
-      // blank reads as a fault, and it is the one state this must never show.
-      for (const cls of DROP_ORDER) {
-        if (document.body.classList.contains('fade-' + cls) && drop.has(cls)) {
-          document.body.classList.remove('fade-' + cls)
-        }
       }
       // Each chip is one size for every row, and the size is the widest reading
       // it can hold — for speed the ten characters fmtSpeed can produce, for
@@ -1069,6 +1235,11 @@ export default function App() {
         const root = document.documentElement.style
         root.setProperty('--speed-w', widest(['99.99 MB/s', 'connecting…']))
         root.setProperty('--ping-w', widest(['9999ms', 'pinging…', 'timeout']))
+        // What TYPE holds at its widest common: a six-letter protocol badge.
+        // A longer one (HYSTERIA2, WIREGUARD) ends in an ellipsis.
+        sp.className = 'pb'
+        typeBadgeRef.current = parseFloat(widest(['TROJAN', 'SS2022', 'ANYTLS']))
+        sp.className = 'pill'
       }
       // Every column but NAME and HOST is as wide as the widest thing in it,
       // measured here and written to every row as a pixel count. It cannot be
@@ -1148,7 +1319,6 @@ export default function App() {
         lang,
         getComputedStyle(document.documentElement).getPropertyValue('--app-fs-base'),
         Array.from(drop).sort().join(','),
-        document.body.classList.contains('acts-tight'),
         conn?.status ?? '',
         conn?.conn_raw ?? '',
       ].join('|')
@@ -1180,9 +1350,11 @@ export default function App() {
       // sits over its values, which an edge-to-edge reading would charge for
       // twice and push the label off centre again.
       const flowInk = (e: HTMLElement) => {
-        if (!e.children.length) return ink(e)
+        // The resize handle on the heading's edge is not part of what it says.
+        const kids = Array.from(e.children).filter((k) => !k.classList.contains('col-rz'))
+        if (!kids.length) return ink(e)
         let w = 0
-        for (const c of Array.from(e.children)) {
+        for (const c of kids) {
           const k = c as HTMLElement
           const cs = getComputedStyle(k)
           w += k.getBoundingClientRect().width + parseFloat(cs.marginLeft) + parseFloat(cs.marginRight)
@@ -1232,10 +1404,12 @@ export default function App() {
           }
           btn.className = wore
           lbl.textContent = said
-          // The buttons hang from the right-hand end of the column, so PING
-          // and SPEED keep their place and the first button grows leftwards
-          // into the room kept for the longer word.
-          const gap = Math.max(seen[1] - seen[0], cssNum('--act-gap-min', 10))
+          // The buttons hang from the right-hand end of the column. With no
+          // connection, ACTIONS keeps the same room on its left as every other
+          // column; while one is open, the room the longer DISCONNECT takes
+          // is added, so the row that wears it fits.
+          const live = !!conn && (conn.status === 'connected' || conn.status === 'connecting' || conn.status === 'disconnecting')
+          const gap = cssNum('--act-gap-min', 10) + (live ? Math.max(0, seen[1] - seen[0]) : 0)
           // On the right the row ends on the line every other control in the
           // window ends on — SETTINGS, TYPE and the mode switch stand on the
           // header's padding. The last thing in the cell — the move grip, or the
@@ -1255,30 +1429,43 @@ export default function App() {
             const last = shown[shown.length - 1] as HTMLElement | undefined
             const frameless = !!last && (last.classList.contains('cpb') || last.classList.contains('row-grip'))
             const inset = frameless ? parseFloat(getComputedStyle(last!).paddingRight) || 0 : 0
-            // The row's own edge, not the cell's: while the columns do not fit,
-            // the last cell sits past the row, and measuring from it fed the
-            // overflow back into this column's width — ACTIONS grew with every
-            // pass of a narrowing window and kept that width after it widened,
-            // leaving no room for the dropped columns to come back.
-            const rowEdge = (cell.parentElement ?? cell).getBoundingClientRect().right
+            // The edge of the rows' box, not of the row: a row wider than the
+            // window runs on past it, and ACTIONS is held at the box's edge.
+            const rowEdge = el.getBoundingClientRect().left + el.clientWidth
             const raw = Math.round(rowEdge - line - inset)
             pad = Math.max(0, raw)
             pull = raw < 0 ? Math.max(raw, -Math.round(inset)) : 0
           }
           document.documentElement.style.setProperty('--act-gap', pad + 'px')
           document.documentElement.style.setProperty('--cpb-pull', pull + 'px')
+          // The columns button in the heading row ends where the type filter
+          // above it does — the toolbar's padding is not the header's in every
+          // layout, so it is the filter itself that is measured.
+          {
+            const rowEdge = el.getBoundingClientRect().left + el.clientWidth
+            const dd = document.querySelector('#toolbar .proto-dd-trigger') as HTMLElement | null
+            const line = dd
+              ? dd.getBoundingClientRect().right
+              : hdr
+                ? hdr.getBoundingClientRect().right - (parseFloat(getComputedStyle(hdr).paddingRight) || 0)
+                : rowEdge
+            document.documentElement.style.setProperty('--colbtn-right', Math.round(rowEdge - line) + 'px')
+          }
           document.documentElement.style.setProperty('--act-room', gap + 'px')
-          caWidest = seen[0] + gap + pad + pull
+          caWidest = Math.max(seen[0], seen[1]) + gap + pad + pull
         }
         return Math.max(own, caWidest)
       }
       if (real) {
-        for (const cell of Array.from(document.querySelectorAll(mine + ' .gc'))) {
-          const e = cell as HTMLElement
-          const cls = e.className.replace('gc ', '').split(' ')[0]
-          if (cls === 'cn' || cls === 'ch' || cls === 'ci') continue
-          want(cls, cls === 'ca' ? caInk(e) : ink(e, INK[cls]))
-        }
+        // Only ACTIONS is measured from a row — its buttons, in this language.
+        // Every other column is as wide as its heading and a fixed reading
+        // (below), the same in every tab: a column sized by what one tab held
+        // changed width at every switch, and one long cipher widened SECURITY
+        // where it should end in an ellipsis.
+        const caCell = document.querySelector(mine + ' .gc.ca') as HTMLElement | null
+        // Set, not raised: the measure is the buttons' own, and an earlier,
+        // wider answer (the room "disconnect" used to take) must not stay.
+        if (caCell) wRef.current['ca'] = caInk(caCell)
         // The # column is as wide as the view's last position from the start,
         // and follows the count both ways. Measured from the rows on screen it
         // grew as a long list was scrolled — six digits past 100 000.
@@ -1294,38 +1481,71 @@ export default function App() {
         probe.textContent = '8'.repeat(String(Math.max(1, totalRef.current)).length)
         wRef.current['ci'] = Math.max(ciHead, Math.ceil(probe.getBoundingClientRect().width) + 2)
       }
-      const cols = COLSPEC.filter((c) => !drop.has(c.cls))
-        .map((c) =>
-          c.fr
-            ? 'minmax(' + c.floor + 'ch,' + c.fr + 'fr)'
-            : (wRef.current[c.cls] ?? Math.ceil(c.floor * 7)) + 'px',
-        )
-        .join(' ')
-      document.documentElement.style.setProperty('--cols', cols)
-      // The heading row is a second grid in a second box. The two boxes are the
-      // same width — the heading row is padded by the scrollbar's gutter — and
-      // every track but NAME and HOST is now a pixel count, so the same list
-      // resolves to the same numbers in both.
-      document.documentElement.style.setProperty('--cols-head', cols)
-      const row = document.querySelector(mine) as HTMLElement | null
-      if (real && row && row.children.length) {
-        const widths = Array.from(row.children).map(
-          (c) => (c as HTMLElement).getBoundingClientRect().width,
-        )
-        // What each column takes at its narrowest, remembered for the two
-        // decisions below: whether the row still fits, and whether a column
-        // that was given up can come back.
-        const vis = COLSPEC.filter((c) => !drop.has(c.cls))
-        vis.forEach((c, i) => {
-          if (c.cls === 'cn' || c.cls === 'ch') return
-          natRef.current[c.cls] = widths[i]
-          // While the buttons wear their words, remember what that costs: it is
-          // the threshold the check below uses to put the words back.
-          if (c.cls === 'ca' && !document.body.classList.contains('acts-tight')) {
-            actWordsRef.current = widths[i]
-          }
-        })
+      const shown = shownSpec(drop)
+      const ch = chPx()
+      // Each column's width: the one dragged by hand, else NAME's and HOST's
+      // own, else what the column's contents measured.
+      // A cell's own padding, for a column sized by what goes in it.
+      const padX = 22
+      const chipW = (name: string) => parseFloat(getComputedStyle(document.documentElement).getPropertyValue(name)) || 0
+      const fixed: Record<string, number> = {
+        cpr: typeBadgeRef.current ? typeBadgeRef.current + padX : 0,
+        cp2: chipW('--ping-w') ? chipW('--ping-w') + padX : 0,
+        csp: chipW('--speed-w') ? chipW('--speed-w') + padX : 0,
+        cip: Math.round(EXIT_CH * ch),
       }
+      const pxOf = (cls: string) => {
+        const h = handW(cls)
+        if (h) return Math.round(h * ch)
+        if (cls === 'cn') return Math.round(NAME_CH * ch)
+        if (cls === 'ch') return Math.round(HOST_CH * ch)
+        const floor = Math.ceil((COLSPEC.find((c) => c.cls === cls)?.floor ?? 10) * ch)
+        return Math.max(floor, wRef.current[cls] ?? 0, fixed[cls] ?? 0)
+      }
+      const box = el.clientWidth
+      const widths: Record<string, number> = {}
+      for (const c of shown) if (c.cls !== 'cn') widths[c.cls] = pxOf(c.cls)
+      const others = Object.values(widths).reduce((a, w) => a + w, 0)
+      const hand = new Set(shown.filter((c) => handW(c.cls)).map((c) => c.cls))
+      const fitSig = [
+        activeTab,
+        lang,
+        getComputedStyle(document.documentElement).getPropertyValue('--app-fs-base'),
+        colOrderRef.current.join(','),
+        Array.from(colHiddenRef.current).join(','),
+        refitTickRef.current,
+      ].join('|')
+      if (!colResizingRef.current) {
+        const gaveBack = Array.from(fitHandRef.current).some((c) => !hand.has(c))
+        if (nameFillRef.current === null || gaveBack || Math.abs(box - fitWRef.current) > 1 || fitSig !== fitSigRef.current) {
+          nameFillRef.current = box - others
+        } else {
+          // What the measured columns gained or gave since the last pass comes
+          // out of NAME's share; a column dragged by hand is not one of them.
+          let delta = 0
+          for (const cls of Object.keys(widths)) {
+            if (hand.has(cls) || fitHandRef.current.has(cls)) continue
+            if (fitColsRef.current[cls] !== undefined) delta += widths[cls] - fitColsRef.current[cls]
+          }
+          nameFillRef.current -= delta
+        }
+        fitWRef.current = box
+        fitSigRef.current = fitSig
+        fitColsRef.current = widths
+        fitHandRef.current = hand
+      }
+      const nameW = Math.max(pxOf('cn'), Math.round(nameFillRef.current ?? 0))
+      // ACTIONS is the last track, with the room the other columns leave
+      // before it; NAME's share is normally all of that room.
+      const tracks = shown.filter((c) => c.cls !== 'ca').map((c) => (c.cls === 'cn' ? nameW : widths[c.cls]) + 'px')
+      const caW = shown.some((c) => c.cls === 'ca') ? widths['ca'] : 0
+      const cols = tracks.concat(['minmax(0,1fr)', caW + 'px']).join(' ')
+      document.documentElement.style.setProperty('--cols', cols)
+      document.documentElement.style.setProperty('--cols-head', cols)
+      // How wide the row is at least: past the window, the table scrolls.
+      const rowW = shown.reduce((a, c) => a + (c.cls === 'cn' ? nameW : widths[c.cls]), 0)
+      document.documentElement.style.setProperty('--row-w', rowW + 'px')
+      markOverflow(rowW, box)
       // The gutter the vertical scrollbar occupies, mirrored to the heading row
       // so the two grids resolve against the same width. Measured, because it
       // is a system metric — 8px at 100% scaling, more at 125%, zero with
@@ -1334,137 +1554,27 @@ export default function App() {
       document.documentElement.style.setProperty('--sbw', gutter + 'px')
     }
 
-    // What one "0" is wide in the table's own font. The floors are written in
-    // ch so they follow the font-size setting; this is what turns them into the
-    // pixels the fit check adds up.
-    const chPx = () => {
-      let probe = document.getElementById('ch-probe') as HTMLElement | null
-      const host = document.querySelector('.tw')
-      if (!probe && host) {
-        probe = document.createElement('div')
-        probe.id = 'ch-probe'
-        probe.style.cssText = 'position:absolute;visibility:hidden;pointer-events:none;width:10ch'
-        host.appendChild(probe)
-      }
-      const w = probe ? probe.getBoundingClientRect().width / 10 : 7
-      return w > 0 ? w : 7
-    }
-    const fit = () => {
-      const el = document.querySelector('.tw') as HTMLElement | null
-      const row = document.querySelector('.gtable .grow') as HTMLElement | null
-      if (!el || !row) return
-      // A fade is under way: its own pass decides what comes next.
-      if (colFadeRef.current) return
-      const content = [activeTab, lang, stg?.app_font_size ?? ''].join('|')
-      if (content !== dropContentRef.current) {
-        dropContentRef.current = content
-        dropBoxRef.current = {}
-      }
-      const drop = new Set(droppedRef.current)
-      const tight = document.body.classList.contains('acts-tight')
-      const ch = chPx()
-      // What the row needs at its narrowest: each content-sized column at the
-      // width the browser just gave it — which for a max-content track IS its
-      // content — plus the floors of the two that hold text. Read from the last
-      // layout, never from the current one, so the answer cannot feed itself.
-      const need =
-        COLSPEC.filter((c) => !drop.has(c.cls)).reduce(
-          (a, c) => a + (c.fr ? c.floor * ch : natRef.current[c.cls] ?? c.floor * ch),
-          0,
-        ) + 2
-      const box = el.clientWidth
-      // What a column gives back when it goes: its last width on screen, or the
-      // floor written for it if it has not been seen yet.
-      const widthOf = (cls: string) =>
-        natRef.current[cls] ?? (COLSPEC.find((c) => c.cls === cls)?.floor ?? 10) * ch
-      // Room past the width it was dropped at that a column needs to come back.
-      const BACK_MARGIN = 24
-      const wideEnough = (key: string) => box >= (dropBoxRef.current[key] ?? 0) + BACK_MARGIN
-      if (need > box) {
-        if (!tight) {
-          dropBoxRef.current['tight'] = box
-          document.body.classList.add('acts-tight')
-          schedule()
-          return
-        }
-        // Every column the row has to lose, in one go: a window made much
-        // narrower in one motion used to shed them one per pass, about a sixth
-        // of a second each, with the row hanging out of the table all along.
-        const going: string[] = []
-        let freed = 0
-        for (const cls of DROP_ORDER) {
-          if (drop.has(cls)) continue
-          going.push(cls)
-          freed += widthOf(cls)
-          if (need - freed <= box) break
-        }
-        if (!going.length) return
-        for (const cls of going) dropBoxRef.current[cls] = box
-        // Fade first, remove a tenth of a second later. The column cannot be
-        // animated away — its cells stop being rendered — but the moment can be
-        // given an edge to be seen leaving by.
-        for (const cls of going) document.body.classList.add('fade-' + cls)
-        colFadeRef.current = window.setTimeout(() => {
-          colFadeRef.current = 0
-          const next = new Set(droppedRef.current)
-          for (const cls of going) next.add(cls)
-          setDropped(next)
-          // The class comes off with the column, not a moment later: while
-          // both are on, the column is present and blank.
-          for (const cls of going) document.body.classList.remove('fade-' + cls)
-          // No pass from here: the new set re-runs this effect, which measures
-          // and fits again, and a pass from this closure would read a stale view.
-        }, 110)
-        return
-      }
-      // Room to spare. Give back what was taken, in reverse order, while what
-      // comes back still leaves the row inside its box — and only once the
-      // table is wider than it was when the column went.
-      let spare = box - need
-      let back = false
-      for (const cls of [...DROP_ORDER].reverse()) {
-        if (!drop.has(cls)) continue
-        const w = widthOf(cls)
-        if (spare < w + BACK_MARGIN || !wideEnough(cls)) break
-        // Straight back, at full strength. Fading it up meant one frame with
-        // the column there and nothing in it — which reads as a bug, not as a
-        // transition, and is exactly what it looked like.
-        document.body.classList.remove('fade-' + cls)
-        drop.delete(cls)
-        delete dropBoxRef.current[cls]
-        spare -= w
-        back = true
-      }
-      if (back) {
-        setDropped(drop)
-        schedule()
-        return
-      }
-      if (drop.size) return
-      // Last to go is first to return: the words on the buttons. The width they
-      // want is the one they had when they were words — remembered, so this is
-      // not a guess either.
-      const actPx = natRef.current['ca'] ?? 18 * ch
-      if (tight && spare > (actWordsRef.current || 200) - actPx + 16 && wideEnough('tight')) {
-        delete dropBoxRef.current['tight']
-        document.body.classList.remove('acts-tight')
-        schedule()
-      }
-    }
     write()
-    fit()
     // Once more when the first rows have landed: the effect runs as soon as the
     // count is known, and at that moment the window may still hold placeholder
     // rows — which have no buttons to measure.
     const settle = window.setTimeout(() => {
       write()
-      fit()
     }, 300)
-    const ro = new ResizeObserver(schedule)
+    const ro = new ResizeObserver(() => {
+      markNow()
+      schedule()
+    })
     ro.observe(document.documentElement)
+    // The table narrows without the window too (the inspector opened beside
+    // it): only the mark follows that, the columns are fitted as before.
+    const tro = new ResizeObserver(markNow)
+    const tw = document.querySelector('.tw')
+    if (tw) tro.observe(tw)
     window.addEventListener('resize', schedule)
     return () => {
       ro.disconnect()
+      tro.disconnect()
       window.removeEventListener('resize', schedule)
       window.clearTimeout(settle)
       if (pending) window.clearTimeout(pending)
@@ -1476,7 +1586,7 @@ export default function App() {
   // The font size is in the list because nothing else notices it: the window
   // has not changed size, so no resize arrives, and every width here is
   // measured in the font the setting just changed.
-  }, [total, loading, activeTab, dropped, conn?.status, conn?.conn_raw, lang, stg?.app_font_size])
+  }, [total, loading, activeTab, conn?.status, conn?.conn_raw, lang, stg?.app_font_size, colSig, refitTick])
 
   useEffect(() => {
     if (items.length === 0) return
@@ -1526,6 +1636,77 @@ export default function App() {
       action ? 8000 : 1400,
     )
   }
+  // The mode line's `dpi` control: read the engine's state, and flip it. A
+  // failed start (no sets, a conflicting tool, the helper down) comes back as an
+  // error — shown as a toast — and the state is re-read so the control reflects
+  // what actually happened rather than what was asked. The state also arrives
+  // unasked, as dpi_update, whenever it changes on its own: an engine that
+  // stopped, a start at launch that finished after the window had loaded.
+  const refreshDpi = () => {
+    DPIService.Status().then(setDpi).catch(() => {})
+    DPIService.Manifest().then(setDpiMan).catch(() => {})
+  }
+  const toggleDpi = () => {
+    if (dpiBusy) return
+    setDpiBusy(true)
+    // What the dpi button is doing, for the panel's switches: starting the
+    // halves that were on, or stopping both (see DpiPanel).
+    setDpiToggle(!dpi?.running)
+    DPIService.SetEnabled(!dpi?.running)
+      .catch((e: any) => showToast(tt(callError(e))))
+      .finally(() => {
+        setDpiBusy(false)
+        setDpiToggle(null)
+        refreshDpi()
+      })
+  }
+  // One of the two bypasses, from its switch in the DPI panel.
+  const setDpiPart = (part: 'sites' | 'vpn', on: boolean) => {
+    if (dpiBusy) return
+    setDpiBusy(true)
+    DPIService.SetPart(part, on)
+      .catch((e: any) => showToast(tt(callError(e))))
+      .finally(() => {
+        setDpiBusy(false)
+        refreshDpi()
+      })
+  }
+  // The preset picker. Starting returns at once; progress arrives as dpi_pick
+  // events. What it says back is "" or why it would not start.
+  const startDpiPick = (group: string): Promise<string> =>
+    DPIService.StartPick(group)
+      .then(() => '')
+      .catch((e: any) => callError(e))
+  const startDpiVPNPick = (group: string): Promise<string> =>
+    DPIService.StartVPNPick(group)
+      .then(() => '')
+      .catch((e: any) => callError(e))
+  const useDpiVPN = (id: string) => {
+    setDpiBusy(true)
+    DPIService.UseVPNStrategy(id)
+      .catch((e: any) => showToast(tt(callError(e))))
+      .finally(() => {
+        setDpiBusy(false)
+        refreshDpi()
+      })
+  }
+  const useDpiPreset = (id: string) => {
+    setDpiBusy(true)
+    DPIService.UsePreset(id)
+      .catch((e: any) => showToast(tt(callError(e))))
+      .finally(() => {
+        setDpiBusy(false)
+        refreshDpi()
+      })
+  }
+  // "Check for updates" of the sets; the answer is one line for the panel.
+  const updateDpiSets = (): Promise<string> =>
+    DPIService.UpdateBundle()
+      .then((r: any) => {
+        refreshDpi()
+        return r?.updated ? tt('Updated to') + ' ' + r.version : tt('Already up to date')
+      })
+      .catch((e: any) => tt(callError(e)))
   // offerUndo follows every delete from the table: the rows, their places and
   // what was measured on them come back with one click. A delete used to be
   // final, and on a tab of its own there was nowhere to get the rows back from.
@@ -2045,10 +2226,11 @@ export default function App() {
     return '#' + (i + 1)
   }
   const chainOrder = () => [...selRef.current].map(chainHopName).join(' → ')
-  const testSelected = (idx: number, withSpeed: boolean) => {
+  const testSelected = (idx: number, what: 'ping' | 'speed' | 'exit') => {
     const idxs = selRef.current.size > 0 ? [...selRef.current] : [idx]
     const raws = idxs.map(rawOf)
-    if (withSpeed) TestService.SpeedSelected(idxs, raws)
+    if (what === 'speed') TestService.SpeedSelected(idxs, raws)
+    else if (what === 'exit') TestService.ExitSelected(idxs, raws)
     else TestService.PingSelected(idxs, raws)
   }
   // The configurations go with the indices: an index is a position, and a
@@ -2290,9 +2472,68 @@ export default function App() {
     setHideHints(!!hide)
     document.body.classList.toggle('no-hints', !!hide)
   }
-  const openSettings = () => {
+  const openSettings = (tab?: unknown) => {
     SettingsService.Get().then(setStg)
+    // Called as a click handler too, where the argument is the event.
+    setSettingsTab(typeof tab === 'string' ? tab : undefined)
     setSettingsOpen(true)
+  }
+  // openInspector shows a tab of the inspector; asked for the tab it already
+  // shows, it closes — so the ▾ beside AUTO or DPI, and the session "i", work as
+  // a switch for their own tab.
+  const lastInspTab = useRef<InspTab | null>(null)
+  if (lastInspTab.current === null) {
+    lastInspTab.current = 'session'
+    try {
+      const t = localStorage.getItem('vair.insp.tab')
+      if (t === 'session' || t === 'auto' || t === 'dpi') lastInspTab.current = t
+    } catch {
+      /* storage unavailable: the default tab */
+    }
+  }
+  const openInspector = (tab: InspTab) =>
+    setInspTab((cur) => {
+      if (cur === tab) return null
+      lastInspTab.current = tab
+      try {
+        localStorage.setItem('vair.insp.tab', tab)
+      } catch {
+        /* not remembered, nothing else lost */
+      }
+      return tab
+    })
+  const toggleInspector = () => setInspTab((cur) => (cur ? null : lastInspTab.current || 'session'))
+  // The table fits its columns to the width it has; the inspector takes some of
+  // it without the window changing size, so the table is told to look again.
+  useEffect(() => {
+    window.dispatchEvent(new Event('resize'))
+  }, [inspTab !== null, inspW])
+  // The edge between the table and the inspector moves it, within bounds that
+  // leave the table usable.
+  const startInspDrag = (e: React.PointerEvent<HTMLDivElement>) => {
+    e.preventDefault()
+    const el = e.currentTarget
+    el.setPointerCapture(e.pointerId)
+    const right = (el.parentElement?.getBoundingClientRect().right ?? window.innerWidth)
+    let w = inspW
+    const move = (ev: PointerEvent) => {
+      const max = Math.max(300, Math.min(720, Math.round(window.innerWidth * 0.6)))
+      w = Math.max(280, Math.min(max, Math.round(right - ev.clientX)))
+      setInspW(w)
+    }
+    const up = () => {
+      el.removeEventListener('pointermove', move)
+      el.removeEventListener('pointerup', up)
+      el.removeEventListener('pointercancel', up)
+      try {
+        localStorage.setItem('vair.insp.w', String(w))
+      } catch {
+        /* the width is not remembered */
+      }
+    }
+    el.addEventListener('pointermove', move)
+    el.addEventListener('pointerup', up)
+    el.addEventListener('pointercancel', up)
   }
   const refreshStg = () => SettingsService.Get().then(setStg)
   const applySettings = (patch: Record<string, any>) => {
@@ -2412,6 +2653,9 @@ export default function App() {
     ConnService.State().then(setConn)
     ConnService.AppInfo().then(setAppInfo)
     AutoService.Enabled().then(setAuto)
+    refreshDpi()
+    DPIService.PickStatus().then(setDpiPick).catch(() => {})
+    DPIService.VPNPickStatus().then(setDpiVPNPick).catch(() => {})
     SettingsService.Version().then(setVersion)
     SettingsService.Get().then((s: any) => {
       setStg(s)
@@ -2467,6 +2711,22 @@ export default function App() {
         if (!p) return
         setAutoLast(p)
         setAuto(!!p.enabled)
+      }),
+      // The bypass changed state — turned on or off here or from another window,
+      // restarted on new settings, or stopped on its own. The sets may have
+      // changed with it (an update), so their names are read again.
+      Events.On('dpi_pick', (e: any) => {
+        const p = e?.data?.payload
+        if (p) setDpiPick(p)
+      }),
+      Events.On('dpi_vpn_pick', (e: any) => {
+        const p = e?.data?.payload
+        if (p) setDpiVPNPick(p)
+      }),
+      Events.On('dpi_update', (e: any) => {
+        const p = e?.data?.payload
+        if (p) setDpi(p)
+        DPIService.Manifest().then(setDpiMan).catch(() => {})
       }),
       Events.On('update_available', (e: any) => {
         const j = e?.data?.payload
@@ -2631,6 +2891,13 @@ export default function App() {
               speed_st: p.speed_status,
               ping_err: p.ping_err || '',
               speed_err: p.speed_err || '',
+              exit_st: p.exit_status || '',
+              exit_ip: p.exit_ip || '',
+              exit_cc: p.exit_cc || '',
+              exit_country: p.exit_country || '',
+              exit_city: p.exit_city || '',
+              exit_isp: p.exit_isp || '',
+              exit_err: p.exit_err || '',
               // Absent when the config has no measurement history yet; keeping
               // the old value then is right, because nothing replaced it.
               stab: p.stab ?? row.stab,
@@ -2662,6 +2929,20 @@ export default function App() {
         setBarPct(100)
         setTimeout(() => setBarPct(0), 400)
         setReloadKey((k) => k + 1)
+      }),
+      Events.On('bulk_exit_start', (e: any) => {
+        bulkTabRef.current = e?.data?.tab || ''
+        setExitRunning(true)
+        setBarPct(0)
+      }),
+      Events.On('bulk_exit_progress', (e: any) => {
+        const p = e?.data?.payload
+        if (p?.total > 0 && e?.data?.tab === activeTabRef.current) setBarPct(Math.round((p.done / p.total) * 100))
+      }),
+      Events.On('bulk_exit_done', () => {
+        setExitRunning(false)
+        setBarPct(100)
+        setTimeout(() => setBarPct(0), 400)
       }),
       Events.On('bulk_speed_start', (e: any) => {
         bulkTabRef.current = e?.data?.tab || ''
@@ -2967,7 +3248,41 @@ export default function App() {
   const isError = conn?.status === 'error'
   const isActive = connected || connecting || isError
   const isProxy = conn?.mode !== 'tun'
-  const stateCls = connected ? (isProxy ? 'cp' : 'conn-tun') : connecting ? 'cc' : isError ? 'ce' : ''
+  // The bypass running with no VPN is a state of its own: traffic IS being
+  // handled, and a bar reading DISCONNECTED in grey said the opposite.
+  const dpiOnly = !isActive && conn?.status !== 'disconnecting' && !!dpi?.running
+  const stateCls = connected
+    ? isProxy
+      ? 'cp'
+      : 'conn-tun'
+    : connecting
+      ? 'cc'
+      : isError
+        ? 'ce'
+        : dpiOnly
+          ? 'conn-dpi'
+          : ''
+  const dpiPresetName = (dpiMan?.presets || []).find((p: any) => p.id === dpi?.preset)?.name?.en || dpi?.preset || ''
+  const dpiVPNName = (dpiMan?.vpn || []).find((v: any) => v.id === dpi?.vpn)?.name?.en || dpi?.vpn || ''
+  // PING ALL and SPEED ALL go through the VPN servers' bypass while it runs, so
+  // a server that answers may answer only thanks to it. Main window: English.
+  const vpnBypassTitle = dpi?.running && dpi?.vpn ? 'Tests go through the DPI bypass for VPN servers (' + dpiVPNName + ')' : undefined
+  const autoSwitching = auto && autoLast?.state === 'switching'
+  const reconnectPending =
+    !!conn?.dpi_stale ||
+    (conn?.routing_mode !== undefined && routeOf(stg?.routing_mode, stg?.ru_sites_direct) !== routeOf(conn.routing_mode, stg?.ru_sites_direct))
+  // TUN needs privilege: a click while it is missing offers to get it
+  // instead of selecting a mode that cannot start ("no_helper" is the Linux
+  // case, "no_service" the Windows service gone). Any other reason is not
+  // something a click can fix, so the click does nothing rather than pretend.
+  const tunCanAcquire = ['not_admin', 'no_helper', 'no_service'].includes(appInfo.caps?.tun_block_reason)
+  const pickTunMode = () => {
+    if (appInfo.caps?.tun_ready === false) {
+      if (tunCanAcquire) acquirePrivilege()
+      return
+    }
+    pickMode('tun')
+  }
   // "SYSTEM PROXY" only when the OS setting really points at us. It does not
   // when the user turned that off in settings, and it cannot on a desktop with
   // no backend to drive (see Capabilities.SystemProxyBackend) — in both cases
@@ -2982,7 +3297,9 @@ export default function App() {
   // translated.
   const clabel =
     checking
-      ? 'CHECKING…'
+      ? isProxy
+        ? 'CHECKING…'
+        : 'CHECKING TUN…'
       : connected
         ? isProxy
           ? conn?.system_proxy
@@ -2997,7 +3314,9 @@ export default function App() {
             ? 'DISCONNECTING…'
             : isError
               ? 'ERROR'
-              : 'DISCONNECTED'
+              : dpiOnly
+                ? 'DPI ONLY'
+                : 'DISCONNECTED'
   const filtering = filter !== '' || protos.length > 0
   // The active tab as the tab list describes it: how many configurations it
   // holds including hidden ones, and why its source did not load. The table
@@ -3040,12 +3359,12 @@ export default function App() {
     setSort((s) => (s === col ? (`${col}:desc` as Sort) : s === `${col}:desc` ? 'idx' : (col as Sort)))
   }
   // sortableTH renders one clickable header cell with its state arrow.
-  const sortableTH = (cls: string, col: SortCol, label: string) => {
+  const sortableTH = (cls: string, col: SortCol, label: string, extra?: ReactNode) => {
     const active = sort === col || sort === `${col}:desc`
     const desc = sort === `${col}:desc`
-    if (dropped.has(cls)) return null
     return (
       <div
+        key={cls}
         className={'gh ' + cls + ' sortable' + (active ? ' sorted' : '')}
         onClick={() => cycleSort(col)}
         onContextMenu={(e) => {
@@ -3063,8 +3382,157 @@ export default function App() {
       >
         <span className="th-label">{label}</span>
         <span className="th-arrow">{active ? (desc ? '▾' : '▴') : ''}</span>
+        {extra}
       </div>
     )
+  }
+
+  // ── the tab's columns: the menu and the dragged widths ──────────────
+  // The columns on screen, in the tab's order.
+  const shownCols = colOrder.filter((c) => !dropped.has(c) && !colHidden.has(c))
+  const setTabColumns = (order: string[], hidden: string[]) =>
+    applySettings({ table_columns: { ...(stg?.table_columns || {}), [activeTab]: { hidden, order } } })
+  // The widths back to automatic; which columns are shown and their order
+  // stay as they are — those are choices of their own, made one at a time.
+  const resetTabColumns = () => {
+    setRefitTick((t) => t + 1)
+    setColW((prev) => {
+      const n = { ...prev }
+      delete n[activeTab]
+      saveColWidths(n)
+      return n
+    })
+  }
+  const clearColWidth = (target: string) =>
+    setColW((prev) => {
+      const t = { ...(prev[activeTab] || {}) }
+      delete t[target]
+      const n = { ...prev, [activeTab]: t }
+      saveColWidths(n)
+      return n
+    })
+  // Dragging the border between two headings sets the width of the column on
+  // its left, and only that: the border follows the pointer and the columns to
+  // its right move with it. NAME's share of the window is held where it is for
+  // the drag — the row may then run past the window and scroll, or leave room
+  // at its right end — and dragging NAME's own border sets NAME.
+  const startColResize = (e: RPointerEvent, target: string) => {
+    if (e.button !== 0) return
+    e.preventDefault()
+    e.stopPropagation()
+    const th = document.querySelector('.thw .gh.' + target) as HTMLElement | null
+    if (!th) return
+    const probe = document.getElementById('ch-probe')
+    const ch = (probe && probe.getBoundingClientRect().width / 10) || 7
+    const start = th.getBoundingClientRect().width
+    // NAME dragged from the width it shows, not from the narrower one of its
+    // own under the share: no jump when the pointer first moves.
+    if (target === 'cn') nameFillRef.current = 0
+    colResizingRef.current = true
+    const x0 = e.clientX
+    const tab = activeTab
+    const handle = e.currentTarget as HTMLElement
+    handle.classList.add('on')
+    document.body.classList.add('col-resizing')
+    const move = (ev: PointerEvent) => {
+      const w = Math.min(COL_MAX_CH, Math.max(COL_MIN_CH, Math.round(((start + ev.clientX - x0) / ch) * 2) / 2))
+      setColW((prev) => (prev[tab]?.[target] === w ? prev : { ...prev, [tab]: { ...(prev[tab] || {}), [target]: w } }))
+    }
+    const up = () => {
+      handle.classList.remove('on')
+      document.body.classList.remove('col-resizing')
+      window.removeEventListener('pointermove', move)
+      window.removeEventListener('pointerup', up)
+      window.removeEventListener('pointercancel', up)
+      // The widths the drag left are this view's: the next pass takes them
+      // as they are rather than as a change NAME should make up for.
+      window.setTimeout(() => {
+        colResizingRef.current = false
+      }, 50)
+      setColW((prev) => {
+        saveColWidths(prev)
+        return prev
+      })
+    }
+    window.addEventListener('pointermove', move)
+    window.addEventListener('pointerup', up)
+    window.addEventListener('pointercancel', up)
+  }
+  // The handle on a heading's right edge: every column but ACTIONS. A
+  // double-click gives the column its automatic width back, and NAME takes up
+  // the difference.
+  const colResizer = (cls: string) => {
+    if (cls === 'ca') return null
+    return (
+      <span
+        className="col-rz"
+        title="Drag to change the width · double-click: automatic width"
+        onClick={(e) => e.stopPropagation()}
+        onPointerDown={(e) => startColResize(e, cls)}
+        onDoubleClick={(e) => {
+          e.stopPropagation()
+          clearColWidth(cls)
+          setRefitTick((t) => t + 1)
+        }}
+      />
+    )
+  }
+  // The column menu's only way in: a right click on a heading clears the
+  // sort, as it always has. It sits in the ACTIONS heading, which is held at
+  // the window's right edge when the table scrolls sideways.
+  const colButton = (
+    <button
+      type="button"
+      className={'col-btn' + (colMenu ? ' on' : '')}
+      title="Columns: show, hide, order"
+      aria-label="Columns"
+      aria-haspopup="menu"
+      aria-expanded={!!colMenu}
+      onMouseDown={(e) => e.stopPropagation()}
+      onClick={(e) => {
+        const r = (e.currentTarget as HTMLElement).getBoundingClientRect()
+        setColMenu(colMenu ? null : { right: r.right, top: r.bottom + 4 })
+      }}
+    >
+      ▥
+    </button>
+  )
+  const headCell = (cls: string, i: number) => {
+    const rz = colResizer(cls)
+    switch (cls) {
+      case 'ci':
+        return (
+          <div key="ci" className="gh ci">
+            <span className="th-label">#</span>
+            {rz}
+          </div>
+        )
+      case 'cpr':
+        return sortableTH('cpr', 'type', 'Type', rz)
+      case 'cn':
+        return sortableTH('cn', 'name', 'Name', rz)
+      case 'ch':
+        return sortableTH('ch', 'host', 'Host', rz)
+      case 'ct':
+        return sortableTH('ct', 'transport', 'Transport', rz)
+      case 'cs':
+        return sortableTH('cs', 'security', 'Security', rz)
+      case 'cp2':
+        return sortableTH('cp2', 'ping', 'Ping', rz)
+      case 'cst':
+        return sortableTH('cst', 'stab', 'Stability', rz)
+      case 'csp':
+        return sortableTH('csp', 'speed', 'Speed', rz)
+      case 'cip':
+        return sortableTH('cip', 'exit', 'Exit IP', rz)
+      default:
+        return (
+          <div key="ca" className="gh ca">
+            Actions
+            {colButton}
+          </div>
+        )
+    }
   }
 
   const padTop = items.length > 0 ? items[0].start : 0
@@ -3212,13 +3680,29 @@ export default function App() {
   }
 
   // ── row painter (exact buildRow port) ───────────────────────────────
+  // Each cell takes its place in the tab's order through CSS order: the grid
+  // lays the cells out in that order against tracks written in the same order
+  // (--cols), and the markup below stays the one list it always was.
+  const colAt: Record<string, { order: number }> = {}
+  shownCols.forEach((c, i) => {
+    colAt[c] = { order: i }
+  })
+  const showCol = (c: string) => c in colAt
   const renderRow = (vi: { index: number }) => {
     const r = cacheRef.current.get(vi.index)
     const pos = vi.index + 1
     if (!r)
       return (
         <div className="grow" key={'p' + vi.index} style={{ height: rowH }} role="row">
-          {!dropped.has('ci') && <div className="gc ci">{pos}</div>}
+          {shownCols.map((c) =>
+            c === 'ci' ? (
+              <div key="ci" className="gc ci">
+                {pos}
+              </div>
+            ) : (
+              <div key={c} className={'gc ' + c} />
+            ),
+          )}
         </div>
       )
 
@@ -3334,15 +3818,19 @@ export default function App() {
           setMenu({ kind: 'row', x: e.clientX, y: e.clientY, idx: r.index })
         }}
       >
-        {!dropped.has('ci') && <div className="gc ci">{pos}</div>}
-        {!dropped.has('cpr') && (
-          <div className="gc cpr">
+        {showCol('ci') && (
+          <div className="gc ci" style={colAt.ci}>
+            {pos}
+          </div>
+        )}
+        {showCol('cpr') && (
+          <div className="gc cpr" style={colAt.cpr}>
             <span className={'pb ' + (r.proto || '')} title={r.proto}>
               {protoLabel(r.proto || '?')}
             </span>
           </div>
         )}
-        <div className="gc cn">
+        <div className="gc cn" style={colAt.cn}>
           <div className="nc">
             <div className="nm-row">
               <span
@@ -3383,35 +3871,37 @@ export default function App() {
             </div>
           </div>
         </div>
-        {!dropped.has('ch') && (
-        <div className="gc ch">
+        {showCol('ch') && (
+        <div className="gc ch" style={colAt.ch}>
           <span className="nh" title={hostport}>
             {hostport}
           </span>
         </div>
         )}
-        {!dropped.has('ct') && (
-        <div className="gc ct">
+        {showCol('ct') && (
+        <div className="gc ct" style={colAt.ct}>
           <span className={'nb ' + ncls}>{r.net || 'tcp'}</span>
         </div>
         )}
-        {!dropped.has('cs') && (
-        <div className="gc cs">
+        {showCol('cs') && (
+        <div className="gc cs" style={colAt.cs}>
           <span className={'sb ' + (r.sec || 'none')} title={r.sec || 'none'}>
             {r.sec || 'none'}
           </span>
         </div>
         )}
-        <div className="gc cp2">
+        {showCol('cp2') && (
+        <div className="gc cp2" style={colAt.cp2}>
           <div className="vc">
             <span className={pp} title={pt}>
               {pt}
             </span>
           </div>
         </div>
+        )}
         {/* Given up on a narrow screen, like the descriptive columns. */}
-        {!dropped.has('cst') && (
-          <div className="gc cst">
+        {showCol('cst') && (
+          <div className="gc cst" style={colAt.cst}>
             <div className="vc">
               {r.stab ? (
                 // The cell is the way into the full record: it already shows the
@@ -3436,14 +3926,41 @@ export default function App() {
             </div>
           </div>
         )}
-        <div className="gc csp">
+        {showCol('csp') && (
+        <div className="gc csp" style={colAt.csp}>
           <div className="vc">
             <span className={sp} title={stTitle || st}>
               {st}
             </span>
           </div>
         </div>
-        <div className="gc ca">
+        )}
+        {/* The address the configuration leaves from, as the check IP service
+            saw it through the configuration's own engine (the IP button). */}
+        {showCol('cip') && (
+          <div className="gc cip" style={colAt.cip}>
+            <div className="vc">
+              {r.exit_st === 'testing_exit' ? (
+                <span className="pill tp">checking…</span>
+              ) : r.exit_st === 'ok' && r.exit_ip ? (
+                <span
+                  className="exit-ip"
+                  title={[[r.exit_city, r.exit_country].filter(Boolean).join(', '), r.exit_isp, r.exit_ip].filter(Boolean).join(' · ')}
+                >
+                  {(flagEmoji(r.exit_cc || '') || r.exit_cc || '') + ' ' + r.exit_ip}
+                </span>
+              ) : r.exit_st === 'failed' ? (
+                // The last part of the message on the chip, all of it in the title.
+                <span className="pill failed" title={r.exit_err || 'failed'}>
+                  {shortReason(r.exit_err) || 'failed'}
+                </span>
+              ) : (
+                <span className="pill pending">—</span>
+              )}
+            </div>
+          </div>
+        )}
+        <div className="gc ca" style={colAt.ca}>
           <div className="act-cell">
             {isConn && inChain && !isChainExit && (
               <span className="chain-hop-tag" title={tt('chain hop')}>
@@ -3476,6 +3993,10 @@ export default function App() {
                   another configuration now. Only the selection click had this
                   guard; the buttons, double-click, the star and the menu acted
                   on whatever the index pointed at. */}
+              <button className="btn sm ghost act-ip" title="Exit IP: the address this configuration leaves from" disabled={stale} onClick={() => TestService.ExitOne(r.index)}>
+                <span className="lbl-full">ip</span>
+                <span className="lbl-short">IP</span>
+              </button>
               <button className="btn sm ghost act-ping" title="Ping" disabled={stale} onClick={() => TestService.PingOne(r.index)}>
                 <span className="lbl-full">ping</span>
                 <span className="lbl-short">⏱︎</span>
@@ -3539,7 +4060,6 @@ export default function App() {
 
   return (
     <HintHost lang={lang} hide={hideHints}>
-
       {/* ── Custom title bar ──
           Hidden when the compositor draws its own decorations instead, which
           would stack two titlebars. The remote UI runs in a browser with no
@@ -3688,14 +4208,69 @@ export default function App() {
           </a>
         </div>
         <div className="ctrls">
-          <button
-            className={'btn ghost' + (auto ? ' on' : '') + (auto && autoLast?.state === 'switching' ? ' switching' : '')}
-            id="btn-auto"
-            title="Auto-connect"
-            onClick={() => (IS_REMOTE ? setRemoteAutoOpen(true) : AutoService.OpenAuto())}
-          >
-            auto
-          </button>
+          {/* AUTO and DPI, each two buttons in one frame: the switch, which
+              turns the mode on or off and does nothing else, and ▾, which opens
+              the inspector on that mode's tab — what it is doing and how it is
+              set up. Turning AUTO on used to mean opening its window first, and
+              the DPI setup lived two levels into Settings. English, like the
+              rest of the header. */}
+          <div className="bgroup hdr-mode">
+            <button
+              className={'btn ghost' + (auto ? ' on' : '') + (autoSwitching ? ' switching' : '')}
+              id="btn-auto"
+              aria-pressed={auto}
+              title={auto ? 'Auto-connect on' + (autoLast?.current_name ? ' · ' + autoLast.current_name : '') + ' — click to turn off' : 'Auto-connect off — click to turn on: it picks the server and switches when one fails'}
+              onClick={() => setAutoEnabled(!auto)}
+            >
+              auto
+            </button>
+            <button
+              className={'btn ghost caret' + (inspTab === 'auto' ? ' on' : '')}
+              id="btn-auto-panel"
+              aria-label="Auto-connect panel"
+              aria-expanded={inspTab === 'auto'}
+              title="Auto-connect: candidates, what it is doing, settings"
+              onClick={() => openInspector('auto')}
+            >
+              ▾
+            </button>
+          </div>
+          <div className="bgroup hdr-mode">
+            <button
+              className={'btn ghost' + (dpiBusy ? ' busy' : dpi?.running ? ' on' : dpi?.conflict ? ' switching' : dpi?.note ? ' fail' : '')}
+              id="btn-dpi"
+              aria-pressed={!!dpi?.running}
+              disabled={dpiBusy}
+              title={
+                dpiBusy
+                  ? 'The DPI bypass is starting'
+                  : dpi?.running
+                    ? 'DPI bypass on · ' +
+                      [dpi?.sites_on && 'sites: ' + (dpiPresetName || ''), dpi?.vpn_on && 'VPN servers: ' + dpiVPNName]
+                        .filter(Boolean)
+                        .join(' · ') +
+                      ' — click to turn both off'
+                    : dpi?.conflict
+                      ? 'Another DPI-bypass tool is running: ' + dpi.conflict + ' — ▾ for details'
+                      : dpi?.note
+                        ? 'The DPI bypass stopped — ▾ for why'
+                        : 'DPI bypass off — click to turn on the bypasses that were on'
+              }
+              onClick={toggleDpi}
+            >
+              {dpiBusy ? 'dpi…' : 'dpi'}
+            </button>
+            <button
+              className={'btn ghost caret' + (inspTab === 'dpi' ? ' on' : '')}
+              id="btn-dpi-panel"
+              aria-label="DPI bypass panel"
+              aria-expanded={inspTab === 'dpi'}
+              title="DPI bypass: preset, sites, what the engine is doing"
+              onClick={() => openInspector('dpi')}
+            >
+              ▾
+            </button>
+          </div>
           {/* One frame per group of buttons that belong together (.bgroup) —
               it replaces the dividers that used to stand between them. */}
           <div className="bgroup">
@@ -3703,9 +4278,21 @@ export default function App() {
               reload
             </button>
             <button
+              className={'btn ghost' + (exitRunning ? ' on' : '')}
+              id="btn-ip-all"
+              title={exitRunning ? 'Click to stop' : 'Exit IP: the address each configuration in view leaves from'}
+              onClick={() =>
+                exitRunning
+                  ? TestService.ExitAll('', '', []) // re-call stops; skip the index scan
+                  : TestService.ExitAll(sort, filter, protos)
+              }
+            >
+              {exitRunning ? 'stop ip' : 'ip all'}
+            </button>
+            <button
               className={'btn ghost' + (pingRunning ? ' on' : '')}
               id="btn-ping-all"
-              title={pingRunning ? 'Click to stop' : undefined}
+              title={pingRunning ? 'Click to stop' : vpnBypassTitle}
               onClick={() =>
                 pingRunning
                   ? TestService.PingAll('', '', []) // re-call cancels; skip the index scan
@@ -3717,7 +4304,7 @@ export default function App() {
             <button
               className={'btn ghost' + (speedRunning ? ' on' : '')}
               id="btn-speed-all"
-              title={speedRunning ? 'Click to stop' : undefined}
+              title={speedRunning ? 'Click to stop' : vpnBypassTitle}
               onClick={() =>
                 speedRunning
                   ? TestService.SpeedAll('', '', []) // re-call cancels; skip the index scan
@@ -3757,6 +4344,19 @@ export default function App() {
                   stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
               </svg>
             </button>
+            <button
+              className={'btn ghost icon' + (inspTab ? ' on' : '')}
+              id="btn-insp"
+              title="Status panel: session, auto-connect, DPI bypass"
+              aria-pressed={!!inspTab}
+              onClick={toggleInspector}
+            >
+              {/* a window with its right-hand side marked off — the panel */}
+              <svg viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                <rect x="2" y="3" width="12" height="10" rx="1.5" stroke="currentColor" strokeWidth="1.5" />
+                <path d="M10 3v10" stroke="currentColor" strokeWidth="1.5" />
+              </svg>
+            </button>
             <button className={'btn ghost icon' + (settingsOpen ? ' on' : '')} id="btn-settings" title="Settings" onClick={openSettings}>
               ⚙
             </button>
@@ -3770,6 +4370,10 @@ export default function App() {
         </div>
       </div>
 
+      {/* ── The work area: the list (toolbar, table, dock) and, beside it, the
+          inspector when it is open. ── */}
+      <div className={'main-row' + (inspTab ? ' insp-open' : '')}>
+      <div className="main-col">
       {/* ── Toolbar: tabs + filter/type/sort ── */}
       <div className="toolbar" id="toolbar" ref={toolbarRef}>
         <div className="tab-bar" id="tab-bar" ref={tabBarRef}>
@@ -3952,6 +4556,17 @@ export default function App() {
         </div>
       )}
 
+      {colMenu && (
+        <ColumnsMenu
+          at={colMenu}
+          order={colOrder}
+          hidden={colHidden}
+          tt={tt}
+          onChange={setTabColumns}
+          onReset={resetTabColumns}
+          onClose={() => setColMenu(null)}
+        />
+      )}
       {/* ── Table ── */}
       {/* The header sits OUTSIDE the scrolling box again, so the scrollbar runs
           along the rows and not across the headings. What used to make that
@@ -3962,16 +4577,7 @@ export default function App() {
       {!loading && total > 0 && (
         <div className={'thw' + (tabFade && !crossfadeOK() ? ' tab-fade' : '')}>
           <div className="grow ghead" role="row">
-            {!dropped.has('ci') && <div className="gh ci">#</div>}
-            {sortableTH('cpr', 'type', 'Type')}
-            {sortableTH('cn', 'name', 'Name')}
-            {sortableTH('ch', 'host', 'Host')}
-            {sortableTH('ct', 'transport', 'Transport')}
-            {sortableTH('cs', 'security', 'Security')}
-            {sortableTH('cp2', 'ping', 'Ping')}
-            {sortableTH('cst', 'stab', 'Stability')}
-            {sortableTH('csp', 'speed', 'Speed')}
-            <div className="gh ca">Actions</div>
+            {shownCols.map((cls, i) => headCell(cls, i))}
           </div>
         </div>
       )}
@@ -3986,6 +4592,11 @@ export default function App() {
       <div
         className={'tw' + (tabFade ? (crossfadeOK() ? ' tab-wait' : ' tab-fade') : '')}
         ref={twRef}
+        onScroll={(e) => {
+          // The heading row lives outside the scrolling box: it is moved along.
+          const head = document.querySelector('.thw') as HTMLElement | null
+          if (head && head.scrollLeft !== e.currentTarget.scrollLeft) head.scrollLeft = e.currentTarget.scrollLeft
+        }}
         onContextMenu={(e) => {
           // A row handles its own menu; this one is for the space around
           // them. The test asked for a <tr>, which is what a row was before
@@ -4250,6 +4861,45 @@ export default function App() {
         </div>
       )}
 
+      </div>
+      {reportOpen && <ReportModal lang={lang} logToFile={!!stg?.log_to_file} onClose={() => setReportOpen(false)} />}
+      {inspTab && !STANDALONE_AUTO && (
+        <>
+          <div className="insp-edge" onPointerDown={startInspDrag} title="Drag to resize" />
+          <div className="insp-wrap" style={{ width: inspW }}>
+            <Inspector
+              tab={inspTab}
+              onTab={openInspector}
+              onClose={() => setInspTab(null)}
+              lang={lang}
+              stg={stg}
+              apply={applySettings}
+              auto={auto}
+              setAutoEnabled={setAutoEnabled}
+              autoLast={autoLast}
+              conn={conn}
+              tabs={tabs}
+              dpi={dpi}
+              dpiMan={dpiMan}
+              dpiBusy={dpiBusy}
+              dpiToggle={dpiToggle}
+              onDpiPart={setDpiPart}
+              onDpiUpdate={updateDpiSets}
+              dpiPick={dpiPick}
+              onPickStart={startDpiPick}
+              onPickCancel={() => DPIService.CancelPick()}
+              onUsePreset={useDpiPreset}
+              vpnPick={dpiVPNPick}
+              onVPNPickStart={startDpiVPNPick}
+              onVPNPickCancel={() => DPIService.CancelVPNPick()}
+              onUseVPN={useDpiVPN}
+              onReport={appInfo?.caps?.tester_report ? () => setReportOpen(true) : undefined}
+            />
+          </div>
+        </>
+      )}
+      </div>
+
       {/* ── Connection Bar ── */}
       <div id="conn-bar" className={stateCls}>
         <div className={'cdot' + (stateCls ? ' ' + stateCls : '')} id="cdot" />
@@ -4263,7 +4913,8 @@ export default function App() {
           className="hint-i sess-i"
           title={tt('What this session is running with')}
           aria-label={tt('What this session is running with')}
-          onClick={() => setSessionOpen(true)}
+          aria-expanded={inspTab === 'session'}
+          onClick={() => openInspector('session')}
         >
           i
         </button>
@@ -4287,6 +4938,11 @@ export default function App() {
               </>
             ))}
           {connecting && <span>{conn?.entry_name}</span>}
+          {dpiOnly && (
+            <>
+              no VPN · bypass on <span>{dpi.routed || 0} sites</span>
+            </>
+          )}
           {/* An error longer than the bar is cut off by the layout, and the part
               that gets cut is usually the half that says what to do about it.
               The whole sentence is on the hover. */}
@@ -4390,14 +5046,55 @@ export default function App() {
                 {/* "all traffic routed" was shown in every routing mode; a session
                     that keeps countries, sites or programs out says so. */}
                 <div className="pchip" style={{ pointerEvents: 'none', color: 'var(--dim)' }}>
-                  {conn.all_routed ? 'all traffic through the tunnel' : 'by the routing rules'}
+                  {conn.all_routed ? 'all traffic through the tunnel' : ROUTE_CHIP[routeOf(conn.routing_mode, stg?.ru_sites_direct)] || 'by the routing rules'}
                 </div>
               </>
             )}
           </div>
         )}
+        {/* The bypass, wherever traffic is going: its preset while it runs, and
+            the reason while it does not although it was on. */}
+        {dpi?.running && (
+          <div
+            className="pchip dpi-chip"
+            id="cdpi"
+            title={
+              'DPI bypass on · ' +
+              [dpi.sites_on && (dpi.routed || 0) + ' sites', dpi.vpn_on && 'VPN servers: ' + dpiVPNName].filter(Boolean).join(' · ') +
+              ' — click for details'
+            }
+            onClick={() => openInspector('dpi')}
+          >
+            <span className="ml-dot dpi" />
+            DPI&nbsp;<b>{dpi.sites_on ? dpiPresetName : 'VPN · ' + dpiVPNName}</b>
+          </div>
+        )}
+        {!dpi?.running && (dpi?.conflict || dpi?.note) && (
+          <div
+            className="pchip silent-chip"
+            id="cdpi"
+            style={{ cursor: 'pointer' }}
+            title={dpi?.conflict ? 'Another DPI-bypass tool is running: ' + dpi.conflict : tt(dpi.note)}
+            onClick={() => openInspector('dpi')}
+          >
+            {dpi?.conflict ? 'DPI blocked · ' + dpi.conflict : 'DPI stopped'}
+          </div>
+        )}
+        {/* What this session has not seen: a routing mode chosen since it
+            started, or a bypass turned on, off or re-aimed — those sites are
+            routed at connect. */}
+        {connected && reconnectPending && (
+          <div
+            className="pchip pend-chip"
+            id="cpend"
+            title="The routing mode or the DPI-bypass sites have changed since this connection started. Routes are written at connect, so the change applies after a reconnect."
+          >
+            reconnect to apply
+          </div>
+        )}
         {!isActive && conn?.status !== 'disconnecting' && (
           <div className="mode-wrap" id="mode-wrap">
+            <ModeInfo lang={lang} />
             <div className="bgroup">
               <button
                 className={'mpill' + (selectedMode === 'proxy' ? ' sel-proxy' : '')}
@@ -4413,23 +5110,7 @@ export default function App() {
                   (appInfo.caps?.tun_ready === false ? ' off' : '')
                 }
                 id="mp-tun"
-                onClick={() => {
-                  // 1.10 setMode: TUN needs sing-box + admin; clicking while
-                  // unelevated offers the UAC relaunch instead of selecting.
-                  // "no_helper" is the Linux case, and from the user's side it is
-                  // the same gesture — one prompt — even though underneath it
-                  // installs a service rather than relaunching as root.
-                  // "no_service" is the Windows helper service gone or stopped:
-                  // started without a prompt, or repaired with one. Any other
-                  // reason is not actionable, so the click does nothing instead of
-                  // pretending.
-                  const why = appInfo.caps?.tun_block_reason
-                  if (appInfo.caps?.tun_ready === false) {
-                    if (why === 'not_admin' || why === 'no_helper' || why === 'no_service') acquirePrivilege()
-                    return
-                  }
-                  pickMode('tun')
-                }}
+                onClick={pickTunMode}
               >
                 tun
               </button>
@@ -4437,20 +5118,13 @@ export default function App() {
             {/* The note says WHY TUN is unavailable, and the reason comes from
                 the backend rather than being inferred here. Inferring it read
                 "requires admin" on Linux, where elevation would change nothing:
-                TUN needs the privileged helper that does not exist yet, and
-                offering a relaunch-as-root that cannot help is worse than
-                saying so. */}
+                TUN needs the privileged helper, and offering a relaunch-as-root
+                that cannot help is worse than saying so. */}
             {appInfo.caps?.tun_ready === false && appInfo.caps?.tun_block_reason && (
               <span
                 className="mtip"
                 id="mtip"
-                style={
-                  appInfo.caps.tun_block_reason !== 'not_admin' &&
-                  appInfo.caps.tun_block_reason !== 'no_helper' &&
-                  appInfo.caps.tun_block_reason !== 'no_service'
-                    ? { cursor: 'default' }
-                    : undefined
-                }
+                style={tunCanAcquire ? undefined : { cursor: 'default' }}
                 title={
                   appInfo.caps.tun_block_reason === 'not_admin'
                     ? 'Restart Vair as Administrator'
@@ -4460,10 +5134,7 @@ export default function App() {
                         ? tt('Starts the Vair helper service, or reinstalls it after one administrator prompt.')
                         : undefined
                 }
-                onClick={() => {
-                  const why = appInfo.caps?.tun_block_reason
-                  if (why === 'not_admin' || why === 'no_helper' || why === 'no_service') acquirePrivilege()
-                }}
+                onClick={() => tunCanAcquire && acquirePrivilege()}
               >
                 {appInfo.caps.tun_block_reason === 'not_admin'
                   ? 'requires admin ↗'
@@ -4472,8 +5143,8 @@ export default function App() {
                     : appInfo.caps.tun_block_reason === 'no_service'
                       ? 'repair service ↗'
                       : appInfo.caps.tun_block_reason === 'no_singbox'
-                      ? 'sing-box not found'
-                      : tt('not available on this system')}
+                        ? 'sing-box not found'
+                        : tt('not available on this system')}
               </span>
             )}
           </div>
@@ -4652,11 +5323,14 @@ export default function App() {
               )}
 
               <div className="ctx-sep" />
-              <div className="ctx-menu-item" onClick={() => testSelected(menu.idx, false)}>
+              <div className="ctx-menu-item" onClick={() => testSelected(menu.idx, 'ping')}>
                 {tt('Test ping')} — {selLabel}
               </div>
-              <div className="ctx-menu-item" onClick={() => testSelected(menu.idx, true)}>
+              <div className="ctx-menu-item" onClick={() => testSelected(menu.idx, 'speed')}>
                 {tt('Test speed')} — {selLabel}
+              </div>
+              <div className="ctx-menu-item" onClick={() => testSelected(menu.idx, 'exit')}>
+                {tt('Check exit IP')} — {selLabel}
               </div>
               <div className="ctx-menu-item" onClick={() => setUnlockOpen(true)}>
                 {tt('Service check…')}
@@ -4874,20 +5548,6 @@ export default function App() {
           proto={protos}
         />
       )}
-      {sessionOpen && <SessionModal onClose={() => setSessionOpen(false)} lang={lang} />}
-      {/* 2.7.2 only: the Telegram channel / 3.0.0 testers notice. Under any
-          other dialog that opens at start (a vair:// link asks first). */}
-      {stg && !stg.startup_notice_dismissed && !noticeClosed && !STANDALONE_AUTO && !IS_REMOTE && (
-        <StartupNotice
-          lang={lang}
-          onClose={() => setNoticeClosed(true)}
-          onDismiss={() => {
-            setNoticeClosed(true)
-            setStg((p: any) => (p ? { ...p, startup_notice_dismissed: true } : p))
-            SettingsService.DismissStartupNotice()
-          }}
-        />
-      )}
       {linkPending !== null && (
         <LinkConfirm
           payload={linkPending}
@@ -4917,6 +5577,7 @@ export default function App() {
           stg={stg}
           apply={applySettings}
           refresh={refreshStg}
+          initialTab={settingsTab}
           onClose={() => setSettingsOpen(false)}
           notify={showToast}
           lang={lang}
@@ -4940,21 +5601,6 @@ export default function App() {
         />
       )}
 
-      {/* Browser (phone) mode: the AUTO panel as an in-page modal — OpenAuto
-          would create a native window on the PC, useless from the phone. */}
-      {IS_REMOTE && remoteAutoOpen && stg && (
-        <AutoModal
-          stg={stg}
-          apply={applySettings}
-          auto={auto}
-          setAutoEnabled={setAutoEnabled}
-          autoLast={autoLast}
-          conn={conn}
-          tabs={tabs}
-          lang={lang}
-          onClose={() => setRemoteAutoOpen(false)}
-        />
-      )}
     </HintHost>
   )
 }

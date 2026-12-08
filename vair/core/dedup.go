@@ -176,7 +176,8 @@ func dedupKey(raw string) string {
 			strings.ToLower(strings.TrimSpace(p.Fingerprint)),
 			strings.TrimSpace(p.Flow), strings.TrimSpace(p.PublicKey),
 			strings.ToLower(strings.TrimSpace(p.ShortID)), strings.TrimSpace(p.SpiderX),
-			boolKey(p.AllowInsecure)) + certCheckKey(p.PinnedCertSHA256, p.VerifyCertName)
+			boolKey(p.AllowInsecure)) + certCheckKey(p.PinnedCertSHA256, p.VerifyCertName) +
+			vlessEncryptionKey(p) + streamExtrasKey(&p.StreamParams, true)
 
 	case n.Trojan != nil:
 		p := n.Trojan
@@ -188,7 +189,8 @@ func dedupKey(raw string) string {
 			strings.ToLower(strings.TrimSpace(p.SNI)), normALPN(p.ALPN),
 			strings.ToLower(strings.TrimSpace(p.Fingerprint)),
 			strings.TrimSpace(p.PublicKey), strings.ToLower(strings.TrimSpace(p.ShortID)),
-			strings.TrimSpace(p.SpiderX), boolKey(p.AllowInsecure)) + certCheckKey(p.PinnedCertSHA256, p.VerifyCertName)
+			strings.TrimSpace(p.SpiderX), boolKey(p.AllowInsecure)) + certCheckKey(p.PinnedCertSHA256, p.VerifyCertName) +
+			streamExtrasKey(&p.StreamParams, true)
 
 	case n.Vmess != nil:
 		p := n.Vmess
@@ -206,7 +208,9 @@ func dedupKey(raw string) string {
 			normPath(net_, p.Path), strings.ToLower(strings.TrimSpace(p.Host2)),
 			strings.TrimSpace(p.ServiceName),
 			strings.ToLower(strings.TrimSpace(p.SNI)), normALPN(p.ALPN),
-			strings.ToLower(strings.TrimSpace(p.Fingerprint)))
+			strings.ToLower(strings.TrimSpace(p.Fingerprint))) +
+			vmessCertKey(p) + certCheckKey(p.PinnedCertSHA256, p.VerifyCertName) +
+			streamExtrasKey(&p.StreamParams, !strings.EqualFold(strings.TrimSpace(p.Authority), strings.TrimSpace(p.Host2)))
 
 	case n.SS != nil:
 		p := n.SS
@@ -222,6 +226,18 @@ func dedupKey(raw string) string {
 			strings.ToLower(strings.TrimSpace(p.SNI)), normALPN(p.ALPN),
 			strings.ToLower(strings.TrimSpace(p.ObfsType)), p.ObfsPassword,
 			strings.TrimSpace(p.PinSHA256), boolKey(p.Insecure))
+
+	case n.Hysteria != nil:
+		p := n.Hysteria
+		return f("hysteria", host, port, p.Auth,
+			strings.ToLower(strings.TrimSpace(p.SNI)), normALPN(p.ALPN), p.Obfs,
+			strings.ToLower(p.Protocol), fmt.Sprint(p.UpMbps), fmt.Sprint(p.DownMbps), boolKey(p.Insecure))
+
+	case n.AnyTLS != nil:
+		p := n.AnyTLS
+		return f("anytls", host, port, p.Password, // the password is case-sensitive
+			strings.ToLower(strings.TrimSpace(p.SNI)), normALPN(p.ALPN),
+			strings.ToLower(strings.TrimSpace(p.Fingerprint)), boolKey(p.Insecure))
 
 	case n.TUIC != nil:
 		p := n.TUIC
@@ -245,4 +261,46 @@ func certCheckKey(pin, name string) string {
 	}
 	pin = strings.ToLower(strings.NewReplacer(":", "", " ", "").Replace(pin))
 	return "\x00pcs=" + pin + "\x00vcn=" + strings.ToLower(strings.TrimSpace(name))
+}
+
+// vlessEncryptionKey is VLESS Encryption as part of the identity: a link with
+// encryption= and one without are different handshakes. Appended only when a
+// link has it, like certCheckKey, so "encryption=none" and no encryption= are
+// one key, the one written before the field was read.
+func vlessEncryptionKey(p *VlessParams) string {
+	if !p.hasVlessEncryption() {
+		return ""
+	}
+	return "\x00enc=" + strings.TrimSpace(p.Encryption)
+}
+
+// vmessCertKey is the "insecure" flag of a vmess link, which was not read
+// before: appended only when it is set.
+func vmessCertKey(p *VmessParams) string {
+	if !p.AllowInsecure {
+		return ""
+	}
+	return "\x00insecure=1"
+}
+
+// streamExtrasKey is the part of a link xray reads and nothing did before —
+// xhttp's extra=, a finalmask (fm=), ECH (ech=), REALITY's post-quantum key
+// (pqv=), gRPC's authority= — each appended only when a link has it, so the key
+// of every other link stays the one already stored. withAuthority is false
+// for a vmess link whose authority is only its host field read again.
+func streamExtrasKey(sp *StreamParams, withAuthority bool) string {
+	var b strings.Builder
+	add := func(k, v string) {
+		if v = strings.TrimSpace(v); v != "" {
+			b.WriteString("\x00" + k + "=" + v)
+		}
+	}
+	add("extra", sp.Extra)
+	add("fm", sp.FinalMask)
+	add("ech", sp.ECH)
+	add("pqv", sp.Mldsa65Verify)
+	if withAuthority {
+		add("auth", strings.ToLower(sp.Authority))
+	}
+	return b.String()
 }

@@ -40,6 +40,11 @@ func engineForChainHop(n *Node) string {
 	if engineForNode(n) == "xray" && xrayOutboundForNode(n) != nil {
 		return "xray"
 	}
+	// A hop that dials through a companion of its own (ShadowTLS) has no
+	// detour left for the chain to dial it through.
+	if len(singboxCompanions(n)) > 0 {
+		return ""
+	}
 	if singboxOutboundForNode(n) != nil || singboxEndpointForNode(n) != nil {
 		return "singbox"
 	}

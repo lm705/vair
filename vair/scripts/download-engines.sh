@@ -4,10 +4,10 @@
 # committed to git — see .gitignore.
 #
 # Usage:
-#   scripts/download-engines.sh                     # linux/amd64, the pinned engines
-#   scripts/download-engines.sh --os windows        # cross-fetch for a Windows build
+#   scripts/download-engines.sh                     # linux/amd64, the pinned engines (adds nfqws2)
+#   scripts/download-engines.sh --os windows        # cross-fetch for a Windows build (adds winws2)
 #   scripts/download-engines.sh --arch arm64
-#   scripts/download-engines.sh --xray v26.11.9 --singbox v1.14.4
+#   scripts/download-engines.sh --xray v26.11.9 --singbox v1.14.8 --zapret v1.0.6
 #
 # The geo files are OS-independent, so they are fetched once regardless of --os.
 #
@@ -23,12 +23,15 @@ OS=linux
 ARCH=amd64
 XRAY_VERSION=""
 SINGBOX_VERSION=""
+ZAPRET_VERSION=""
 
 # The versions a release ships with. Update with the hashes below, after testing.
 # From 26.9 xray refuses VLESS/Trojan without TLS to a public address; those
 # configurations run on sing-box — see download-engines.ps1.
 PINNED_XRAY=v26.11.9
-PINNED_SINGBOX=v1.14.4
+PINNED_SINGBOX=v1.14.8
+# zapret2 (bol-van): winws2, the Windows DPI engine, fetched only for --os windows.
+PINNED_ZAPRET=v1.0.6
 
 # pinned_sha256 prints the SHA-256 GitHub lists for a pinned release asset.
 pinned_sha256() {
@@ -36,9 +39,10 @@ pinned_sha256() {
     XTLS/Xray-core/v26.11.9/Xray-linux-64.zip)        echo b651f7e1d9966ee2c1b1ee1bf8b52c72771824d3065dce96bbc8bcc19ed95f82 ;;
     XTLS/Xray-core/v26.11.9/Xray-linux-arm64-v8a.zip) echo 64ed6858982a7f5eb85d88b811089063bd4f17561f4c8f44e0f1dc8e6f6430be ;;
     XTLS/Xray-core/v26.11.9/Xray-windows-64.zip)      echo 1262522266337b824f07beb8e1375786b437683b3890105469088f8e17e0a69d ;;
-    SagerNet/sing-box/v1.14.4/sing-box-1.14.4-linux-amd64.tar.gz) echo 699a1b510aa4396b2176d32d1181920399ebf1e267835da6f3b598d0f7c24968 ;;
-    SagerNet/sing-box/v1.14.4/sing-box-1.14.4-linux-arm64.tar.gz) echo 436441f76ee2f7fe21b5b2d426d3cb261a480455a704865789ad533e4273ec26 ;;
-    SagerNet/sing-box/v1.14.4/sing-box-1.14.4-windows-amd64.zip)  echo 99185d75d314a07dbba4a130c8ad986cbeb629a07927975636b341ca61f991df ;;
+    SagerNet/sing-box/v1.14.8/sing-box-1.14.8-linux-amd64.tar.gz) echo 6e8f1df4be5a483351e55a2e6ab24e21b7a2c804d2d787a7899c7a969ee9f9b7 ;;
+    SagerNet/sing-box/v1.14.8/sing-box-1.14.8-linux-arm64.tar.gz) echo 26f6c5b2d0b5aa6d7397e55dfe594bdcd4cdb2a40e196bbe01c2acacd111fd70 ;;
+    SagerNet/sing-box/v1.14.8/sing-box-1.14.8-windows-amd64.zip)  echo 2d92eebbfe43cba7830eabac506309a97bf7ba6b2e8ba54543dc49baf3fb84f6 ;;
+    bol-van/zapret2/v1.0.6/zapret2-v1.0.6.zip)                      echo e141b51b60c895fe9548f4d644365461dcad8155e068d284a9aae1724504237d ;;
   esac
 }
 
@@ -48,6 +52,7 @@ while [ $# -gt 0 ]; do
     --arch)    ARCH="$2";    shift 2 ;;
     --xray)    XRAY_VERSION="$2";    shift 2 ;;
     --singbox) SINGBOX_VERSION="$2"; shift 2 ;;
+    --zapret)  ZAPRET_VERSION="$2";  shift 2 ;;
     -h|--help) sed -n '2,12p' "$0"; exit 0 ;;
     *) echo "unknown option: $1" >&2; exit 2 ;;
   esac
@@ -125,6 +130,7 @@ EXE=""
 
 [ -n "$XRAY_VERSION" ]    || XRAY_VERSION="$PINNED_XRAY"
 [ -n "$SINGBOX_VERSION" ] || SINGBOX_VERSION="$PINNED_SINGBOX"
+[ -n "$ZAPRET_VERSION" ]  || ZAPRET_VERSION="$PINNED_ZAPRET"
 
 step "xray $XRAY_VERSION ($OS/$ARCH)"
 fetch_verified XTLS/Xray-core "$XRAY_VERSION" "$XRAY_ASSET" bin/xray.zip
@@ -152,6 +158,62 @@ else
 fi
 chmod 0755 "bin/sing-box$EXE"
 ok "bin/sing-box$EXE"
+
+# ── winws2, the DPI engine, and its runtime — Windows only ───────────────────
+# From zapret2 (bol-van): winws2.exe plus cygwin1.dll (the Cygwin build's C
+# runtime) and WinDivert (the userspace DLL and its driver .sys). One release
+# zip carries every platform's binaries; we take the windows-x86_64 set. The
+# zip's own SHA-256 already covers the download, and each extracted file is
+# checked again against its pinned hash — the same belt-and-braces the bundle
+# gate uses. nfqws2, the Linux DPI engine, comes from the same zip — see the
+# Linux block just below.
+if [ "$OS" = "windows" ]; then
+  [ "$ARCH" = "amd64" ] || fail "winws2 is only built for windows/amd64 (zapret2 has no $ARCH Windows binary)"
+  step "winws2 (zapret2 $ZAPRET_VERSION)"
+  fetch_verified bol-van/zapret2 "$ZAPRET_VERSION" "zapret2-$ZAPRET_VERSION.zip" bin/zapret2.zip
+  rm -rf bin/zapret2-tmp && mkdir -p bin/zapret2-tmp
+  unzip -qo bin/zapret2.zip -d bin/zapret2-tmp
+  ZDIR="bin/zapret2-tmp/zapret2-$ZAPRET_VERSION/binaries/windows-x86_64"
+  # name:sha256, the four files winws2 needs to run.
+  for pair in \
+    "winws2.exe:ba4ceccdea3576da0a0991a50d7893ea911de197281338132dbec02a5b2fcf58" \
+    "cygwin1.dll:103104a52e5293ce418944725df19e2bf81ad9269b9a120d71d39028e821499b" \
+    "WinDivert.dll:16abd6a029e65557c6a309bea7b13bf81fff4e193567582e1cddbf6719f323e0" \
+    "WinDivert64.sys:8da085332782708d8767bcace5327a6ec7283c17cfb85e40b03cd2323a90ddc2"; do
+    name="${pair%%:*}"; want="${pair##*:}"
+    got=$(sha256sum "$ZDIR/$name" | cut -d' ' -f1)
+    [ "$got" = "$want" ] || { rm -rf bin/zapret2-tmp bin/zapret2.zip; fail "$name does not match its SHA-256 (expected $want, got $got)"; }
+    mv "$ZDIR/$name" "bin/$name"
+    chmod 0755 "bin/$name"
+  done
+  rm -rf bin/zapret2-tmp bin/zapret2.zip
+  ok "bin/winws2.exe + cygwin1.dll + WinDivert.dll + WinDivert64.sys"
+fi
+
+# ── nfqws2, the DPI engine — Linux only ──────────────────────────────────────
+# The twin of winws2, from the same zapret2 release zip (one zip carries every
+# platform's binaries); we take the linux-<arch> nfqws2. It is a statically
+# linked ELF, so unlike the Windows build it needs no runtime files beside it.
+# The zip's own SHA-256 covers the download, and the extracted binary is checked
+# again against its pinned per-arch hash — the same belt-and-braces as winws2.
+if [ "$OS" = "linux" ]; then
+  case "$ARCH" in
+    amd64) ZLINUX_DIR="linux-x86_64"; NFQWS2_SHA=25049b2bff954c02051e1102a06d34f2f0f946b069d350c9065a86ecd88267c1 ;;
+    arm64) ZLINUX_DIR="linux-arm64";  NFQWS2_SHA=13de150f596193ac3acea07584e5281e37c0732c9275f1ead98bce6732bdc724 ;;
+    *) fail "nfqws2: no pinned zapret2 $ZAPRET_VERSION binary for linux/$ARCH" ;;
+  esac
+  step "nfqws2 (zapret2 $ZAPRET_VERSION, $ZLINUX_DIR)"
+  fetch_verified bol-van/zapret2 "$ZAPRET_VERSION" "zapret2-$ZAPRET_VERSION.zip" bin/zapret2.zip
+  rm -rf bin/zapret2-tmp && mkdir -p bin/zapret2-tmp
+  unzip -qo bin/zapret2.zip -d bin/zapret2-tmp
+  NFQWS2_SRC="bin/zapret2-tmp/zapret2-$ZAPRET_VERSION/binaries/$ZLINUX_DIR/nfqws2"
+  got=$(sha256sum "$NFQWS2_SRC" | cut -d' ' -f1)
+  [ "$got" = "$NFQWS2_SHA" ] || { rm -rf bin/zapret2-tmp bin/zapret2.zip; fail "nfqws2 does not match its SHA-256 (expected $NFQWS2_SHA, got $got)"; }
+  mv "$NFQWS2_SRC" bin/nfqws2
+  chmod 0755 bin/nfqws2
+  rm -rf bin/zapret2-tmp bin/zapret2.zip
+  ok "bin/nfqws2"
+fi
 
 # ── geo data and rule-sets (OS-independent) ──────────────────────────────────
 # Skipped when already present: these are the offline baseline the app falls back

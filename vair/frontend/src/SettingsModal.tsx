@@ -16,6 +16,9 @@ import KeepBlockNotice, { keepBlockNoticeWanted } from './keepblock'
 import type { HintOpt } from './hints'
 import CloseX from './closex'
 import Group from './setgroup'
+import RulesJSON from './RulesJSON'
+import ThemeEditor from './ThemeEditor'
+import BackgroundEditor from './BackgroundEditor'
 
 // Exact 1.10 preset lists (web/index.html).
 const PING_PRESETS = [
@@ -90,20 +93,14 @@ const DIRECT_DNS_PRESETS = [
 const SPEED_DEFAULT_URL = 'https://speed.cloudflare.com/__down?bytes=50000000'
 const CACHEFLY = 'http://cachefly.cachefly.net/100mb.test'
 const TLS_FPS = ['chrome', 'firefox', 'safari', 'ios', 'android', 'edge', '360', 'qq', 'random', 'randomized']
-
-// normFragment checks a fragment field the way the program does (core
-// normalizeFragmentSpec): a number, or a range "a-b", within the bounds, written
-// low end first. '' is the default; null is a value that is not saved.
-function normFragment(v: string, lo: number, hi: number): string | null {
-  const t = v.trim()
-  if (!t) return ''
-  const m = /^(\d{1,6})(?:\s*-\s*(\d{1,6}))?$/.exec(t)
-  if (!m) return null
-  let a = +m[1]
-  let b = m[2] === undefined ? a : +m[2]
-  if (a > b) [a, b] = [b, a]
-  if (a < lo || b > hi) return null
-  return a === b ? String(a) : a + '-' + b
+// tt0 marks a phrase for translation where it is defined; tt() translates it
+// where it is shown (scripts/i18n/check.py reads both).
+const tt0 = (en: string) => en
+// The custom rule lists as the rule-order choice names them.
+const RULE_LIST_NAME: Record<string, string> = {
+  block: tt0('Block'),
+  direct: tt0('Without VPN'),
+  proxy: tt0('Through VPN'),
 }
 
 function fmtBytes(n: number): string {
@@ -357,8 +354,13 @@ function Chips({
   // Lines already in the list that the program cannot read — written before
   // this check existed, or imported — marked rather than silently left out.
   const [bad, setBad] = useState<Record<string, string>>({})
+  const RULE_ERRORS: Record<string, string> = {
+    regexp: tt0('Not a valid regular expression'),
+    port: tt0('Not a port or a range of ports'),
+    protocol: tt0('Not a protocol the engines recognise'),
+  }
   const ruleError = (c: { entry: string; error?: string; detail?: string }) =>
-    (c.error === 'regexp' ? tt?.('Not a valid regular expression') || 'Not a valid regular expression' : tt?.('Not a domain name, IP address or CIDR') || 'Not a domain name, IP address or CIDR') +
+    ((e: string) => tt?.(e) || e)(RULE_ERRORS[c.error || ''] || 'Not a domain name, IP address or CIDR') +
     ': ' +
     c.entry +
     (c.detail ? ' (' + c.detail + ')' : '')
@@ -480,15 +482,12 @@ const SETTINGS_TABS = [
   'Routing',
   'Local proxy',
   'Tunnel',
-  'Connection',
-  'DPI bypass',
   'Testing',
+  'Connection',
   'Remote access',
   'Appearance',
-  'Statistics',
   'System',
   'Data',
-  'Updates',
 ]
 
 // PortStatus is the line under a proxy port field: whether the port can be
@@ -593,6 +592,7 @@ export default function SettingsModal({
   lang,
   version,
   caps,
+  initialTab,
 }: {
   stg: any
   apply: (patch: Record<string, any>) => void
@@ -602,6 +602,9 @@ export default function SettingsModal({
   lang: string
   version: string
   caps?: any
+  // The section to open on, when something other than the gear opened the
+  // dialog (the mode line's "lists and rules").
+  initialTab?: string
 }) {
   const tt = (en: string) => t10(lang, en)
   // Raised by turning the persistent block on, not by opening this dialog:
@@ -715,6 +718,57 @@ export default function SettingsModal({
   }, [stg.rule_stats])
   const ruleHits = (list: string) => (stg.rule_stats ? ruleStats?.lists?.[list] : undefined)
 
+  // The custom rules switched between the lists and JSON (core
+  // rules_convert.go): what one holds is written into the other, so the rules
+  // typed in one are there in the other. The JSON as typed, which is saved
+  // only when its field is left, comes from the editor itself.
+  const rulesJSONText = useRef<string | null>(null)
+  const switchRulesJSON = async (on: boolean) => {
+    if (on) {
+      const lists = {
+        direct: stg.direct_domains || [],
+        proxy: stg.proxy_domains || [],
+        block: stg.block_domains || [],
+        direct_off: !!stg.direct_domains_disabled,
+        proxy_off: !!stg.proxy_domains_disabled,
+        block_off: !!stg.block_domains_disabled,
+        order: stg.rule_order || [],
+      }
+      // Empty lists have nothing to write: JSON kept from before stays.
+      const any = lists.direct.length + lists.proxy.length + lists.block.length > 0
+      const text = any ? await SettingsService.RulesToJSON(lists) : stg.rules_json || ''
+      apply({ rules_json_enabled: true, rules_json: text })
+      return
+    }
+    const text = rulesJSONText.current ?? stg.rules_json ?? ''
+    const r: any = await SettingsService.RulesFromJSON(text)
+    if (r?.error) {
+      if (!window.confirm(tt('The JSON text cannot be read, so nothing of it can be written into the lists; they stay as they were. Switch to the lists?') + '\n\n' + r.error)) return
+      apply({ rules_json_enabled: false, rules_json: text })
+      return
+    }
+    if (
+      (r?.lost || []).length > 0 &&
+      !window.confirm(
+        tt('These JSON rules cannot be written into the lists — several conditions in one rule, a program, a source port, or a rule switched off among rules that are on — and will not be carried over') +
+          ': ' + r.lost.join(', ') + '.\n\n' + tt('Switch to the lists?'),
+      )
+    )
+      return
+    const l = r?.lists || {}
+    apply({
+      rules_json_enabled: false,
+      rules_json: text,
+      direct_domains: l.direct || [],
+      proxy_domains: l.proxy || [],
+      block_domains: l.block || [],
+      direct_domains_disabled: !!l.direct_off,
+      proxy_domains_disabled: !!l.proxy_off,
+      block_domains_disabled: !!l.block_off,
+      rule_order: l.order || [],
+    })
+  }
+
   useEffect(() => {
     SettingsService.Remote().then((r: any) => setRemote(r))
   }, [stg.remote_enabled, stg.remote_port])
@@ -796,8 +850,6 @@ export default function SettingsModal({
   const [bindState, setBindState] = useState('')
   // Static host lines that were not saved, for the line under the box.
   const [hostsBad, setHostsBad] = useState<string[]>([])
-  // Fragment fields whose last value was not saved, for the line under each.
-  const [fragBad, setFragBad] = useState({ length: false, interval: false })
   // Test address fields whose last value was not saved, for the line under each.
   const [urlBad, setUrlBad] = useState<Record<string, boolean>>({})
   useEffect(() => {
@@ -863,7 +915,7 @@ export default function SettingsModal({
   // section whose header matches shows whole; a section with no matches hides.
   const boxRef = useRef<HTMLDivElement>(null)
   const [q, setQ] = useState('')
-  const [tab, setTab] = useState<string>(SETTINGS_TABS[0])
+  const [tab, setTab] = useState<string>(initialTab && SETTINGS_TABS.includes(initialTab) ? initialTab : SETTINGS_TABS[0])
   // Hiding/showing goes through the .set-hidden class (display:none!important),
   // NEVER through style.display: many rows carry an intentional inline
   // display:block (the 1.10 stacked label-above-control layout — DNS, test
@@ -955,10 +1007,7 @@ export default function SettingsModal({
     if (!m) return name
     return (
       <>
-        <span
-          className="mode-tag"
-          title={m[1] === 'TUN' ? tt('Applies in TUN mode only') : tt('Applies in proxy mode only')}
-        >
+        <span className="mode-tag" title={m[1] === 'PROXY' ? tt('Applies in proxy mode only') : tt('Applies in TUN mode only')}>
           {m[1]}
         </span>
         {m[2].charAt(0).toUpperCase() + m[2].slice(1)}
@@ -1149,6 +1198,44 @@ export default function SettingsModal({
               whenOff('no counters. The Connections panel works without them.', true),
             ])}
 
+            {/* ── The rules as xray-style JSON in place of the lists (core rules_json.go) ── */}
+            <div className="modal-row" style={{ marginTop: 12 }}>
+              <span className="modal-row-label">{tt('Rules as JSON (xray style)')}</span>
+              <Toggle on={!!stg.rules_json_enabled} onChange={(v) => void switchRulesJSON(v)} />
+            </div>
+            {hint('Routing rules written as an array of xray rules in place of the three lists below: each rule a set of conditions — domain, ip, port, sourcePort, network, protocol, process — that must all hold, and an outboundTag: proxy, direct or block. They are checked top to bottom and the first that matches decides; the local network, the apps without VPN and the DPI-bypass sites come after them. sing-box has no geosite: and geoip: categories (except geoip:private) and xray matches no programs: a rule that has nothing left to match on is left out of that engine. Takes effect on the next connection.', [
+              whenOn('the rules of the three lists are written here as JSON and applied in their place.'),
+              whenOff('the JSON rules are written back into the three lists, and the lists are applied. A rule the lists cannot hold — several conditions in one rule, a program, a source port — is not carried over; Vair asks first.', true),
+            ])}
+            {!!stg.rules_json_enabled && (
+              <RulesJSON value={stg.rules_json || ''} onSave={(text) => apply({ rules_json: text })} onText={(t) => {
+                  rulesJSONText.current = t
+                }} tt={tt} />
+            )}
+
+            {!stg.rules_json_enabled && (
+            <>
+            {/* ── The order the three lists are checked in (core rule_order.go) ── */}
+            <div className="modal-row" style={{ marginTop: 12 }}>
+              <span className="modal-row-label">{tt('Rule order')}</span>
+              <Select
+                className="modal-input"
+                style={{ width: 'auto' }}
+                value={(stg.rule_order && stg.rule_order.length === 3 ? stg.rule_order : ['block', 'direct', 'proxy']).join(',')}
+                onChange={(e) => apply({ rule_order: e.target.value === 'block,direct,proxy' ? [] : e.target.value.split(',') })}
+              >
+                {['block,direct,proxy', 'block,proxy,direct', 'direct,block,proxy', 'direct,proxy,block', 'proxy,block,direct', 'proxy,direct,block'].map((o) => (
+                  <option key={o} value={o}>
+                    {o.split(',').map((k) => tt(RULE_LIST_NAME[k])).join(' → ')}
+                  </option>
+                ))}
+              </Select>
+            </div>
+            {hint('The order in which the three lists below are checked: a site on two lists follows the one checked first. The local network, the apps without VPN and the DPI-bypass sites are always checked right after Block. A site that goes through the VPN has its name looked up through the VPN too, whatever the order. Takes effect on the next connection.', [
+              opt('Block → Without VPN → Through VPN', 'a block wins over everything; a site on both other lists goes direct.', true),
+              opt('Another order', 'for exceptions: Without VPN ahead of Block lets single sites of a blocked domain through; Through VPN ahead of Without VPN sends single sites of a direct zone through the VPN.'),
+            ])}
+
             {/* ── Custom rules (all modes): domain / IP / CIDR / full:/regexp: ── */}
             <div className="modal-row" style={{ marginTop: 12, marginBottom: 4 }}>
               <span className="modal-row-label">{tt('Custom rules — without VPN')}</span>
@@ -1161,18 +1248,22 @@ export default function SettingsModal({
               observed={ruleStats?.observed || 0}
               tt={tt}
               disabled={!!stg.direct_domains_disabled}
-              placeholder={tt('domain, IP or CIDR — press Enter')}
+              placeholder={tt('domain, IP, CIDR or port:443 — press Enter')}
               onChange={(next) => apply({ direct_domains: next })}
             />
-            {hint('Addresses kept off the VPN: they go direct. Accepts a domain (subdomains included), an IP address or a CIDR (for example 10.0.0.0/8), or a prefix: full: for one exact name, regexp: for an expression, domain: for a domain with its subdomains. A link or *.example.com is reduced to its domain; an entry that cannot be read is not added. IP and CIDR entries match only connections made to an address, and a program that opens a site by name may not make one — give sites by their domain. geosite: and geoip: name categories in xray’s own databases; they do not work in every connection mode. Takes effect on the next connection.', [
+            {hint('Addresses kept off the VPN: they go direct. Accepts a domain (subdomains included), an IP address or a CIDR (for example 10.0.0.0/8), or a prefix: full: for one exact name, regexp: for an expression, domain: for a domain with its subdomains. A link or *.example.com is reduced to its domain; an entry that cannot be read is not added. IP and CIDR entries match only connections made to an address, and a program that opens a site by name may not make one — give sites by their domain. geosite: and geoip: name categories in xray’s own databases; they do not work in every connection mode. A rule can also be a condition on the connection: port:443 (ranges such as 1000-2000 and lists such as 80,443 too), tcp:443 or udp:443 for one network, network:udp, or protocol:bittorrent — also quic, tls, http, stun, dtls, dns, ssh, rdp and ntp, of which xray recognises only http, tls, quic and bittorrent. Takes effect on the next connection.', [
               whenOn('the list is applied.', true),
               whenOff('the list is kept but not applied.'),
             ])}
+            </>
+            )}
 
             {/* "Through VPN" rules are pointless when EVERYTHING already goes
                 through the VPN — hidden in proxy_all (the lists persist). */}
             {rmode !== 'proxy_all' && (
               <>
+                {!stg.rules_json_enabled && (
+                <>
                 <div className="modal-row" style={{ marginTop: 10, marginBottom: 4 }}>
                   <span className="modal-row-label">{tt('Custom rules — through VPN')}</span>
                   <Toggle on={!stg.proxy_domains_disabled} onChange={(v) => apply({ proxy_domains_disabled: !v })} />
@@ -1184,13 +1275,15 @@ export default function SettingsModal({
               observed={ruleStats?.observed || 0}
               tt={tt}
                   disabled={!!stg.proxy_domains_disabled}
-                  placeholder={tt('domain, IP or CIDR — press Enter')}
+                  placeholder={tt('domain, IP, CIDR or port:443 — press Enter')}
                   onChange={(next) => apply({ proxy_domains: next })}
                 />
                 {hint('Addresses sent through the VPN, even in the modes that leave other sites direct. The same syntax, and the same note on IP entries, as in the list above. In Only selected sites this is the main list. Takes effect on the next connection.', [
                   whenOn('the list is applied.', true),
                   whenOff('the list is kept but not applied.'),
                 ])}
+                </>
+                )}
 
                 <div className="modal-row" style={{ marginTop: 10, marginBottom: 4 }}>
                   <span className="modal-row-label">{tt('Custom rules — through VPN (URL)')}</span>
@@ -1213,6 +1306,8 @@ export default function SettingsModal({
               </>
             )}
 
+            {!stg.rules_json_enabled && (
+            <>
             <div className="modal-row" style={{ marginTop: 10, marginBottom: 4 }}>
               <span className="modal-row-label">{tt('Custom rules — block')}</span>
               <Toggle on={!stg.block_domains_disabled} onChange={(v) => apply({ block_domains_disabled: !v })} />
@@ -1224,13 +1319,15 @@ export default function SettingsModal({
               observed={ruleStats?.observed || 0}
               tt={tt}
               disabled={!!stg.block_domains_disabled}
-              placeholder={tt('domain, IP or CIDR — press Enter')}
+              placeholder={tt('domain, IP, CIDR or port:443 — press Enter')}
               onChange={(next) => apply({ block_domains: next })}
             />
-            {hint('Addresses that are blocked entirely: ads, telemetry, unwanted hosts. The same syntax as above. A block wins over every other rule, including the local network and the apps without VPN. Takes effect on the next connection.', [
+            {hint('Addresses that are blocked entirely: ads, telemetry, unwanted hosts. The same syntax as above. A block wins over the local network and the apps without VPN, and over the other lists unless Rule order puts them first. Takes effect on the next connection.', [
               whenOn('the list is applied.', true),
               whenOff('the list is kept but not applied.'),
             ])}
+            </>
+            )}
             {/* Per-application routing is a TUN feature, and TUN is not on every
                 platform yet. A list the engine will never consult looks like a
                 setting that quietly stopped working. */}
@@ -1443,7 +1540,7 @@ export default function SettingsModal({
                   />
                 </div>
                 {hint('Blocks the direct traffic of programs that do not use the system proxy, for as long as a proxy session lasts. Uses the Vair helper service, which the setup program installs; a portable copy without it needs Vair running as administrator.', [
-                  whenOn('only Vair and its engines, local connections on this computer (the proxy runs there) and the local network — unless “Block LAN traffic” is on — can connect. The block holds through a switch to another server, manual or automatic. If no session is re-established within 20 seconds, traffic returns to the normal connection; to keep it blocked, turn on the persistent kill-switch. The block is also lifted when you disconnect, turn this setting off, quit Vair or connect in TUN mode without the persistent kill-switch, and when Vair stops unexpectedly: at once, or 20 seconds later with the helper service.'),
+                  whenOn('only Vair and its engines, local connections on this computer (the proxy runs there) and the local network — unless “Block LAN traffic” is on — can connect. The block holds through a switch to another server, manual or automatic. If no session is re-established within 20 seconds, traffic returns to the normal connection; to keep it blocked, turn on the persistent kill-switch. The block is also lifted when you disconnect, turn this setting off, quit Vair or connect in TUN mode without the persistent kill-switch, and when Vair stops unexpectedly: at once, or 20 seconds later with the helper service. The names of the sites the proxy sends out directly are then looked up by its engine itself, through «TUN Direct DNS» (with the system resolver chosen there, the servers this computer uses); the bypass sites, as «DNS for these sites» says.'),
                   whenOff('programs that do not use the system proxy connect directly.', true),
                 ])}
               </>
@@ -1946,124 +2043,6 @@ export default function SettingsModal({
             </Group>
           </div>
 
-          {/* ── Connection ── */}
-          <div className="settings-section">
-            <div className="section-header">{tt('Connection')}</div>
-            <Group>
-            <Dependent reqs={[reqAutoOff(tt('Not used while auto-connect is on: AUTO chooses the server itself when Vair starts.'))]} tt={tt}>
-            <div className="modal-row">
-              <span className="modal-row-label">{tt('Restore the connection on start')}</span>
-              <Toggle on={!!stg.reconnect_on_start} onChange={(v) => apply({ reconnect_on_start: v })} />
-            </div>
-            {hint('What happens on start to the connection that was active when Vair was closed. If auto-connect is on, it takes precedence and picks the server itself.', [
-              whenOn('Vair reconnects to the same configuration in the same mode; a chain comes back as the same chain. If the network is not up yet, Vair waits for it and keeps trying for up to 2 minutes. If the configuration, or a server of the chain, is no longer in any tab, nothing is connected and the connection bar says why. With the persistent kill-switch the block survives a restart, and this brings the tunnel back under it automatically.'),
-              whenOff('Vair starts without connecting.', true),
-            ])}
-            </Dependent>
-            <Dependent reqs={[reqAutoOff(tt('Not used while auto-connect is on: AUTO runs the same checks and switches to another server instead of disconnecting.'))]} tt={tt}>
-            <div className="modal-row">
-              <span className="modal-row-label">{tt('Monitor the connected server')}</span>
-              <Toggle on={!!stg.watch_connection} onChange={(v) => apply({ watch_connection: v })} />
-            </div>
-            {hint('Checks that the connected server still passes traffic. Your own traffic is the first signal; the server is contacted only when the connection is idle or data is sent without a reply. How often an idle connection is checked and how many failed checks end it are the AUTO settings Health-check interval and Failure threshold (15 s and 2 by default). Local failures — the engine stopping or the tunnel adapter disappearing — are detected either way.', [
-              whenOn('when the server stops passing traffic, Vair disconnects and shows a desktop notification. Not needed with AUTO: it performs the same checks and switches to another server instead of disconnecting.'),
-              whenOff('Vair stays connected; the connection bar still marks a server that stops answering.', true),
-            ])}
-            </Dependent>
-            {notifyBlocked && <div className="set-note" style={{ color: 'var(--red)' }}>{notifyBlocked}</div>}
-            </Group>
-          </div>
-
-          {/* ── DPI bypass ── */}
-          <div className="settings-section">
-            <div className="section-header">{tt('DPI bypass')}</div>
-            <Group>
-            <div className="modal-row">
-              <span className="modal-row-label">{tt('TLS fragmentation (DPI bypass)')}</span>
-              <Toggle on={!!stg.tls_fragment} onChange={(v) => apply({ tls_fragment: v })} />
-            </div>
-            {hint('Splits the TLS handshake (ClientHello) into pieces so a DPI cannot match the connection in a single packet. Applies to configurations over TLS or REALITY (VLESS, VMess, Trojan, HTTPS proxies), including PING and SPEED tests; in a chain, to the first server only — the one your network sees. Hysteria2, TUIC and WireGuard run over UDP and are not affected. Configurations that run on sing-box (those with Allow insecure) are cut inside the server name, into two pieces: the length does not apply to them, and the pause is the upper value of the interval. Takes effect on the next connection.', [
-              whenOn('the handshake is sent in pieces. Helps when the server is alive but the handshake is reset.'),
-              whenOff('the handshake is sent whole.', true),
-            ])}
-            {!!stg.tls_fragment && (
-              <div id="tlsfrag-deps">
-                <div className="modal-row">
-                  <span className="modal-row-label">{tt('Fragment length')}</span>
-                  <input
-                    className="modal-input num-input"
-                    style={{ width: 110 }}
-                    placeholder="100-200"
-                    defaultValue={stg.tls_fragment_length || ''}
-                    onBlur={(e) => {
-                      const v = normFragment(e.target.value, 1, 1000)
-                      setFragBad((b) => ({ ...b, length: v === null }))
-                      if (v === null) return
-                      e.target.value = v
-                      apply({ tls_fragment_length: v })
-                    }}
-                  />
-                </div>
-                {fragBad.length && (
-                  <div className="port-status" style={{ color: 'var(--red)' }}>
-                    {tt('Not saved — enter a number from 1 to 1000 or a range such as 100-200.')}
-                  </div>
-                )}
-                {hint('How many bytes go into each piece of the handshake: a number from 1 to 1000, or a range “min-max”. A size is drawn from the range for every piece, so no two handshakes are cut the same way.', [
-                  opt('100-200', 'used when the field is empty.', true),
-                  opt('Another value', 'a handshake is about 1700 bytes, so pieces close to that size leave it almost whole.'),
-                ])}
-                <div className="modal-row">
-                  <span className="modal-row-label">{tt('Fragment interval (ms)')}</span>
-                  <input
-                    className="modal-input num-input"
-                    style={{ width: 110 }}
-                    placeholder="10-20"
-                    defaultValue={stg.tls_fragment_interval || ''}
-                    onBlur={(e) => {
-                      const v = normFragment(e.target.value, 0, 1000)
-                      setFragBad((b) => ({ ...b, interval: v === null }))
-                      if (v === null) return
-                      e.target.value = v
-                      apply({ tls_fragment_interval: v })
-                    }}
-                  />
-                </div>
-                {fragBad.interval && (
-                  <div className="port-status" style={{ color: 'var(--red)' }}>
-                    {tt('Not saved — enter a number from 0 to 1000 or a range such as 10-20.')}
-                  </div>
-                )}
-                {hint('The pause between the pieces of the handshake, in milliseconds: a number from 0 to 1000, or a range. A handshake has about a dozen pieces, so each new connection is delayed by about a dozen pauses.', [
-                  opt('10-20', 'used when the field is empty.', true),
-                  opt('Another value', 'longer pauses defeat more inspection and slow down every connection.'),
-                ])}
-              </div>
-            )}
-            <div className="modal-row">
-              <span className="modal-row-label">{tt('TLS fingerprint (uTLS)')}</span>
-              <Select
-                className="modal-input"
-                style={{ width: 130 }}
-                value={stg.tls_fingerprint || 'chrome'}
-                onChange={(e) => apply({ tls_fingerprint: e.target.value })}
-              >
-                {TLS_FPS.map((f) => (
-                  <option key={f} value={f}>
-                    {f}
-                  </option>
-                ))}
-              </Select>
-            </div>
-            {hint('Which browser\'s TLS handshake is imitated (uTLS) when a configuration has no fp= of its own. Without it the connection uses the engine\'s own TLS signature, which is easy to tell apart. Applies to TLS and REALITY configurations on both engines and to HTTPS proxies. Takes effect on the next connection.', [
-              opt('chrome', 'imitates Chrome.', true),
-              opt('Another browser', 'firefox, safari, ios, android and edge imitate those browsers; 360 and qq are the 360 Secure and QQ browsers.'),
-              opt('random', 'picks one of the browsers for each connection.'),
-              opt('randomized', 'makes up a handshake that matches no browser — unique, which can itself stand out.'),
-            ])}
-            </Group>
-          </div>
-
           {/* ── Testing ── */}
           <div className="settings-section">
             <div className="section-header">{tt('Testing')}</div>
@@ -2098,6 +2077,18 @@ export default function SettingsModal({
               opt('5', '', true),
               opt('A higher value', 'parallel tests split your bandwidth, so each one measures only part of the real speed.'),
             ])}
+            <div className="modal-row">
+              <span className="modal-row-label">{tt('Exit IP concurrency')}</span>
+              <input
+                className="modal-input num-input"
+                type="number"
+                min={1}
+                max={50}
+                defaultValue={stg.exit_concurrency || 5}
+                onBlur={numBlur('exit_concurrency', 5)}
+              />
+            </div>
+            {hint('How many configurations have their exit IP checked at the same time (IP ALL and the context menu). The check IP services limit how often they may be asked, and every check through one server asks from the same address, so a high value can end in refusals. Takes effect on the next run.', [opt('5', '', true)])}
             <div className="modal-row">
               <span className="modal-row-label">{tt('Warm-up timeout (ms)')}</span>
               <input
@@ -2423,6 +2414,76 @@ export default function SettingsModal({
             </Group>
           </div>
 
+          {/* ── Connection ── */}
+          <div className="settings-section">
+            <div className="section-header">{tt('Connection')}</div>
+            <Group>
+            <Dependent reqs={[reqAutoOff(tt('Not used while auto-connect is on: AUTO runs the same checks and switches to another server instead of disconnecting.'))]} tt={tt}>
+            <div className="modal-row">
+              <span className="modal-row-label">{tt('Disconnect when the server stops answering')}</span>
+              <Toggle on={!!stg.watch_connection} onChange={(v) => apply({ watch_connection: v })} />
+            </div>
+            {hint('Watches whether the connected server still passes traffic. It works on its own: AUTO does not have to be on. Your own traffic is looked at first; the server is contacted only when the connection is idle or data goes out without a reply. An idle connection is checked every 15 seconds, and two failed checks in a row end it. These two numbers are shared with AUTO; they can be changed in its panel (Health-check interval, Failure threshold), and need not be. An engine that stops or a tunnel adapter that disappears is noticed either way.', [
+              whenOn('when the server stops passing traffic, Vair disconnects and shows a desktop notification. While AUTO is on, this switch is not used: AUTO runs the same checks and moves to another server instead of disconnecting.'),
+              whenOff('Vair stays connected; the connection bar still marks a server that stops answering.', true),
+            ])}
+            </Dependent>
+            {notifyBlocked && <div className="set-note" style={{ color: 'var(--red)' }}>{notifyBlocked}</div>}
+            </Group>
+            <Group>
+            <div className="modal-row">
+              <span className="modal-row-label">{tt('TLS fingerprint (uTLS)')}</span>
+              <Select
+                className="modal-input"
+                style={{ width: 130 }}
+                value={stg.tls_fingerprint || 'chrome'}
+                onChange={(e) => apply({ tls_fingerprint: e.target.value })}
+              >
+                {TLS_FPS.map((f) => (
+                  <option key={f} value={f}>
+                    {f}
+                  </option>
+                ))}
+              </Select>
+            </div>
+            {hint('Which browser\'s TLS handshake is imitated (uTLS) when a configuration has no fp= of its own. Without it the connection uses the engine\'s own TLS signature, which is easy to tell apart. Applies to TLS and REALITY configurations on both engines and to HTTPS proxies. Takes effect on the next connection.', [
+              opt('chrome', 'imitates Chrome.', true),
+              opt('Another browser', 'firefox, safari, ios, android and edge imitate those browsers; 360 and qq are the 360 Secure and QQ browsers.'),
+              opt('random', 'picks one of the browsers for each connection.'),
+              opt('randomized', 'makes up a handshake that matches no browser — unique, which can itself stand out.'),
+            ])}
+            </Group>
+            <Group>
+            <div className="modal-row">
+              <span className="modal-row-label">{tt('Mux (multiplexing)')}</span>
+              <Toggle on={!!stg.mux_enabled} onChange={(v) => apply({ mux_enabled: v })} />
+            </div>
+            {hint('Packs the connections of your programs into a few connections to the server instead of one each (xray\'s Mux.Cool): new connections open faster, and the server sees fewer of them. Works only for VLESS and VMess configurations that run on xray, without XTLS Vision and xhttp; the server has to be xray or v2ray. Takes effect on the next connection.', [
+              whenOn('connections share one connection to the server. A large download shares it with the rest and can be slower; on a lossy line one stalled connection holds up the others.'),
+              whenOff('each connection of a program goes to the server on its own.', true),
+            ])}
+            {!!stg.mux_enabled && (
+              <>
+                <div className="modal-row">
+                  <span className="modal-row-label">{tt('Connections in one')}</span>
+                  <input
+                    className="modal-input num-input"
+                    type="number"
+                    min={1}
+                    max={1024}
+                    defaultValue={stg.mux_concurrency || 8}
+                    onBlur={numBlur('mux_concurrency', 8)}
+                  />
+                </div>
+                {hint('How many connections of your programs share one connection to the server. Takes effect on the next connection.', [
+                  opt('8', '', true),
+                  opt('A higher value', 'fewer connections to the server; one that stalls holds up more of them.'),
+                ])}
+              </>
+            )}
+            </Group>
+          </div>
+
           {/* ── Remote access ── */}
           <div className="settings-section">
             <div className="section-header">{tt('Remote access')}</div>
@@ -2603,6 +2664,14 @@ export default function SettingsModal({
               opt('13', '', true),
             ])}
             <div className="modal-row">
+              <span className="modal-row-label">{tt('Logo in the title bar')}</span>
+              <Toggle on={!stg.hide_logo} onChange={(v) => apply({ hide_logo: !v })} />
+            </div>
+            {hint('The logo of Vair to the left of its name at the top of the window.', [
+              whenOn('the logo and the name are shown.', true),
+              whenOff('only the name is shown.'),
+            ])}
+            <div className="modal-row">
               <span className="modal-row-label">{tt('Show setting descriptions')}</span>
               <Toggle on={!stg.hide_hints} onChange={(v) => apply({ hide_hints: !v })} />
             </div>
@@ -2611,35 +2680,13 @@ export default function SettingsModal({
               {tt('The explanatory text under each setting, here and in the other dialogs — tab settings, auto-connect, measurement history. Off by default: an i mark next to a setting\'s name opens its description. Turn it on to show every description under its setting.')}
             </div>
             </Group>
-          </div>
-
-          {/* ── Statistics ── */}
-          <div className="settings-section">
-            <div className="section-header">{tt('Statistics')}</div>
-            <Group>
-            <div className="modal-row">
-              <span className="modal-row-label">{tt('Enable traffic statistics')}</span>
-              <Toggle on={!stg.stats_disabled} onChange={(v) => apply({ stats_disabled: !v })} />
-            </div>
-            {hint('Counts the bytes crossing the tunnel and shows them in the main window. Some connections that run inside sing-box alone (Hysteria2, TUIC, WireGuard, configurations without a certificate check) are not counted, and the main window says so.', [
-              whenOn('the counters run.', true),
-              whenOff('the counters stop where they are and nothing is recorded; traffic that passes while it is off is not counted after it is turned back on either.'),
-            ])}
-            <div className="modal-row">
-              <span className="modal-row-label">
-                {tt('Lifetime total')}: ↑{fmtBytes(stg.stats_total_up || 0)} ↓
-                {fmtBytes(stg.stats_total_down || 0)}
-              </span>
-              <button
-                className="btn ghost"
-                onClick={() => {
-                  SettingsService.ResetStats().then(refresh)
-                }}
-              >
-                {tt('reset total')}
-              </button>
-            </div>
-            {hint('Everything that has gone through the tunnel since this counter was last reset, kept across restarts. "reset total" puts it back to zero; the session counter beside it zeroes itself on every connection.')}
+            <Group title={tt('Colours')} id="set-colours">
+              {hint('The colours of Vair over the base theme — dark or light, each with its own choice: a background for the window, panels, lines and text, a ready one or worked out of your own colour; a colour theme — colour themes give the accent and the modes a palette and leave the rest, the table marks among them, their own colours, mono themes give everything one hue but errors and warnings; and a colour for each role, picked from those offered or your own. A theme does not change the background. A role is one colour for everything that means it: the PROXY colour is the PROXY button, the connection bar and the connected row at once. The number beside a colour is its contrast with the panels: 4.5:1 and up reads well, below 3:1 is hard to read. «Reset appearance» in the tray menu puts every colour back.')}
+              <ThemeEditor stg={stg} apply={apply} tt={tt} />
+            </Group>
+            <Group title={tt('Background picture')} id="set-background">
+              {hint('A picture behind the main window: the title bar, toolbar, table and connection bar let it show through, dialogs and menus stay solid. Vair keeps its own copy, at most 2560 pixels on the long side and without what the file carried besides the picture — the place a photo was taken, the camera, the date. «Reset appearance» in the tray menu takes the picture away too.')}
+              <BackgroundEditor stg={stg} apply={apply} tt={tt} hint={hint} opt={opt} />
             </Group>
           </div>
 
@@ -2727,6 +2774,16 @@ export default function SettingsModal({
                 ])}
               </>
             )}
+            <Dependent reqs={[reqAutoOff(tt('Not used while auto-connect is on: AUTO chooses the server itself when Vair starts.'))]} tt={tt}>
+            <div className="modal-row">
+              <span className="modal-row-label">{tt('Restore the connection on start')}</span>
+              <Toggle on={!!stg.reconnect_on_start} onChange={(v) => apply({ reconnect_on_start: v })} />
+            </div>
+            {hint('What happens on start to the connection that was active when Vair was closed. If auto-connect is on, it takes precedence and picks the server itself.', [
+              whenOn('Vair reconnects to the same configuration in the same mode; a chain comes back as the same chain. If the network is not up yet, Vair waits for it and keeps trying for up to 2 minutes. If the configuration, or a server of the chain, is no longer in any tab, nothing is connected and the connection bar says why. With the persistent kill-switch the block survives a restart, and this brings the tunnel back under it automatically.'),
+              whenOff('Vair starts without connecting.', true),
+            ])}
+            </Dependent>
             </Group>
             <Group title={tt('Logs')} sub={tt('What is recorded, and where')}>
             <div className="modal-row">
@@ -2754,6 +2811,79 @@ export default function SettingsModal({
               whenOff('nothing is written to disk.', true),
             ])}
             {logPath && <div className="set-note log-path">{logPath}</div>}
+            </Group>
+            <Group title={tt('Updates')}>
+            <div className="modal-row">
+              <span className="modal-row-label">
+                Vair <b>{version}</b>
+              </span>
+              <button className="btn ghost" disabled={updBusy} onClick={checkUpdate}>
+                {tt('Check for updates')}
+              </button>
+            </div>
+            {/* The result of a check is not a description: it stays on screen with
+                descriptions hidden, where the paragraph it replaces does not. */}
+            {updMsg ? <div className="set-note">{updMsg}</div> : hint('Checks for a newer version and installs it. The list of versions is signed by the author and the download is checked against the checksum in it before it replaces the app, so a file changed on the way is refused. Vair also checks by itself once per start, through the tunnel of the first connection. This button checks now: through the tunnel when connected, otherwise directly.')}
+            {updPct !== null && (
+              <div className="upd-bar">
+                <div className="upd-fill" style={{ width: updPct + '%' }} />
+              </div>
+            )}
+            {updLatest && (
+              <div className="modal-row">
+                <span className="modal-row-label">
+                  {tt('New version')}: {updLatest.latest}
+                </span>
+                {/* "Update now" only where the app can actually install one. A
+                    packaged build belongs to dpkg/rpm and an AppImage is a file
+                    the user placed themselves; offering a button that downloads
+                    and then fails is worse than sending them to the release. */}
+                {caps?.self_update === 'inplace' ? (
+                  <button
+                    className="btn"
+                    onClick={() => {
+                      if (!window.confirm(tt('Download and install the update now? Vair will restart.'))) return
+                      setUpdBusy(true)
+                      UpdateService.Apply()
+                    }}
+                  >
+                    {tt('Update now')}
+                  </button>
+                ) : (
+                  <button
+                    className="btn ghost"
+                    onClick={() =>
+                      // Straight to the artifact for THIS install when the
+                      // manifest names one; the releases page is the fallback for
+                      // a manifest that predates per-platform assets.
+                      openLink(updLatest.download_url || 'https://github.com/lm705/vair/releases')
+                    }
+                  >
+                    {updLatest.download_url ? tt('Download') : tt('Open releases')}
+                  </button>
+                )}
+              </div>
+            )}
+            {updLatest && caps?.self_update === 'inplace' && (
+              <div className="set-note">
+                {tt('Update now fetches that build — through the tunnel when you are connected — checks it against the published checksum, puts it in place of this program and restarts it. Settings, tabs and history stay where they are.')}
+              </div>
+            )}
+            {updLatest && caps?.self_update === 'package' && (
+              <div className="set-note">
+                {tt('This copy was installed from a package — update it through your package manager.')}
+              </div>
+            )}
+            {updLatest && caps?.self_update === 'appimage' && (
+              <div className="set-note">
+                {tt('This copy runs as an AppImage — download the new one and replace this file.')}
+              </div>
+            )}
+            {updLatest && caps?.self_update === 'installer' && (
+              <div className="set-note">
+                {tt('This copy was installed by the setup program, which updates the program and its engines together. Download the setup program of the new version and run it; your settings and tabs stay. An installation for all users asks for administrator rights.')}
+              </div>
+            )}
             </Group>
           </div>
 
@@ -2858,85 +2988,33 @@ export default function SettingsModal({
             </div>
             {hint('All starred configurations, including those no longer in any tab: a star is attached to the server itself and is kept even after its subscription changes. Nothing is removed automatically; servers that cannot be found are marked and can be removed on request.')}
             </Group>
-          </div>
-
-          {/* ── Updates ── */}
-          <div className="settings-section">
-            <div className="section-header">{tt('Updates')}</div>
-            <Group>
+            <Group title={tt('Statistics')}>
+            <div className="modal-row">
+              <span className="modal-row-label">{tt('Enable traffic statistics')}</span>
+              <Toggle on={!stg.stats_disabled} onChange={(v) => apply({ stats_disabled: !v })} />
+            </div>
+            {hint('Counts the bytes crossing the tunnel and shows them in the main window. Some connections that run inside sing-box alone (Hysteria2, TUIC, WireGuard, configurations without a certificate check) are not counted, and the main window says so.', [
+              whenOn('the counters run.', true),
+              whenOff('the counters stop where they are and nothing is recorded; traffic that passes while it is off is not counted after it is turned back on either.'),
+            ])}
             <div className="modal-row">
               <span className="modal-row-label">
-                Vair <b>{version}</b>
+                {tt('Lifetime total')}: ↑{fmtBytes(stg.stats_total_up || 0)} ↓
+                {fmtBytes(stg.stats_total_down || 0)}
               </span>
-              <button className="btn ghost" disabled={updBusy} onClick={checkUpdate}>
-                {tt('Check for updates')}
+              <button
+                className="btn ghost"
+                onClick={() => {
+                  SettingsService.ResetStats().then(refresh)
+                }}
+              >
+                {tt('reset total')}
               </button>
             </div>
-            {/* The result of a check is not a description: it stays on screen with
-                descriptions hidden, where the paragraph it replaces does not. */}
-            {updMsg ? <div className="set-note">{updMsg}</div> : hint('Checks for a newer version and installs it. The list of versions is signed by the author and the download is checked against the checksum in it before it replaces the app, so a file changed on the way is refused. Vair also checks by itself once per start, through the tunnel of the first connection. This button checks now: through the tunnel when connected, otherwise directly.')}
-            {updPct !== null && (
-              <div className="upd-bar">
-                <div className="upd-fill" style={{ width: updPct + '%' }} />
-              </div>
-            )}
-            {updLatest && (
-              <div className="modal-row">
-                <span className="modal-row-label">
-                  {tt('New version')}: {updLatest.latest}
-                </span>
-                {/* "Update now" only where the app can actually install one. A
-                    packaged build belongs to dpkg/rpm and an AppImage is a file
-                    the user placed themselves; offering a button that downloads
-                    and then fails is worse than sending them to the release. */}
-                {caps?.self_update === 'inplace' ? (
-                  <button
-                    className="btn"
-                    onClick={() => {
-                      if (!window.confirm(tt('Download and install the update now? Vair will restart.'))) return
-                      setUpdBusy(true)
-                      UpdateService.Apply()
-                    }}
-                  >
-                    {tt('Update now')}
-                  </button>
-                ) : (
-                  <button
-                    className="btn ghost"
-                    onClick={() =>
-                      // Straight to the artifact for THIS install when the
-                      // manifest names one; the releases page is the fallback for
-                      // a manifest that predates per-platform assets.
-                      openLink(updLatest.download_url || 'https://github.com/lm705/vair/releases')
-                    }
-                  >
-                    {updLatest.download_url ? tt('Download') : tt('Open releases')}
-                  </button>
-                )}
-              </div>
-            )}
-            {updLatest && caps?.self_update === 'inplace' && (
-              <div className="set-note">
-                {tt('Update now fetches that build — through the tunnel when you are connected — checks it against the published checksum, puts it in place of this program and restarts it. Settings, tabs and history stay where they are.')}
-              </div>
-            )}
-            {updLatest && caps?.self_update === 'package' && (
-              <div className="set-note">
-                {tt('This copy was installed from a package — update it through your package manager.')}
-              </div>
-            )}
-            {updLatest && caps?.self_update === 'appimage' && (
-              <div className="set-note">
-                {tt('This copy runs as an AppImage — download the new one and replace this file.')}
-              </div>
-            )}
-            {updLatest && caps?.self_update === 'installer' && (
-              <div className="set-note">
-                {tt('This copy was installed by the setup program, which updates the program and its engines together. Download the setup program of the new version and run it; your settings and tabs stay. An installation for all users asks for administrator rights.')}
-              </div>
-            )}
+            {hint('Everything that has gone through the tunnel since this counter was last reset, kept across restarts. "reset total" puts it back to zero; the session counter beside it zeroes itself on every connection.')}
             </Group>
           </div>
+
           </div>
         </div>
 

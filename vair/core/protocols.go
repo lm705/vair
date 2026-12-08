@@ -30,7 +30,9 @@ const (
 	KindTrojan    NodeKind = "trojan"
 	KindSS        NodeKind = "ss" // includes SS2022 (distinguished by method)
 	KindHysteria2 NodeKind = "hysteria2"
+	KindHysteria  NodeKind = "hysteria" // v1
 	KindTUIC      NodeKind = "tuic"
+	KindAnyTLS    NodeKind = "anytls"
 	KindWireGuard NodeKind = "wireguard"
 	KindSOCKS     NodeKind = "socks"
 	KindHTTP      NodeKind = "http"
@@ -54,7 +56,9 @@ type Node struct {
 	Vmess     *VmessParams
 	SS        *SSParams
 	Hysteria2 *Hysteria2Params
+	Hysteria  *HysteriaParams // v1
 	TUIC      *TuicParams
+	AnyTLS    *AnyTLSParams
 	WireGuard *WireGuardParams
 	Proxy     *ProxyParams
 	JSON      *JSONParams // a raw outbound — see jsonconfig.go
@@ -73,7 +77,9 @@ var nodeSchemes = []string{
 	"ss://",
 	"hysteria2://",
 	"hy2://",
+	"hysteria://",
 	"tuic://",
+	"anytls://",
 	"wireguard://",
 	"wg://",
 	// A plain proxy. socks5:// before socks:// only for tidiness — the scan
@@ -279,6 +285,10 @@ func schemeProtocol(raw string) string {
 		return string(KindHysteria2)
 	case strings.HasPrefix(raw, "tuic://"):
 		return string(KindTUIC)
+	case strings.HasPrefix(raw, "anytls://"):
+		return string(KindAnyTLS)
+	case strings.HasPrefix(raw, "hysteria://"):
+		return string(KindHysteria)
 	case strings.HasPrefix(raw, "wireguard://"), strings.HasPrefix(raw, "wg://"):
 		return string(KindWireGuard)
 	case strings.HasPrefix(raw, jsonScheme):
@@ -425,6 +435,36 @@ func parseNode(raw string) (*Node, error) {
 			Security: p.Security,
 			TUIC:     p,
 		}, nil
+	case strings.HasPrefix(raw, "anytls://"):
+		p, err := parseAnyTLS(raw)
+		if err != nil {
+			return nil, err
+		}
+		return &Node{
+			Kind:     KindAnyTLS,
+			Raw:      raw,
+			Name:     p.Name,
+			Host:     p.Host,
+			Port:     p.Port,
+			Network:  p.Network,
+			Security: p.Security,
+			AnyTLS:   p,
+		}, nil
+	case strings.HasPrefix(raw, "hysteria://"):
+		p, err := parseHysteria(raw)
+		if err != nil {
+			return nil, err
+		}
+		return &Node{
+			Kind:     KindHysteria,
+			Raw:      raw,
+			Name:     p.Name,
+			Host:     p.Host,
+			Port:     p.Port,
+			Network:  p.Network,
+			Security: p.Security,
+			Hysteria: p,
+		}, nil
 	}
 	return nil, fmt.Errorf("unsupported URL scheme")
 }
@@ -432,35 +472,22 @@ func parseNode(raw string) (*Node, error) {
 // ─────────────────────────── VLESS params + parser ──────────────
 
 type VlessParams struct {
-	Raw           string
-	UUID          string
-	Host          string
-	Port          int
-	Name          string
-	Network       string
-	Security      string
-	Path          string
-	Host2         string
-	ServiceName   string
-	SNI           string
-	ALPN          string
-	Fingerprint   string
-	AllowInsecure bool
-	// PinnedCertSHA256 (pcs=) is the SHA-256 of the server's certificate: the
-	// connection is accepted from a server with exactly that certificate,
-	// signed by anyone or by nobody. The replacement xray offers for
-	// allowInsecure. VerifyCertName (vcn=) is the name the certificate is
-	// checked against when it is not the SNI.
-	PinnedCertSHA256 string
-	VerifyCertName   string
-	Flow             string
-	PublicKey        string
-	ShortID          string
-	SpiderX          string
-	// Per-transport settings: gRPC/xhttp mode, and mKCP's disguise and seed.
-	Mode       string
-	HeaderType string
-	Seed       string
+	StreamParams
+	Raw  string
+	UUID string
+	Host string
+	Port int
+	Name string
+	Flow string
+	// Encryption is VLESS Encryption (encryption=mlkem768x25519plus.…), or
+	// "none"/"" for none. A link with real encryption may run without TLS even
+	// to a public address — on xray only: sing-box does not implement it.
+	Encryption string
+}
+
+// hasVlessEncryption reports whether the link uses VLESS Encryption.
+func (p *VlessParams) hasVlessEncryption() bool {
+	return p != nil && p.Encryption != "" && !strings.EqualFold(p.Encryption, "none")
 }
 
 func parseVless(raw string) (*VlessParams, error) {
@@ -489,22 +516,9 @@ func parseVless(raw string) (*VlessParams, error) {
 		p.Name = fmt.Sprintf("%s:%d", p.Host, p.Port)
 	}
 	q := u.Query()
-	get := func(k string) string { return q.Get(k) }
-	p.Network = get("type")
-	if p.Network == "" {
-		p.Network = "tcp"
-	}
-	p.Security = get("security")
-	if p.Security == "" {
-		p.Security = "none"
-	}
-	p.Path, p.Host2, p.ServiceName = get("path"), get("host"), get("serviceName")
-	p.SNI, p.ALPN, p.Fingerprint = get("sni"), get("alpn"), get("fp")
-	p.AllowInsecure = get("allowInsecure") == "1"
-	p.PinnedCertSHA256, p.VerifyCertName = strings.TrimSpace(get("pcs")), strings.TrimSpace(get("vcn"))
-	p.Flow = get("flow")
-	p.PublicKey, p.ShortID, p.SpiderX = get("pbk"), get("sid"), get("spx")
-	p.Mode, p.HeaderType, p.Seed = get("mode"), get("headerType"), get("seed")
+	p.StreamParams = parseStreamQuery(q, "none")
+	p.Flow = q.Get("flow")
+	p.Encryption = strings.TrimSpace(q.Get("encryption"))
 	return p, nil
 }
 
@@ -521,30 +535,12 @@ func parseVless(raw string) (*VlessParams, error) {
 //   - REALITY is technically supported by xray for Trojan but extremely rare
 //     in the wild; we still parse `pbk`/`sid`/`spx` for symmetry.
 type TrojanParams struct {
-	Raw           string
-	Password      string
-	Host          string
-	Port          int
-	Name          string
-	Network       string
-	Security      string
-	Path          string
-	Host2         string
-	ServiceName   string
-	SNI           string
-	ALPN          string
-	Fingerprint   string
-	AllowInsecure bool
-	// The certificate pin and the name to check, as on VlessParams.
-	PinnedCertSHA256 string
-	VerifyCertName   string
-	PublicKey        string
-	ShortID          string
-	SpiderX          string
-	// Per-transport settings, as on VlessParams.
-	Mode       string
-	HeaderType string
-	Seed       string
+	StreamParams
+	Raw      string
+	Password string
+	Host     string
+	Port     int
+	Name     string
 }
 
 func parseTrojan(raw string) (*TrojanParams, error) {
@@ -628,7 +624,6 @@ func parseTrojan(raw string) (*TrojanParams, error) {
 
 	// 5) Query parameters. ParseQuery tolerates un-encoded values.
 	q, _ := url.ParseQuery(rawQuery)
-	get := func(k string) string { return q.Get(k) }
 
 	// 6) Visible name from the fragment (percent-decoded if applicable).
 	name := fragment
@@ -646,22 +641,9 @@ func parseTrojan(raw string) (*TrojanParams, error) {
 	if p.Name == "" {
 		p.Name = fmt.Sprintf("%s:%d", p.Host, p.Port)
 	}
-	p.Network = get("type")
-	if p.Network == "" {
-		p.Network = "tcp"
-	}
 	// Trojan defaults to TLS (its whole reason for existing). Only override
 	// if the URL explicitly says otherwise.
-	p.Security = get("security")
-	if p.Security == "" {
-		p.Security = "tls"
-	}
-	p.Path, p.Host2, p.ServiceName = get("path"), get("host"), get("serviceName")
-	p.SNI, p.ALPN, p.Fingerprint = get("sni"), get("alpn"), get("fp")
-	p.AllowInsecure = get("allowInsecure") == "1"
-	p.PinnedCertSHA256, p.VerifyCertName = strings.TrimSpace(get("pcs")), strings.TrimSpace(get("vcn"))
-	p.PublicKey, p.ShortID, p.SpiderX = get("pbk"), get("sid"), get("spx")
-	p.Mode, p.HeaderType, p.Seed = get("mode"), get("headerType"), get("seed")
+	p.StreamParams = parseStreamQuery(q, "tls")
 	return p, nil
 }
 
@@ -684,24 +666,16 @@ func parseTrojan(raw string) (*TrojanParams, error) {
 // xray still accepts it via the `users[].alterId` field.
 
 type VmessParams struct {
-	Raw         string
-	UUID        string
-	Host        string
-	Port        int
-	Name        string
-	Network     string
-	Security    string // transport-layer security: none / tls
-	Path        string
-	Host2       string
-	ServiceName string
-	SNI         string
-	ALPN        string
-	Fingerprint string
-	AlterID     int
-	Scy         string // user encryption: auto / none / aes-128-gcm / chacha20-poly1305
-	HeaderType  string // tcp obfs: "none" / "http"; also the mKCP disguise
-	Mode        string // gRPC / xhttp mode
-	Seed        string // mKCP seed
+	// Security here is transport-layer security: none / tls (VMess has no
+	// REALITY). HeaderType is the tcp disguise, and the mKCP one.
+	StreamParams
+	Raw     string
+	UUID    string
+	Host    string
+	Port    int
+	Name    string
+	AlterID int
+	Scy     string // user encryption: auto / none / aes-128-gcm / chacha20-poly1305
 }
 
 // vmessLink mirrors the JSON layout that form carries. `Port` and `Aid` are
@@ -726,6 +700,13 @@ type vmessLink struct {
 	SNI  string `json:"sni"`
 	ALPN string `json:"alpn"`
 	FP   string `json:"fp"`
+	// What v2rayN writes besides: the certificate check switched off
+	// ("insecure", "1"/"0" or a bool), and the pin and the name to check it
+	// against. Omitted when empty, so a link the edit form writes is unchanged
+	// for a server that has none of them.
+	Insecure any    `json:"insecure,omitempty"`
+	PCS      string `json:"pcs,omitempty"`
+	VCN      string `json:"vcn,omitempty"`
 }
 
 func parseVmess(raw string) (*VmessParams, error) {
@@ -783,21 +764,40 @@ func tryParseVmessBase64(raw, body, fragName string) (*VmessParams, error) {
 		return nil, fmt.Errorf("vmess: missing id/add")
 	}
 	p := &VmessParams{
-		Raw:         raw,
-		UUID:        l.ID,
-		Host:        l.Add,
-		Network:     strings.ToLower(strings.TrimSpace(l.Net)),
-		Path:        l.Path,
-		Host2:       l.Host,
-		ServiceName: l.Path, // grpc producers cram serviceName into "path"
-		SNI:         l.SNI,
-		ALPN:        l.ALPN,
-		Fingerprint: l.FP,
-		Scy:         strings.ToLower(strings.TrimSpace(l.Scy)),
-		HeaderType:  strings.ToLower(strings.TrimSpace(l.Type)),
+		Raw:  raw,
+		UUID: l.ID,
+		Host: l.Add,
+		Scy:  strings.ToLower(strings.TrimSpace(l.Scy)),
+		StreamParams: StreamParams{
+			Network:          strings.ToLower(strings.TrimSpace(l.Net)),
+			Path:             l.Path,
+			Host2:            l.Host,
+			ServiceName:      l.Path, // grpc producers cram serviceName into "path"
+			SNI:              l.SNI,
+			ALPN:             l.ALPN,
+			Fingerprint:      l.FP,
+			HeaderType:       strings.ToLower(strings.TrimSpace(l.Type)),
+			AllowInsecure:    truthyFlag(l.Insecure),
+			PinnedCertSHA256: strings.TrimSpace(l.PCS),
+			VerifyCertName:   strings.TrimSpace(l.VCN),
+		},
 	}
 	if p.Network == "" {
 		p.Network = "tcp"
+	}
+	// "type" and "path" mean a different thing per transport (v2rayN's
+	// reading): for mKCP "type" is the disguise and "path" the seed; for xhttp
+	// and gRPC "type" is the mode, and for gRPC "host" is the :authority. Path,
+	// Host2 and HeaderType keep what the link wrote — the identity of a link
+	// (dedup.go) was built from them before these were read.
+	switch streamNetwork(p.Network) {
+	case "kcp":
+		p.Seed = l.Path
+	case "xhttp":
+		p.Mode = strings.TrimSpace(l.Type)
+	case "grpc":
+		p.Mode = strings.TrimSpace(l.Type)
+		p.Authority = strings.TrimSpace(l.Host)
 	}
 	if p.Scy == "" {
 		p.Scy = "auto"
@@ -844,10 +844,7 @@ func tryParseVmessStandardURI(raw, fragName string) (*VmessParams, error) {
 	}
 	q := u.Query()
 	get := func(k string) string { return q.Get(k) }
-	p.Network = strings.ToLower(get("type"))
-	if p.Network == "" {
-		p.Network = "tcp"
-	}
+	p.StreamParams = parseStreamQuery(q, "none")
 	// A VMess URI sometimes carries `security` and sometimes `encryption` for
 	// the same thing, depending on what produced it — accept either.
 	tls := strings.ToLower(get("security"))
@@ -859,10 +856,9 @@ func tryParseVmessStandardURI(raw, fragName string) (*VmessParams, error) {
 	} else {
 		p.Security = "none"
 	}
-	p.Path, p.Host2, p.ServiceName = get("path"), get("host"), get("serviceName")
-	p.SNI, p.ALPN, p.Fingerprint = get("sni"), get("alpn"), get("fp")
-	p.HeaderType = strings.ToLower(get("headerType"))
-	p.Mode, p.Seed = get("mode"), get("seed")
+	// VMess has no REALITY: whatever its link says, the stream is TLS or
+	// nothing, so REALITY's keys are not read off it.
+	p.PublicKey, p.ShortID, p.SpiderX, p.Mldsa65Verify = "", "", "", ""
 	p.Scy = strings.ToLower(get("scy"))
 	if p.Scy == "" {
 		p.Scy = "auto"
@@ -1083,6 +1079,8 @@ func parseShadowsocks(raw string) (*SSParams, error) {
 	if p.Method == "" {
 		return nil, fmt.Errorf("ss: empty method")
 	}
+	// Cipher names are case-insensitive; both engines want them lower-case.
+	p.Method = strings.ToLower(p.Method)
 	p.IsSS2022 = strings.HasPrefix(p.Method, "2022-blake3-")
 
 	// Plugin handling — parse, record, and flag unsupported. We don't reject
@@ -1195,6 +1193,7 @@ type Hysteria2Params struct {
 	ObfsType     string // e.g. "salamander"; empty = no obfuscation
 	ObfsPassword string
 	PinSHA256    string // certificate pin; parsed for completeness/display
+	Ports        string // port hopping (mport= / ports=): "20000-30000,443"
 	Network      string // UI display: always "quic"
 	Security     string // UI display: always "tls"
 }
@@ -1249,6 +1248,7 @@ func parseHysteria2(raw string) (*Hysteria2Params, error) {
 	p.ObfsType = get("obfs")
 	p.ObfsPassword = firstNonEmpty(get("obfs-password"), get("obfsParam"))
 	p.PinSHA256 = get("pinSHA256")
+	p.Ports = strings.TrimSpace(firstNonEmpty(get("mport"), get("ports")))
 	return p, nil
 }
 
@@ -1352,6 +1352,12 @@ func preResolveHost(n *Node) error {
 	if n == nil {
 		return nil
 	}
+	// A TLS link without sni= presents the Host header's name, as v2rayN does
+	// (StreamParams.tlsServerName) — before the server's address can be put
+	// there below, which would otherwise win.
+	if sp := n.stream(); sp != nil && sp.Security == "tls" && sp.SNI == "" {
+		sp.SNI = sp.tlsServerName()
+	}
 	switch n.Kind {
 	case KindVLESS:
 		if n.Vless == nil {
@@ -1407,6 +1413,24 @@ func preResolveHost(n *Node) error {
 			return err
 		}
 		n.Host = n.TUIC.Host
+	case KindAnyTLS:
+		if n.AnyTLS == nil {
+			return nil
+		}
+		// TLS over TCP: the server's name goes on in SNI, as for Hysteria2.
+		if err := resolveHostIntoSNI(&n.AnyTLS.Host, &n.AnyTLS.SNI); err != nil {
+			return err
+		}
+		n.Host = n.AnyTLS.Host
+	case KindHysteria:
+		if n.Hysteria == nil {
+			return nil
+		}
+		// QUIC over TLS — the same SNI carry-over as Hysteria2.
+		if err := resolveHostIntoSNI(&n.Hysteria.Host, &n.Hysteria.SNI); err != nil {
+			return err
+		}
+		n.Host = n.Hysteria.Host
 	case KindJSON:
 		if n.JSON == nil {
 			return nil
@@ -1680,101 +1704,118 @@ func xrayShell(httpPort, socksPort int, socksUser, socksPass, httpUser, httpPass
 		"outbounds": []interface{}{
 			// placeholder for proxy — dispatcher overwrites index 0
 			nil,
+			// freedom's own "domainStrategy" is deprecated in xray 26; the dial's
+			// sockopt is where it lives now.
 			map[string]interface{}{"tag": "direct", "protocol": "freedom",
-				"settings": map[string]interface{}{"domainStrategy": xrayDirectDomainStrategy()}},
+				"settings": map[string]interface{}{},
+				"streamSettings": map[string]interface{}{
+					"sockopt": map[string]interface{}{"domainStrategy": xrayDirectDomainStrategy()}}},
 			map[string]interface{}{"tag": "block", "protocol": "blackhole", "settings": map[string]interface{}{}},
 		},
 	}
 }
 
-// xrayStreamSettings builds the shared streamSettings stanza used by every
-// transportOpts carries the per-transport settings that only some networks have
-// and that used to be assumed: which gRPC mode the server speaks, which xhttp
-// mode, and mKCP's disguise and seed. Assumptions are the wrong shape here —
-// each of these fails the handshake when it is wrong, with nothing in the log
-// that says which.
-type transportOpts struct {
-	GRPCMode   string // gun | multi
-	XHTTPMode  string // auto | packet-up | stream-up | stream-one
-	HeaderType string // mKCP disguise: none | srtp | utp | wechat-video | dtls | wireguard
-	Seed       string // mKCP shared secret
-	// How the server's certificate is checked besides the usual chain: a
-	// pinned SHA-256 (pcs=) and the name to check it against (vcn=).
-	PinnedCertSHA256 string
-	VerifyCertName   string
-}
-
-// xray TCP-family outbound. All transport-level (network, ws path, grpc
-// service name, h2 host, …) and security-level (tls SNI/alpn/fp, reality
-// pbk/sid/spx) knobs go here. Parameters are explicit rather than a single
-// params-struct so this remains scheme-agnostic — Trojan and VMess will
-// pass values from their own param structs.
-func xrayStreamSettings(network, security, path, host2, serviceName, sni, alpn, fingerprint string, publicKey, shortID, spiderX string, opts transportOpts) map[string]interface{} {
-	if network == "" {
-		network = "tcp"
-	}
+// xrayStreamSettings builds the shared streamSettings stanza of the xray
+// TCP-family outbounds (VLESS, Trojan, VMess): the transport (ws, grpc, xhttp,
+// mKCP, …) and the security (TLS, REALITY), for xray 26.
+//
+// What xray 26 changed, and is reflected here:
+//   - mKCP's header and seed moved to finalmask. kcpSettings.header and .seed
+//     are still parsed and then ignored, so writing them made a config that
+//     starts and never connects; the old obfuscation is an explicit
+//     "mkcp-legacy" udp mask now (xrayKCPFinalMask).
+//   - ws's Host belongs in its own "host" field; inside "headers" it is
+//     deprecated.
+//   - The HTTP/2 and QUIC transports are gone. Such links run on sing-box
+//     (xrayRefusal); httpSettings is still written for the one that cannot,
+//     which nodeUnsupportedReason reports before xray is asked.
+//   - New link parameters: grpc authority=, xhttp extra=, a finalmask (fm=),
+//     ECH (ech=) and REALITY's ML-DSA-65 check (pqv=). sing-box has none of
+//     them, so a link carrying one stays on xray.
+func xrayStreamSettings(sp *StreamParams) map[string]interface{} {
+	network := sp.network()
+	security := sp.Security
 	if security == "" {
 		security = "none"
 	}
 	stream := map[string]interface{}{"network": network, "security": security}
 	switch network {
+	case "tcp":
+		// The tcp "http" disguise: one fake HTTP/1.1 request ahead of the stream,
+		// and one fake response ahead of the answer.
+		if sp.HeaderType == "http" {
+			req := map[string]interface{}{"path": []string{firstNonEmpty(sp.Path, "/")}}
+			if hosts := splitALPN(sp.Host2); len(hosts) > 0 {
+				req["headers"] = map[string]interface{}{"Host": hosts}
+			}
+			stream["tcpSettings"] = map[string]interface{}{
+				"header": map[string]interface{}{"type": "http", "request": req},
+			}
+		}
 	case "ws":
-		ws := map[string]interface{}{"path": path}
-		if host2 != "" {
-			ws["headers"] = map[string]interface{}{"Host": host2}
+		ws := map[string]interface{}{"path": sp.Path}
+		if sp.Host2 != "" {
+			ws["host"] = sp.Host2
 		}
 		stream["wsSettings"] = ws
 	case "grpc":
 		// multi is one connection carrying many streams; gun is one per stream.
 		// The server decides which it speaks, so this has to be settable rather
 		// than assumed — a mismatch fails the handshake with nothing useful said.
-		stream["grpcSettings"] = map[string]interface{}{
-			"serviceName": serviceName,
-			"multiMode":   opts.GRPCMode == "multi",
+		g := map[string]interface{}{
+			"serviceName": sp.ServiceName,
+			"multiMode":   strings.EqualFold(sp.Mode, "multi"),
 		}
-	case "h2", "http":
-		h2 := map[string]interface{}{"path": path}
-		if host2 != "" {
-			h2["host"] = []string{host2}
+		if sp.Authority != "" {
+			g["authority"] = sp.Authority
+		}
+		stream["grpcSettings"] = g
+	case "h2":
+		h2 := map[string]interface{}{"path": sp.Path}
+		if hosts := splitALPN(sp.Host2); len(hosts) > 0 {
+			h2["host"] = hosts
 		}
 		stream["httpSettings"] = h2
 	case "httpupgrade":
-		hu := map[string]interface{}{"path": path}
-		if host2 != "" {
-			hu["host"] = host2
+		hu := map[string]interface{}{"path": sp.Path}
+		if sp.Host2 != "" {
+			hu["host"] = sp.Host2
 		}
 		stream["httpupgradeSettings"] = hu
-	case "splithttp", "xhttp":
-		// xhttp is the newer name for splithttp in xray-core 1.8+
-		sh := map[string]interface{}{"path": path}
-		if host2 != "" {
-			sh["host"] = host2
+	case "xhttp":
+		sh := map[string]interface{}{"path": sp.Path}
+		if sp.Host2 != "" {
+			sh["host"] = sp.Host2
 		}
 		// xhttp's own mode: auto (the server decides), packet-up, stream-up,
 		// stream-one. Left out entirely when unset, which is auto.
-		if opts.XHTTPMode != "" {
-			sh["mode"] = opts.XHTTPMode
+		if sp.Mode != "" {
+			sh["mode"] = sp.Mode
+		}
+		// extra= carries the rest of xhttpSettings (padding, xmux, a separate
+		// download leg…) as a JSON object, which xray merges.
+		if extra := jsonObject(sp.Extra); extra != nil {
+			sh["extra"] = extra
 		}
 		stream["xhttpSettings"] = sh
-	case "kcp", "mkcp":
+	case "kcp":
 		// mKCP is UDP pretending to be something else: the header type is the
-		// disguise (a "wechat-video" stream, a BitTorrent handshake), and the
-		// seed is a shared secret without which the far end sees noise. Both are
-		// part of the address, not tuning — get either wrong and nothing
-		// connects.
-		kcp := map[string]interface{}{
-			"header": map[string]interface{}{"type": firstNonEmpty(opts.HeaderType, "none")},
-		}
-		if opts.Seed != "" {
-			kcp["seed"] = opts.Seed
-		}
-		stream["network"] = "kcp"
-		stream["kcpSettings"] = kcp
+		// disguise (a "wechat-video" stream, a DTLS one) and the seed a shared
+		// secret without which the far end sees noise. Both are part of the
+		// address, not tuning — get either wrong and nothing connects.
+		stream["kcpSettings"] = map[string]interface{}{}
+		stream["finalmask"] = xrayKCPFinalMask(sp.HeaderType, sp.Seed, sp.Host2)
+	}
+	// A finalmask from the link is the whole description: it wins over the one
+	// derived for mKCP above.
+	if fm := jsonObject(sp.FinalMask); fm != nil {
+		stream["finalmask"] = fm
 	}
 	// Fall back to the configured uTLS fingerprint (default "chrome") when the
 	// config carries no fp=. Without a fingerprint xray uses Go's TLS stack,
 	// which DPI can fingerprint; a chrome ClientHello is the camouflage the
 	// ecosystem settled on. A config's explicit fp= still wins.
+	fingerprint := sp.Fingerprint
 	if fingerprint == "" {
 		fingerprint = currentTLSFingerprint()
 	}
@@ -1783,24 +1824,64 @@ func xrayStreamSettings(network, security, path, host2, serviceName, sni, alpn, 
 		// No "allowInsecure": xray 26 refuses to start with it set, and a
 		// configuration that asks for it runs on sing-box instead (see
 		// skipsCertCheck). What xray offers in its place is the pin.
-		tls := map[string]interface{}{"serverName": sni, "fingerprint": fingerprint}
-		if alpn != "" {
-			tls["alpn"] = strings.Split(alpn, ",")
+		tls := map[string]interface{}{"serverName": sp.tlsServerName(), "fingerprint": fingerprint}
+		if alpn := splitALPN(sp.ALPN); len(alpn) > 0 {
+			tls["alpn"] = alpn
 		}
-		if opts.PinnedCertSHA256 != "" {
-			tls["pinnedPeerCertSha256"] = opts.PinnedCertSHA256
+		if sp.PinnedCertSHA256 != "" {
+			tls["pinnedPeerCertSha256"] = sp.PinnedCertSHA256
 		}
-		if opts.VerifyCertName != "" {
-			tls["verifyPeerCertByName"] = opts.VerifyCertName
+		if sp.VerifyCertName != "" {
+			tls["verifyPeerCertByName"] = sp.VerifyCertName
+		}
+		if sp.ECH != "" {
+			tls["echConfigList"] = sp.ECH
 		}
 		stream["tlsSettings"] = tls
 	case "reality":
-		stream["realitySettings"] = map[string]interface{}{
-			"serverName": sni, "fingerprint": fingerprint,
-			"publicKey": publicKey, "shortId": shortID, "spiderX": spiderX,
+		r := map[string]interface{}{
+			"serverName": sp.SNI, "fingerprint": fingerprint,
+			"publicKey": sp.PublicKey, "shortId": sp.ShortID, "spiderX": sp.SpiderX,
 		}
+		if sp.Mldsa65Verify != "" {
+			r["mldsa65Verify"] = sp.Mldsa65Verify
+		}
+		stream["realitySettings"] = r
 	}
 	return stream
+}
+
+// kcpLegacyHeaders maps a link's mKCP headerType to the matching mkcp-legacy
+// disguise.
+var kcpLegacyHeaders = map[string]string{
+	"srtp":         "srtp",
+	"utp":          "utp",
+	"wechat-video": "wechat",
+	"wechat":       "wechat",
+	"dtls":         "dtls",
+	"wireguard":    "wireguard",
+	"dns":          "dns",
+}
+
+// xrayKCPFinalMask is the finalmask that reproduces an old-style mKCP link, as
+// v2rayN writes it. Innermost first, as FinalMask orders its masks: the cipher
+// (AES-128-GCM keyed by the seed, or with no seed the old default XOR), then
+// the header disguise around it. For the "dns" disguise, value is the domain
+// it queries — host= in the link.
+func xrayKCPFinalMask(headerType, seed, host string) map[string]interface{} {
+	cipher := map[string]interface{}{"type": "mkcp-legacy"}
+	if seed != "" {
+		cipher["settings"] = map[string]interface{}{"value": seed}
+	}
+	udp := []interface{}{cipher}
+	if h, ok := kcpLegacyHeaders[strings.ToLower(strings.TrimSpace(headerType))]; ok {
+		settings := map[string]interface{}{"header": h}
+		if h == "dns" && host != "" {
+			settings["value"] = host
+		}
+		udp = append(udp, map[string]interface{}{"type": "mkcp-legacy", "settings": settings})
+	}
+	return map[string]interface{}{"udp": udp}
 }
 
 // countryGeositeXray maps a bypass country to its xray geosite tag; countries
@@ -1826,15 +1907,47 @@ func xrayRoutingForProxy() map[string]interface{} {
 	// says it wins over every other rule, and an address on the LAN that the
 	// user listed there is one they meant to block.
 	blockRules, directRules, proxyRules := effectiveBlockRules(), effectiveDirectDomains(), effectiveProxyDomains()
+	jsonOn, jsonRules := currentJSONRules()
+	if jsonOn {
+		// The JSON rules stand in for the lists; nothing of the lists is
+		// applied, so nothing of them is counted either.
+		blockRules, directRules, proxyRules = nil, nil, nil
+	}
 	// nil apps: xray has no process matching, so an app rule is not in effect
 	// here even when the list is full.
 	armRuleStatsProxy(blockRules, directRules, proxyRules)
-	rules := xrayRules(classifyRules(blockRules), "block")
-	rules = append(rules,
-		map[string]interface{}{"type": "field", "ip": []string{"geoip:private"}, "outboundTag": "direct"},
-	)
-	rules = append(rules, xrayRules(classifyRules(directRules), "direct")...)
-	rules = append(rules, xrayRules(classifyRules(proxyRules), "proxy")...)
+	var rules []interface{}
+	// The DPI-bypass sites, right after block as in the tunnel's rules: out
+	// directly, from this engine's own freedom outbound, where the bypass
+	// engine acts on them. This is the path for whatever reaches the local
+	// proxy anyway — a program set to use it, a name past the system skip
+	// list, and every one of them when the proxy kill-switch holds direct
+	// connections in. Then the local network.
+	afterBlock := func() {
+		rules = append(rules, xrayRules(classifyRules(effectiveDPIDomains()), "direct")...)
+		rules = append(rules,
+			map[string]interface{}{"type": "field", "ip": []string{"geoip:private"}, "outboundTag": "direct"},
+		)
+	}
+	if jsonOn {
+		rules = append(rules, xrayJSONRules(jsonRules)...)
+		afterBlock()
+	} else {
+		// The three lists in the order set in Settings (rule_order.go); block,
+		// the DPI sites and the local network after it, then direct, then proxy
+		// unless changed.
+		for _, list := range currentRuleOrder() {
+			switch list {
+			case ruleOrderBlock:
+				rules = append(rules, xrayRules(classifyRules(blockRules), "block")...)
+				afterBlock()
+			case ruleOrderDirect:
+				rules = append(rules, xrayRules(classifyRules(directRules), "direct")...)
+			case ruleOrderProxy:
+				rules = append(rules, xrayRules(classifyRules(proxyRules), "proxy")...)
+			}
+		}
+	}
 
 	switch mode {
 	case "only_blocked":
@@ -1926,6 +2039,12 @@ func xrayRoutingAllProxy() map[string]interface{} {
 // xrayOutboundVless builds the xray outbound stanza for a VLESS node.
 func xrayOutboundVless(p *VlessParams) map[string]interface{} {
 	user := map[string]interface{}{"id": p.UUID, "encryption": "none"}
+	if p.hasVlessEncryption() {
+		// VLESS Encryption (mlkem768x25519plus.…): xray counts it as
+		// encryption, so such a link connects without TLS even to a public
+		// address (xrayRefusesPlaintext).
+		user["encryption"] = p.Encryption
+	}
 	if p.Flow != "" {
 		user["flow"] = p.Flow
 	}
@@ -1934,19 +2053,11 @@ func xrayOutboundVless(p *VlessParams) map[string]interface{} {
 			"address": p.Host, "port": p.Port, "users": []interface{}{user},
 		}},
 	}
-	stream := xrayStreamSettings(
-		p.Network, p.Security,
-		p.Path, p.Host2, p.ServiceName,
-		p.SNI, p.ALPN, p.Fingerprint,
-		p.PublicKey, p.ShortID, p.SpiderX,
-		transportOpts{GRPCMode: p.Mode, XHTTPMode: p.Mode, HeaderType: p.HeaderType, Seed: p.Seed,
-			PinnedCertSHA256: p.PinnedCertSHA256, VerifyCertName: p.VerifyCertName},
-	)
 	return map[string]interface{}{
 		"tag":            "proxy",
 		"protocol":       "vless",
 		"settings":       settings,
-		"streamSettings": stream,
+		"streamSettings": xrayStreamSettings(&p.StreamParams),
 	}
 }
 
@@ -1963,19 +2074,11 @@ func xrayOutboundTrojan(p *TrojanParams) map[string]interface{} {
 			},
 		},
 	}
-	stream := xrayStreamSettings(
-		p.Network, p.Security,
-		p.Path, p.Host2, p.ServiceName,
-		p.SNI, p.ALPN, p.Fingerprint,
-		p.PublicKey, p.ShortID, p.SpiderX,
-		transportOpts{GRPCMode: p.Mode, XHTTPMode: p.Mode, HeaderType: p.HeaderType, Seed: p.Seed,
-			PinnedCertSHA256: p.PinnedCertSHA256, VerifyCertName: p.VerifyCertName},
-	)
 	return map[string]interface{}{
 		"tag":            "proxy",
 		"protocol":       "trojan",
 		"settings":       settings,
-		"streamSettings": stream,
+		"streamSettings": xrayStreamSettings(&p.StreamParams),
 	}
 }
 
@@ -1983,11 +2086,6 @@ func xrayOutboundTrojan(p *TrojanParams) map[string]interface{} {
 // xray's vmess outbound uses `vnext: [{address, port, users: [{id, alterId,
 // security}]}]` (similar to VLESS, with `alterId` + `security` per-user
 // instead of VLESS's `encryption` + `flow`).
-//
-// VMess-specific transport: when network=tcp and the server uses HTTP
-// header obfuscation (legacy), `streamSettings.tcpSettings.header.type`
-// must be set to "http" — encode that here, not in xrayStreamSettings
-// (which is meant to stay protocol-agnostic).
 func xrayOutboundVmess(p *VmessParams) map[string]interface{} {
 	user := map[string]interface{}{
 		"id":       p.UUID,
@@ -1999,30 +2097,13 @@ func xrayOutboundVmess(p *VmessParams) map[string]interface{} {
 			"address": p.Host, "port": p.Port, "users": []interface{}{user},
 		}},
 	}
-	stream := xrayStreamSettings(
-		p.Network, p.Security,
-		p.Path, p.Host2, p.ServiceName,
-		p.SNI, p.ALPN, p.Fingerprint,
-		"", "", "",
-		transportOpts{GRPCMode: p.Mode, XHTTPMode: p.Mode, HeaderType: p.HeaderType, Seed: p.Seed},
-	)
-	// Legacy TCP HTTP-obfs: rare in practice (predates WS/gRPC) but cheap
-	// to support and harmless when HeaderType is empty/"none".
-	if p.Network == "tcp" && p.HeaderType == "http" {
-		stream["tcpSettings"] = map[string]interface{}{
-			"header": map[string]interface{}{
-				"type": "http",
-				"request": map[string]interface{}{
-					"path": []string{firstNonEmpty(p.Path, "/")},
-				},
-			},
-		}
-	}
+	// VMess has no REALITY: the parsers fold its security to tls or none and
+	// read no REALITY keys, so the shared builder writes TLS or nothing.
 	return map[string]interface{}{
 		"tag":            "proxy",
 		"protocol":       "vmess",
 		"settings":       settings,
-		"streamSettings": stream,
+		"streamSettings": xrayStreamSettings(&p.StreamParams),
 	}
 }
 
@@ -2061,11 +2142,14 @@ func xrayOutboundShadowsocks(p *SSParams) map[string]interface{} {
 	}
 }
 
-func firstNonEmpty(a, b string) string {
-	if a != "" {
-		return a
+// firstNonEmpty is the first of vals that is not "".
+func firstNonEmpty(vals ...string) string {
+	for _, v := range vals {
+		if v != "" {
+			return v
+		}
 	}
-	return b
+	return ""
 }
 
 // splitALPN turns a comma-separated ALPN list ("h3,h2") into a trimmed,
@@ -2103,65 +2187,9 @@ func buildXrayConfigForNode(n *Node, httpPort, socksPort int, socksUser, socksPa
 	cfg["outbounds"] = outbounds
 	if socksPort > 0 {
 		cfg["routing"] = xrayRoutingForProxy()
+		applyXrayProxyDNS(cfg)
 	}
-	applyXrayFragment(cfg)
 	return cfg
-}
-
-// applyXrayFragment rewires the config so the entry outbound dials its server
-// through a local "fragment" freedom outbound that splits the TLS ClientHello —
-// the DPI-evasion knob (Settings → toggle). No-op when the setting is off.
-//
-// The entry outbound is always outbounds[0]: the single proxy in
-// buildXrayConfigForNode, or hop0 (the hop your machine dials directly) in a
-// chain. Inner chain hops are already inside the tunnel, so only the entry —
-// the one your local DPI can see — needs fragmenting. The "tlshello" packet
-// selector means it only touches TLS handshakes; plain-TCP nodes are unaffected.
-func applyXrayFragment(cfg map[string]interface{}) {
-	if cfg == nil || !tlsFragmentEnabled() {
-		return
-	}
-	outs, ok := cfg["outbounds"].([]interface{})
-	if !ok || len(outs) == 0 {
-		return
-	}
-	entry, ok := outs[0].(map[string]interface{})
-	if !ok || entry == nil {
-		return
-	}
-	ss, _ := entry["streamSettings"].(map[string]interface{})
-	if ss == nil {
-		ss = map[string]interface{}{}
-		entry["streamSettings"] = ss
-	}
-	sockopt, _ := ss["sockopt"].(map[string]interface{})
-	if sockopt == nil {
-		sockopt = map[string]interface{}{}
-		ss["sockopt"] = sockopt
-	}
-	// Don't clobber an existing dialerProxy (shouldn't happen for the entry, but
-	// be defensive — a pre-set dialer would otherwise be lost).
-	if _, exists := sockopt["dialerProxy"]; exists {
-		return
-	}
-	sockopt["dialerProxy"] = "fragment"
-	length, interval := currentTLSFragmentParams()
-	fragOut := map[string]interface{}{
-		"tag":      "fragment",
-		"protocol": "freedom",
-		"settings": map[string]interface{}{
-			"domainStrategy": "AsIs",
-			"fragment": map[string]interface{}{
-				"packets":  "tlshello",
-				"length":   length,
-				"interval": interval,
-			},
-		},
-		"streamSettings": map[string]interface{}{
-			"sockopt": map[string]interface{}{"tcpNoDelay": true},
-		},
-	}
-	cfg["outbounds"] = append(outs, fragOut)
 }
 
 // xrayOutboundForNode returns the bare proxy outbound stanza for an
@@ -2174,11 +2202,11 @@ func xrayOutboundForNode(n *Node) map[string]interface{} {
 	}
 	switch n.Kind {
 	case KindVLESS:
-		return xrayOutboundVless(n.Vless)
+		return applyXrayMux(xrayOutboundVless(n.Vless), n)
 	case KindTrojan:
 		return xrayOutboundTrojan(n.Trojan)
 	case KindVMess:
-		return xrayOutboundVmess(n.Vmess)
+		return applyXrayMux(xrayOutboundVmess(n.Vmess), n)
 	case KindSS:
 		return xrayOutboundShadowsocks(n.SS)
 	case KindSOCKS, KindHTTP:
@@ -2261,8 +2289,8 @@ func buildXrayChainConfig(nodes []*Node, httpPort, socksPort int, socksUser, soc
 	cfg["outbounds"] = outs
 	if socksPort > 0 {
 		cfg["routing"] = xrayRoutingForProxy()
+		applyXrayProxyDNS(cfg)
 	}
-	applyXrayFragment(cfg)
 	return cfg
 }
 
@@ -2292,6 +2320,11 @@ func singboxChainEgress(nodes []*Node) ([]interface{}, []interface{}) {
 
 	var outs, eps []interface{}
 	for i, n := range nodes {
+		// A hop that already dials through a companion (ShadowTLS) has its
+		// detour taken; it cannot also be dialled through the hop before it.
+		if len(singboxCompanions(n)) > 0 {
+			return nil, nil
+		}
 		out, ep := singboxOutboundForNode(n), singboxEndpointForNode(n)
 		egress := out
 		if egress == nil {
@@ -2303,8 +2336,6 @@ func singboxChainEgress(nodes []*Node) ([]interface{}, []interface{}) {
 		egress["tag"] = tagFor(i)
 		if i > 0 {
 			egress["detour"] = tagFor(i - 1)
-		} else {
-			applySingboxFragment(egress) // only the entry is seen by the network
 		}
 		if out != nil {
 			outs = append(outs, out)
@@ -2384,8 +2415,8 @@ func chainEngine(nodes []*Node) (string, string) {
 		if engineForNode(n) != "xray" || xrayOutboundForNode(n) == nil {
 			allXray = false
 		}
-		if singboxOutboundForNode(n) == nil && singboxEndpointForNode(n) == nil {
-			allSingbox = false
+		if (singboxOutboundForNode(n) == nil && singboxEndpointForNode(n) == nil) || len(singboxCompanions(n)) > 0 {
+			allSingbox = false // see singboxChainEgress
 		}
 	}
 	switch {
@@ -2412,12 +2443,10 @@ func nodeUnsupportedReason(n *Node) string {
 	if n == nil {
 		return ""
 	}
-	if n.Kind == KindSS && n.SS != nil && n.SS.UnsupportedPlugin {
-		// Plugins sing-box can run natively (v2ray-plugin / obfs) are no
-		// longer a hard failure — engineForNode routes them through sing-box.
-		if ssPluginSupportedBySingbox(n.SS.PluginName) {
-			return ""
-		}
+	// Plugins sing-box can run natively (v2ray-plugin / obfs) are no longer a
+	// hard failure — engineForNode routes them through sing-box, provided it
+	// has the cipher too (below).
+	if n.Kind == KindSS && n.SS != nil && n.SS.UnsupportedPlugin && !ssPluginSupportedBySingbox(n.SS.PluginName) {
 		if n.SS.PluginName != "" {
 			return "ss plugin not supported: " + n.SS.PluginName
 		}
@@ -2428,10 +2457,14 @@ func nodeUnsupportedReason(n *Node) string {
 	if pin := certPinOf(n); pin != "" && !validCertPins(pin) {
 		return "pcs= is not a certificate's SHA-256: expected 64 hexadecimal characters"
 	}
-	// Plaintext VLESS/Trojan goes to sing-box; on a transport sing-box lacks,
-	// xray would only stop with a line about its config parser.
-	if xrayRefusesPlaintext(n) && singboxOutboundForNode(n) == nil {
-		return plaintextUnsupported
+	if n.Kind == KindHysteria && n.Hysteria != nil && n.Hysteria.Protocol != "udp" {
+		return hysteriaProtocolUnsupported
+	}
+	// What xray will not start goes to sing-box (engineForNode); where sing-box
+	// cannot carry it either, xray would only stop with a line about its config
+	// parser.
+	if r := xrayRefusal(n); r != "" && singboxOutboundForNode(n) == nil {
+		return r
 	}
 	return ""
 }
@@ -2441,7 +2474,7 @@ func nodeUnsupportedReason(n *Node) string {
 // (Hysteria2/TUIC) because xray-core's support there is patchy.
 func engineFor(k NodeKind) string {
 	switch k {
-	case KindHysteria2, KindTUIC, KindWireGuard:
+	case KindHysteria2, KindHysteria, KindTUIC, KindAnyTLS, KindWireGuard:
 		return "singbox"
 	default:
 		return "xray"
@@ -2552,6 +2585,60 @@ func engineCarveOut() map[string]interface{} {
 	}
 }
 
+// discordApps are the Discord desktop clients by file name — the app and its
+// two test channels. processMatchRegex adds the .exe and ignores case.
+var discordApps = []string{"Discord", "DiscordPTB", "DiscordCanary"}
+
+// discordVoiceRule sends the Discord app's voice around a full tunnel, with
+// the rest of Discord, when the bypass for sites covers Discord's voice
+// servers (discord.media); nil otherwise.
+//
+// The names alone do not carry the voice. The app opens a WebSocket to a
+// discord.media server — a name, so the bypass rule takes it direct — and is
+// handed an address and a port for the voice itself, which it then speaks UDP
+// to by address. A full tunnel has no name for that flow and sends it where
+// the routing mode says, through the VPN: the session's WebSocket out of one
+// address and its voice out of another, and voice that did not work in
+// TUN + DPI. With Discord chosen for the bypass, all of its voice belongs to
+// the bypass, as it already does in proxy mode (a system proxy carries no UDP).
+//
+// Matched by program, not by address: the voice servers sit on Google Cloud
+// and Cloudflare ranges shared with everything else there, and a port range
+// would take any program's UDP to those ports with it. UDP above 1023 only —
+// the voice and its latency probes; the app's QUIC on 443 stays with the
+// routing mode and the QUIC rule. Discord in a browser is not covered: its
+// voice is the browser's, and the browser carries everything else as well.
+func discordVoiceRule(dpiDomains []string) map[string]interface{} {
+	if !coversDiscordVoice(dpiDomains) {
+		return nil
+	}
+	var patterns []string
+	for _, a := range discordApps {
+		patterns = append(patterns, processMatchRegex(a))
+	}
+	return map[string]interface{}{
+		"network":            "udp",
+		"port_range":         []string{"1024:65535"},
+		"process_path_regex": patterns,
+		"outbound":           "direct",
+	}
+}
+
+// coversDiscordVoice reports whether a bypass domain list takes Discord's
+// voice servers — discord.media or one of its names — out of the tunnel.
+func coversDiscordVoice(domains []string) bool {
+	for _, d := range domains {
+		d = strings.ToLower(strings.TrimSpace(d))
+		for _, p := range []string{"domain:", "full:"} {
+			d = strings.TrimPrefix(d, p)
+		}
+		if d == "discord.media" || strings.HasSuffix(d, ".discord.media") {
+			return true
+		}
+	}
+	return false
+}
+
 // singboxRoutingRules builds the shared sing-box route.rules array. It is
 // used both by the hybrid TUN config (xray-backed protocols, where sing-box
 // is only the TUN front-end) and — from Stage 6 on — by the pure-sing-box
@@ -2580,6 +2667,25 @@ func engineCarveOut() map[string]interface{} {
 // Hysteria2 or TUIC node, where the rule set was built without the carve-out
 // at all. A measurement taken through the tunnel describes the tunnel.
 func singboxRoutingRules(tun bool) []interface{} {
+	// The DPI-bypass sites leave directly in every mode (see
+	// singboxRoutingRulesFor).
+	return singboxRoutingRulesFor(tun, true)
+}
+
+// singboxRoutingRulesFor is singboxRoutingRules with the DPI-bypass rule said
+// outright. dpiDirect sends the bypass sites out directly, right after the block
+// rules — while the bypass for sites runs; nil sites, no rule.
+//
+// On in every mode now. A full tunnel used to leave them to the routing mode:
+// there every "direct" connection is one sing-box makes again from the
+// physical adapter, and the bypass was thought not to work on those. It does —
+// what broke it was the engine capturing the tunnel's own side of the traffic,
+// fixed since (the TUN addresses are kept out of its capture): in the VM a site
+// sent direct out of a full tunnel got the strategy's fakes on the wire. So the
+// sites the user chose for the bypass go around the VPN in TUN as in proxy, and
+// everything else follows the routing mode — kill-switch included,
+// since the direct connection is the engine's own and the block lets it out.
+func singboxRoutingRulesFor(tun, dpiDirect bool) []interface{} {
 	allowLAN := allowLANTraffic()
 
 	mode := routingMode()
@@ -2643,32 +2749,55 @@ func singboxRoutingRules(tun bool) []interface{} {
 	// program on the apps list reached a blocked site anyway, while the setting
 	// said block wins over everything.
 	blockRules, directRules, proxyRules := effectiveBlockRules(), effectiveDirectDomains(), effectiveProxyDomains()
+	jsonOn, jsonRules := currentJSONRules()
+	if jsonOn {
+		// The JSON rules stand in for the lists (rules_json.go).
+		blockRules, directRules, proxyRules = nil, nil, nil
+	}
 	// Remember what went in, so "never matched" can be told apart from "edited
 	// since this connection started, not loaded yet".
 	armRuleStats(blockRules, directRules, proxyRules, directApps)
-	rules = append(rules, singboxRules(classifyRules(blockRules), "", true)...)
-	// LAN handling: when allowed (default), private IPs bypass the tunnel so
-	// printers / NAS / router admin pages still work. With kill-switch +
-	// BlockLAN, even those go through proxy — usually breaks them, but it's
-	// a deliberate user choice.
-	if allowLAN {
-		rules = append(rules,
-			map[string]interface{}{"ip_is_private": true, "outbound": "direct"},
-		)
-	}
-	// User-configured apps that bypass VPN (direct connection).
-	if len(directApps) > 0 {
-		var appPatterns []string
-		for _, a := range directApps {
-			if p := processMatchRegex(a); p != "" {
-				appPatterns = append(appPatterns, p)
+	// The block list, and what keeps its place right after it wherever the
+	// list order puts it (rule_order.go): the DPI sites, the local network and
+	// the apps without VPN.
+	blockSlot := func() {
+		rules = append(rules, singboxRules(classifyRules(blockRules), "", true)...)
+		// DPI bypass sits right after block and ahead of everything else: these
+		// names go direct, out the physical interface, where the bypass engine can
+		// act on them. Block still wins over a name that is on both lists.
+		if dpiDirect {
+			dpiDomains := effectiveDPIDomains()
+			rules = append(rules, singboxRules(classifyRules(dpiDomains), "direct", false)...)
+			// In a tunnel, the Discord app's voice goes with its voice servers' names.
+			if tun {
+				if r := discordVoiceRule(dpiDomains); r != nil {
+					rules = append(rules, r)
+				}
 			}
 		}
-		if len(appPatterns) > 0 {
-			rules = append(rules, map[string]interface{}{
-				"process_path_regex": appPatterns,
-				"outbound":           "direct",
-			})
+		// LAN handling: when allowed (default), private IPs bypass the tunnel so
+		// printers / NAS / router admin pages still work. With kill-switch +
+		// BlockLAN, even those go through proxy — usually breaks them, but it's
+		// a deliberate user choice.
+		if allowLAN {
+			rules = append(rules,
+				map[string]interface{}{"ip_is_private": true, "outbound": "direct"},
+			)
+		}
+		// User-configured apps that bypass VPN (direct connection).
+		if len(directApps) > 0 {
+			var appPatterns []string
+			for _, a := range directApps {
+				if p := processMatchRegex(a); p != "" {
+					appPatterns = append(appPatterns, p)
+				}
+			}
+			if len(appPatterns) > 0 {
+				rules = append(rules, map[string]interface{}{
+					"process_path_regex": appPatterns,
+					"outbound":           "direct",
+				})
+			}
 		}
 	}
 	// addSuffix appends a domain_suffix rule to the given outbound. Used for the
@@ -2685,12 +2814,27 @@ func singboxRoutingRules(tun bool) []interface{} {
 			rules = append(rules, map[string]interface{}{"domain_suffix": suffixes, "outbound": outbound})
 		}
 	}
-	// The rest of the user rules, at a fixed priority after block: direct →
-	// proxy. Applied in every mode; entries may be domains, IP/CIDR or
-	// full:/regexp:/domain: prefixes (geosite:/geoip: categories are xray-only
-	// and skipped here).
-	rules = append(rules, singboxRules(classifyRules(directRules), "direct", false)...)
-	rules = append(rules, singboxRules(classifyRules(proxyRules), "proxy", false)...)
+	// The user rules in the order set in Settings — block (with the above),
+	// direct, proxy unless changed. Applied in every mode; entries may be
+	// domains, IP/CIDR or full:/regexp:/domain: prefixes (geosite:/geoip:
+	// categories are xray-only and skipped here). With the JSON rules on, they
+	// come first in their own order, then what follows the block list (its
+	// list empty then).
+	if jsonOn {
+		rules = append(rules, singboxJSONRules(jsonRules)...)
+		blockSlot()
+	} else {
+		for _, list := range currentRuleOrder() {
+			switch list {
+			case ruleOrderBlock:
+				blockSlot()
+			case ruleOrderDirect:
+				rules = append(rules, singboxRules(classifyRules(directRules), "direct", false)...)
+			case ruleOrderProxy:
+				rules = append(rules, singboxRules(classifyRules(proxyRules), "proxy", false)...)
+			}
+		}
+	}
 
 	switch mode {
 	case "only_blocked":
@@ -2928,6 +3072,11 @@ func singboxOutboundHysteria2(p *Hysteria2Params) map[string]interface{} {
 			"password": p.ObfsPassword,
 		}
 	}
+	// Port hopping (mport=): read from links and offered in the form for a
+	// long time, and never handed to the engine until now.
+	if ports := singboxServerPorts(p.Ports); len(ports) > 0 {
+		out["server_ports"] = ports
+	}
 	return out
 }
 
@@ -2974,11 +3123,12 @@ func singboxOutboundTUIC(p *TuicParams) map[string]interface{} {
 
 // ssPluginSupportedBySingbox reports whether sing-box can run this SS plugin
 // natively (no external binary). sing-box ships obfs-local (simple-obfs) and
-// v2ray-plugin. Anything else (shadow-tls, kcptun, …) still needs a runner we
+// v2ray-plugin, and has ShadowTLS as an outbound of its own (shadowtls.go).
+// Anything else (kcptun, restls, gost-plugin, …) still needs a runner we
 // don't bundle, so it stays flagged unsupported.
 func ssPluginSupportedBySingbox(name string) bool {
 	switch strings.ToLower(strings.TrimSpace(name)) {
-	case "v2ray-plugin", "obfs-local", "simple-obfs":
+	case "v2ray-plugin", "obfs-local", "simple-obfs", "shadow-tls":
 		return true
 	}
 	return false
@@ -2994,12 +3144,47 @@ func singboxPluginName(name string) string {
 	return n
 }
 
-// singboxOutboundShadowsocks builds the sing-box "shadowsocks" outbound. Used
-// only for SS nodes that carry a sing-box-supported plugin — plain SS still
-// runs through xray. plugin_opts is passed through verbatim (the SIP003
-// "opt=val;opt2=val2" string sing-box also expects).
+// singboxSSMethod is the sing-box spelling of a Shadowsocks cipher, or "" when
+// sing-box does not implement it. sing-box runs the ciphers xray dropped (the
+// stream ciphers, aes-192-gcm, none), but knows the AEAD ones only by their
+// -ietf- names and none of the aead_* aliases.
+func singboxSSMethod(m string) string {
+	m = strings.ToLower(strings.TrimSpace(m))
+	switch m {
+	case "chacha20-poly1305", "aead_chacha20_poly1305":
+		return "chacha20-ietf-poly1305"
+	case "xchacha20-poly1305", "aead_xchacha20_poly1305":
+		return "xchacha20-ietf-poly1305"
+	case "aead_aes_128_gcm":
+		return "aes-128-gcm"
+	case "aead_aes_256_gcm":
+		return "aes-256-gcm"
+	case "plain":
+		return "none"
+	case "none", "aes-128-gcm", "aes-192-gcm", "aes-256-gcm",
+		"chacha20-ietf-poly1305", "xchacha20-ietf-poly1305",
+		"2022-blake3-aes-128-gcm", "2022-blake3-aes-256-gcm", "2022-blake3-chacha20-poly1305",
+		"aes-128-ctr", "aes-192-ctr", "aes-256-ctr",
+		"aes-128-cfb", "aes-192-cfb", "aes-256-cfb",
+		"rc4-md5", "chacha20-ietf", "xchacha20":
+		return m
+	}
+	return ""
+}
+
+// singboxOutboundShadowsocks builds the sing-box "shadowsocks" outbound: for a
+// node with a plugin sing-box runs, and for a cipher xray no longer has.
+// plugin_opts is passed through verbatim (the SIP003 "opt=val;opt2=val2"
+// string sing-box also expects). nil when sing-box cannot carry the node.
 func singboxOutboundShadowsocks(p *SSParams) map[string]interface{} {
 	if p == nil {
+		return nil
+	}
+	method := singboxSSMethod(p.Method)
+	if method == "" {
+		return nil
+	}
+	if p.PluginName != "" && !ssPluginSupportedBySingbox(p.PluginName) {
 		return nil
 	}
 	out := map[string]interface{}{
@@ -3007,8 +3192,17 @@ func singboxOutboundShadowsocks(p *SSParams) map[string]interface{} {
 		"tag":         "proxy",
 		"server":      p.Host,
 		"server_port": p.Port,
-		"method":      p.Method,
+		"method":      method,
 		"password":    p.Password,
+	}
+	// ShadowTLS is not a plugin to sing-box but an outbound of its own, which
+	// this one dials through (singboxCompanions puts it in the config).
+	if isShadowTLSPlugin(p.PluginName) {
+		if _, ok := parseShadowTLSOpts(p.PluginOpts); !ok {
+			return nil
+		}
+		out["detour"] = shadowTLSTag
+		return out
 	}
 	if p.PluginName != "" {
 		out["plugin"] = singboxPluginName(p.PluginName)
@@ -3034,119 +3228,283 @@ func singboxEndpointForNode(n *Node) map[string]interface{} {
 
 // ── sing-box outbounds for the TCP family ────────────────────────────────────
 //
-// These exist for one reason: a chain that ends in WireGuard has to be carried
-// by one engine, and only sing-box can carry the WireGuard hop. Everything else
-// keeps running on xray, which is where the years of REALITY/xtls behaviour
-// this program depends on already live — so these are the chain path only, not
-// a second implementation of the ordinary connect.
+// These began as the chain path only — a chain that ends in WireGuard has to be
+// carried by one engine, and only sing-box carries the WireGuard hop. Since
+// xray 26 they also carry what xray refuses and sing-box still runs: a link that
+// turns the certificate check off (certcheck.go), VLESS and Trojan without TLS
+// to a public address, the HTTP/2 and QUIC transports (plaintext.go). Everything
+// else keeps running on xray, where the years of REALITY/xtls behaviour this
+// program depends on already live.
 //
-// Only the transports sing-box actually has. xray's xhttp/splithttp and kcp are
-// not among them, and a node using one produces no outbound here — the chain
-// then reports that no single engine can carry it, which is true and is a
-// better answer than a tunnel that builds and fails.
+// singboxCarriesStream decides what sing-box can carry; for anything else the
+// builders return nil, and the caller keeps the node on xray or says why
+// nothing runs it — a better answer than a tunnel that builds and fails.
 
-// singboxCanCarryTLS refuses a REALITY node whose public key we do not have.
-//
-// Without the key there is no REALITY handshake to make, and what would be
-// emitted instead is a plain TLS connection to the camouflage name — which
-// fails verification against the certificate the server fronts, sends the
-// camouflage SNI in the clear, and reads to the user as "the chain connects and
-// nothing works". Refusing here makes the chain say it cannot carry this node.
-func singboxCanCarryTLS(security, publicKey string) bool {
-	return security != "reality" || publicKey != ""
+// singboxFingerprints are the uTLS fingerprints sing-box accepts. A link's fp=
+// outside the set (an xray-only "HelloChrome_120", "unsafe", "randomizednoalpn"
+// — all seen in feeds) stops sing-box with "unknown uTLS fingerprint"; such a
+// link gets the one from Settings instead.
+var singboxFingerprints = map[string]bool{
+	"chrome": true, "firefox": true, "edge": true, "safari": true, "360": true,
+	"qq": true, "ios": true, "android": true, "random": true, "randomized": true,
 }
 
-// singboxTLS builds the tls block shared by the TCP-family outbounds.
-func singboxTLS(security, sni, host, alpn, fingerprint, publicKey, shortID string, insecure bool) map[string]interface{} {
-	if security != "tls" && security != "reality" && security != "xtls" {
+// singboxCarriesStream reports whether sing-box can make the connection a link
+// describes. What it has no equivalent for keeps the node on xray:
+//   - xray's own transports, xhttp and mKCP (so a VLESS mKCP link without TLS
+//     to a public address runs nowhere now);
+//   - the tcp "http" disguise over TLS: sing-box's HTTP transport, which stands
+//     in for the disguise without TLS, turns into HTTP/2 with it;
+//   - QUIC without TLS, which sing-box's QUIC transport cannot be;
+//   - REALITY without its public key (there is no REALITY handshake to make,
+//     and what would go out instead is plain TLS to the camouflage name) or
+//     with the post-quantum check (pqv=);
+//   - what only xray reads from a link: a finalmask that changes what the
+//     server sees, ECH, the gRPC :authority, the certificate pin and the name
+//     to check it against (sing-box pins public keys, not certificates).
+func singboxCarriesStream(sp *StreamParams) bool {
+	if sp == nil {
+		return false
+	}
+	network := sp.network()
+	switch network {
+	case "tcp", "ws", "grpc", "h2", "httpupgrade", "quic":
+	default:
+		return false
+	}
+	switch sp.Security {
+	case "none", "tls":
+	case "reality":
+		if sp.PublicKey == "" || sp.Mldsa65Verify != "" {
+			return false
+		}
+	default:
+		return false
+	}
+	if network == "quic" && sp.Security != "tls" {
+		return false
+	}
+	if network == "tcp" && sp.HeaderType != "" && sp.HeaderType != "none" {
+		if sp.HeaderType != "http" || sp.Security != "none" {
+			return false
+		}
+	}
+	if sp.FinalMask != "" && !finalMaskClientOnly(sp.FinalMask) {
+		return false
+	}
+	return sp.ECH == "" && sp.Authority == "" && sp.PinnedCertSHA256 == "" && sp.VerifyCertName == ""
+}
+
+// finalMaskClientOnly reports whether a link's finalmask (fm=) only does what
+// the server never sees: fragmenting the first TCP packets, and UDP noise sent
+// ahead of the real datagrams — evasion on the client's side of the wire.
+// sing-box can run such a link without it and still speak to the server. A
+// mask that changes what the server reads (header-custom, salamander,
+// mkcp-legacy, …) keeps the node on xray.
+func finalMaskClientOnly(fm string) bool {
+	m := jsonObject(fm)
+	if m == nil {
+		return false
+	}
+	allowed := map[string]string{"tcp": "fragment", "udp": "noise"}
+	for k, v := range m {
+		want, ok := allowed[k]
+		if !ok {
+			return false // quicParams, or something newer
+		}
+		list, ok := v.([]interface{})
+		if !ok {
+			return false
+		}
+		for _, item := range list {
+			mask, ok := item.(map[string]interface{})
+			if !ok {
+				return false
+			}
+			if t, _ := mask["type"].(string); !strings.EqualFold(t, want) {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+// fragmentsTLSHello reports whether a finalmask splits the TLS ClientHello.
+func fragmentsTLSHello(fm string) bool {
+	list, _ := jsonObject(fm)["tcp"].([]interface{})
+	for _, item := range list {
+		mask, _ := item.(map[string]interface{})
+		if t, _ := mask["type"].(string); !strings.EqualFold(t, "fragment") {
+			continue
+		}
+		settings, _ := mask["settings"].(map[string]interface{})
+		if p, _ := settings["packets"].(string); strings.EqualFold(p, "tlshello") {
+			return true
+		}
+	}
+	return false
+}
+
+// singboxTLS builds the tls block shared by the TCP-family outbounds; nil for
+// a stream without TLS. host is the server's address, the last name to
+// present when the link gives none.
+func singboxTLS(sp *StreamParams, host string) map[string]interface{} {
+	if sp.Security != "tls" && sp.Security != "reality" {
 		return nil
 	}
 	tls := map[string]interface{}{"enabled": true}
-	if s := firstNonEmpty(sni, host); s != "" {
+	if s := firstNonEmpty(sp.tlsServerName(), host); s != "" {
 		tls["server_name"] = s
 	}
-	if insecure {
+	if sp.AllowInsecure && sp.Security == "tls" {
 		tls["insecure"] = true
 	}
-	if a := splitALPN(alpn); len(a) > 0 {
-		tls["alpn"] = a
+	// WebSocket and HTTPUpgrade must not negotiate h2: an alpn=h2,http/1.1 from
+	// the link lets the server pick h2, and the upgrade then dies with EOF.
+	// Without an alpn sing-box asks for http/1.1 itself, as xray does.
+	if n := sp.network(); n != "ws" && n != "httpupgrade" {
+		if a := splitALPN(sp.ALPN); len(a) > 0 {
+			tls["alpn"] = a
+		}
 	}
 	// A fingerprint means uTLS: the ClientHello is shaped like a browser's. That
-	// is the whole point of these configurations, so it is not optional here.
-	// Without an fp= of its own, the one in Settings — as on xray.
-	if fingerprint == "" {
-		fingerprint = currentTLSFingerprint()
-	}
-	if fingerprint != "" {
-		tls["utls"] = map[string]interface{}{"enabled": true, "fingerprint": fingerprint}
-	}
-	if security == "reality" && publicKey != "" {
-		if _, has := tls["utls"]; !has {
-			// REALITY without uTLS is refused by sing-box, and by the servers.
-			tls["utls"] = map[string]interface{}{"enabled": true, "fingerprint": "chrome"}
+	// is the whole point of these configurations, so it is not optional here —
+	// and REALITY without uTLS is refused by sing-box and by the servers.
+	// Without a usable fp= of its own, the one in Settings — as on xray. Not
+	// over QUIC, whose handshake is QUIC's own: sing-box refuses to dial with
+	// uTLS there ("unsupported usage for uTLS"), after a config check that
+	// passes.
+	if sp.network() != "quic" {
+		fp := strings.ToLower(strings.TrimSpace(sp.Fingerprint))
+		if !singboxFingerprints[fp] {
+			fp = currentTLSFingerprint()
 		}
-		reality := map[string]interface{}{"enabled": true, "public_key": publicKey}
-		if shortID != "" {
-			reality["short_id"] = shortID
+		tls["utls"] = map[string]interface{}{"enabled": true, "fingerprint": fp}
+	}
+	// A link whose finalmask fragments the ClientHello asks for exactly what
+	// sing-box's own "fragment" does (finalMaskClientOnly let it through).
+	if sp.Security == "tls" && fragmentsTLSHello(sp.FinalMask) {
+		tls["fragment"] = true
+	}
+	if sp.Security == "reality" {
+		reality := map[string]interface{}{"enabled": true, "public_key": sp.PublicKey}
+		if sp.ShortID != "" {
+			reality["short_id"] = sp.ShortID
 		}
 		tls["reality"] = reality
 	}
 	return tls
 }
 
-// singboxTransport maps our network field to sing-box's transport block. Nil
-// for plain TCP (which sing-box expresses by having no transport at all), and
-// nil with ok=false for a transport sing-box does not implement.
-func singboxTransport(network, path, host2, serviceName string) (map[string]interface{}, bool) {
-	switch network {
-	case "", "tcp", "raw":
-		return nil, true
+// singboxTransport maps the link's transport to sing-box's transport block:
+// nil for plain TCP, which sing-box expresses by having no transport at all.
+// Only for a stream singboxCarriesStream accepts.
+func singboxTransport(sp *StreamParams) map[string]interface{} {
+	switch sp.network() {
+	case "tcp":
+		if sp.HeaderType == "http" {
+			// xray's tcp "http" disguise: one fake HTTP/1.1 request ahead of the
+			// stream, one fake "200" response ahead of the answer. sing-box's
+			// HTTP transport without TLS writes and reads exactly that (GET, as
+			// xray's default request).
+			t := map[string]interface{}{"type": "http", "method": "GET", "path": firstNonEmpty(sp.Path, "/")}
+			if hosts := splitALPN(sp.Host2); len(hosts) > 0 {
+				t["host"] = hosts
+			}
+			return t
+		}
+		return nil
 	case "ws":
 		t := map[string]interface{}{"type": "ws"}
+		path, ed := splitEarlyData(sp.Path)
 		if path != "" {
 			t["path"] = path
 		}
-		if host2 != "" {
-			t["headers"] = map[string]interface{}{"Host": host2}
+		if ed > 0 {
+			// xray reads "?ed=N" off the path and sends the first N bytes in the
+			// Sec-WebSocket-Protocol header; sing-box needs it said explicitly,
+			// and would otherwise send "?ed=2048" to the server as the path.
+			t["max_early_data"] = ed
+			t["early_data_header_name"] = "Sec-WebSocket-Protocol"
 		}
-		return t, true
+		if sp.Host2 != "" {
+			t["headers"] = map[string]interface{}{"Host": sp.Host2}
+		}
+		return t
 	case "grpc":
 		t := map[string]interface{}{"type": "grpc"}
-		if serviceName != "" {
-			t["service_name"] = serviceName
+		if sp.ServiceName != "" {
+			t["service_name"] = sp.ServiceName
 		}
-		return t, true
-	case "http", "h2":
+		return t
+	case "h2":
 		t := map[string]interface{}{"type": "http"}
-		if path != "" {
-			t["path"] = path
+		if sp.Path != "" {
+			t["path"] = sp.Path
 		}
-		if host2 != "" {
-			t["host"] = []string{host2}
+		if hosts := splitALPN(sp.Host2); len(hosts) > 0 {
+			t["host"] = hosts
 		}
-		return t, true
+		return t
 	case "httpupgrade":
 		t := map[string]interface{}{"type": "httpupgrade"}
-		if path != "" {
-			t["path"] = path
+		if sp.Path != "" {
+			t["path"] = sp.Path
 		}
-		if host2 != "" {
-			t["host"] = host2
+		if sp.Host2 != "" {
+			t["host"] = sp.Host2
 		}
-		return t, true
+		return t
+	case "quic":
+		return map[string]interface{}{"type": "quic"}
 	}
-	return nil, false // xhttp, splithttp, kcp — xray's, not sing-box's
+	return nil
+}
+
+// splitEarlyData takes the "ed=N" early-data size off a WebSocket path
+// ("/?ed=2048" → "/", 2048). Other query parameters stay in the path.
+func splitEarlyData(path string) (string, int) {
+	i := strings.IndexByte(path, '?')
+	if i < 0 {
+		return path, 0
+	}
+	q, err := url.ParseQuery(path[i+1:])
+	if err != nil {
+		return path, 0
+	}
+	ed, err := strconv.Atoi(q.Get("ed"))
+	if err != nil || ed <= 0 {
+		return path, 0
+	}
+	q.Del("ed")
+	base := path[:i]
+	if rest := q.Encode(); rest != "" {
+		base += "?" + rest
+	}
+	return base, ed
+}
+
+// singboxVlessFlow is the sing-box spelling of a VLESS flow, ok=false for one
+// sing-box has not got. xtls-rprx-vision-udp443 is vision with UDP/443 let
+// through, which xray reads and sing-box does not; the legacy XTLS flows
+// (xtls-rprx-direct, -origin, -splice) exist nowhere any more.
+func singboxVlessFlow(flow string) (string, bool) {
+	switch strings.ToLower(strings.TrimSpace(flow)) {
+	case "":
+		return "", true
+	case "xtls-rprx-vision", "xtls-rprx-vision-udp443":
+		return "xtls-rprx-vision", true
+	}
+	return "", false
 }
 
 func singboxOutboundVless(p *VlessParams) map[string]interface{} {
-	if p == nil {
+	// VLESS Encryption is xray's alone.
+	if p == nil || p.hasVlessEncryption() || !singboxCarriesStream(&p.StreamParams) {
 		return nil
 	}
-	tr, ok := singboxTransport(p.Network, p.Path, p.Host2, p.ServiceName)
+	flow, ok := singboxVlessFlow(p.Flow)
 	if !ok {
-		return nil
-	}
-	if !singboxCanCarryTLS(p.Security, p.PublicKey) {
 		return nil
 	}
 	out := map[string]interface{}{
@@ -3156,27 +3514,23 @@ func singboxOutboundVless(p *VlessParams) map[string]interface{} {
 		"server_port": p.Port,
 		"uuid":        p.UUID,
 	}
-	if p.Flow != "" {
-		out["flow"] = p.Flow
+	if flow != "" {
+		out["flow"] = flow
 	}
-	if tls := singboxTLS(p.Security, p.SNI, p.Host, p.ALPN, p.Fingerprint, p.PublicKey, p.ShortID, p.AllowInsecure); tls != nil {
+	if tls := singboxTLS(&p.StreamParams, p.Host); tls != nil {
 		out["tls"] = tls
 	}
-	if tr != nil {
+	if tr := singboxTransport(&p.StreamParams); tr != nil {
 		out["transport"] = tr
 	}
 	return out
 }
 
+// singboxOutboundTrojan: a Trojan link's security is TLS unless it says
+// otherwise (parseTrojan), and one that says "none" is plaintext Trojan — what
+// xray refuses to a public address and sing-box is here to carry.
 func singboxOutboundTrojan(p *TrojanParams) map[string]interface{} {
-	if p == nil {
-		return nil
-	}
-	tr, ok := singboxTransport(p.Network, p.Path, p.Host2, p.ServiceName)
-	if !ok {
-		return nil
-	}
-	if !singboxCanCarryTLS(p.Security, p.PublicKey) {
+	if p == nil || !singboxCarriesStream(&p.StreamParams) {
 		return nil
 	}
 	out := map[string]interface{}{
@@ -3186,26 +3540,17 @@ func singboxOutboundTrojan(p *TrojanParams) map[string]interface{} {
 		"server_port": p.Port,
 		"password":    p.Password,
 	}
-	// Trojan is TLS by definition; a link that says nothing still means TLS.
-	sec := p.Security
-	if sec == "" || sec == "none" {
-		sec = "tls"
-	}
-	if tls := singboxTLS(sec, p.SNI, p.Host, p.ALPN, p.Fingerprint, p.PublicKey, p.ShortID, p.AllowInsecure); tls != nil {
+	if tls := singboxTLS(&p.StreamParams, p.Host); tls != nil {
 		out["tls"] = tls
 	}
-	if tr != nil {
+	if tr := singboxTransport(&p.StreamParams); tr != nil {
 		out["transport"] = tr
 	}
 	return out
 }
 
 func singboxOutboundVmess(p *VmessParams) map[string]interface{} {
-	if p == nil {
-		return nil
-	}
-	tr, ok := singboxTransport(p.Network, p.Path, p.Host2, p.ServiceName)
-	if !ok {
+	if p == nil || !singboxCarriesStream(&p.StreamParams) {
 		return nil
 	}
 	out := map[string]interface{}{
@@ -3219,10 +3564,10 @@ func singboxOutboundVmess(p *VmessParams) map[string]interface{} {
 	if p.Scy != "" {
 		out["security"] = p.Scy
 	}
-	if tls := singboxTLS(p.Security, p.SNI, p.Host, p.ALPN, p.Fingerprint, "", "", false); tls != nil {
+	if tls := singboxTLS(&p.StreamParams, p.Host); tls != nil {
 		out["tls"] = tls
 	}
-	if tr != nil {
+	if tr := singboxTransport(&p.StreamParams); tr != nil {
 		out["transport"] = tr
 	}
 	return out
@@ -3237,6 +3582,10 @@ func singboxOutboundForNode(n *Node) map[string]interface{} {
 		return singboxOutboundHysteria2(n.Hysteria2)
 	case KindTUIC:
 		return singboxOutboundTUIC(n.TUIC)
+	case KindAnyTLS:
+		return singboxOutboundAnyTLS(n.AnyTLS)
+	case KindHysteria:
+		return singboxOutboundHysteria(n.Hysteria)
 	case KindSS:
 		return singboxOutboundShadowsocks(n.SS)
 	case KindVLESS:
@@ -3254,27 +3603,23 @@ func singboxOutboundForNode(n *Node) map[string]interface{} {
 }
 
 // engineForNode is the node-aware companion to engineFor. Besides the
-// protocol-family split it routes Shadowsocks nodes carrying a
-// sing-box-supported plugin (v2ray-plugin / obfs) through sing-box, since
-// xray-core cannot run those plugins. Plain SS (no plugin) stays on xray.
+// protocol-family split, what xray will not start runs on sing-box when
+// sing-box can carry it (xrayRefusal: a Shadowsocks plugin or cipher xray has
+// not got, the HTTP/2 and QUIC transports, VLESS and Trojan without TLS to a
+// public address), and so does a configuration that turns the certificate
+// check off.
 func engineForNode(n *Node) string {
 	if n == nil {
 		return "xray"
+	}
+	if xrayRefusal(n) != "" && singboxOutboundForNode(n) != nil {
+		return "singbox"
 	}
 	// A configuration that turns the certificate check off runs on sing-box,
 	// which still allows it: xray 26 refuses to start with allowInsecure, so on
 	// xray it could not connect at all. When sing-box cannot carry it (an
 	// xray-only transport), it stays on xray with the certificate checked.
 	if skipsCertCheck(n) && singboxOutboundForNode(n) != nil {
-		return "singbox"
-	}
-	// Likewise VLESS and Trojan without TLS to a public address, which xray
-	// refuses from 26.9 (plaintext.go).
-	if xrayRefusesPlaintext(n) && singboxOutboundForNode(n) != nil {
-		return "singbox"
-	}
-	if n.Kind == KindSS && n.SS != nil && n.SS.PluginName != "" &&
-		ssPluginSupportedBySingbox(n.SS.PluginName) {
 		return "singbox"
 	}
 	if n.Kind == KindJSON && n.JSON != nil {
@@ -3320,7 +3665,6 @@ func buildSingboxTestConfig(n *Node, httpPort int) map[string]interface{} {
 	if out == nil && ep == nil {
 		return nil
 	}
-	applySingboxFragment(out)
 	return map[string]interface{}{
 		"log": map[string]interface{}{"level": singboxLogLevel(), "timestamp": true},
 		"inbounds": []interface{}{
@@ -3331,7 +3675,7 @@ func buildSingboxTestConfig(n *Node, httpPort int) map[string]interface{} {
 				"listen_port": httpPort,
 			},
 		},
-		"outbounds": singboxEgress(out),
+		"outbounds": append(singboxEgress(out), singboxCompanions(n)...),
 		"endpoints": singboxEndpoints(ep),
 	}
 }
@@ -3368,7 +3712,6 @@ func buildSingboxProxyConfig(n *Node, httpPort, socksPort int) map[string]interf
 	if out == nil && ep == nil {
 		return nil
 	}
-	applySingboxFragment(out)
 
 	route := map[string]interface{}{
 		"auto_detect_interface":   true,
@@ -3386,7 +3729,7 @@ func buildSingboxProxyConfig(n *Node, httpPort, socksPort int) map[string]interf
 			singboxProxyInbound("http", "http-in", httpPort, proxyHttpCreds),
 			singboxProxyInbound("socks", "socks-in", socksPort, proxySocksCreds),
 		},
-		"outbounds": singboxEgress(out),
+		"outbounds": append(singboxEgress(out), singboxCompanions(n)...),
 		"endpoints": singboxEndpoints(ep),
 		"route":     route,
 	}
@@ -3413,7 +3756,6 @@ func buildSingboxTUNConfig(n *Node, ifaceName string) map[string]interface{} {
 	if out == nil && ep == nil {
 		return nil
 	}
-	applySingboxFragment(out)
 	leakProtect := dnsLeakProtectionEnabled()
 	useFakeIP := fakeIPEnabled()
 
@@ -3463,7 +3805,7 @@ func buildSingboxTUNConfig(n *Node, ifaceName string) map[string]interface{} {
 		"log":       map[string]interface{}{"level": singboxLogLevel(), "timestamp": true},
 		"dns":       dns,
 		"inbounds":  append([]interface{}{tun}, lanProxyInbounds()...),
-		"outbounds": singboxEgress(out),
+		"outbounds": append(singboxEgress(out), singboxCompanions(n)...),
 		"endpoints": singboxEndpoints(ep),
 		"route":     route,
 	}

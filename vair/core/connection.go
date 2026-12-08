@@ -48,16 +48,17 @@ func withXray(n *Node, ttl time.Duration, fn func(httpPort int, tr *http.Transpo
 	ctx, cancel := context.WithTimeout(context.Background(), ttl)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, xrayBin, "run", "-c", tmpPath)
-	var stderrBuf strings.Builder
+	// Both streams into one capped buffer: xray says why it stopped ("Failed
+	// to start: …") on stdout, and its stderr is then empty — with stdout
+	// discarded, all a failed test showed was "exit status 23".
+	out := newEngineOutput()
 	if traceTest {
-		// xray logs to stdout; also tee stderr into the panel while keeping a
-		// copy in stderrBuf for the crash-error message below.
+		// Also tee both into the panel.
 		label := nodeLogLabel(n)
-		cmd.Stdout = &lineSink{engine: "xray", name: label}
-		cmd.Stderr = io.MultiWriter(&stderrBuf, &lineSink{engine: "xray", name: label})
+		cmd.Stdout = io.MultiWriter(out, &lineSink{engine: "xray", name: label})
+		cmd.Stderr = io.MultiWriter(out, &lineSink{engine: "xray", name: label})
 	} else {
-		cmd.Stdout = io.Discard
-		cmd.Stderr = &stderrBuf
+		cmd.Stdout, cmd.Stderr = out, out
 	}
 	prepareProc(cmd)
 	if err = cmd.Start(); err != nil {
@@ -78,16 +79,14 @@ func withXray(n *Node, ttl time.Duration, fn func(httpPort int, tr *http.Transpo
 	}()
 	select {
 	case exitErr := <-exitCh:
-		errMsg := strings.TrimSpace(stderrBuf.String())
+		// cmd.Wait has returned, so the output is all in.
+		errMsg := engineFailure(out.String())
 		if errMsg == "" {
 			if exitErr != nil {
 				errMsg = exitErr.Error()
 			} else {
 				errMsg = "exited unexpectedly"
 			}
-		}
-		if len(errMsg) > 160 {
-			errMsg = "..." + errMsg[len(errMsg)-160:]
 		}
 		return fmt.Errorf("%s", engineErrorText("xray", errMsg))
 	case ready := <-portResult:
@@ -130,17 +129,17 @@ func withSingbox(n *Node, ttl time.Duration, fn func(httpPort int, tr *http.Tran
 	defer os.Remove(tmpPath)
 	ctx, cancel := context.WithTimeout(context.Background(), ttl)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, singboxBin, "run", "-c", tmpPath)
-	var stderrBuf strings.Builder
+	// --disable-color: sing-box colours its level words even into a pipe.
+	cmd := exec.CommandContext(ctx, singboxBin, "run", "--disable-color", "-c", tmpPath)
+	// sing-box logs to stderr; both streams go into the buffer the reason is
+	// read from, as for xray.
+	out := newEngineOutput()
 	if traceTest {
-		// sing-box logs to stderr; tee it into the panel and keep a copy in
-		// stderrBuf for the crash-error message below.
 		label := nodeLogLabel(n)
-		cmd.Stdout = &lineSink{engine: "singbox", name: label}
-		cmd.Stderr = io.MultiWriter(&stderrBuf, &lineSink{engine: "singbox", name: label})
+		cmd.Stdout = io.MultiWriter(out, &lineSink{engine: "singbox", name: label})
+		cmd.Stderr = io.MultiWriter(out, &lineSink{engine: "singbox", name: label})
 	} else {
-		cmd.Stdout = io.Discard
-		cmd.Stderr = &stderrBuf
+		cmd.Stdout, cmd.Stderr = out, out
 	}
 	prepareProc(cmd)
 	if err = cmd.Start(); err != nil {
@@ -161,16 +160,13 @@ func withSingbox(n *Node, ttl time.Duration, fn func(httpPort int, tr *http.Tran
 	}()
 	select {
 	case exitErr := <-exitCh:
-		errMsg := strings.TrimSpace(stderrBuf.String())
+		errMsg := engineFailure(out.String())
 		if errMsg == "" {
 			if exitErr != nil {
 				errMsg = exitErr.Error()
 			} else {
 				errMsg = "exited unexpectedly"
 			}
-		}
-		if len(errMsg) > 160 {
-			errMsg = "..." + errMsg[len(errMsg)-160:]
 		}
 		return fmt.Errorf("sing-box: %s", errMsg)
 	case ready := <-portResult:
@@ -195,6 +191,9 @@ func withEngine(n *Node, ttl time.Duration, fn func(httpPort int, tr *http.Trans
 	if err := preResolveHost(n); err != nil {
 		return err
 	}
+	// With the VPN servers' bypass on, the engine has to know this server
+	// before the test's handshake goes out (dpi_vpn.go).
+	ensureVPNTarget(n, vpnTestWait)
 	if engineForNode(n) == "singbox" {
 		return withSingbox(n, ttl, fn)
 	}
@@ -259,6 +258,11 @@ func startProxyConnectionOnTab(entry *ConfigEntry, connTab string) {
 		setConnError(cm, entry, "resolve server: "+err.Error(), connTab)
 		return
 	}
+	// The address this connection dials: the VPN servers' bypass acts on its
+	// handshake (ensureVPNTarget), or the DPI bypass keeps it out of its
+	// interception (noteVPNServers).
+	ensureVPNTarget(n, vpnConnectWait)
+	noteVPNServers(n.Host)
 
 	cm.mu.Lock()
 	cm.state = ConnState{Status: ConnConnecting, Mode: ModeProxy, EntryIndex: entry.Index, EntryName: n.Name, ConnTab: connTab, ConnRaw: entry.Raw}
@@ -357,6 +361,12 @@ func startChainOnTab(entries []*ConfigEntry, connTab string, mode ConnMode) {
 			setConnError(cm, entries[0], "chain: resolve hop "+labels[i]+": "+err.Error(), connTab)
 			return
 		}
+	}
+	// Only the first hop is dialled from this machine; it is the one address the
+	// DPI bypass must keep out of its interception (see noteVPNServers).
+	if len(nodes) > 0 {
+		ensureVPNTarget(nodes[0], vpnConnectWait)
+		noteVPNServers(nodes[0].Host)
 	}
 
 	chainName := strings.Join(labels, " → ")
@@ -561,17 +571,11 @@ func runXrayProxyConfig(cm *connManager, entry *ConfigEntry, name, connTab strin
 
 	select {
 	case exitErr := <-exitCh:
-		// xray exited before the port opened — report the last stderr line.
+		// xray exited before the port opened — report why (engineFailure).
 		cancel()
 		os.Remove(tmpPath)
 		tailMu.Lock()
-		errMsg := ""
-		for i := len(tail) - 1; i >= 0; i-- {
-			if s := strings.TrimSpace(tail[i]); s != "" {
-				errMsg = s
-				break
-			}
-		}
+		errMsg := engineFailure(strings.Join(tail, "\n"))
 		tailMu.Unlock()
 		if errMsg == "" {
 			if exitErr != nil {
@@ -579,9 +583,6 @@ func runXrayProxyConfig(cm *connManager, entry *ConfigEntry, name, connTab strin
 			} else {
 				errMsg = "xray exited unexpectedly"
 			}
-		}
-		if len(errMsg) > 200 {
-			errMsg = "..." + errMsg[len(errMsg)-200:]
 		}
 		setConnError(cm, entry, engineErrorText("xray", errMsg))
 		return
@@ -796,13 +797,7 @@ func runSingboxProxyConfig(cm *connManager, entry *ConfigEntry, name, connTab st
 		cancel()
 		os.Remove(tmpPath)
 		tailMu.Lock()
-		errMsg := ""
-		for i := len(tail) - 1; i >= 0; i-- {
-			if s := strings.TrimSpace(tail[i]); s != "" {
-				errMsg = s
-				break
-			}
-		}
+		errMsg := engineFailure(strings.Join(tail, "\n"))
 		tailMu.Unlock()
 		if errMsg == "" {
 			if exitErr != nil {
@@ -810,9 +805,6 @@ func runSingboxProxyConfig(cm *connManager, entry *ConfigEntry, name, connTab st
 			} else {
 				errMsg = "sing-box exited unexpectedly"
 			}
-		}
-		if len(errMsg) > 200 {
-			errMsg = "..." + errMsg[len(errMsg)-200:]
 		}
 		setConnError(cm, entry, "sing-box: "+errMsg)
 		return
@@ -905,6 +897,11 @@ func startTUNConnectionOnTab(entry *ConfigEntry, connTab string) {
 		setConnError(cm, entry, "resolve server: "+err.Error())
 		return
 	}
+	// The address this connection dials: the VPN servers' bypass acts on its
+	// handshake (ensureVPNTarget), or the DPI bypass keeps it out of its
+	// interception (noteVPNServers).
+	ensureVPNTarget(n, vpnConnectWait)
+	noteVPNServers(n.Host)
 
 	cm.mu.Lock()
 	cm.state = ConnState{Status: ConnConnecting, Mode: ModeTUN, EntryIndex: entry.Index, EntryName: n.Name, ConnTab: connTab, ConnRaw: entry.Raw}
@@ -1065,6 +1062,7 @@ func startTUNConnectionHybrid(cm *connManager, entry *ConfigEntry, n *Node, conn
 			xrayCmd: xrayCmd, xrayCancel: xrayCancel, xrayTmp: xrayTmpPath,
 			counter: counter, fwdCancel: fwdCancel,
 			isChain: isChain, chainLabels: chainLabels, chainRaws: chainRaws,
+			facts: facts,
 		})
 		return
 	}
@@ -1158,15 +1156,9 @@ func startTUNConnectionHybrid(cm *connManager, entry *ConfigEntry, n *Node, conn
 		stderrMu.Lock()
 		lines := stderrLines
 		stderrMu.Unlock()
-		errMsg := "sing-box crashed at startup"
-		for i := len(lines) - 1; i >= 0 && i >= len(lines)-3; i-- {
-			if lines[i] != "" {
-				errMsg = lines[i]
-				break
-			}
-		}
-		if len(errMsg) > 180 {
-			errMsg = "..." + errMsg[len(errMsg)-180:]
+		errMsg := engineFailure(strings.Join(lines, "\n"))
+		if errMsg == "" {
+			errMsg = "sing-box crashed at startup"
 		}
 		setConnError(cm, entry, errMsg)
 		return
@@ -1340,15 +1332,9 @@ func startTUNSingboxCfg(cm *connManager, entry *ConfigEntry, cfg map[string]inte
 		stderrMu.Lock()
 		lines := stderrLines
 		stderrMu.Unlock()
-		errMsg := "sing-box crashed at startup"
-		for i := len(lines) - 1; i >= 0 && i >= len(lines)-3; i-- {
-			if lines[i] != "" {
-				errMsg = lines[i]
-				break
-			}
-		}
-		if len(errMsg) > 180 {
-			errMsg = "..." + errMsg[len(errMsg)-180:]
+		errMsg := engineFailure(strings.Join(lines, "\n"))
+		if errMsg == "" {
+			errMsg = "sing-box crashed at startup"
 		}
 		setConnError(cm, entry, errMsg)
 		return

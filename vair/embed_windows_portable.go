@@ -24,6 +24,18 @@ var (
 	embeddedXray []byte
 	//go:embed bin/sing-box.exe
 	embeddedSingbox []byte
+	// The DPI engine (winws2) and its runtime: cygwin1.dll (the Cygwin build's C
+	// runtime) and WinDivert (the userspace DLL plus its driver .sys), all four
+	// loaded from the same bin\ directory. From zapret2 v1.0.6; see .gitignore
+	// for the SHA-256s. The helper runs winws2 from here, as it runs sing-box.
+	//go:embed bin/winws2.exe
+	embeddedWinws2 []byte
+	//go:embed bin/cygwin1.dll
+	embeddedCygwin []byte
+	//go:embed bin/WinDivert.dll
+	embeddedWinDivertDLL []byte
+	//go:embed bin/WinDivert64.sys
+	embeddedWinDivertSys []byte
 	//go:embed bin/geoip.dat
 	embeddedGeoIP []byte
 	//go:embed bin/geosite.dat
@@ -68,6 +80,10 @@ func embeddedEngineFiles() []engines.File {
 	return []engines.File{
 		{Name: "xray.exe", Data: embeddedXray, Perm: 0o755},
 		{Name: "sing-box.exe", Data: embeddedSingbox, Perm: 0o755},
+		{Name: "winws2.exe", Data: embeddedWinws2, Perm: 0o755},
+		{Name: "cygwin1.dll", Data: embeddedCygwin, Perm: 0o644},
+		{Name: "WinDivert.dll", Data: embeddedWinDivertDLL, Perm: 0o644},
+		{Name: "WinDivert64.sys", Data: embeddedWinDivertSys, Perm: 0o644},
 		{Name: "geoip.dat", Data: embeddedGeoIP, Perm: 0o644},
 		{Name: "geosite.dat", Data: embeddedGeosite, Perm: 0o644},
 

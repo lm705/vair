@@ -1,5 +1,5 @@
 [Unit]
-Description=Vair privileged helper (TUN mode)
+Description=Vair privileged helper (TUN mode and the DPI bypass)
 Documentation=https://github.com/lm705/vair
 # The tunnel is torn down before the network goes away, not after: stopping in
 # the other order leaves routes pointing at an interface whose owner is gone.
@@ -13,6 +13,11 @@ ExecStart=/usr/lib/vair/vair-helper
 # helper can be killed without ever running its own teardown (systemctl kill, an
 # OOM, a crash), and /run survives that; only a reboot clears it.
 ExecStartPre=/usr/lib/vair/vair-helper --cleanup
+# The DPI engine (nfqws2) reads its packets from an nfqueue, which needs the
+# nfnetlink_queue module. The sandbox below forbids loading modules
+# (ProtectKernelModules), so it is loaded here, before it, with full rights
+# ("+") and without failing the start where it is built in or missing ("-").
+ExecStartPre=-+/usr/sbin/modprobe -q nfnetlink_queue
 Restart=on-failure
 RestartSec=2
 
@@ -23,6 +28,14 @@ RestartSec=2
 RuntimeDirectory=vair
 RuntimeDirectoryMode=0750
 
+# /var/lib/vair holds the DPI bundle (presets, Lua, lists) and survives reboots.
+# 0755: nfqws2 reads the bundle after dropping to an unprivileged uid, so the
+# tree has to be world-readable; the files are signed and the helper writes
+# them. Without this ProtectSystem=strict below left it read-only, and no
+# bundle could be staged at all.
+StateDirectory=vair
+StateDirectoryMode=0755
+
 # ── what this service may do ────────────────────────────────────────────
 # It runs as root because creating a TUN device and rewriting the routing table
 # need that. Everything below narrows what "root" means here.
@@ -32,8 +45,13 @@ RuntimeDirectoryMode=0750
 # CAP_NET_BIND_SERVICE  bind low ports (a DNS listener on 53, later)
 # CAP_SYS_PTRACE     read /proc/<pid> of other processes — how sing-box matches
 # CAP_DAC_READ_SEARCH   process_name rules for split tunnelling
-CapabilityBoundingSet=CAP_NET_ADMIN CAP_NET_RAW CAP_NET_BIND_SERVICE CAP_SYS_PTRACE CAP_DAC_READ_SEARCH
-AmbientCapabilities=CAP_NET_ADMIN CAP_NET_RAW CAP_NET_BIND_SERVICE CAP_SYS_PTRACE CAP_DAC_READ_SEARCH
+# CAP_SETUID/SETGID  let nfqws2, the DPI engine, drop to an unprivileged uid
+#                    (--uid 65534) after it has opened its queue — the engine
+#                    runs nobody's code as root for no longer than that
+# CAP_KILL           stop that nfqws2: once it runs as another uid, a signal
+#                    to it needs this
+CapabilityBoundingSet=CAP_NET_ADMIN CAP_NET_RAW CAP_NET_BIND_SERVICE CAP_SYS_PTRACE CAP_DAC_READ_SEARCH CAP_SETUID CAP_SETGID CAP_KILL
+AmbientCapabilities=CAP_NET_ADMIN CAP_NET_RAW CAP_NET_BIND_SERVICE CAP_SYS_PTRACE CAP_DAC_READ_SEARCH CAP_SETUID CAP_SETGID CAP_KILL
 NoNewPrivileges=yes
 
 # ProtectHome is the one that matters most, and it is not decoration: without it

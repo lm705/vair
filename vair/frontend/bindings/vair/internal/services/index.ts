@@ -6,6 +6,7 @@ import * as ClipboardService from "./clipboardservice.js";
 import * as ConfigService from "./configservice.js";
 import * as ConnService from "./connservice.js";
 import * as ConnectionsService from "./connectionsservice.js";
+import * as DPIService from "./dpiservice.js";
 import * as LogService from "./logservice.js";
 import * as QRService from "./qrservice.js";
 import * as SettingsService from "./settingsservice.js";
@@ -19,6 +20,7 @@ export {
     ConfigService,
     ConnService,
     ConnectionsService,
+    DPIService,
     LogService,
     QRService,
     SettingsService,

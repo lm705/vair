@@ -13,16 +13,28 @@ import { formErrText } from './reasons'
 
 type Mode = 'add' | 'edit' | 'view'
 
-const PROTOCOLS = ['vless', 'vmess', 'trojan', 'ss', 'hysteria2', 'tuic', 'wireguard', 'socks', 'http', 'json']
+const PROTOCOLS = ['vless', 'vmess', 'trojan', 'ss', 'hysteria2', 'hysteria', 'tuic', 'anytls', 'wireguard', 'socks', 'http', 'json']
 const PROTO_LABEL: Record<string, string> = {
-  vless: 'VLESS', vmess: 'VMess', trojan: 'Trojan', ss: 'Shadowsocks', hysteria2: 'Hysteria2', tuic: 'TUIC',
+  vless: 'VLESS', vmess: 'VMess', trojan: 'Trojan', ss: 'Shadowsocks', hysteria2: 'Hysteria2', hysteria: 'Hysteria v1', tuic: 'TUIC', anytls: 'AnyTLS',
   wireguard: 'WireGuard', socks: 'SOCKS5', http: 'HTTP', json: 'JSON (Xray / sing-box)',
 }
 const FP_OPTS = ['', 'chrome', 'firefox', 'safari', 'ios', 'android', 'edge', '360', 'qq', 'random', 'randomized']
 const SS_METHODS = [
   'aes-256-gcm', 'aes-128-gcm', 'chacha20-ietf-poly1305', 'chacha20-poly1305',
+  'xchacha20-ietf-poly1305', 'xchacha20-poly1305',
   '2022-blake3-aes-128-gcm', '2022-blake3-aes-256-gcm', '2022-blake3-chacha20-poly1305',
+  // The ciphers xray dropped; such a configuration connects through sing-box
+  // (core singboxSSMethod).
+  'aes-192-gcm', 'aes-128-cfb', 'aes-192-cfb', 'aes-256-cfb', 'aes-128-ctr', 'aes-192-ctr', 'aes-256-ctr',
+  'rc4-md5', 'chacha20-ietf', 'xchacha20', 'none',
 ]
+// The Shadowsocks ciphers xray still has (core xraySSMethods).
+const XRAY_SS = new Set([
+  'aes-128-gcm', 'aes-256-gcm', 'chacha20-poly1305', 'chacha20-ietf-poly1305',
+  'xchacha20-poly1305', 'xchacha20-ietf-poly1305',
+  'aead_aes_128_gcm', 'aead_aes_256_gcm', 'aead_chacha20_poly1305', 'aead_xchacha20_poly1305',
+  '2022-blake3-aes-128-gcm', '2022-blake3-aes-256-gcm', '2022-blake3-chacha20-poly1305',
+])
 
 // protoDefaults seeds the fields a freshly-picked protocol needs so the preview
 // isn't stuck on a "required" error the moment you switch to it.
@@ -165,6 +177,9 @@ export default function ConfigModal({
   const isWG = p === 'wireguard'
   const net = form.network
   const isReality = p === 'vless' && form.security === 'reality'
+  // The tcp "http" disguise: vmess keeps it in its own field (JSON "type"),
+  // VLESS and Trojan in the link's headerType.
+  const tcpHTTP = net === 'tcp' && (p === 'vmess' ? form.header_type : form.header_type_kcp) === 'http'
   const title = mode === 'add' ? 'Add configuration' : mode === 'edit' ? 'Edit configuration' : 'View configuration'
 
   return (
@@ -192,7 +207,7 @@ export default function ConfigModal({
         {row('Address', txt('address', 'example.com'))}
         {row('Port', num('port'))}
         {(p === 'vless' || p === 'vmess' || p === 'tuic') && row('UUID', txt('uuid'))}
-        {(p === 'trojan' || p === 'ss' || p === 'hysteria2' || p === 'tuic') && row('Password', txt('password'))}
+        {(p === 'trojan' || p === 'ss' || p === 'hysteria2' || p === 'hysteria' || p === 'tuic' || p === 'anytls') && row('Password', txt('password'))}
         {isWG && row('Private key', txt('uuid', 'base64, 32 bytes'))}
         {isWG && row("Peer's public key", txt('peer_public_key', 'base64, 32 bytes'))}
         {isWG && row('Pre-shared key', txt('pre_shared_key'))}
@@ -203,6 +218,7 @@ export default function ConfigModal({
         {isProxy && row('User name', txt('uuid'))}
         {isProxy && row('Password', txt('password'))}
         {p === 'ss' && row('Encryption method', sel('method', SS_METHODS))}
+        {p === 'ss' && form.method && !XRAY_SS.has(String(form.method).toLowerCase()) && hint('xray no longer has this cipher: a configuration using it connects through sing-box.')}
         {p === 'ss' && row('Plugin', txt('ss_plugin', 'obfs-local;obfs=tls;obfs-host=example.com'))}
           </>
         )}
@@ -235,18 +251,26 @@ export default function ConfigModal({
 
         {hasStream && (
           <Group title={tt('Transport')}>
-            {row('Network', sel('network', ['tcp', 'ws', 'grpc', 'http', 'httpupgrade', 'xhttp', 'kcp']))}
-            {(net === 'ws' || net === 'http') && row('Path', txt('path', '/path'))}
-            {(net === 'ws' || net === 'http') && row('Host header', txt('host_header', 'cdn.example.com'))}
+            {row('Network', sel('network', ['tcp', 'ws', 'grpc', 'http', 'httpupgrade', 'xhttp', 'kcp', 'quic']))}
+            {net === 'tcp' && row('Header type', p === 'vmess'
+              ? sel('header_type', ['none', 'http'])
+              : sel('header_type_kcp', ['none', 'http']))}
+            {(net === 'ws' || net === 'http' || tcpHTTP) && row('Path', txt('path', '/path'))}
+            {(net === 'ws' || net === 'http' || tcpHTTP) && row('Host header', txt('host_header', 'cdn.example.com'))}
             {net === 'grpc' && row('Service name', txt('service_name'))}
             {net === 'grpc' && row('gRPC mode', sel('grpc_mode', ['', 'gun', 'multi']))}
+            {net === 'grpc' && row('Authority', txt('authority', 'example.com'))}
             {(net === 'httpupgrade' || net === 'xhttp') && row('Path', txt('path', '/path'))}
             {(net === 'httpupgrade' || net === 'xhttp') && row('Host header', txt('host_header', 'cdn.example.com'))}
             {net === 'xhttp' && row('xhttp mode', sel('grpc_mode', ['', 'auto', 'packet-up', 'stream-up', 'stream-one']))}
-            {net === 'kcp' && row('mKCP header', sel('header_type_kcp', ['none', 'srtp', 'utp', 'wechat-video', 'dtls', 'wireguard']))}
+            {net === 'xhttp' && p !== 'vmess' && row('xhttp extra', txt('xhttp_extra', '{"xPaddingBytes":"100-1000"}'))}
+            {net === 'kcp' && row('mKCP header', sel('header_type_kcp', ['none', 'srtp', 'utp', 'wechat-video', 'dtls', 'wireguard', 'dns']))}
+            {net === 'kcp' && form.header_type_kcp === 'dns' && row('mKCP DNS domain', txt('host_header', 'example.com'))}
             {net === 'kcp' && row('mKCP seed', txt('seed'))}
             {(net === 'xhttp' || net === 'kcp') && hint('This transport is xray-only: a configuration using it connects through xray in both modes, and cannot be an intermediate hop of a sing-box chain.')}
-            {p === 'vmess' && net === 'tcp' && row('Header type', sel('header_type', ['none', 'http']))}
+            {(net === 'http' || net === 'quic') && hint('xray no longer has the HTTP/2 and QUIC transports: a configuration using one connects through sing-box. QUIC works only with TLS.')}
+            {p !== 'vmess' && row('Finalmask', txt('final_mask', '{"tcp":[{"type":"fragment"}]}'))}
+            {p !== 'vmess' && hint("Finalmask (fm= in links): xray's masks over the transport, as a JSON object.")}
           </Group>
         )}
 
@@ -259,10 +283,13 @@ export default function ConfigModal({
                 {row('ALPN', txt('alpn', 'h2,http/1.1'))}
                 {row('Fingerprint', sel('fingerprint', FP_OPTS))}
                 {row('Allow insecure', tog('allow_insecure'))}
-                {form.security === 'tls' && (p === 'vless' || p === 'trojan') && (
+                {form.security === 'tls' && (
                   <>
                     {row('Certificate SHA-256', txt('pinned_cert'))}
+                    {row('Certificate name', txt('verify_cert_name', 'example.com'))}
                     {hint("Allow insecure turns off the check of the server's certificate. xray no longer allows that, so such a configuration runs on sing-box. Certificate SHA-256 (pcs= in links) is the safer way to reach a server with a self-signed certificate: the connection is accepted only from a server that presents exactly that certificate. 64 hexadecimal characters; several, separated by commas.")}
+                    {hint('Certificate name (vcn= in links): the name the certificate is checked against, when it is not the SNI.')}
+                    {p !== 'vmess' && row('ECH', txt('ech', 'base64, or domain+https://…/dns-query'))}
                   </>
                 )}
               </>
@@ -272,9 +299,12 @@ export default function ConfigModal({
                 {row('Public key', txt('public_key'))}
                 {row('Short ID', txt('short_id'))}
                 {row('SpiderX', txt('spider_x', '/'))}
-                {row('Flow', sel('flow', ['', 'xtls-rprx-vision']))}
+                {row('ML-DSA-65 key', txt('mldsa65_verify'))}
               </>
             )}
+            {p === 'vless' && form.security !== 'none' && row('Flow', sel('flow', ['', 'xtls-rprx-vision', 'xtls-rprx-vision-udp443']))}
+            {p === 'vless' && row('VLESS Encryption', txt('vless_encryption', 'none'))}
+            {p === 'vless' && hint('VLESS Encryption (encryption= in links): the client value xray vlessenc prints; empty or none means none. Only xray has it, and with it xray connects to a public address without TLS too.')}
           </Group>
         )}
 
@@ -298,7 +328,7 @@ export default function ConfigModal({
           </Group>
         )}
 
-        {(p === 'hysteria2' || p === 'tuic') && (
+        {(p === 'hysteria2' || p === 'hysteria' || p === 'tuic') && (
           <Group title={tt('Security')}>
             {row('SNI', txt('sni', 'example.com'))}
             {row('ALPN', txt('alpn', 'h3'))}
@@ -321,10 +351,30 @@ export default function ConfigModal({
           </>
         )}
 
+        {p === 'hysteria' && (
+          <Group title={tt('Bandwidth and ports')}>
+            {row('Upload (Mbps)', txt('up_mbps', '10'))}
+            {row('Download (Mbps)', txt('down_mbps', '50'))}
+            {row('Port hopping', txt('port_hopping', '443-450'))}
+            {row('Obfs password', txt('obfs_password'))}
+            {hint('Hysteria v1 runs on sing-box, over UDP only. The upload and download speeds are required: they are the rate it sends at, so set them to what the line really gives.')}
+          </Group>
+        )}
+
         {p === 'tuic' && (
           <Group title="TUIC">
             {row('Congestion control', sel('congestion_control', ['', 'bbr', 'cubic', 'new_reno']))}
             {row('UDP relay mode', sel('udp_relay_mode', ['', 'native', 'quic']))}
+          </Group>
+        )}
+
+        {p === 'anytls' && (
+          <Group title={tt('Security')}>
+            {row('SNI', txt('sni', 'example.com'))}
+            {row('ALPN', txt('alpn', 'h2,http/1.1'))}
+            {row('Fingerprint', sel('fingerprint', FP_OPTS))}
+            {row('Allow insecure', tog('allow_insecure'))}
+            {hint('AnyTLS runs inside one TLS connection to the server. Only sing-box has it: such a configuration connects through sing-box.')}
           </Group>
         )}
 

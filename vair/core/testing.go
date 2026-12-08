@@ -83,6 +83,9 @@ func measurePing(tr *http.Transport, cancel <-chan struct{}) (int64, error) {
 	}
 	io.Copy(io.Discard, w.Body)
 	w.Body.Close()
+	if err := pingAnswerRefused(w.StatusCode); err != nil {
+		return -1, fmt.Errorf("warmup: %w", err)
+	}
 	mc := &http.Client{Transport: tr,
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	var best int64 = -1
@@ -111,6 +114,13 @@ func measurePing(tr *http.Transport, cancel <-chan struct{}) (int64, error) {
 		resp.Body.Close()
 		close(mdone)
 		mcf()
+		if e := pingAnswerRefused(resp.StatusCode); e != nil {
+			lastErr = e
+			if best > 0 {
+				break
+			}
+			continue
+		}
 		if best < 0 || ms < best {
 			best = ms
 		}
@@ -122,6 +132,21 @@ func measurePing(tr *http.Transport, cancel <-chan struct{}) (int64, error) {
 		return -1, fmt.Errorf("all measurements failed")
 	}
 	return best, nil
+}
+
+// pingAnswerRefused says why an answer to the ping does not count, nil when it
+// does. Any answer used to: but a plain-http request the engine could not carry
+// is answered by the engine itself — xray with 503, sing-box with 502, on the
+// local proxy port, in a millisecond — so a configuration whose server never
+// answered was shown alive with the fastest ping in the table. (An https ping
+// address goes through CONNECT, which the engines accept before they dial, so
+// a dead server fails the handshake there instead.) The line is the AUTO
+// probe's: a 5xx is not a round trip through the tunnel.
+func pingAnswerRefused(code int) error {
+	if code >= 500 {
+		return fmt.Errorf("the tunnel did not carry the request (HTTP %d)", code)
+	}
+	return nil
 }
 
 // minSpeedBytes is the floor for a "real" measurement. SS configs (and
@@ -378,6 +403,89 @@ func runPingForEntry(entry *ConfigEntry, cancel <-chan struct{}) {
 	}
 }
 
+// exitTestBudget is how long the exit IP check may hold its engine: the
+// engine's start and the check service's own 8 s.
+func exitTestBudget() time.Duration { return pingTestBudget() + 8*time.Second }
+
+// runExitForEntry asks the check IP service through the configuration's own
+// test engine: the address and country its traffic leaves from. The service
+// sees the server's address, never this machine's.
+func runExitForEntry(entry *ConfigEntry, cancel chan struct{}) {
+	defer func() { // see runPingForEntry
+		if r := recover(); r != nil {
+			testPanicked(entry, "exit ip", r)
+			entry.mu.Lock()
+			entry.ExitStatus, entry.ExitErr = StatusFailed, "internal error"
+			entry.mu.Unlock()
+		}
+	}()
+	// The whole message is kept — the row shows its last part, the title all
+	// of it — cut only where it would be unreasonable for a tooltip.
+	fail := func(msg string) {
+		if len(msg) > 300 {
+			msg = msg[:300] + "…"
+		}
+		entry.mu.Lock()
+		entry.ExitStatus, entry.ExitErr = StatusFailed, msg
+		entry.ExitIP, entry.ExitCC, entry.ExitCountry, entry.ExitCity, entry.ExitISP = "", "", "", "", ""
+		entry.mu.Unlock()
+	}
+	n, err := parseNode(entry.Raw)
+	if err != nil {
+		fail(err.Error())
+		return
+	}
+	if reason := nodeUnsupportedReason(n); reason != "" {
+		fail(reason)
+		return
+	}
+	// A cancel (RELOAD, IP ALL pressed again) ends the request at once: the
+	// reload waits for the checks in flight before it clears the tab, and a
+	// dead server held each for the service's whole timeout.
+	ctx, stop := context.WithCancel(context.Background())
+	defer stop()
+	go func() {
+		select {
+		case <-cancel:
+			stop()
+		case <-ctx.Done():
+		}
+	}()
+	if err = withEngine(n, exitTestBudget(), func(_ int, tr *http.Transport) error {
+		if isTestCancelled(cancel) {
+			return nil
+		}
+		info := fetchExit(ctx, tr)
+		if isTestCancelled(cancel) {
+			// Not a result: the row goes back to unchecked.
+			entry.mu.Lock()
+			entry.ExitStatus, entry.ExitErr = StatusPending, ""
+			entry.mu.Unlock()
+			return nil
+		}
+		if info.Error != "" {
+			fail(info.Error)
+			return nil
+		}
+		entry.mu.Lock()
+		entry.ExitStatus, entry.ExitErr = StatusOK, ""
+		entry.ExitIP, entry.ExitCC, entry.ExitCountry = info.IP, info.CountryCode, info.Country
+		entry.ExitCity, entry.ExitISP = info.City, info.ISP
+		entry.mu.Unlock()
+		return nil
+	}); err != nil {
+		fail(err.Error())
+	}
+	entry.mu.Lock()
+	st, ip, cc, msg, nm := entry.ExitStatus, entry.ExitIP, entry.ExitCC, entry.ExitErr, entry.Name
+	entry.mu.Unlock()
+	if st == StatusOK {
+		tlog("exit ip: %s — %s %s", nm, cc, ip)
+	} else {
+		tlog("exit ip failed: %s — %s", nm, msg)
+	}
+}
+
 // runSpeedForEntry always does ping→speed in a single xray session.
 // Per-row ⬇ speed button should re-measure ping even if already tested,
 // because conditions may have changed and speed result is meaningless without fresh ping.
@@ -555,6 +663,7 @@ func cleanPingErr(e error) string {
 var (
 	pingCancelCh  chan struct{}
 	speedCancelCh chan struct{}
+	exitCancelCh  chan struct{}
 	testMu        sync.Mutex
 	testingTab    string // which tab is being tested
 )
@@ -633,6 +742,76 @@ func cancelSpeedAll() {
 		}
 	}
 	testMu.Unlock()
+}
+
+func cancelExitAll() {
+	testMu.Lock()
+	if exitCancelCh != nil {
+		select {
+		case <-exitCancelCh:
+		default:
+			close(exitCancelCh)
+		}
+	}
+	testMu.Unlock()
+}
+
+// runExitAll checks the exit IP of every configuration in view (IP ALL), in
+// the on-screen order, as many at once as Settings say (exit_concurrency).
+// Pressed again it stops. It is registered with its tab like a row's own check, so a RELOAD of
+// the tab stops it and waits for it as it does for those.
+func runExitAll(onlyIndices []int) {
+	if atomic.LoadInt32(&state.exitRunning) == 1 {
+		cancelExitAll()
+		return
+	}
+	if !atomic.CompareAndSwapInt32(&state.exitRunning, 0, 1) {
+		return
+	}
+	defer atomic.StoreInt32(&state.exitRunning, 0)
+	tabID := activeTabID()
+	cancelCh := make(chan struct{})
+	testMu.Lock()
+	exitCancelCh = cancelCh
+	testMu.Unlock()
+	registerManualTest(tabID, cancelCh)
+	defer unregisterManualTest(tabID, cancelCh)
+	entries := loadTestEntries(tabID, onlyIndices)
+	state.broadcast(SSEEvent{Type: "bulk_exit_start", Payload: len(entries), Tab: tabID})
+	prepareVPNTargets(entries)
+	sem := make(chan struct{}, currentExitConcurrency())
+	var wg sync.WaitGroup
+	var done int64
+	for _, e := range entries {
+		if isTestCancelled(cancelCh) {
+			break
+		}
+		sem <- struct{}{}
+		if isTestCancelled(cancelCh) {
+			<-sem
+			break
+		}
+		wg.Add(1)
+		go func(ent *ConfigEntry) {
+			defer wg.Done()
+			defer func() { <-sem }()
+			ent.mu.Lock()
+			ent.ExitStatus, ent.ExitErr = StatusTestingExit, ""
+			ent.mu.Unlock()
+			state.broadcast(SSEEvent{Type: "entry_update", Payload: entryPayload(ent.snap()), Tab: tabID})
+			runExitForEntry(ent, cancelCh)
+			ent.mu.Lock()
+			if ent.ExitStatus == StatusTestingExit {
+				ent.ExitStatus = StatusPending
+			}
+			ent.mu.Unlock()
+			n := atomic.AddInt64(&done, 1)
+			state.broadcast(SSEEvent{Type: "entry_update", Payload: entryPayload(ent.snap()), Tab: tabID})
+			state.broadcast(SSEEvent{Type: "bulk_exit_progress", Payload: map[string]interface{}{"done": n, "total": int64(len(entries))}, Tab: tabID, Lossy: true})
+		}(e)
+	}
+	wg.Wait()
+	state.broadcast(SSEEvent{Type: "bulk_exit_done", Tab: tabID})
 }
 
 func isTestCancelled(ch chan struct{}) bool {
@@ -820,6 +999,9 @@ func runPingAll(onlyIndices []int) {
 	// preserves the client-supplied (on-screen) order; nil = the whole tab.
 	entries := loadTestEntries(tabID, onlyIndices)
 	state.broadcast(SSEEvent{Type: "bulk_ping_start", Payload: len(entries), Tab: tabID})
+	// The VPN servers' bypass takes the whole run's servers at once, before the
+	// first test (dpi_vpn.go).
+	prepareVPNTargets(entries)
 	sem := make(chan struct{}, currentPingConcurrency())
 	var wg sync.WaitGroup
 	var done int64
@@ -920,6 +1102,7 @@ func runSpeedAll(onlyIndices []int) {
 	defer atomic.StoreInt32(&state.speedRunning, 0)
 	entries := loadTestEntries(tabID, onlyIndices)
 	state.broadcast(SSEEvent{Type: "bulk_speed_start", Payload: len(entries), Tab: tabID})
+	prepareVPNTargets(entries) // see runPingAll
 	sem := make(chan struct{}, currentSpeedConcurrency())
 	var wg sync.WaitGroup
 	var done int64

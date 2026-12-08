@@ -60,9 +60,11 @@ func keepProgramOwned(s *AppSettings, cur AppSettings) {
 	s.RemoteToken = cur.RemoteToken
 	s.UnlockServices = cur.UnlockServices
 	s.UpdateDismissedVersion = cur.UpdateDismissedVersion
-	s.StartupNoticeDismissed = cur.StartupNoticeDismissed
 	s.ConnTracking = cur.ConnTracking
 	s.SettingsRev = cur.SettingsRev
+	// Whether the bypass is on is its switch's to say (SetDPIEnabled), and it
+	// follows the engine; a settings save carries whatever the window last read.
+	s.DPIEnabled = cur.DPIEnabled
 }
 
 // SetSettings applies a generic settings save and persists it. It never flips the
@@ -95,9 +97,11 @@ func SetSelectedMode(mode string) {
 func SetSettings(s AppSettings) AppSettings {
 	settingsMu.Lock()
 	keepProgramOwned(&s, appSettings)
-	sanitizeFragmentSettings(&s, appSettings)
 	sanitizeTestURLs(&s, appSettings)
 	sanitizeAutoSettings(&s)
+	sanitizeTableColumns(&s)
+	sanitizeTheme(&s)
+	sanitizeBackground(&s, appSettings)
 	// The ranking mode is the setting; the two old booleans are kept in step so a
 	// downgrade lands on the nearest equivalent instead of the default.
 	syncAutoRankLegacy(&s)

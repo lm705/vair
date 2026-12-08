@@ -46,6 +46,13 @@ contents:
     dst: "/usr/lib/vair/bin/sing-box"
     file_info:
       mode: 0755
+  # nfqws2, the Linux DPI-bypass engine (the twin of Windows' winws2), run by the
+  # privileged helper from an nftables queue. Same posture as the other engines:
+  # a root-owned, read-only package file the unprivileged user cannot rewrite.
+  - src: "./bin/nfqws2"
+    dst: "/usr/lib/vair/bin/nfqws2"
+    file_info:
+      mode: 0755
 
   # Offline geo baselines. These are seeded into the user's writable rule-set
   # directory on first run (seedRuleSets in engines_linux.go) rather than read in
@@ -135,6 +142,13 @@ depends:
 # their own, and on those this package is dead weight.
 recommends:
   - gnome-shell-extension-appindicator
+  # nft is how the privileged helper builds the kill-switch and the DPI-bypass
+  # capture rules. A Recommends, not a Depends, for the same reason as the tray:
+  # without it those two features report unavailable and hide themselves (the caps
+  # are measured, not assumed), while proxy mode and the rest of the app still
+  # work — so it must not block a minimal install. Installed by default on
+  # Debian/Ubuntu and Fedora; mainly it is Arch that ships without it.
+  - nftables
 
 # Format-specific metadata (NOT overrides — `overrides.<fmt>` only accepts the
 # overridable content/dependency fields, and putting summary there is a parse
@@ -154,6 +168,7 @@ overrides:
       - xdg-utils
     recommends:
       - gnome-shell-extension-appindicator
+      - nftables
   archlinux:
     depends:
       - gtk4
@@ -161,6 +176,7 @@ overrides:
       - xdg-utils
     recommends:
       - libappindicator-gtk3
+      - nftables
 
 scripts:
   postinstall: "./build/linux/nfpm/scripts/postinstall.sh"

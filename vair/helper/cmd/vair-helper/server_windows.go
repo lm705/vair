@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"vair/helper/api"
+	"vair/helper/dpirun"
 	"vair/helper/validate"
 	"vair/helper/wfp"
 )
@@ -48,6 +49,7 @@ type session struct {
 	mu  sync.Mutex // serialises writes: the encoder is not concurrency-safe
 
 	greeted    bool
+	protocol   int // what the hello agreed on (api.NegotiateProtocol)
 	ruleSets   map[string]bool
 	leaseUntil time.Time
 	leaseMu    sync.Mutex
@@ -93,10 +95,21 @@ type server struct {
 	blockKept *time.Timer // the hand-over's deadline
 
 	persist persisted // the persistent block's record
+
+	// The DPI-bypass engine (protocol 6). One winws2 per machine, like the
+	// tunnel, owned by the connection that started it.
+	dpi      dpiRunner
+	bundles  *dpirun.Store
+	dpiOwner *session
+	// tcpts holds the machine's TCP timestamps on while a preset that fools
+	// with them runs (see dpi_tcpts.go).
+	tcpts *dpirun.TCPTimestamps
 }
 
 func newServer(p paths, eng engine, sys system) *server {
-	return &server{p: p, eng: eng, sys: sys, persist: loadPersisted(p.statePath)}
+	return &server{p: p, eng: eng, sys: sys, persist: loadPersisted(p.statePath),
+		dpi: &dpirun.WinwsEngine{Path: p.winws2}, bundles: dpirun.NewStore(p.zapretDir, version),
+		tcpts: dpirun.NewTCPTimestamps(p.zapretDir)}
 }
 
 // startup clears what a service that never got to stop left behind: an engine
@@ -104,8 +117,11 @@ func newServer(p paths, eng engine, sys system) *server {
 // rule. The persistent block is left exactly as it is — that is the point of
 // it.
 func (srv *server) startup() {
-	srv.sys.ghostSweep([]string{srv.p.engine})
+	srv.sys.ghostSweep([]string{srv.p.engine, srv.p.winws2})
 	srv.sys.removeEngineRule(srv.p.engine)
+	srv.bundles.Load()
+	// Timestamps an earlier run turned on for a preset and never turned off.
+	srv.tcpts.Recover()
 	if srv.persist.Persistent {
 		if present, known := srv.sys.persistentPresent(); known && !present {
 			log.Print("the persistent block is on record but not in place — something removed it; dropping the record")
@@ -120,6 +136,7 @@ func (srv *server) startup() {
 func (srv *server) shutdown() {
 	srv.stopTunnel()
 	srv.dropBlock()
+	srv.stopDPIEngine()
 }
 
 func (srv *server) serve(nc net.Conn, who client) {
@@ -145,11 +162,18 @@ func (srv *server) serve(nc net.Conn, who client) {
 		}
 		srv.mu.Lock()
 		running := srv.owner != nil
+		dpiMine := srv.dpiOwner == s
 		srv.mu.Unlock()
 		if !running {
 			for name := range s.ruleSets {
 				os.Remove(filepath.Join(srv.p.ruleSetDir, name)) //nolint:errcheck
 			}
+		}
+		if dpiMine {
+			// The DPI engine goes with the connection that started it, as the
+			// tunnel does; a crashed app does not leave winws2 running.
+			log.Printf("DPI owner disconnected (%s): stopping the DPI engine", who)
+			srv.stopDPIEngine()
 		}
 		log.Printf("client gone (%s)", who)
 	}()
@@ -176,10 +200,17 @@ func (srv *server) serve(nc net.Conn, who client) {
 
 func (srv *server) handle(s *session, req *api.Request) {
 	fail := func(err error) { s.write(&api.Response{ID: req.ID, Error: err.Error()}) }
+	if err := api.RefuseOp(req.Op, s.protocol); err != nil {
+		fail(err)
+		return
+	}
 	switch req.Op {
 	case api.OpHello:
 		s.greeted = true
-		s.write(&api.Response{ID: req.ID, OK: true, Protocol: api.ProtocolVersion, Version: version})
+		// In the app's own protocol when this helper still speaks it: an older
+		// Vair run after a newer one installed the service (api.MinProtocolVersion).
+		s.protocol = api.NegotiateProtocol(req.Protocol)
+		s.write(&api.Response{ID: req.ID, OK: true, Protocol: s.protocol, Version: version})
 
 	case api.OpStatus:
 		st := srv.eng.status()
@@ -252,6 +283,48 @@ func (srv *server) handle(s *session, req *api.Request) {
 			return
 		}
 		s.write(&api.Response{ID: req.ID, OK: true})
+
+	case api.OpPutDPIBundle:
+		if err := srv.putDPIBundle(s, req); err != nil {
+			fail(err)
+			return
+		}
+		s.write(&api.Response{ID: req.ID, OK: true, DPI: srv.dpiStatus()})
+
+	case api.OpDPIStart:
+		if err := srv.startDPI(s, req); err != nil {
+			fail(err)
+			return
+		}
+		s.write(&api.Response{ID: req.ID, OK: true, DPI: srv.dpiStatus()})
+
+	case api.OpDPIStop:
+		if err := srv.stopDPI(s); err != nil {
+			fail(err)
+			return
+		}
+		s.write(&api.Response{ID: req.ID, OK: true, DPI: srv.dpiStatus()})
+
+	case api.OpDPIStatus:
+		s.write(&api.Response{ID: req.ID, OK: true, DPI: srv.dpiStatus()})
+
+	case api.OpDPIManifest:
+		s.write(&api.Response{ID: req.ID, OK: true, DPIManifest: srv.dpiManifest()})
+
+	case api.OpDPILists:
+		lists, err := srv.bundles.ServiceLists(req.Services)
+		if err != nil {
+			fail(err)
+			return
+		}
+		s.write(&api.Response{ID: req.ID, OK: true, DPILists: lists})
+
+	case api.OpDPIVPNTargets:
+		if err := srv.updateDPIVPNTargets(s, req); err != nil {
+			fail(err)
+			return
+		}
+		s.write(&api.Response{ID: req.ID, OK: true, DPI: srv.dpiStatus()})
 
 	default:
 		fail(fmt.Errorf("unknown op %q", req.Op))
@@ -656,12 +729,20 @@ func (srv *server) blockState(withLegacy bool) *api.BlockState {
 func (srv *server) watchLease(s *session, lease time.Duration) {
 	tick := time.NewTicker(time.Second)
 	defer tick.Stop()
+	clock := awayClock{last: time.Now()}
 	for range tick.C {
 		srv.mu.Lock()
 		still := srv.owner == s
 		srv.mu.Unlock()
 		if !still {
 			return
+		}
+		if gap, was := clock.away(time.Now()); was {
+			if s.leaseLeft() < leaseAfterAway {
+				s.renew(leaseAfterAway)
+			}
+			log.Printf("the machine was away for %s (%s): the lease waits for the app's next ping", gap.Round(time.Second), s.who)
+			continue
 		}
 		if s.leaseLeft() <= 0 {
 			log.Printf("lease expired (%s): tearing the tunnel down", s.who)

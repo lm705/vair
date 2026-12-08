@@ -1,7 +1,9 @@
 package core
 
 import (
+	"regexp"
 	"strings"
+	"sync"
 )
 
 // How a configuration has the server's certificate checked.
@@ -21,14 +23,10 @@ func skipsCertCheck(n *Node) bool {
 	if n == nil {
 		return false
 	}
-	switch n.Kind {
-	case KindVLESS:
-		p := n.Vless
-		return p != nil && p.Security == "tls" && p.AllowInsecure && p.PinnedCertSHA256 == "" && p.VerifyCertName == ""
-	case KindTrojan:
-		p := n.Trojan
-		return p != nil && p.Security == "tls" && p.AllowInsecure && p.PinnedCertSHA256 == "" && p.VerifyCertName == ""
-	case KindHTTP, KindSOCKS:
+	if sp := n.stream(); sp != nil {
+		return sp.Security == "tls" && sp.AllowInsecure && sp.PinnedCertSHA256 == "" && sp.VerifyCertName == ""
+	}
+	if n.Kind == KindHTTP || n.Kind == KindSOCKS {
 		p := n.Proxy
 		return p != nil && p.TLS && p.AllowInsecure
 	}
@@ -37,18 +35,8 @@ func skipsCertCheck(n *Node) bool {
 
 // certPinOf is the node's pcs= value, or "".
 func certPinOf(n *Node) string {
-	if n == nil {
-		return ""
-	}
-	switch n.Kind {
-	case KindVLESS:
-		if n.Vless != nil {
-			return n.Vless.PinnedCertSHA256
-		}
-	case KindTrojan:
-		if n.Trojan != nil {
-			return n.Trojan.PinnedCertSHA256
-		}
+	if sp := n.stream(); sp != nil {
+		return sp.PinnedCertSHA256
 	}
 	return ""
 }
@@ -97,7 +85,7 @@ func certCheckLabel(n *Node) string {
 		}
 	case KindVMess:
 		if p := n.Vmess; p != nil {
-			tls = p.Security == "tls"
+			tls, insecure, pin, name = p.Security == "tls", p.AllowInsecure, p.PinnedCertSHA256, p.VerifyCertName
 		}
 	case KindHTTP, KindSOCKS:
 		if p := n.Proxy; p != nil {
@@ -112,6 +100,14 @@ func certCheckLabel(n *Node) string {
 		}
 	case KindTUIC:
 		if p := n.TUIC; p != nil {
+			tls, insecure = true, p.Insecure
+		}
+	case KindAnyTLS:
+		if p := n.AnyTLS; p != nil {
+			tls, insecure = true, p.Insecure
+		}
+	case KindHysteria:
+		if p := n.Hysteria; p != nil {
 			tls, insecure = true, p.Insecure
 		}
 	}
@@ -139,13 +135,98 @@ func noteCertCheckOnXray(n *Node) {
 }
 
 // engineErrorText is the error line for an engine that stopped before it was
-// ready. The engine's own words, except where they are about a setting the
-// user can act on and say so only in the engine's terms.
+// ready, from what it printed (engineFailure picks the line that says why).
+// The engine's own words, except where they are about a setting the user can
+// act on and say so only in the engine's terms.
 func engineErrorText(engine, msg string) string {
 	if strings.Contains(msg, `"allowInsecure" has been removed`) {
 		return allowInsecureRemoved
 	}
 	return engine + ": " + msg
+}
+
+// engineOutput collects what an engine prints while it starts, stdout and
+// stderr together — xray says why it stopped ("Failed to start: …") on
+// stdout, sing-box on stderr — capped, because an engine can be chatty on
+// the way down. Safe for the two copier goroutines exec starts for the two
+// streams.
+type engineOutput struct {
+	mu  sync.Mutex
+	buf strings.Builder
+	max int
+}
+
+func newEngineOutput() *engineOutput { return &engineOutput{max: 16 << 10} }
+
+func (o *engineOutput) Write(p []byte) (int, error) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	if room := o.max - o.buf.Len(); room > 0 {
+		if room > len(p) {
+			room = len(p)
+		}
+		o.buf.Write(p[:room])
+	}
+	return len(p), nil // a full write, so the pipe copier never blocks
+}
+
+func (o *engineOutput) String() string {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	return o.buf.String()
+}
+
+var engineLogPrefixRe = regexp.MustCompile(`^(\d{4}/\d\d/\d\d \d\d:\d\d:\d\d(\.\d+)?\s+)?(\[\w+\]\s+)?`)
+
+// engineFailure is the one line of an engine's startup output that says why
+// it stopped: the last "Failed to start" (xray) or FATAL (sing-box) line, or
+// else the last line at all, cut down to its last cause. "" for no output.
+//
+// xray chains causes with " > " — "Failed to start: main: failed to load
+// config files: [x.json] > infra/conf: failed to build outbound config with
+// tag proxy > infra/conf: vless without TLS … is prohibited" — and the last one
+// is the reason; the package it came from ("infra/conf: ") says nothing to
+// anyone reading it. sing-box colours its level word even into a pipe.
+// The removed-allowInsecure line is kept whole: engineErrorText recognises it.
+func engineFailure(out string) string {
+	out = stripANSI(strings.ReplaceAll(out, "\r", ""))
+	lines := strings.Split(out, "\n")
+	pick := ""
+	for i := len(lines) - 1; i >= 0; i-- {
+		t := strings.TrimSpace(lines[i])
+		if t == "" {
+			continue
+		}
+		if pick == "" {
+			pick = t
+		}
+		if strings.Contains(t, "Failed to start") || strings.Contains(t, "FATAL") {
+			pick = t
+			break
+		}
+	}
+	if pick == "" || strings.Contains(pick, `"allowInsecure" has been removed`) {
+		return pick
+	}
+	if i := strings.LastIndex(pick, " > "); i >= 0 {
+		pick = pick[i+3:]
+	}
+	pick = strings.TrimSpace(strings.TrimPrefix(pick, "Failed to start:"))
+	pick = strings.TrimSpace(strings.TrimPrefix(pick, "FATAL"))
+	pick = engineLogPrefixRe.ReplaceAllString(pick, "")
+	// sing-box writes "FATAL[0000] …": the bracketed seconds-since-start.
+	if strings.HasPrefix(pick, "[") {
+		if j := strings.IndexByte(pick, ']'); j > 0 && strings.Trim(pick[1:j], "0123456789") == "" {
+			pick = strings.TrimSpace(pick[j+1:])
+		}
+	}
+	if i := strings.Index(pick, ": "); i > 0 && !strings.Contains(pick[:i], " ") && strings.Contains(pick[:i], "/") {
+		pick = pick[i+2:]
+	}
+	if r := []rune(pick); len(r) > 200 {
+		pick = string(r[:200]) + "…"
+	}
+	return pick
 }
 
 // allowInsecureRemoved is what a raw JSON configuration carrying allowInsecure

@@ -7,8 +7,10 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -121,7 +123,7 @@ func buildHybridTUNConfig(ifaceName, serverIP string, xrayHTTPPort, xraySocksPor
 	// the common helper. They carry the carve-out for Vair's own engines — the
 	// xray child dialling the real server here, and whichever engine a running
 	// test has started for the configuration it is measuring.
-	rules := singboxRoutingRules(true)
+	rules := singboxRoutingRulesFor(true, true)
 
 	// Exclude the real VPN server IP from the tunnel. In hybrid mode sing-box
 	// can't auto-exclude it (its outbound is a local SOCKS to 127.0.0.1 — the
@@ -412,8 +414,43 @@ func dnsDirectRules(servers *[]interface{}, tunnelled string) []interface{} {
 	// 1a. The names only the local network knows.
 	rules = append(rules, dnsLocalRule())
 
+	// The through-VPN list goes ahead of the lists below when the rule order
+	// checks it first (rule_order.go): its sites go through the tunnel, so
+	// their names must not be looked up outside it. Resolved as the bypass modes
+	// resolve that list further down.
+	order := currentRuleOrder()
+	proxyListDNS := func() []interface{} {
+		return dnsListRules(effectiveProxyDomains(), tunnelled)
+	}
+	proxyFirst := ruleListBefore(order, ruleOrderProxy, ruleOrderDirect)
+	if proxyFirst {
+		rules = append(rules, proxyListDNS()...)
+	}
+
 	// 2. The without-VPN list.
 	rules = append(rules, dnsListRules(effectiveDirectDomains(), "dns-direct")...)
+
+	// Or only ahead of the DPI sites, which keep their place after the block
+	// list.
+	if !proxyFirst && ruleListBefore(order, ruleOrderProxy, ruleOrderBlock) {
+		rules = append(rules, proxyListDNS()...)
+	}
+
+	// 2a. The DPI-bypass list resolves outside the tunnel too: these names go
+	// around it (singboxRoutingRulesFor), so a
+	// FakeIP answer would route them into it, and an answer from the far side of
+	// the VPN would point them at a server near the VPN instead of near the
+	// user. Over DoH to a public resolver, straight from this machine
+	// (dpiDNSServer), unless the user chose Direct DNS: a plain answer for a
+	// blocked site is what a provider forges.
+	if domains := effectiveDPIDomains(); len(domains) > 0 {
+		server := "dns-direct"
+		if s := dpiDNSServer(); s != nil {
+			*servers = append(*servers, s)
+			server = "dns-dpi"
+		}
+		rules = append(rules, dnsListRules(domains, server)...)
+	}
 
 	// 3. The countries a bypass mode leaves direct — the country's zone and its
 	// site list, matched the way routing matches them — so a site reached
@@ -421,6 +458,8 @@ func dnsDirectRules(servers *[]interface{}, tunnelled string) []interface{} {
 	// list goes first, as it does in the route.
 	if routingMode() == "bypass_countries" {
 		if ccs := bypassCountries(); len(ccs) > 0 {
+			// The through-VPN names come before the countries, as in the route,
+			// to the tunnelled resolver.
 			rules = append(rules, dnsListRules(effectiveProxyDomains(), tunnelled)...)
 			rules = append(rules, dnsListRules(customBlocklistDomains(), tunnelled)...)
 			rules = append(rules, map[string]interface{}{"domain_suffix": ccs, "server": "dns-direct"})
@@ -478,7 +517,7 @@ func dnsLocalRule() map[string]interface{} {
 // came next. IP entries are left out — a query has no address to match — and
 // so are geosite: categories, which the route leaves out too.
 func dnsListRules(entries []string, server string) []interface{} {
-	b := classifyRules(entries)
+	b := classifyRules(entries).withoutConditions() // a query has a name, not a port
 	b.sIPs = nil
 	rules := singboxRules(b, "", false)
 	for _, r := range rules {
@@ -512,6 +551,9 @@ func buildDNSBlockDirectDefault(tunnelled, tunnelledSets []string) map[string]in
 		directDNSServer(),
 		parseRemoteDNSServer(), // dns-remote (DoH through the proxy outbound)
 	}
+	// The tunnelled names resolve through the tunnel (dns-remote: a real IP
+	// reached over the proxy). Everything else resolves direct (the final).
+	tunServer := "dns-remote"
 	rules := []interface{}{}
 	// Static hosts win first.
 	if hosts := staticHostsSnapshot(); len(hosts) > 0 {
@@ -529,24 +571,51 @@ func buildDNSBlockDirectDefault(tunnelled, tunnelledSets []string) map[string]in
 	// The names only the local network knows: to the system resolver, not to
 	// the public one that is this module's default.
 	rules = append(rules, dnsLocalRule())
+	// Unless the rule order checks the through-VPN list first (rule_order.go):
+	// then its names go ahead, through the tunnel, as its sites do.
+	order := currentRuleOrder()
+	proxyFirst := ruleListBefore(order, ruleOrderProxy, ruleOrderDirect)
+	if proxyFirst {
+		rules = append(rules, dnsListRules(effectiveProxyDomains(), tunServer)...)
+	}
 	// The without-VPN list wins over every list below, as it does in the
 	// route: a site on it and on the blocked list is reached directly, so its
 	// name is looked up directly too, not abroad through the tunnel.
 	rules = append(rules, dnsListRules(effectiveDirectDomains(), "dns-direct")...)
+	// Or ahead of the DPI sites only, which keep their place after the block
+	// list.
+	if !proxyFirst && ruleListBefore(order, ruleOrderProxy, ruleOrderBlock) {
+		rules = append(rules, dnsListRules(effectiveProxyDomains(), tunServer)...)
+	}
+	// The DPI-bypass sites likewise, and ahead of the tunnelled lists for the
+	// same reason: a site on both — a blocked one the bypass was aimed at — is the
+	// bypass's while it runs. It leaves directly, so its name is looked up
+	// directly. Over DoH, as in the other modes (dpiDNSServer): these modes
+	// used to send them to Direct DNS in plain, which «DNS for these sites» said
+	// they did not — seen from outside the VM, discord.com asked of 77.88.8.8
+	// over UDP.
+	if domains := effectiveDPIDomains(); len(domains) > 0 {
+		server := "dns-direct"
+		if s := dpiDNSServer(); s != nil {
+			servers = append(servers, s)
+			server = "dns-dpi"
+		}
+		rules = append(rules, dnsListRules(domains, server)...)
+	}
 	// What the mode sends through the tunnel is resolved through it too: the
 	// manual and URL "through VPN" lists, the mode's own list, and the check-IP
 	// service, which every one of these modes routes through the tunnel.
-	rules = append(rules, dnsListRules(effectiveProxyDomains(), "dns-remote")...)
-	rules = append(rules, dnsListRules(customBlocklistDomains(), "dns-remote")...)
+	rules = append(rules, dnsListRules(effectiveProxyDomains(), tunServer)...)
+	rules = append(rules, dnsListRules(customBlocklistDomains(), tunServer)...)
 	proxyDomains := append([]string(nil), tunnelled...)
 	if h := checkIPHost(); h != "" {
 		proxyDomains = append(proxyDomains, h)
 	}
 	if len(proxyDomains) > 0 {
-		rules = append(rules, map[string]interface{}{"domain_suffix": proxyDomains, "server": "dns-remote"})
+		rules = append(rules, map[string]interface{}{"domain_suffix": proxyDomains, "server": tunServer})
 	}
 	for _, set := range tunnelledSets {
-		rules = append(rules, map[string]interface{}{"rule_set": set, "server": "dns-remote"})
+		rules = append(rules, map[string]interface{}{"rule_set": set, "server": tunServer})
 	}
 	m := map[string]interface{}{
 		"servers":  servers,
@@ -671,6 +740,72 @@ func directDNSServer() map[string]interface{} {
 		return map[string]interface{}{"tag": "dns-direct", "type": "local"}
 	}
 	return map[string]interface{}{"tag": "dns-direct", "type": "udp", "server": directDNSIP()}
+}
+
+// dpiDNSServer is the resolver for the DPI-bypass sites' names: DoH to
+// a public resolver by address — no name to resolve first, and the certificate
+// of each covers the address — with no detour, so the query leaves directly,
+// like the sites themselves. Nil when the user chose Direct DNS instead.
+func dpiDNSServer() map[string]interface{} {
+	addr, port, path, ok := dpiDoHEndpoint()
+	if !ok {
+		return nil
+	}
+	s := map[string]interface{}{"tag": "dns-dpi", "type": "https", "server": addr}
+	if port != 0 {
+		s["server_port"] = port
+	}
+	if path != "/dns-query" {
+		s["path"] = path
+	}
+	return s
+}
+
+// The DoH resolvers offered for the bypass sites' names, by the value stored in
+// DPIDNS. Each answers DoH at its own address. Quad9 is the default: Cloudflare,
+// the default before, is slowed down in Russia at times (the bootstrap default
+// left it for the same reason), and a name that cannot be looked up is a site
+// that does not open.
+var dpiDoHPresets = map[string]string{
+	"":           "9.9.9.9",
+	"quad9":      "9.9.9.9",
+	"cloudflare": "1.1.1.1",
+	"google":     "8.8.8.8",
+	"adguard":    "94.140.14.14",
+}
+
+// dpiDoHEndpoint is where the bypass sites' names are asked: a resolver's
+// address, its port (0 for 443) and the path of its DoH endpoint; ok is false
+// for Direct DNS. An own value is an address ("9.9.9.9", "[2620:fe::fe]") or an
+// https URL whose host is an address; anything else — a name would need a
+// resolver of its own first — falls back to the default, and the log says so.
+func dpiDoHEndpoint() (addr string, port int, path string, ok bool) {
+	v := currentDPIDNS()
+	if v == "direct" {
+		return "", 0, "", false
+	}
+	if ip, ok := dpiDoHPresets[v]; ok {
+		return ip, 0, "/dns-query", true
+	}
+	if a, err := netip.ParseAddr(strings.Trim(v, "[]")); err == nil {
+		return a.String(), 0, "/dns-query", true
+	}
+	if u, err := url.Parse(v); err == nil && u.Scheme == "https" {
+		if a, err := netip.ParseAddr(u.Hostname()); err == nil {
+			path = u.Path
+			if path == "" || path == "/" {
+				path = "/dns-query"
+			}
+			if p := u.Port(); p != "" {
+				if n, err := strconv.Atoi(p); err == nil && n > 0 && n < 65536 && n != 443 {
+					port = n
+				}
+			}
+			return a.String(), port, path, true
+		}
+	}
+	vlog("warning", "DNS for the DPI-bypass sites: %q is not an address or an https URL with an address — using Quad9", v)
+	return dpiDoHPresets[""], 0, "/dns-query", true
 }
 
 // plainDNSAddress is the address a plain-UDP DNS slot can use: an IP address,

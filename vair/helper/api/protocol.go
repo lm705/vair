@@ -14,6 +14,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/netip"
 )
 
 // ProtocolVersion is bumped whenever the meaning of a field changes.
@@ -23,7 +24,7 @@ import (
 // keeps running the old code until it is reinstalled. Without a version, that
 // mismatch shows up as a request the helper half-understands. With one, it
 // shows up as a message telling the user to reinstall the helper.
-const ProtocolVersion = 5
+const ProtocolVersion = 7
 
 // Protocol 4: the kill-switch follows the session on Linux as it does on
 // Windows — kill_switch turns it on or off for the running tunnel, and a stop
@@ -36,6 +37,26 @@ const ProtocolVersion = 5
 // LAN-shared proxy, and the state of the blocks — and put_ruleset answers with
 // the path it stored the set at. Linux answers the new requests with an error;
 // its app never sends them.
+//
+// Protocol 6: the DPI-bypass engine (winws2 on Windows, nfqws2 on Linux) runs
+// under the helper, independently of a tunnel. put_dpi_bundle hands over the
+// signed set of presets, Lua and domain lists; the helper verifies the
+// signature and the SHA-256s itself and unpacks it into a directory it owns.
+// dpi_start names a preset the bundle defines, the services (bundle-defined
+// domain sets) and the user's own domains; the helper builds winws2's command
+// line from the preset, allowing only a fixed set of options and only paths
+// inside the bundle — a caller in the right group is authenticated, not trusted,
+// exactly as for a tunnel config. dpi_stop ends it, dpi_status reports it. The
+// app never sends the engine arbitrary arguments, a working directory or its
+// own Lua.
+//
+// Protocol 7: the bypass also acts on the VPN servers' own TLS handshake.
+// dpi_start may carry a strategy from the bundle's "vpn" list and the servers
+// it applies to (Request.VPN) — addresses, ports and server names, which the
+// helper checks and writes into files it owns; the engine's first profile
+// matches only those. dpi_vpn_targets replaces the servers of a running engine
+// without a restart, when the new ones need no port the engine does not
+// already capture. Either the sites or the VPN servers may be empty, not both.
 
 // SocketPath is where the helper listens, and DirPath the directory systemd
 // creates for it (RuntimeDirectory=vair, mode 0750, group = the installing
@@ -81,7 +102,7 @@ const (
 	MaxRuleSets     = 16
 )
 
-// Op is a request verb. Eleven, and no more without a version bump.
+// Op is a request verb. Sixteen, and no more without a version bump.
 type Op string
 
 const (
@@ -136,6 +157,42 @@ const (
 	OpFirewall Op = "firewall"
 	// OpBlockStatus reports which blocks are standing (Response.Block).
 	OpBlockStatus Op = "block_status"
+
+	// The DPI-bypass engine (protocol 6).
+
+	// OpPutDPIBundle stages the signed bundle of presets, Lua and domain lists.
+	// Manifest, Sig and Bundle carry it; the helper verifies the signature with
+	// its built-in key and every SHA-256 in the manifest before unpacking, and
+	// keeps the previous bundle for a rollback.
+	OpPutDPIBundle Op = "put_dpi_bundle"
+	// OpDPIStart starts the engine: Preset names one the staged bundle defines,
+	// Services names bundle-defined domain sets, Domains are the user's own, and
+	// GameFilter adds the preset's UDP game section. The helper builds the
+	// command line itself — the client cannot pass a path, a working directory
+	// or an engine argument of its own.
+	OpDPIStart Op = "dpi_start"
+	// OpDPIStop ends the engine.
+	OpDPIStop Op = "dpi_stop"
+	// OpDPIStatus reports whether the engine runs, the preset it runs, and the
+	// bundle version (Response.DPI).
+	OpDPIStatus Op = "dpi_status"
+	// OpDPIManifest returns what the staged bundle offers — its presets and
+	// domain sets, by id and display name (Response.DPIManifest) — so the app
+	// can let the user pick one. The app has no bundle of its own; the helper
+	// owns it, so this is the only way the window learns what is available.
+	OpDPIManifest Op = "dpi_manifest"
+	// OpDPILists returns the domains of the named services (Request.Services)
+	// from the staged bundle's lists (Response.DPILists), so the app can route
+	// those sites around the VPN — the bypass acts only on what leaves directly.
+	// Ungated like dpi_manifest: the lists are the signed bundle's own, public
+	// contents.
+	OpDPILists Op = "dpi_lists"
+	// OpDPIVPNTargets replaces the VPN servers the running engine's first
+	// profile applies to (Request.VPN.Targets; the strategy is ignored). The
+	// engine reads the new files without a restart. Refused when the engine runs
+	// no VPN strategy, when the list is empty, or when a server needs a port the
+	// engine was not started with — the app restarts the engine then.
+	OpDPIVPNTargets Op = "dpi_vpn_targets"
 )
 
 // Request is one line of JSON from the GUI.
@@ -199,7 +256,53 @@ type Request struct {
 	RemotePort   int `json:"remote_port,omitempty"`
 	LANHTTPPort  int `json:"lan_http_port,omitempty"`
 	LANSocksPort int `json:"lan_socks_port,omitempty"`
+
+	// put_dpi_bundle (protocol 6). Manifest is the manifest JSON exactly as it
+	// was signed — the helper verifies Sig (base64 Ed25519) over these bytes,
+	// then checks the archive against the SHA-256 the manifest carries. Bundle
+	// is the gzip+tar archive, base64 on the wire like Data.
+	Manifest []byte `json:"manifest,omitempty"`
+	Sig      string `json:"sig,omitempty"`
+	Bundle   []byte `json:"bundle,omitempty"`
+
+	// dpi_start (protocol 6). Preset is the id of a preset the staged bundle
+	// defines. Services are ids of bundle-defined domain sets; Domains are the
+	// user's own host names. GameFilter turns on the preset's UDP game section.
+	// None of these can express a path or an engine argument — the helper maps
+	// each id to a file in the bundle it controls, and validates every domain.
+	Preset     string   `json:"preset,omitempty"`
+	Services   []string `json:"services,omitempty"`
+	Domains    []string `json:"domains,omitempty"`
+	GameFilter bool     `json:"game_filter,omitempty"`
+	// Subnets are ids of bundle-defined IP sets, for the presets' "#@ipset"
+	// profiles. Older helpers ignore it.
+	Subnets []string `json:"subnets,omitempty"`
+	// VPN is the bypass for the VPN servers' handshake (protocol 7), on
+	// dpi_start and dpi_vpn_targets. Nil means none.
+	VPN *DPIVPN `json:"vpn,omitempty"`
 }
+
+// DPIVPN names a strategy from the bundle's "vpn" list and the servers it
+// applies to. Nothing here is a path or an engine argument: the helper maps the
+// id to a bundle file and writes the servers into files of its own.
+type DPIVPN struct {
+	Strategy string         `json:"strategy,omitempty"`
+	Targets  []DPIVPNTarget `json:"targets,omitempty"`
+}
+
+// DPIVPNTarget is one VPN server: the address and TCP port the engine dials,
+// and the server name its TLS handshake carries (Reality's mask name, or the
+// TLS server name) — empty when the configuration does not say, and then the
+// server is matched by its address alone.
+type DPIVPNTarget struct {
+	IP   string `json:"ip"`
+	Port int    `json:"port"`
+	SNI  string `json:"sni,omitempty"`
+}
+
+// MaxVPNTargets bounds the servers one request may carry: every configuration
+// of a large subscription, resolved, with room to spare.
+const MaxVPNTargets = 4096
 
 // BlockHandoverSec is how long a kept block waits for the next tunnel — the
 // same grace the Windows block has (tunnelHandoverGrace in core).
@@ -208,6 +311,33 @@ const BlockHandoverSec = 20
 // MaxServerIPs bounds the allow-list. A chain is a hop each; nobody has more.
 const MaxServerIPs = 8
 
+// The tunnel interface's own prefixes — the app gives the TUN adapter an
+// address in each (core's tunAddress4 and ipv6TunAddress). A packet that
+// carries one of their addresses is inside the tunnel: a program's connection
+// on its way into the engine's own network stack, or the engine's answer on its
+// way back. The DPI bypass must never change such a packet: the engine's stack
+// is not the server, and it takes a fake the server would have dropped (a
+// TCP-MD5 option, a short TTL) for data — so a connection the tunnel carries
+// on, or the engine's own connection to the VPN server in the hybrid mode, went
+// out with the fake in it. The bypass acts where the packet leaves the machine,
+// on the real adapter, and only there.
+const (
+	TUNPrefix4 = "172.19.0.0/30"
+	TUNPrefix6 = "fdfe:dcba:9876::/126"
+)
+
+// TUNAddrs are the addresses in those prefixes anything is sent from or to:
+// the interface itself and its peer, on both sides.
+func TUNAddrs() []netip.Addr {
+	var out []netip.Addr
+	for _, s := range []string{TUNPrefix4, TUNPrefix6} {
+		p := netip.MustParsePrefix(s).Masked()
+		first := p.Addr().Next()
+		out = append(out, first, first.Next())
+	}
+	return out
+}
+
 // RuleSetDir is where staged rule-sets land. Inside DirPath, so it is covered by
 // the same root-owned 0750 directory the validator already trusts.
 const RuleSetDir = DirPath + "/rulesets"
@@ -215,15 +345,32 @@ const RuleSetDir = DirPath + "/rulesets"
 // RuleSetPath is the path a config should reference for a staged set.
 func RuleSetPath(name string) string { return RuleSetDir + "/" + name }
 
+// MaxBundleBytes bounds the DPI bundle archive one put_dpi_bundle may carry.
+// base64 makes it ~1.33×, which must still fit MaxFrameBytes with the manifest
+// and signature beside it; the presets, Lua and lists together are well under
+// this.
+const MaxBundleBytes = 4 << 20 // 4 MiB
+
+// MaxDPIDomains bounds the user's own domain list for dpi_start, and
+// MaxDPIServices the bundle-defined sets one start may name. A domain list far
+// larger than this is a list the user should be shipping as a service, not
+// typing in.
+const (
+	MaxDPIDomains  = 10000
+	MaxDPIServices = 256
+)
+
 // Response is one line of JSON from the helper.
 //
-// A response with ID == 0 is unsolicited. Two kinds: a log line, which is how
+// A response with ID == 0 is unsolicited. Three kinds: a log line, which is how
 // the engine's stderr reaches the app's log panel in the same shape it arrives
-// in when the GUI spawns the engine itself; and a Status, which the helper sends
+// in when the GUI spawns the engine itself; a Status, which the helper sends
 // when the tunnel state changes without being asked — an engine that died on its
-// own. The second exists because the app was otherwise left showing a connection
-// that had already ended, and a log line is not something a client should have to
-// parse to learn that.
+// own; and a DPI state, sent to the connection that owns the bypass when its
+// engine stopped on its own and will not be restarted again. The last two exist
+// because the app was otherwise left showing a connection, or a bypass, that had
+// already ended, and a log line is not something a client should have to parse
+// to learn that.
 type Response struct {
 	ID    uint64 `json:"id"`
 	OK    bool   `json:"ok,omitempty"`
@@ -243,6 +390,73 @@ type Response struct {
 
 	// Block answers block_status, and comes with status on Windows.
 	Block *BlockState `json:"block,omitempty"`
+
+	// DPI answers dpi_status and dpi_start (protocol 6).
+	DPI *DPIState `json:"dpi,omitempty"`
+
+	// DPIManifest answers dpi_manifest: what the staged bundle offers.
+	DPIManifest *DPIManifest `json:"dpi_manifest,omitempty"`
+
+	// DPILists answers dpi_lists: service id -> its domains.
+	DPILists map[string][]string `json:"dpi_lists,omitempty"`
+}
+
+// DPIManifest is the part of the staged bundle the window needs to show: what
+// the user can pick. It carries no file paths or checksums — only ids and
+// names — so it is safe to hand to the unprivileged app.
+type DPIManifest struct {
+	// Version is the bundle's version (its date), empty when none is staged.
+	Version string `json:"version,omitempty"`
+	// Presets are the strategies to choose between; Services and Subnets are
+	// the named domain/subnet sets the user can turn on.
+	Presets  []DPIItem `json:"presets,omitempty"`
+	Services []DPIItem `json:"services,omitempty"`
+	Subnets  []DPIItem `json:"subnets,omitempty"`
+	// VPN are the strategies for the VPN servers' handshake (protocol 7).
+	VPN []DPIItem `json:"vpn,omitempty"`
+}
+
+// DPIItem is one preset, service or subnet set: its id, its display name per
+// language, whether it has a UDP game section (presets only), and whether the
+// app turns it on by default before the user has chosen (services only).
+type DPIItem struct {
+	ID      string            `json:"id"`
+	Name    map[string]string `json:"name,omitempty"`
+	Game    bool              `json:"game,omitempty"`
+	Default bool              `json:"default,omitempty"`
+	// Group: a preset's origin, for listing (see zapret.Preset.Group).
+	Group string `json:"group,omitempty"`
+	// IPSet: a preset with profiles for the IP sets.
+	IPSet bool `json:"ipset,omitempty"`
+	// Check: a service's addresses for the app's preset picker (see
+	// zapret.DomSet.Check). Older helpers leave it out.
+	Check []string `json:"check,omitempty"`
+}
+
+// DPIState is what the DPI-bypass engine is doing.
+type DPIState struct {
+	// Running is whether the engine is up.
+	Running bool `json:"running"`
+	// Preset is the id it was started with, empty when not running.
+	Preset string `json:"preset,omitempty"`
+	// BundleVersion is the staged bundle's version (its date), empty when no
+	// bundle is staged.
+	BundleVersion string `json:"bundle_version,omitempty"`
+	// PID of the engine, for the app's process bookkeeping.
+	PID int `json:"pid,omitempty"`
+	// Conflict names another DPI-bypass tool found running — winws, winws2,
+	// GoodbyeDPI, a foreign WinDivert instance — when that is why the engine is
+	// not running. Two on the same traffic break each other, so the helper does
+	// not start its own beside one.
+	Conflict string `json:"conflict,omitempty"`
+	// TCPTimestamps says the helper has turned the machine's TCP timestamps on
+	// for the running preset (its fakes are fooled with them) and will turn them
+	// off again when the engine stops. False when they were on already.
+	TCPTimestamps bool `json:"tcp_timestamps,omitempty"`
+	// VPN is the strategy the engine runs for the VPN servers, empty when none;
+	// VPNTargets how many servers it applies to.
+	VPN        string `json:"vpn,omitempty"`
+	VPNTargets int    `json:"vpn_targets,omitempty"`
 }
 
 // BlockState is which of the blocks that hold traffic are standing (Windows).
@@ -375,6 +589,48 @@ func (c *Conn) readLine() ([]byte, error) {
 		}
 		return nil, err
 	}
+}
+
+// MinProtocolVersion is the oldest protocol a helper still answers an app in.
+// Protocols 6 and 7 only added requests and fields: nothing an app speaking 5
+// sends means anything else now. And 2.7.x, which speaks 5, accepts only a
+// helper that answers exactly that — so once a newer Vair had installed its
+// service, an older copy could not use TUN at all, and its "Repair" could not
+// help: it reinstalls the service it finds, which is the newer one.
+const MinProtocolVersion = 5
+
+// NegotiateProtocol is the protocol a helper answers a hello in: the app's own
+// when the helper still speaks it, else the helper's own — an app newer than
+// the helper then reads "the helper is older" and says to reinstall it, as
+// before.
+func NegotiateProtocol(theirs int) int {
+	if theirs >= MinProtocolVersion && theirs < ProtocolVersion {
+		return theirs
+	}
+	return ProtocolVersion
+}
+
+// OpProtocol is the protocol an operation first appeared in, so a helper can
+// refuse it on a connection that agreed on an older one; 0 for the operations
+// every protocol a helper answers in has.
+func OpProtocol(op Op) int {
+	switch op {
+	case OpPutDPIBundle, OpDPIStart, OpDPIStop, OpDPIStatus, OpDPIManifest, OpDPILists:
+		return 6
+	case OpDPIVPNTargets:
+		return 7
+	}
+	return 0
+}
+
+// RefuseOp is the error for an operation newer than the protocol a connection
+// agreed on (spoken is 0 before the hello, which every connection begins
+// with), or nil.
+func RefuseOp(op Op, spoken int) error {
+	if need := OpProtocol(op); need > 0 && spoken > 0 && spoken < need {
+		return fmt.Errorf("%s needs protocol %d, and this connection speaks %d", op, need, spoken)
+	}
+	return nil
 }
 
 // CheckProtocol compares a peer's version with ours and explains a mismatch in

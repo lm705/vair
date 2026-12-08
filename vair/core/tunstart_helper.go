@@ -15,12 +15,13 @@ import (
 // Linux, and on Windows whenever the helper service is installed.
 
 // startTUNInHelper hands a validated configuration over and returns a handle
-// teardown can stop.
+// teardown can stop. block is whether the kill-switch's block goes up with the
+// tunnel: the switch.
 //
 // Failures come back as errors rather than as a crashed child to inspect: the
 // helper validates before it starts anything and answers with the reason, which
 // is a better diagnostic than the last three lines of somebody's stderr.
-func startTUNInHelper(cfg map[string]interface{}) (tunStopper, error) {
+func startTUNInHelper(cfg map[string]interface{}, block bool) (tunStopper, error) {
 	h, err := dialHelper()
 	if err != nil {
 		return nil, err
@@ -36,7 +37,7 @@ func startTUNInHelper(cfg map[string]interface{}) (tunStopper, error) {
 		h.Close()
 		return nil, fmt.Errorf("serialise config: %w", err)
 	}
-	st, err := h.StartTUN(raw, killSwitchEnabled(), allowLANTraffic(), helperIPv6Around(), serverIPsFromConfig(cfg))
+	st, err := h.StartTUN(raw, block, allowLANTraffic(), helperIPv6Around(), serverIPsFromConfig(cfg))
 	if err != nil {
 		h.Close()
 		return nil, err
@@ -61,7 +62,7 @@ func startTUNViaHelper(cm *connManager, entry *ConfigEntry, name, connTab, tunIf
 	}
 	facts := captureSessionFacts("sing-box")
 
-	remote, err := startTUNInHelper(cfg)
+	remote, err := startTUNInHelper(cfg, killSwitchEnabled())
 	if err != nil {
 		setConnError(cm, entry, "helper: "+err.Error())
 		return
@@ -126,9 +127,12 @@ func startHybridTUNViaHelper(cm *connManager, entry *ConfigEntry, n *Node, connT
 	if data, err := json.MarshalIndent(cfg, "", "  "); err == nil {
 		os.WriteFile(runtimePath("last-singbox-hybrid.json"), data, 0o600) //nolint:errcheck
 	}
-	facts := captureSessionFacts("xray + sing-box")
+	facts := parts.facts
+	if facts == nil {
+		facts = captureSessionFacts("xray + sing-box")
+	}
 
-	remote, err := startTUNInHelper(cfg)
+	remote, err := startTUNInHelper(cfg, killSwitchEnabled())
 	if err != nil {
 		// The front-end never came up, so the session does not exist — take the
 		// xray child and its accounting down with it rather than leaving an

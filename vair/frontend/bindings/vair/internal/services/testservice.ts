@@ -19,6 +19,25 @@ export function Cancel(): $CancellablePromise<void> {
 }
 
 /**
+ * ExitAll checks the exit IP of the configs in the current view (IP ALL);
+ * call again to stop.
+ */
+export function ExitAll(sort: string, filter: string, proto: string[] | null): $CancellablePromise<void> {
+    return $Call.ByID(3770089434, sort, filter, proto);
+}
+
+/**
+ * ExitOne checks a single config's exit IP (the per-row IP button).
+ */
+export function ExitOne(idx: number): $CancellablePromise<void> {
+    return $Call.ByID(3578092893, idx);
+}
+
+export function ExitSelected(idxs: number[] | null, raws: string[] | null): $CancellablePromise<void> {
+    return $Call.ByID(3401501822, idxs, raws);
+}
+
+/**
  * PingAll tests latency of the configs in the current view — filtered/sorted as
  * on screen (call again to cancel). An empty filter + no proto = the whole tab.
  */

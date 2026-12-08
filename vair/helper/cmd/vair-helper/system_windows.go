@@ -63,8 +63,8 @@ func (realSystem) engineRule(singbox, iface string) error {
 	return winsys.EnsureEngineRule(singbox, iface)
 }
 func (realSystem) removeEngineRule(singbox string) { winsys.RemoveEngineRule(singbox) }
-func (realSystem) sweepAdapters(except string)     { winsys.RunSweep(winsys.ReapScript(except)) }
-func (realSystem) ghostSweep(engines []string)     { winsys.RunSweep(winsys.GhostSweepScript(engines)) }
+func (realSystem) sweepAdapters(except string)     { winsys.Reap(except) }
+func (realSystem) ghostSweep(engines []string)     { winsys.GhostSweep(engines) }
 
 func (realSystem) remoteRule(port int, program string) { winsys.EnsureRemoteRule(port, program) }
 func (realSystem) removeRemoteRule()                   { winsys.RemoveRemoteRule() }

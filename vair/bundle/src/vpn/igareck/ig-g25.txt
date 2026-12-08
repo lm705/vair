@@ -1,0 +1,6 @@
+# Igareck AntiDPI, strategy 25 (Golden): hostfakesplit.
+# From the catalogue 20261023_public_v1 of github.com/igareck/anti-dpi-for-russia at 6ebb6cb.
+# © Igor Krauch, GPL-3.0 — see licenses/igareck.txt.
+
+--payload=tls_client_hello
+--lua-desync=hostfakesplit:host=vk.com:tcp_ts=-1000:repeats=1

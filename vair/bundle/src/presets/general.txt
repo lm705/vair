@@ -1,0 +1,18 @@
+# General — fake ClientHello + multidisorder. zapret2's default TLS profile,
+# packaged as-is. The TLS line was checked against a live block (meduza.io)
+# over a direct, non-NAT path: it got through 3 times of 3. This is the one to
+# try first. The extra TCP ports are the ones Discord's media servers use.
+--filter-tcp=443,2053,2083,2087,2096,8443 --filter-l7=tls --payload=tls_client_hello --lua-desync=fake:blob=fake_default_tls:tcp_md5:tcp_seq=-10000 --lua-desync=multidisorder:pos=1,midsld --new
+
+# QUIC (HTTP/3), which browsers try first for YouTube and Discord: a burst of
+# fake Initial packets ahead of the real one. Not yet checked against a live
+# block — if a site hangs only in the browser, this is the line to suspect.
+--filter-udp=443 --filter-l7=quic --payload=quic_initial --lua-desync=fake:blob=fake_default_quic:repeats=6 --new
+
+#@game
+# Voice chats (the game filter). Discord's voice and STUN carry no host name, so
+# this profile selects by port and protocol and runs without the site lists.
+# The ports and the repeat count are the ones the Flowseal set uses; not yet
+# checked against a live block.
+--filter-udp=19294-19344,50000-50100 --filter-l7=discord,stun --payload=stun,discord_ip_discovery --lua-desync=fake:blob=0x00000000000000000000000000000000:repeats=6 --new
+#@end

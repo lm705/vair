@@ -29,6 +29,7 @@ func GetAppInfo() AppInfo {
 	sb := state.singboxBin != ""
 	state.mu.RUnlock()
 	caps := currentCaps()
+	caps.TesterReport = testerBuild
 	return AppInfo{SingboxAvailable: sb, IsAdmin: caps.TUNReady, OS: runtime.GOOS, Caps: caps}
 }
 

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"vair/helper/api"
@@ -96,8 +97,13 @@ func newHelperClient(nc net.Conn) (*helperClient, error) {
 		h.Close()
 		return nil, err
 	}
+	lastHelperVersion.Store(resp.Version)
 	return h, nil
 }
+
+// lastHelperVersion is the version the helper last said it was, for a
+// tester's report; "" until one has answered.
+var lastHelperVersion atomic.Value
 
 // readLoop is the only reader. It routes answers by id and turns the helper's
 // unsolicited frames into log lines, which is how the engine's output reaches
@@ -126,6 +132,12 @@ func (h *helperClient) readLoop() {
 			// the app from showing a connection that has already ended.
 			if resp.Status != nil && !resp.Status.Running {
 				go tunnelLost("the tunnel engine stopped unexpectedly")
+			}
+			// Likewise for the bypass: its engine exited and the helper has given
+			// up restarting it. Only the connection that owns the engine is sent
+			// this.
+			if resp.DPI != nil {
+				go dpiStateFromHelper(*resp.DPI)
 			}
 			continue
 		}
@@ -327,4 +339,95 @@ func (h *helperClient) BlockStatus() (api.BlockState, error) {
 		return api.BlockState{}, errors.New("helper returned no block state")
 	}
 	return *resp.Block, nil
+}
+
+// The DPI-bypass engine (protocol 6). The engine belongs to the connection that
+// started it, so these share one kept-open connection (dpiHelper in dpi.go) —
+// a connection per call would hand the engine straight back on close.
+
+// PutDPIBundle stages a signed bundle: the helper verifies the signature and
+// every checksum before it unpacks anything. The timeout is generous because
+// this call carries the archive, which the helper writes to disk.
+func (h *helperClient) PutDPIBundle(manifest []byte, sig string, bundle []byte) (api.DPIState, error) {
+	resp, err := h.call(&api.Request{Op: api.OpPutDPIBundle, Manifest: manifest, Sig: sig, Bundle: bundle}, 60*time.Second)
+	if err != nil {
+		return api.DPIState{}, err
+	}
+	if resp.DPI != nil {
+		return *resp.DPI, nil
+	}
+	return api.DPIState{}, nil
+}
+
+// DPIStart runs the engine on a preset the staged bundle defines. serverIPs are
+// the VPN servers to keep out of interception while a tunnel is up.
+func (h *helperClient) DPIStart(preset string, services, domains, subnets []string, gameFilter bool, serverIPs []string, vpn *api.DPIVPN) (api.DPIState, error) {
+	resp, err := h.call(&api.Request{
+		Op:         api.OpDPIStart,
+		Preset:     preset,
+		Services:   services,
+		Domains:    domains,
+		Subnets:    subnets,
+		GameFilter: gameFilter,
+		ServerIPs:  serverIPs,
+		VPN:        vpn,
+	}, 30*time.Second)
+	if err != nil {
+		return api.DPIState{}, err
+	}
+	if resp.DPI != nil {
+		return *resp.DPI, nil
+	}
+	return api.DPIState{}, nil
+}
+
+// DPIStop ends the engine. Closing the connection would stop it too, but an
+// explicit stop keeps the connection for a later start and lets the helper
+// report a problem.
+func (h *helperClient) DPIStop() error {
+	_, err := h.call(&api.Request{Op: api.OpDPIStop}, 15*time.Second)
+	return err
+}
+
+// DPIStatus reports whether the engine runs, its preset, the staged bundle's
+// version, and any conflicting tool.
+func (h *helperClient) DPIStatus() (api.DPIState, error) {
+	resp, err := h.call(&api.Request{Op: api.OpDPIStatus}, 10*time.Second)
+	if err != nil {
+		return api.DPIState{}, err
+	}
+	if resp.DPI == nil {
+		return api.DPIState{}, errors.New("helper returned no DPI state")
+	}
+	return *resp.DPI, nil
+}
+
+// DPIManifest returns what the staged bundle offers — presets and sets by id
+// and name — for the settings screen's pickers.
+func (h *helperClient) DPIManifest() (api.DPIManifest, error) {
+	resp, err := h.call(&api.Request{Op: api.OpDPIManifest}, 10*time.Second)
+	if err != nil {
+		return api.DPIManifest{}, err
+	}
+	if resp.DPIManifest != nil {
+		return *resp.DPIManifest, nil
+	}
+	return api.DPIManifest{}, nil
+}
+
+// DPIVPNTargets hands the running engine a new list of VPN servers. An error
+// means the list needs a new start (a new port, kind or kept-out address).
+func (h *helperClient) DPIVPNTargets(targets []api.DPIVPNTarget) error {
+	_, err := h.call(&api.Request{Op: api.OpDPIVPNTargets, VPN: &api.DPIVPN{Targets: targets}}, 15*time.Second)
+	return err
+}
+
+// DPILists returns the domains of the named services from the staged bundle's
+// lists, so their sites can be routed around the VPN.
+func (h *helperClient) DPILists(services []string) (map[string][]string, error) {
+	resp, err := h.call(&api.Request{Op: api.OpDPILists, Services: services}, 15*time.Second)
+	if err != nil {
+		return nil, err
+	}
+	return resp.DPILists, nil
 }

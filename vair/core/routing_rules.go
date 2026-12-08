@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net"
 	"regexp"
+	"strconv"
 	"strings"
 	"unicode/utf8"
 )
@@ -20,9 +21,14 @@ import (
 //   - domain:suffix           → suffix match (explicit)
 //   - geosite:cat / geoip:cc  → xray only (passed through); skipped for sing-box,
 //                               which needs a compiled rule-set for categories
+//   - port:443, port:1000-2000, port:80,443 → the destination port
+//   - tcp:443 / udp:443       → the network and the port together
+//   - network:udp             → every connection of that network
+//   - protocol:bittorrent     → what the engine sniffs the connection to be
+//                               (ruleProtocols; xray knows four of them)
 //
-// Rules are applied at a FIXED priority — block → direct → proxy → mode rules —
-// so there is no rule-ordering UI to fuss with; that covers the real cases.
+// The lists are applied in the order Settings gives them (rule_order.go),
+// then the mode rules.
 //
 // An IP or CIDR entry matches the address a connection is made to. In TUN
 // without FakeIP that is every connection: the program has resolved the name
@@ -40,11 +46,26 @@ type ruleBuckets struct {
 	sExact   []string // sing-box domain (exact)
 	sRegex   []string // sing-box domain_regex
 	sIPs     []string // sing-box ip_cidr (raw only)
+	// The connection conditions, both engines: port-only lists (OR'ed into one
+	// rule), network+port pairs (one rule each — the two must hold together),
+	// whole networks, sniffed protocols.
+	ports     []string
+	netPorts  []ruleMatcher
+	networks  []string
+	protocols []string
 }
 
 func (b ruleBuckets) empty() bool {
 	return len(b.xDomains) == 0 && len(b.xIPs) == 0 &&
-		len(b.sSuffix) == 0 && len(b.sExact) == 0 && len(b.sRegex) == 0 && len(b.sIPs) == 0
+		len(b.sSuffix) == 0 && len(b.sExact) == 0 && len(b.sRegex) == 0 && len(b.sIPs) == 0 &&
+		len(b.ports) == 0 && len(b.netPorts) == 0 && len(b.networks) == 0 && len(b.protocols) == 0
+}
+
+// withoutConditions is the buckets with the connection conditions taken out:
+// what a DNS rule can use — a query has a name, not a port or a protocol.
+func (b ruleBuckets) withoutConditions() ruleBuckets {
+	b.ports, b.netPorts, b.networks, b.protocols = nil, nil, nil, nil
+	return b
 }
 
 // isIPOrCIDR reports whether s is a bare IP address or a CIDR block.
@@ -63,14 +84,79 @@ type ruleMatcher struct {
 	value  string
 	xray   string
 	xrayIP bool
+	// A condition on the connection rather than on its destination's name:
+	// "port" (port:443, port:1000-2000), "netport" (udp:443 — the network and
+	// the port together), "network" (network:udp) or "protocol"
+	// (protocol:bittorrent). key is "" for these, and every reader that wants
+	// a site name passes them by.
+	kind     string
+	network  string // tcp | udp, for netport and network
+	ports    string // "443,1000-2000", xray's own spelling, for port and netport
+	protocol string
 }
+
+// ruleProtocols are the protocols a rule can name: what sing-box tells apart
+// by sniffing. xray sniffs only the first four; a rule naming another is left
+// out of its configuration (xrayRules).
+var ruleProtocols = map[string]bool{
+	"http": true, "tls": true, "quic": true, "bittorrent": true,
+	"stun": true, "dtls": true, "dns": true, "ssh": true, "rdp": true, "ntp": true,
+}
+
+var xrayRuleProtocols = map[string]bool{"http": true, "tls": true, "quic": true, "bittorrent": true}
 
 // errRuleHost and errRuleRegexp are what a line can be wrong with. The settings
 // screen shows them in its own words, so they are kinds, not prose.
 var (
-	errRuleHost   = errors.New("not a domain name, IP address or CIDR")
-	errRuleRegexp = errors.New("not a valid regular expression")
+	errRuleHost     = errors.New("not a domain name, IP address or CIDR")
+	errRuleRegexp   = errors.New("not a valid regular expression")
+	errRulePort     = errors.New("not a port or a range of ports")
+	errRuleProtocol = errors.New("not a protocol the engines recognise")
 )
+
+// cleanRulePorts reads "443", "1000-2000", "80,443,8000-9000" (a ":" for "-"
+// as sing-box writes ranges) into xray's spelling of the same list.
+func cleanRulePorts(s string) (string, error) {
+	var out []string
+	for _, part := range strings.Split(s, ",") {
+		part = strings.TrimSpace(part)
+		if part == "" {
+			continue
+		}
+		lo, hi, isRange := strings.Cut(strings.ReplaceAll(part, ":", "-"), "-")
+		a, errA := strconv.Atoi(strings.TrimSpace(lo))
+		b := a
+		var errB error
+		if isRange {
+			b, errB = strconv.Atoi(strings.TrimSpace(hi))
+		}
+		if errA != nil || errB != nil || a < 1 || b > 65535 || a > b {
+			return "", errRulePort
+		}
+		if a == b {
+			out = append(out, strconv.Itoa(a))
+		} else {
+			out = append(out, strconv.Itoa(a)+"-"+strconv.Itoa(b))
+		}
+	}
+	if len(out) == 0 {
+		return "", errRulePort
+	}
+	return strings.Join(out, ","), nil
+}
+
+// singboxPorts splits a port list as cleanRulePorts writes it into sing-box's
+// two fields, single ports and ranges ("1000:2000").
+func singboxPorts(spec string) (ports []int, ranges []string) {
+	for _, part := range strings.Split(spec, ",") {
+		if lo, hi, ok := strings.Cut(part, "-"); ok {
+			ranges = append(ranges, lo+":"+hi)
+		} else if n, err := strconv.Atoi(part); err == nil {
+			ports = append(ports, n)
+		}
+	}
+	return ports, ranges
+}
 
 // parseRule reads one written line into the matcher the engines get, the same
 // way every time: for the configuration, for the DNS rules that follow it, for
@@ -93,6 +179,30 @@ func parseRule(entry string) (ruleMatcher, error) {
 	switch {
 	case e == "":
 		return ruleMatcher{}, errRuleHost
+	case strings.HasPrefix(lower, "port:"):
+		p, err := cleanRulePorts(cut("port:"))
+		if err != nil {
+			return ruleMatcher{}, err
+		}
+		return ruleMatcher{kind: "port", ports: p}, nil
+	case strings.HasPrefix(lower, "tcp:"), strings.HasPrefix(lower, "udp:"):
+		p, err := cleanRulePorts(e[4:])
+		if err != nil {
+			return ruleMatcher{}, err
+		}
+		return ruleMatcher{kind: "netport", network: lower[:3], ports: p}, nil
+	case strings.HasPrefix(lower, "network:"):
+		switch n := strings.TrimSpace(lower[len("network:"):]); n {
+		case "tcp", "udp":
+			return ruleMatcher{kind: "network", network: n}, nil
+		}
+		return ruleMatcher{}, errRuleProtocol
+	case strings.HasPrefix(lower, "protocol:"):
+		p := strings.TrimSpace(lower[len("protocol:"):])
+		if !ruleProtocols[p] {
+			return ruleMatcher{}, errRuleProtocol
+		}
+		return ruleMatcher{kind: "protocol", protocol: p}, nil
 	case strings.HasPrefix(lower, "geoip:"):
 		return ruleMatcher{xray: lower, xrayIP: true}, nil
 	case strings.HasPrefix(lower, "geosite:"):
@@ -303,6 +413,10 @@ func CheckRules(entries []string) []RuleCheck {
 			if s := err.Error(); strings.Contains(s, ": ") {
 				c.Detail = s[strings.Index(s, ": ")+2:]
 			}
+		case errors.Is(err, errRulePort):
+			c.Error = "port"
+		case errors.Is(err, errRuleProtocol):
+			c.Error = "protocol"
 		case err != nil:
 			c.Error = "host"
 		default:
@@ -317,6 +431,16 @@ func CheckRules(entries []string) []RuleCheck {
 // lower case, and the cleaned value.
 func storedRuleForm(entry string, m ruleMatcher) string {
 	lower := strings.ToLower(strings.TrimSpace(entry))
+	switch m.kind {
+	case "port":
+		return "port:" + m.ports
+	case "netport":
+		return m.network + ":" + m.ports
+	case "network":
+		return "network:" + m.network
+	case "protocol":
+		return "protocol:" + m.protocol
+	}
 	switch {
 	case m.key == "":
 		return m.xray
@@ -355,6 +479,20 @@ func classifyRules(entries []string) ruleBuckets {
 		if err != nil {
 			continue
 		}
+		switch m.kind {
+		case "port":
+			b.ports = append(b.ports, m.ports)
+			continue
+		case "netport":
+			b.netPorts = append(b.netPorts, m)
+			continue
+		case "network":
+			b.networks = append(b.networks, m.network)
+			continue
+		case "protocol":
+			b.protocols = append(b.protocols, m.protocol)
+			continue
+		}
 		if m.xrayIP {
 			b.xIPs = append(b.xIPs, m.xray)
 		} else {
@@ -383,6 +521,36 @@ func xrayRules(b ruleBuckets, tag string) []interface{} {
 	}
 	if len(b.xIPs) > 0 {
 		out = append(out, map[string]interface{}{"type": "field", "ip": b.xIPs, "outboundTag": tag})
+	}
+	if len(b.ports) > 0 {
+		out = append(out, map[string]interface{}{"type": "field", "port": strings.Join(b.ports, ","), "outboundTag": tag})
+	}
+	for _, np := range b.netPorts {
+		out = append(out, map[string]interface{}{"type": "field", "network": np.network, "port": np.ports, "outboundTag": tag})
+	}
+	if nets := uniqueStrings(b.networks); len(nets) > 0 {
+		out = append(out, map[string]interface{}{"type": "field", "network": strings.Join(nets, ","), "outboundTag": tag})
+	}
+	var protos []string
+	for _, p := range uniqueStrings(b.protocols) {
+		if xrayRuleProtocols[p] {
+			protos = append(protos, p)
+		}
+	}
+	if len(protos) > 0 {
+		out = append(out, map[string]interface{}{"type": "field", "protocol": protos, "outboundTag": tag})
+	}
+	return out
+}
+
+func uniqueStrings(in []string) []string {
+	seen := map[string]bool{}
+	var out []string
+	for _, s := range in {
+		if !seen[s] {
+			seen[s] = true
+			out = append(out, s)
+		}
 	}
 	return out
 }
@@ -413,14 +581,53 @@ func singboxRules(b ruleBuckets, outbound string, block bool) []interface{} {
 	if len(b.sIPs) > 0 {
 		out = append(out, mk("ip_cidr", b.sIPs))
 	}
+	// The connection conditions. Ports and ranges are one group to sing-box
+	// (either matches); a network+port pair is one rule, both holding.
+	act := func(r map[string]interface{}) map[string]interface{} {
+		if block {
+			r["action"] = "reject"
+		} else {
+			r["outbound"] = outbound
+		}
+		return r
+	}
+	if len(b.ports) > 0 {
+		ports, ranges := singboxPorts(strings.Join(b.ports, ","))
+		r := map[string]interface{}{}
+		if len(ports) > 0 {
+			r["port"] = ports
+		}
+		if len(ranges) > 0 {
+			r["port_range"] = ranges
+		}
+		out = append(out, act(r))
+	}
+	for _, np := range b.netPorts {
+		r := map[string]interface{}{"network": []string{np.network}}
+		ports, ranges := singboxPorts(np.ports)
+		if len(ports) > 0 {
+			r["port"] = ports
+		}
+		if len(ranges) > 0 {
+			r["port_range"] = ranges
+		}
+		out = append(out, act(r))
+	}
+	if nets := uniqueStrings(b.networks); len(nets) > 0 {
+		out = append(out, act(map[string]interface{}{"network": nets}))
+	}
+	if protos := uniqueStrings(b.protocols); len(protos) > 0 {
+		out = append(out, act(map[string]interface{}{"protocol": protos}))
+	}
 	return out
 }
 
 // effectiveBlockRules returns the "block" rule list, or nil when toggled off.
+// With the JSON rules on, nil: they stand in for the lists (rules_json.go).
 func effectiveBlockRules() []string {
 	settingsMu.RLock()
 	defer settingsMu.RUnlock()
-	if appSettings.BlockDomainsDisabled {
+	if appSettings.RulesJSONEnabled || appSettings.BlockDomainsDisabled {
 		return nil
 	}
 	return trimList(appSettings.BlockDomains)

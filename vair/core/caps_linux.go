@@ -82,7 +82,14 @@ func platformCaps() Capabilities {
 		// is deliberately allowed to clean up everything else.
 		KillSwitchPersistent: false,
 		FirewallRules:        false,
-		SelfUpdate:           installKind(),
+		// The nfqws2 engine runs under the helper, from an nft table that feeds
+		// its nfqueue (see dpi_handlers_linux.go there). Measured like the rest:
+		// the dpi control and its settings show only when the piece can actually
+		// run — the helper is up, nft is here to build the capture table, and the
+		// engine binary the package installs beside sing-box is in place. Until
+		// the package ships nfqws2 this stays false and the section stays hidden.
+		DPIBypass:  helperInstalled() && nftAvailable() && nfqws2Installed(),
+		SelfUpdate: installKind(),
 	}
 }
 
@@ -143,6 +150,14 @@ func tunNotReadyReason() string {
 func nftAvailable() bool {
 	_, err := exec.LookPath("nft")
 	return err == nil
+}
+
+// nfqws2Installed reports whether the Linux DPI engine is on disk, at the fixed
+// path the package installs it to beside sing-box (EnginePath in the helper).
+// Stat only — the GUI never runs it; the helper does, as root.
+func nfqws2Installed() bool {
+	fi, err := os.Stat("/usr/lib/vair/bin/nfqws2")
+	return err == nil && !fi.IsDir()
 }
 
 // helperServiceCap: Linux's helper is reported through TUNBlockReason.

@@ -15,7 +15,7 @@ func removeTUNAdapter() {
 	if serviceMode() {
 		return // the service sweeps after its own engine
 	}
-	runHidden("powershell", "-NonInteractive", "-Command", winsys.ReapScript(liveTUNIface())).Run() //nolint:errcheck
+	winsys.Reap(liveTUNIface())
 }
 
 // sweepGhostTunnelAtStart clears what a run that never got to tear anything
@@ -44,7 +44,6 @@ func sweepGhostTunnelAtStart() {
 	state.mu.RLock()
 	engines := []string{state.xrayBin, state.singboxBin}
 	state.mu.RUnlock()
-	script := winsys.GhostSweepScript(engines)
 	// The lock is taken HERE, on the startup goroutine, and released by the
 	// sweep when it finishes. That ordering is the whole point: a connect waits
 	// on this same lock before it starts an engine, so from the first moment of
@@ -57,12 +56,13 @@ func sweepGhostTunnelAtStart() {
 	// started (same path as the ghost it was looking for) and killed it, and
 	// the restored connection died with "the engine stopped".
 	//
-	// The work itself still runs off this goroutine: it is half a second of
-	// PowerShell and the window must not wait for it.
+	// The work itself still runs off this goroutine: when there is an adapter
+	// to remove it is half a second of PowerShell, and the window must not
+	// wait for it.
 	tunReapMu.Lock()
 	go func() {
 		defer tunReapMu.Unlock()
-		runHidden("powershell", "-NonInteractive", "-Command", script).Run() //nolint:errcheck
+		winsys.GhostSweep(engines)
 		tunReapDone++
 	}()
 }

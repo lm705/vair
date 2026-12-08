@@ -1,0 +1,188 @@
+//go:build windows
+
+package core
+
+import (
+	"errors"
+	"net"
+	"os"
+	"path/filepath"
+	"sync"
+
+	"golang.org/x/sys/windows"
+
+	"vair/helper/api"
+	"vair/helper/dpirun"
+)
+
+// The DPI bypass without the service: the portable Windows app runs winws2
+// itself. The installed app has the helper service for that; the portable one
+// has none, so it does what the service would, in its own process — with the
+// same code (helper/dpirun: the bundle store, the plan of a start, the
+// timestamp guard, the winws2 supervisor and the start sequence) and over the
+// same protocol: a connection to it is an in-memory pipe that speaks the
+// helper's DPI requests, so everything above dialDPI is the same for both.
+//
+// winws2 needs administrator rights to load WinDivert, so the portable app has
+// to run elevated for it — as it does for TUN. It stays tied to the app (a
+// kill-on-close job), and the bundle store lives in the app's data folder.
+
+// errPortableDPINeedsAdmin is why the bypass will not start in a portable copy
+// that runs without administrator rights.
+var errPortableDPINeedsAdmin = errors.New("the portable Vair runs the DPI bypass itself, and that needs administrator rights — start Vair as administrator")
+
+var localDPI struct {
+	mu    sync.Mutex
+	win   *dpirun.Win
+	owner net.Conn // the connection whose start runs the engine
+}
+
+// localDPIWin is the in-process DPI runtime, made on first use: the store in
+// the data folder, winws2 beside the other engines. Timestamps an earlier run
+// left on are put back as it is made.
+func localDPIWin() (*dpirun.Win, error) {
+	localDPI.mu.Lock()
+	defer localDPI.mu.Unlock()
+	if localDPI.win != nil {
+		return localDPI.win, nil
+	}
+	state.mu.Lock()
+	singbox := state.singboxBin
+	state.mu.Unlock()
+	if singbox == "" {
+		return nil, errors.New("the engines are not ready yet — try again in a moment")
+	}
+	bin := filepath.Dir(singbox)
+	dir := filepath.Join(DataDir(), "zapret")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return nil, err
+	}
+	w := &dpirun.Win{
+		Store:  dpirun.NewStore(dir, appVersion),
+		Engine: &dpirun.WinwsEngine{Path: filepath.Join(bin, "winws2.exe")},
+		TS:     dpirun.NewTCPTimestamps(dir),
+		BinDir: bin,
+	}
+	w.Store.Load()
+	w.TS.Recover()
+	localDPI.win = w
+	return w, nil
+}
+
+// processElevated reports whether this process holds administrator rights.
+func processElevated() bool {
+	return windows.GetCurrentProcessToken().IsElevated()
+}
+
+// dialLocalDPI is the portable copy's dialHelper for the DPI requests: a pipe to
+// the in-process runtime.
+func dialLocalDPI() (*helperClient, error) {
+	if !processElevated() {
+		return nil, errPortableDPINeedsAdmin
+	}
+	w, err := localDPIWin()
+	if err != nil {
+		return nil, err
+	}
+	client, server := net.Pipe()
+	go serveLocalDPI(w, server)
+	return newHelperClient(client)
+}
+
+// serveLocalDPI answers the DPI requests on one connection, as the service's
+// handlers do. The connection that started the engine owns it: when it closes,
+// the engine stops — the lease the service keeps, here too.
+func serveLocalDPI(w *dpirun.Win, nc net.Conn) {
+	c := api.NewConn(nc)
+	var wmu sync.Mutex
+	write := func(r *api.Response) {
+		wmu.Lock()
+		defer wmu.Unlock()
+		c.WriteResponse(r) //nolint:errcheck — a closed pipe ends the loop below
+	}
+	own := func(on bool) {
+		localDPI.mu.Lock()
+		defer localDPI.mu.Unlock()
+		if on {
+			localDPI.owner = nc
+		} else if localDPI.owner == nc {
+			localDPI.owner = nil
+		}
+	}
+	defer func() {
+		nc.Close()
+		localDPI.mu.Lock()
+		mine := localDPI.owner == nc
+		if mine {
+			localDPI.owner = nil
+		}
+		localDPI.mu.Unlock()
+		if mine {
+			w.StopEngine()
+		}
+	}()
+	for {
+		req, err := c.ReadRequest()
+		if err != nil {
+			return
+		}
+		fail := func(err error) { write(&api.Response{ID: req.ID, Error: err.Error()}) }
+		switch req.Op {
+		case api.OpHello:
+			write(&api.Response{ID: req.ID, OK: true, Protocol: api.ProtocolVersion, Version: appVersion})
+		case api.OpDPIStart:
+			logf := func(l api.LogLine) { write(&api.Response{Log: &l}) }
+			onGiveUp := func() {
+				own(false)
+				write(&api.Response{DPI: w.Status()})
+			}
+			if err := w.Start(req, logf, onGiveUp); err != nil {
+				fail(err)
+				continue
+			}
+			own(true)
+			write(&api.Response{ID: req.ID, OK: true, DPI: w.Status()})
+		case api.OpDPIStop:
+			w.StopEngine()
+			own(false)
+			write(&api.Response{ID: req.ID, OK: true, DPI: w.Status()})
+		case api.OpDPIStatus:
+			write(&api.Response{ID: req.ID, OK: true, DPI: w.Status()})
+		case api.OpDPIManifest:
+			write(&api.Response{ID: req.ID, OK: true, DPIManifest: w.Manifest()})
+		case api.OpPutDPIBundle:
+			err := w.PutBundle(req.Manifest, req.Sig, req.Bundle)
+			own(false) // the engine is down either way
+			if err != nil {
+				fail(err)
+				continue
+			}
+			write(&api.Response{ID: req.ID, OK: true, DPI: w.Status()})
+		case api.OpDPILists:
+			lists, err := w.Store.ServiceLists(req.Services)
+			if err != nil {
+				fail(err)
+				continue
+			}
+			write(&api.Response{ID: req.ID, OK: true, DPILists: lists})
+		case api.OpDPIVPNTargets:
+			if err := w.UpdateVPNTargets(req.VPN); err != nil {
+				fail(err)
+				continue
+			}
+			write(&api.Response{ID: req.ID, OK: true, DPI: w.Status()})
+		default:
+			fail(errors.New("this needs the Vair helper service, which the portable Vair does not have"))
+		}
+	}
+}
+
+// dialDPI connects to whoever runs the DPI engine: the service when there is
+// one — or should be, in a copy the setup program installed — and the app
+// itself in a portable copy.
+func dialDPI() (*helperClient, error) {
+	if serviceMode() || installedBySetupHere() {
+		return dialHelper()
+	}
+	return dialLocalDPI()
+}

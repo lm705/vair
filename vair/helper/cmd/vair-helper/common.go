@@ -3,10 +3,10 @@ package main
 import (
 	"encoding/json"
 	"regexp"
-	"strings"
 	"time"
 
 	"vair/helper/api"
+	"vair/helper/dpirun"
 )
 
 // What the Linux helper and the Windows service share: the request handling
@@ -14,7 +14,7 @@ import (
 
 // version is reported in the hello response. It is the protocol that decides
 // compatibility; this is for humans reading logs.
-const version = "2.7.2"
+const version = "3.0.0"
 
 // writeTimeout bounds every write to a client.
 //
@@ -40,6 +40,30 @@ func leaseDuration(sec int) time.Duration {
 	return time.Duration(sec) * time.Second
 }
 
+// leaseAwayGap is how late the lease watcher's one-second tick may come before
+// it counts as the machine itself having been away — asleep, or a virtual
+// machine held still by its host.
+const leaseAwayGap = 3 * time.Second
+
+// leaseAfterAway is the lease a client has once the machine is back: two pings'
+// worth. While the machine was away the app could not ping either, and the
+// watcher, ticking every second, woke before the app's ten-second ping did — so
+// a freeze longer than the lease tore the tunnel down on waking. Measured in the
+// test VM: a 25-second freeze, the tunnel and its kill-switch gone. A client
+// that really stopped still loses its tunnel this long after the wake.
+var leaseAfterAway = 2 * time.Duration(api.PingIntervalSec) * time.Second
+
+// awayClock tells the lease watcher when its own ticks stopped coming.
+type awayClock struct{ last time.Time }
+
+// away reports the time since the previous tick and whether it was long enough
+// for the machine to have been away.
+func (a *awayClock) away(now time.Time) (time.Duration, bool) {
+	gap := now.Sub(a.last)
+	a.last = now
+	return gap, gap > leaseAwayGap
+}
+
 // ifaceFromConfig pulls the interface name out of the validated config for
 // reporting. The validator has already confirmed it is one of ours.
 func ifaceFromConfig(raw []byte) string {
@@ -60,38 +84,7 @@ func ifaceFromConfig(raw []byte) string {
 	return ""
 }
 
-// engineLevel maps sing-box's own prefix onto the app's log levels so the panel
-// filters behave the same as they do when the GUI spawns the engine itself.
-//
-// As words: sing-box's DNS answers say "exchanged example.org NOERROR", which
-// the substring test filed as an error — a red line in the log panel for every
-// lookup of a verbose session. The app's own reader (core hasLevelWord) learnt
-// this long ago; this is the same test for the lines the helper forwards.
-func engineLevel(line string) string {
-	switch {
-	case levelWord(line, "FATAL") || levelWord(line, "ERROR"):
-		return "error"
-	case levelWord(line, "WARN"):
-		return "warn"
-	default:
-		return "info"
-	}
-}
-
-// levelWord reports whether word appears not as the tail of a longer one.
-func levelWord(line, word string) bool {
-	for i := 0; i+len(word) <= len(line); {
-		j := strings.Index(line[i:], word)
-		if j < 0 {
-			return false
-		}
-		j += i
-		if j == 0 || !isLetter(line[j-1]) {
-			return true
-		}
-		i = j + 1
-	}
-	return false
-}
-
-func isLetter(c byte) bool { return c >= 'A' && c <= 'Z' || c >= 'a' && c <= 'z' }
+// engineLevel maps an engine's own prefix onto the app's log levels so the
+// panel filters behave the same as they do when the GUI spawns the engine
+// itself — as words, see dpirun.LogLevel.
+func engineLevel(line string) string { return dpirun.LogLevel(line) }

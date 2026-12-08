@@ -1,15 +1,15 @@
 package core
 
 import (
-	"encoding/base64"
 	"fmt"
 	"os"
 	"strings"
 	"sync"
 	"time"
-	"unicode/utf16"
 
 	"golang.org/x/sys/windows/registry"
+
+	"vair/helper/winsys"
 )
 
 // Desktop notifications, Windows.
@@ -26,12 +26,12 @@ import (
 
 // notifyScript builds the script with the text already in it.
 //
-// Passed as one -EncodedCommand rather than as arguments, for two reasons: a
+// The text is written into the script rather than passed as arguments: a
 // script given to -Command cannot take parameters at all (PowerShell appends
 // the extra arguments to the command line instead of binding them, which is how
-// this arrived silently broken the first time), and the encoding is UTF-16, so
-// a Russian message survives a console code page that would otherwise mangle
-// it.
+// this arrived silently broken the first time). The command line reaches
+// PowerShell as UTF-16, so a Russian message arrives intact
+// (winsys.PSArgs, TestToastTextArrivesIntact).
 func notifyScript(title, body string) string {
 	// Single-quoted PowerShell literals: nothing inside is expanded, and the
 	// only escape needed is a doubled quote.
@@ -47,16 +47,6 @@ $t=$x.GetElementsByTagName('text')
 [void]$t.Item(1).AppendChild($x.CreateTextNode(%s))
 [Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier('%s').Show([Windows.UI.Notifications.ToastNotification]::new($x))
 }catch{}`, q(title), q(body), notifyAppID)
-}
-
-// encodePS is the UTF-16LE base64 that -EncodedCommand expects.
-func encodePS(script string) string {
-	units := utf16.Encode([]rune(script))
-	b := make([]byte, 0, len(units)*2)
-	for _, u := range units {
-		b = append(b, byte(u), byte(u>>8))
-	}
-	return base64.StdEncoding.EncodeToString(b)
 }
 
 // notifyAppID is the identity Windows files the toast under. A toast raised for
@@ -128,8 +118,7 @@ func desktopNotify(title, body string) {
 	}
 	go func() {
 		ensureAUMID()
-		cmd := runHidden("powershell.exe", "-NoProfile", "-NonInteractive",
-			"-ExecutionPolicy", "Bypass", "-EncodedCommand", encodePS(notifyScript(title, body)))
+		cmd := runHidden("powershell.exe", winsys.PSArgs(notifyScript(title, body))...)
 		if err := cmd.Start(); err != nil {
 			return
 		}

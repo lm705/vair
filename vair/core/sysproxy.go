@@ -90,7 +90,7 @@ func bypassWin() []string {
 	for _, r := range proxyBypass {
 		out = append(out, r.win...)
 	}
-	return out
+	return append(out, dpiProxyBypass(true)...)
 }
 
 //lint:ignore U1000 the Linux backends use this; Windows uses bypassWin
@@ -101,8 +101,53 @@ func bypassUnix() []string {
 			out = append(out, r.unix)
 		}
 	}
+	return append(out, dpiProxyBypass(false)...)
+}
+
+// dpiProxyBypass is the DPI-bypass domains, formatted for the system proxy's
+// skip list. In proxy mode the browser otherwise speaks only to the local
+// proxy, where winws2 never sees its packets; skipping the proxy for these
+// names lets the browser connect itself, on the interface winws2 watches. Each
+// name is added twice — the host and its subdomains — in each backend's own
+// form (WinINET "example.com"/"*.example.com", GNOME "example.com"/".example.com").
+// Empty when the bypass is off.
+//
+// With the proxy kill-switch on, a connection the browser makes itself is
+// blocked, so nothing is skipped: the names stay with the local proxy, whose
+// engine sends them out directly (the DPI rule in xrayRoutingForProxy and
+// singboxRoutingRules) — its process is the one the block lets out, and the
+// bypass engine sees those packets just the same.
+//
+// The list is also bounded. WinINET stops reading ProxyOverride somewhere past
+// two thousand characters, and the sets a bypass covers run to hundreds of
+// names; what does not fit takes the same route as above, through the proxy and
+// out directly, so nothing is lost by leaving it off the list.
+func dpiProxyBypass(win bool) []string {
+	if proxyKillSwitchEnabled() {
+		return nil
+	}
+	var out []string
+	budget := dpiProxyBypassBudget
+	for _, d := range effectiveDPIDomains() {
+		m, err := parseRule(d)
+		if err != nil || m.key != "domain_suffix" {
+			continue // only plain host names belong in a proxy skip list
+		}
+		sub := "." + m.value
+		if win {
+			sub = "*." + m.value
+		}
+		if budget -= len(m.value) + len(sub) + 2; budget < 0 {
+			break
+		}
+		out = append(out, m.value, sub)
+	}
 	return out
 }
+
+// dpiProxyBypassBudget is how many characters of the system proxy's skip list
+// the bypass sites may take.
+const dpiProxyBypassBudget = 1500
 
 // proxyLockPath marks that WE currently have the system proxy enabled. Written
 // when we set it, removed when we unset it. If it survives to the next startup

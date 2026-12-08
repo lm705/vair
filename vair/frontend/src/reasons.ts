@@ -80,6 +80,18 @@ export function endReasonText(r: string, tt: (s: string) => string): string {
     'xray no longer connects to a public address without TLS, and sing-box does not run this transport': tt(
       'xray no longer connects to a public address without TLS, and sing-box does not run this transport',
     ),
+    'xray no longer has the HTTP/2 and QUIC transports, and sing-box cannot run this configuration': tt(
+      'xray no longer has the HTTP/2 and QUIC transports, and sing-box cannot run this configuration',
+    ),
+    'legacy XTLS (security=xtls) is no longer supported by xray or sing-box': tt(
+      'legacy XTLS (security=xtls) is no longer supported by xray or sing-box',
+    ),
+    'neither xray nor sing-box supports this Shadowsocks cipher': tt(
+      'neither xray nor sing-box supports this Shadowsocks cipher',
+    ),
+    'sing-box runs Hysteria v1 over UDP only, not faketcp or wechat-video': tt(
+      'sing-box runs Hysteria v1 over UDP only, not faketcp or wechat-video',
+    ),
   }
   return known[r] || r
 }

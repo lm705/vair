@@ -138,9 +138,9 @@ tasks:
     # nfpm's error for an absent src is a bare glob failure that says nothing
     # about what to do next, and the packages are useless without the engines.
     preconditions:
-      - sh: test -x bin/xray && test -x bin/sing-box
+      - sh: test -x bin/xray && test -x bin/sing-box && test -x bin/nfqws2
         msg: |
-          bin/xray and bin/sing-box are required to package.
+          bin/xray, bin/sing-box and bin/nfqws2 are required to package.
           Fetch them with: scripts/download-engines.sh
       - sh: test -f bin/geoip.dat && test -f bin/geosite.dat
         msg: |

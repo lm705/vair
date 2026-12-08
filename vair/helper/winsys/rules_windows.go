@@ -68,16 +68,25 @@ func RemoveSingTunRule(bin string) {
 	if bin == "" {
 		return
 	}
-	PS(fmt.Sprintf( //nolint:errcheck
-		"Remove-NetFirewallRule -DisplayName '%s' -ErrorAction SilentlyContinue", PSQuote(SingTunRule(bin))))
+	removeRuleNamed(SingTunRule(bin))
 }
 
 // RemoveEngineRule closes the door again, with sing-box's own rule for singbox
 // (when not empty). Idempotent — a rule that is not there is not an error.
 func RemoveEngineRule(singbox string) {
-	PS(fmt.Sprintf( //nolint:errcheck
-		"Remove-NetFirewallRule -DisplayName '%s' -ErrorAction SilentlyContinue", EngineRule))
+	removeRuleNamed(EngineRule)
 	RemoveSingTunRule(singbox)
+}
+
+// removeRuleNamed removes every rule under name — with PowerShell, as always,
+// but only when the firewall says there is one (RuleExists). When it cannot
+// say, the removal runs as it did before the question was asked.
+func removeRuleNamed(name string) {
+	if exists, known := RuleExists(name); known && !exists {
+		return
+	}
+	PS(fmt.Sprintf( //nolint:errcheck
+		"Remove-NetFirewallRule -DisplayName '%s' -ErrorAction SilentlyContinue", PSQuote(name)))
 }
 
 // The web interface and the LAN-shared proxy.
@@ -116,7 +125,7 @@ func EnsureRemoteRule(port int, program string) {
 }
 
 // RemoveRemoteRule deletes it (idempotent).
-func RemoveRemoteRule() { Netsh("advfirewall", "firewall", "delete", "rule", "name="+RemoteRule) }
+func RemoveRemoteRule() { netshDeleteRule(RemoteRule) }
 
 // EnsureLANProxyRule (re)creates the rules for the LAN-shared proxy: one TCP
 // rule for both ports, and for SOCKS over UDP one rule per program. Each UDP
@@ -140,7 +149,18 @@ func EnsureLANProxyRule(httpPort, socksPort int, programs ...string) {
 }
 
 // RemoveLANProxyRule deletes them (idempotent).
-func RemoveLANProxyRule() { Netsh("advfirewall", "firewall", "delete", "rule", "name="+LANProxyRule) }
+func RemoveLANProxyRule() { netshDeleteRule(LANProxyRule) }
+
+// netshDeleteRule deletes every rule under name with netsh, as always — only
+// when the firewall says there is one, or cannot say. The app sends its
+// sharing settings at every start, and with sharing off that was a netsh
+// "delete rule" from the service each time, deleting nothing.
+func netshDeleteRule(name string) {
+	if exists, known := RuleExists(name); known && !exists {
+		return
+	}
+	Netsh("advfirewall", "firewall", "delete", "rule", "name="+name)
+}
 
 // Netsh runs a netsh command with no console window, ignoring failures (e.g.
 // not elevated). netsh itself is trusted; the arguments are program-controlled.

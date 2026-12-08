@@ -135,7 +135,16 @@ type Row struct {
 	SpeedSt   string  `json:"speed_st"`   // "" | testing_speed | ok | failed | skipped | …
 	PingErr   string  `json:"ping_err"`   // failed-pill text ("timeout", …)
 	SpeedErr  string  `json:"speed_err"`  // failed-pill text ("tiny response", …)
-	Fav       bool    `json:"fav"`        // floated to the top + starred
+	// The exit IP check: "" | testing_exit | ok | failed, the address, its
+	// country (code and name), city and network, or why it failed.
+	ExitSt      string `json:"exit_st,omitempty"`
+	ExitIP      string `json:"exit_ip,omitempty"`
+	ExitCC      string `json:"exit_cc,omitempty"`
+	ExitCountry string `json:"exit_country,omitempty"`
+	ExitCity    string `json:"exit_city,omitempty"`
+	ExitISP     string `json:"exit_isp,omitempty"`
+	ExitErr     string `json:"exit_err,omitempty"`
+	Fav         bool   `json:"fav"` // floated to the top + starred
 	// Stab is the measurement history behind this config — the share of checks
 	// it answered and the last delays — or nil while nothing has been recorded.
 	Stab *StabilityDTO `json:"stab,omitempty"`
@@ -211,6 +220,8 @@ func Window(tabID, sort, filter string, proto []string, offset, limit int) ([]Ro
 			Ping: int(e.Delay), Speed: e.SpeedMBps, SpeedLive: e.SpeedLive,
 			PingSt: string(e.PingStatus), SpeedSt: string(e.SpeedStatus),
 			PingErr: e.PingErr, SpeedErr: e.SpeedErr, Fav: fav,
+			ExitSt: string(e.ExitStatus), ExitIP: e.ExitIP, ExitCC: e.ExitCC, ExitCountry: e.ExitCountry,
+			ExitCity: e.ExitCity, ExitISP: e.ExitISP, ExitErr: e.ExitErr,
 			Stab: stabilityFor(hashBody(e.Raw)),
 		}
 	}

@@ -330,7 +330,10 @@ func migrateBodyHash(db *sql.DB) (migrated bool) {
 //
 //	1 — pre-2.2: FNV of the raw body (URL minus "#name")
 //	2 — 2.2.0:   FNV of the canonical identity (see core/dedup.go)
-const dedupKeyVersion = 2
+//	3 — 3.0.0:   + VLESS Encryption, xhttp extra=, fm=, ech=, pqv=, gRPC
+//	             authority=, vmess insecure/pcs/vcn; security=false read as
+//	             none. Only links carrying one of them get another key.
+const dedupKeyVersion = 3
 
 // migrateDedupKeys recomputes body_hash for every row when the DB was written
 // with an older dedup algorithm, then records the new version in the DB's

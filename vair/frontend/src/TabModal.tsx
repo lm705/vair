@@ -282,7 +282,7 @@ export default function TabModal({
         {/* ── Sources: URLs, files, GitHub ── */}
         <Group title={tt('Config sources')}>
           <div className="modal-row" style={{ display: 'block' }}>
-            <span className="modal-row-label stack">{tt('Source URLs (raw links, base64 subscriptions)')}</span>
+            <span className="modal-row-label stack">{tt('Source URLs (raw links, base64, JSON or Clash subscriptions)')}</span>
             {urls.some((r) => /^http:\/\//i.test(r.url.trim())) && (
               <div className="set-note" style={{ margin: '0 0 6px', color: 'var(--warn, #d9a441)' }}>
                 {tt(

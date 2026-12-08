@@ -459,10 +459,9 @@ func fetchURLMeta(u string) ([]string, *subMeta, error) {
 		// If all decoding attempts fail, fall through and try to parse as-is
 	}
 	// A JSON subscription — an array of xray or sing-box configurations, as
-	// some providers and v2rayNG hand out — has no link on any line.
-	if links, ok := jsonConfigsInText(text); ok {
-		text = strings.Join(links, "\n")
-	}
+	// some providers and v2rayNG hand out — has no link on any line, and nor
+	// does a Clash one (a YAML "proxies:" list).
+	text = linksFromDocument(text)
 
 	var lines []string
 	for _, l := range strings.Split(text, "\n") {
@@ -685,10 +684,7 @@ func fetchGitHubPATContent(owner, repo, file, pat string) ([]string, error) {
 	if err != nil {
 		return nil, fmt.Errorf("base64: %w", err)
 	}
-	text := maybeDecodeBase64Blob(string(decoded))
-	if links, ok := jsonConfigsInText(text); ok {
-		text = strings.Join(links, "\n")
-	}
+	text := linksFromDocument(maybeDecodeBase64Blob(string(decoded)))
 	var lines []string
 	for _, l := range strings.Split(text, "\n") {
 		l = strings.TrimSpace(l)
@@ -749,12 +745,21 @@ func brokenConfigName(raw string) string {
 // parseConfigReader. A whole-blob base64 paste (a subscription body) is decoded
 // first.
 func parseConfigLines(text string) []*ConfigEntry {
-	// A JSON document — an outbound, a whole xray or sing-box configuration,
-	// or an array of them — becomes vair-json:// links first.
+	return parseConfigReader(strings.NewReader(linksFromDocument(maybeDecodeBase64Blob(text))))
+}
+
+// linksFromDocument turns a document that describes configurations without a
+// link on any line into links, one a line: a JSON outbound, a whole xray or
+// sing-box configuration or an array of them (vair-json:// links), or a Clash
+// document's proxies (clash.go). Anything else is returned as it was.
+func linksFromDocument(text string) string {
 	if links, ok := jsonConfigsInText(text); ok {
-		text = strings.Join(links, "\n")
+		return strings.Join(links, "\n")
 	}
-	return parseConfigReader(strings.NewReader(maybeDecodeBase64Blob(text)))
+	if links, ok := clashConfigsInText(text); ok {
+		return strings.Join(links, "\n")
+	}
+	return text
 }
 
 // parseConfigFile streams a file from disk a line at a time. This is the
@@ -771,8 +776,10 @@ func parseConfigFile(path string) ([]*ConfigEntry, error) {
 	// A JSON file — an exported xray or sing-box configuration, or an array of
 	// them — is one document, not lines: it is read whole and handed to the
 	// same conversion a paste gets. JSON files that size are never large.
-	r := bufio.NewReader(f)
-	if head, _ := r.Peek(512); isJSONStart(head) {
+	// So is a Clash file (a YAML document with a "proxies:" list), which can
+	// carry a long head of settings before the list and is recognised by those.
+	r := bufio.NewReaderSize(f, 64<<10)
+	if head, _ := r.Peek(32 << 10); isJSONStart(head) || looksLikeClashHead(head, path) {
 		data, err := io.ReadAll(io.LimitReader(r, 64<<20))
 		if err != nil {
 			return nil, err
@@ -846,6 +853,10 @@ func internLow(s string) string {
 		return "hysteria2"
 	case "tuic":
 		return "tuic"
+	case "anytls":
+		return "anytls"
+	case "hysteria":
+		return "hysteria"
 	}
 	return s
 }
