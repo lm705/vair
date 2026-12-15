@@ -93,3 +93,65 @@ func scanForGlobalIPv6() bool {
 	}
 	return false
 }
+
+// tunTakesIPv6 reports whether the tunnel interface is given an IPv6 address:
+// the IPv6 choice wants one (blocked or tunnel, see ipv6InTunnel), and the
+// system can take one.
+//
+// A system with IPv6 turned off cannot. Windows refuses the address, sing-box
+// stops with "configure tun interface: set ipv6 address: Element not found",
+// and the tunnel never comes up. Leaving the address out loses nothing there:
+// with IPv6 off on every interface there is no IPv6 to carry or to hold back.
+func tunTakesIPv6() bool {
+	if !ipv6InTunnel() {
+		return false
+	}
+	if hostIPv6Off() {
+		vlog("info", "IPv6 is turned off on this system — the tunnel takes an IPv4 address only")
+		return false
+	}
+	return true
+}
+
+// hostIPv6Off: the system has IPv6 turned off (systemIPv6Off, per platform),
+// and no interface shows otherwise — none but loopback and our own tunnels has
+// an IPv6 address, not even the link-local one that every interface running
+// IPv6 gives itself. Both, because the setting can be ahead of the system: on
+// Windows it takes effect at the next restart, and until then the interfaces
+// still run IPv6, which a tunnel with no IPv6 route would let around it.
+//
+// A variable so that tests can answer for the machine.
+var hostIPv6Off = func() bool { return systemIPv6Off() && !anyInterfaceIPv6() }
+
+// anyInterfaceIPv6 reports whether an interface that is up, other than
+// loopback and our own tunnels (left over from a crash, too), has an IPv6
+// address of any kind. When the list cannot be read the answer is yes: that
+// keeps the tunnel's IPv6 route, the side that cannot leak.
+func anyInterfaceIPv6() bool {
+	ifaces, err := net.Interfaces()
+	if err != nil {
+		return true
+	}
+	for _, ifc := range ifaces {
+		if ifc.Flags&net.FlagUp == 0 || ifc.Flags&net.FlagLoopback != 0 || strings.HasPrefix(ifc.Name, "vair") {
+			continue
+		}
+		addrs, err := ifc.Addrs()
+		if err != nil {
+			return true
+		}
+		for _, a := range addrs {
+			var ip net.IP
+			switch v := a.(type) {
+			case *net.IPNet:
+				ip = v.IP
+			case *net.IPAddr:
+				ip = v.IP
+			}
+			if ip != nil && ip.To4() == nil && len(ip) == net.IPv6len {
+				return true
+			}
+		}
+	}
+	return false
+}

@@ -102,6 +102,12 @@ type AppSettings struct {
 	// Settings → Testing lets the user pick a preset or "Custom URL".
 	PingTestURL  string `json:"ping_test_url,omitempty"`
 	SpeedTestURL string `json:"speed_test_url,omitempty"`
+	// TunnelCheckURL is the address the live connection is checked with
+	// (Settings → Connection): right after connecting, by AUTO and the
+	// connection watch, and for the connection bar's ping. Empty → the
+	// built-in one (autoProbeURL). Not a test address: those measure
+	// configurations through test engines, this one the running tunnel.
+	TunnelCheckURL string `json:"tunnel_check_url,omitempty"`
 	// Fallback speed URL — used ONLY when the primary speed URL answers with
 	// one of the SpeedFallbackOn statuses (429 by default). "" / unset → the
 	// CacheFly default (on by default);
@@ -764,6 +770,7 @@ func sanitizeTestURLs(s *AppSettings, cur AppSettings) {
 	fix(&s.SpeedTestURL, cur.SpeedTestURL)
 	fix(&s.SpeedTestURLFallback, cur.SpeedTestURLFallback)
 	fix(&s.CheckIPURL, cur.CheckIPURL)
+	fix(&s.TunnelCheckURL, cur.TunnelCheckURL)
 }
 
 // currentSpeedURL returns the URL used by the speed test.

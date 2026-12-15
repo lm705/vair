@@ -28,6 +28,17 @@ const PING_PRESETS = [
   { url: 'https://captive.apple.com/hotspot-detect.html', label: 'https://captive.apple.com/hotspot-detect.html' },
   { url: 'http://www.msftconnecttest.com/connecttest.txt', label: 'http://www.msftconnecttest.com/connecttest.txt' },
 ]
+// The addresses the live connection can be checked with (Settings →
+// Connection). Small answers over HTTPS from big operators; the check goes
+// through the VPN whatever the lists say about them, so any of them measures
+// the server.
+const CHECK_PRESETS = [
+  { url: '', label: 'https://www.gstatic.com/generate_204 (default)' },
+  { url: 'https://www.google.com/generate_204', label: 'https://www.google.com/generate_204' },
+  { url: 'https://cp.cloudflare.com/generate_204', label: 'https://cp.cloudflare.com/generate_204' },
+  { url: 'https://detectportal.firefox.com/success.txt', label: 'https://detectportal.firefox.com/success.txt' },
+  { url: 'https://captive.apple.com/hotspot-detect.html', label: 'https://captive.apple.com/hotspot-detect.html' },
+]
 const SPEED_PRESETS = [
   { url: '', label: 'https://speed.cloudflare.com/__down?bytes=50000000 (default)' },
   { url: 'https://speed.cloudflare.com/__down?bytes=10000000', label: 'https://speed.cloudflare.com/__down?bytes=10000000' },
@@ -836,6 +847,7 @@ export default function SettingsModal({
   const [customPing, setCustomPing] = useState(isCustomURL(stg.ping_test_url || '', PING_PRESETS))
   const [customSpeed, setCustomSpeed] = useState(isCustomURL(stg.speed_test_url || '', SPEED_PRESETS))
   const [customCheckIP, setCustomCheckIP] = useState(isCustomURL(stg.check_ip_url || '', CHECKIP_PRESETS))
+  const [customTunnelCheck, setCustomTunnelCheck] = useState(isCustomURL(stg.tunnel_check_url || '', CHECK_PRESETS))
   // Proxy bind "Custom" stays selected while its address is still empty.
   const [proxyCustom, setProxyCustom] = useState(() => {
     const b = stg.proxy_bind || (stg.proxy_allow_lan ? '0.0.0.0' : '127.0.0.1')
@@ -2429,6 +2441,66 @@ export default function SettingsModal({
             ])}
             </Dependent>
             {notifyBlocked && <div className="set-note" style={{ color: 'var(--red)' }}>{notifyBlocked}</div>}
+            </Group>
+            <Group>
+            <div className="modal-row" style={{ display: 'block', marginBottom: 12 }}>
+              <span className="modal-row-label" style={{ display: 'block', marginBottom: 4 }}>
+                {tt('Tunnel check address')}
+              </span>
+              <Select
+                className="modal-input"
+                style={{ marginBottom: 0 }}
+                value={customTunnelCheck ? '__custom' : stg.tunnel_check_url || ''}
+                onChange={(e) => {
+                  if (e.target.value === '__custom') {
+                    setCustomTunnelCheck(true)
+                    return
+                  }
+                  setCustomTunnelCheck(false)
+                  apply({ tunnel_check_url: e.target.value })
+                }}
+              >
+                {CHECK_PRESETS.map((p) => (
+                  <option key={p.label} value={p.url}>
+                    {presetLabel(p.label, tt)}
+                  </option>
+                ))}
+                <option value="__custom">{tt('Custom URL…')}</option>
+              </Select>
+            </div>
+            {hint('The address Vair requests to make sure traffic goes through the server: right after connecting, in the checks of AUTO and of "Disconnect when the server stops answering", and for the ping in the connection bar. This request always goes through the VPN, whatever the rules and the DPI bypass do with the address. Any answer but a server error (5xx) counts. Takes effect on the next connection.', [
+              opt('www.gstatic.com/generate_204', '', true),
+              opt('Another address', 'for servers through which the default one does not open: with it, no connection passes the check.'),
+            ])}
+            {customTunnelCheck && (
+              <>
+                <div className="modal-row row-cont" style={{ display: 'block', marginBottom: 12 }}>
+                  <span className="modal-row-label" style={{ display: 'block', marginBottom: 4 }}>
+                    {tt('Custom tunnel check address')}
+                  </span>
+                  <input
+                    className="modal-input"
+                    style={{ marginBottom: 0 }}
+                    placeholder="https://..."
+                    defaultValue={isCustomURL(stg.tunnel_check_url || '', CHECK_PRESETS) ? stg.tunnel_check_url : ''}
+                    onBlur={(e) => {
+                      const v = e.target.value.trim()
+                      const bad = !!v && !validTestURL(v)
+                      setUrlBad((b) => ({ ...b, tunnel_check_url: bad }))
+                      if (bad) return
+                      if (!v) setCustomTunnelCheck(false) // cleared → drop back to the default preset
+                      apply({ tunnel_check_url: v })
+                    }}
+                  />
+                </div>
+                {urlBad.tunnel_check_url && (
+                  <div className="port-status" style={{ color: 'var(--red)' }}>
+                    {tt('Not saved — enter an address that starts with http:// or https://.')}
+                  </div>
+                )}
+                {hint('An address of your own for the tunnel check. Emptying the field returns to the list above.')}
+              </>
+            )}
             </Group>
             <Group>
             <div className="modal-row">

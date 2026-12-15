@@ -1929,6 +1929,12 @@ func xrayRoutingForProxy() map[string]interface{} {
 			map[string]interface{}{"type": "field", "ip": []string{"geoip:private"}, "outboundTag": "direct"},
 		)
 	}
+	// Ahead of every list, the tunnel check, which has to ride the VPN
+	// (autoProbeHost): www.gstatic.com is on the YouTube list, and a user's
+	// without-VPN list may have gstatic.com.
+	if r := probeXrayRule(); r != nil {
+		rules = append(rules, r)
+	}
 	if jsonOn {
 		rules = append(rules, xrayJSONRules(jsonRules)...)
 		afterBlock()
@@ -2820,6 +2826,12 @@ func singboxRoutingRulesFor(tun, dpiDirect bool) []interface{} {
 	// categories are xray-only and skipped here). With the JSON rules on, they
 	// come first in their own order, then what follows the block list (its
 	// list empty then).
+	//
+	// Ahead of all of them, the tunnel check: it rides the VPN whatever the
+	// lists say about its name (autoProbeHost), or it measures the direct path.
+	if r := probeRouteRule(); r != nil {
+		rules = append(rules, r)
+	}
 	if jsonOn {
 		rules = append(rules, singboxJSONRules(jsonRules)...)
 		blockSlot()
@@ -3760,7 +3772,7 @@ func buildSingboxTUNConfig(n *Node, ifaceName string) map[string]interface{} {
 	useFakeIP := fakeIPEnabled()
 
 	tunAddrs := []string{tunAddress4}
-	if ipv6InTunnel() { // see buildHybridTUNConfig
+	if tunTakesIPv6() { // see buildHybridTUNConfig
 		tunAddrs = append(tunAddrs, ipv6TunAddress)
 	}
 	tun := map[string]interface{}{

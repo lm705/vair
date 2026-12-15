@@ -117,6 +117,15 @@ export interface AppSettings {
     "speed_test_url"?: string;
 
     /**
+     * TunnelCheckURL is the address the live connection is checked with
+     * (Settings → Connection): right after connecting, by AUTO and the
+     * connection watch, and for the connection bar's ping. Empty → the
+     * built-in one (autoProbeURL). Not a test address: those measure
+     * configurations through test engines, this one the running tunnel.
+     */
+    "tunnel_check_url"?: string;
+
+    /**
      * Fallback speed URL — used ONLY when the primary speed URL answers with
      * one of the SpeedFallbackOn statuses (429 by default). "" / unset → the
      * CacheFly default (on by default);

@@ -1127,6 +1127,14 @@ export const RU: Record<string, string> = {
     "Traffic is blocked at the firewall — the server stopped responding": "Трафик заблокирован брандмауэром — сервер перестал отвечать",
 
     "Disconnect when the server stops answering": "Отключаться, если сервер не отвечает",
+    "Tunnel check address": "Адрес проверки туннеля",
+    "The address Vair requests to make sure traffic goes through the server: right after connecting, in the checks of AUTO and of \"Disconnect when the server stops answering\", and for the ping in the connection bar. This request always goes through the VPN, whatever the rules and the DPI bypass do with the address. Any answer but a server error (5xx) counts. Takes effect on the next connection.":
+      "Адрес, который Vair запрашивает, чтобы убедиться, что трафик идёт через сервер: сразу после подключения, в проверках AUTO и «Отключаться, если сервер не отвечает» и для пинга в строке подключения. Этот запрос всегда идёт через VPN, что бы ни делали с этим адресом правила и обход DPI. Подходит любой ответ, кроме ошибки сервера (5xx). Вступает в силу при следующем подключении.",
+    "for servers through which the default one does not open: with it, no connection passes the check.":
+      "для серверов, через которые адрес по умолчанию не открывается: с ним ни одно подключение не проходит проверку.",
+    "Custom tunnel check address": "Свой адрес проверки туннеля",
+    "An address of your own for the tunnel check. Emptying the field returns to the list above.":
+      "Свой адрес для проверки туннеля. Если очистить поле, вернётся выбор из списка выше.",
 
     "Count rule matches": "Считать срабатывания правил",
     "Last match": "Последнее срабатывание",

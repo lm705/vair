@@ -94,9 +94,10 @@ func buildHybridTUNConfig(ifaceName, serverIP string, xrayHTTPPort, xraySocksPor
 	// around the tunnel. That address is what makes auto_route claim ::/0 — and
 	// therefore what decides whether v6 can leave this machine outside the
 	// tunnel at all. It is also what gives strict_route's filter something to
-	// cover on the v6 side; without it the kill-switch was IPv4-only.
+	// cover on the v6 side; without it the kill-switch was IPv4-only. A system
+	// with IPv6 turned off takes no such address (tunTakesIPv6).
 	tunAddrs := []string{tunAddress4}
-	if ipv6InTunnel() {
+	if tunTakesIPv6() {
 		tunAddrs = append(tunAddrs, ipv6TunAddress)
 	}
 	tun := map[string]interface{}{
@@ -414,6 +415,12 @@ func dnsDirectRules(servers *[]interface{}, tunnelled string) []interface{} {
 	// 1a. The names only the local network knows.
 	rules = append(rules, dnsLocalRule())
 
+	// 1b. The tunnel check's name, the way tunnelled names resolve: the route
+	// takes it through the tunnel ahead of every list below (autoProbeHost).
+	if r := probeDNSRule(tunnelled); r != nil {
+		rules = append(rules, r)
+	}
+
 	// The through-VPN list goes ahead of the lists below when the rule order
 	// checks it first (rule_order.go): its sites go through the tunnel, so
 	// their names must not be looked up outside it. Resolved as the bypass modes
@@ -571,6 +578,11 @@ func buildDNSBlockDirectDefault(tunnelled, tunnelledSets []string) map[string]in
 	// The names only the local network knows: to the system resolver, not to
 	// the public one that is this module's default.
 	rules = append(rules, dnsLocalRule())
+	// The tunnel check's name through the tunnel, as its route goes, ahead of
+	// the direct lists and the DPI sites (autoProbeHost).
+	if r := probeDNSRule(tunServer); r != nil {
+		rules = append(rules, r)
+	}
 	// Unless the rule order checks the through-VPN list first (rule_order.go):
 	// then its names go ahead, through the tunnel, as its sites do.
 	order := currentRuleOrder()
@@ -940,31 +952,107 @@ func makeSharedTransport(httpPort int, user, pass string) *http.Transport {
 	}
 }
 
-// autoProbeURL is the health-probe endpoint for the auto-supervisor: a tiny
-// 204 with no body, on a foreign host that is NOT in any direct-routing list
-// (RU geosite / DirectDomains). The "foreign + not-direct" property is critical
-// for TUN mode — a probe to a direct-routed host could bypass the tunnel and
-// falsely report "healthy". HTTPS is used deliberately: the plain-HTTP
+// autoProbeURL is the built-in tunnel check address (Settings → Connection,
+// "Tunnel check address", picks another — tunnelCheckURL): a tiny 204 with no
+// body, on a foreign host. HTTPS is used deliberately: the plain-HTTP
 // connectivitycheck host routes/throttles unpredictably (observed 300–800ms),
 // while www.gstatic.com over TLS tracks the real path latency (~100–200ms) and
-// reuses the kept-alive connection so the handshake cost is paid only once.
+// reuses the kept-alive connection so the handshake cost is paid only once. It
+// is not the PING address (Settings → Testing): that one measures
+// configurations through test engines, this one the live connection.
 // A var, not a const, only so a test can point it at a local server: nothing in
 // the program writes it.
 var autoProbeURL = "https://www.gstatic.com/generate_204"
 
-// probeLiveTunnel makes one small request through the *live* connection to
-// decide whether the current config still works. Unlike handlePingConnected
-// (which spins a separate test engine via withEngine), this exercises the real
-// running tunnel:
-//   - proxy mode: through the live HTTP proxy port (127.0.0.1:HTTPPort);
-//   - TUN mode:   a direct request, which the system routes through the TUN.
+// tunnelCheckURL is the address the live connection is checked with: the
+// setting, or autoProbeURL. A running connection keeps the one it was started
+// with (sessionFacts.CheckURL): its routes were written for that one.
+func tunnelCheckURL() string {
+	settingsMu.RLock()
+	u := appSettings.TunnelCheckURL
+	settingsMu.RUnlock()
+	return checkURLOr(u)
+}
+
+// checkURLOr is the stored setting as the check uses it. Callers that already
+// hold the settings lock pass the field themselves.
+func checkURLOr(stored string) string {
+	if u := strings.TrimSpace(stored); u != "" && validTestURL(u) {
+		return u
+	}
+	return autoProbeURL
+}
+
+// probeTarget is what the routing and the DNS take through the tunnel for the
+// check (tunnelCheckURL): its host name, or its address when it is one. Ahead
+// of the user's lists and of everything that would send it around: the
+// DPI-bypass sites, the without-VPN list, a bypass mode's direct default. Ahead
+// of the block list too: a check that is blocked fails every server.
 //
-// Returns (alive, rtt): alive is true on a clean response (status < 500); rtt
-// is the round-trip of the probe request (for the latency-budget check).
-// Conservative: when there's no transport we can build (e.g. proxy mode with no
-// HTTP port) it returns (true, 0) so a switch is never triggered on a probe we
-// couldn't even attempt. rtt is 0 (treated as under budget) for every
-// non-measured path.
+// "Not on any direct list" used to be all that kept the check in the tunnel, and
+// the DPI lists broke that: www.gstatic.com is on the YouTube list, YouTube is
+// on by default, and since 3.0.0 the bypass sites go around a full tunnel too.
+// The check then measured the direct path — a dead server passed it, and where
+// that path failed (a strategy that breaks the site, a DoH resolver the provider
+// blocks) every server failed it, and AUTO went through the whole list. Neither
+// for a loopback address, which never leaves the machine (a test's local
+// server).
+func probeTarget() (host string, ip netip.Addr) {
+	u, err := url.Parse(tunnelCheckURL())
+	if err != nil {
+		return "", netip.Addr{}
+	}
+	h := strings.ToLower(u.Hostname())
+	if a, err := netip.ParseAddr(h); err == nil {
+		a = a.Unmap()
+		if a.IsLoopback() || a.IsUnspecified() {
+			return "", netip.Addr{}
+		}
+		return "", a
+	}
+	return h, netip.Addr{}
+}
+
+// autoProbeHost is probeTarget's name, "" for an address.
+func autoProbeHost() string {
+	h, _ := probeTarget()
+	return h
+}
+
+// probeRouteRule is the sing-box route rule that keeps the tunnel check on the
+// VPN (probeTarget), and probeDNSRule its name's lookup, through the tunnel's
+// resolver; probeXrayRule is the same for xray. The exact name only: the rest
+// of its domain stays wherever the lists put it. nil with nothing to route.
+func probeRouteRule() map[string]interface{} {
+	h, ip := probeTarget()
+	switch {
+	case h != "":
+		return map[string]interface{}{"domain": []string{h}, "outbound": "proxy"}
+	case ip.IsValid():
+		return map[string]interface{}{"ip_cidr": []string{netip.PrefixFrom(ip, ip.BitLen()).String()}, "outbound": "proxy"}
+	}
+	return nil
+}
+
+func probeDNSRule(server string) map[string]interface{} {
+	h := autoProbeHost()
+	if h == "" || server == "" {
+		return nil
+	}
+	return map[string]interface{}{"domain": []string{h}, "server": server}
+}
+
+func probeXrayRule() map[string]interface{} {
+	h, ip := probeTarget()
+	switch {
+	case h != "":
+		return map[string]interface{}{"type": "field", "domain": []string{"full:" + h}, "outboundTag": "proxy"}
+	case ip.IsValid():
+		return map[string]interface{}{"type": "field", "ip": []string{ip.String()}, "outboundTag": "proxy"}
+	}
+	return nil
+}
+
 func probeLiveTunnel(cm *connManager) (bool, time.Duration) {
 	cs := cm.snap()
 	if cs.Status != ConnConnected {
@@ -1001,9 +1089,17 @@ func probeLiveTunnel(cm *connManager) (bool, time.Duration) {
 		Timeout:       4 * time.Second,
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}
+	// The address this connection was started with: its routes take that one
+	// through the tunnel, and a changed setting waits for the next connection.
+	probeURL := tunnelCheckURL()
+	cm.mu.Lock()
+	if f := cm.startedWith; f != nil && f.CheckURL != "" {
+		probeURL = f.CheckURL
+	}
+	cm.mu.Unlock()
 	// One small helper: GET the probe URL, drain+close, return (statusOK, rtt, err).
 	do := func() (bool, time.Duration, error) {
-		req, err := http.NewRequest("GET", autoProbeURL, nil)
+		req, err := http.NewRequest("GET", probeURL, nil)
 		if err != nil {
 			return false, 0, err
 		}

@@ -59,6 +59,9 @@ type sessionFacts struct {
 	// this session has not seen.
 	DPISig   string
 	DPISites int
+	// CheckURL is the tunnel check address the session's routes were written
+	// for (tunnelCheckURL); the check keeps using it until the next connection.
+	CheckURL string
 }
 
 // listOnlyMode reports whether a routing mode sends only listed sites through
@@ -128,6 +131,7 @@ func captureSessionFacts(engine string) *sessionFacts {
 		(appSettings.DirectAppsDisabled || len(appSettings.DirectApps) == 0) &&
 		f.DPISites == 0
 	f.ProxyKS = appSettings.ProxyKillSwitch
+	f.CheckURL = checkURLOr(appSettings.TunnelCheckURL)
 	return f
 }
 
@@ -304,6 +308,8 @@ func SessionInfo() SessionInfoDTO {
 		// How the engine introduces itself to the VPN server: a setting of the
 		// connection (Settings → Connection), not of the DPI bypass.
 		conn = append(conn, SessionFactRow{Label: "TLS fingerprint (uTLS)", Value: f.Fingerprint, Now: cmp(f.Fingerprint, now.Fingerprint)})
+		// The address the connection is checked with (Settings → Connection).
+		conn = append(conn, SessionFactRow{Label: "Tunnel check address", Value: f.CheckURL, Now: cmp(f.CheckURL, now.CheckURL)})
 	}
 	add("Connection", conn...)
 
