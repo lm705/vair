@@ -1,24 +1,24 @@
 {
-  "version": "3.0.0",
-  "url": "https://github.com/lm705/vair/releases/download/v3.0.0/Vair.exe",
-  "sha256": "df883a1fa18ec3f26c7fd2b5d7c96f31e0f440a0db2120d688641526e0d116ac",
-  "notes": "Встроенный обход DPI на движке zapret2 (экспериментальный): выбранные сайты — Discord, YouTube, другие наборы или свои — открываются напрямую, мимо VPN, а подключение к VPN-серверу, которое мешает установить DPI провайдера, можно попробовать восстановить. Стратегии Flowseal, Zapret GUI и Igareck AntiDPI, автовыбор и подбор стратегии. Подписки Clash и mihomo; протоколы AnyTLS, Hysteria v1, ShadowTLS и SSH; Mux; порядок своих правил маршрутизации и правила в JSON как в xray; столбец EXIT IP; темы оформления и фоновая картинка. sing-box 1.14.8. «Фрагментация TLS» убрана.",
+  "version": "3.0.1",
+  "url": "https://github.com/lm705/vair/releases/download/v3.0.1/Vair.exe",
+  "sha256": "53b30acd793f457f6ec8570f01e1ad71621163c737c136b764699bd065c1ac73",
+  "notes": "Исправления режима TUN: туннель поднимается, если в Windows выключен IPv6, а проверка подключения всегда идёт через VPN (раньше при выбранном в обходе DPI YouTube она шла напрямую). Новая настройка «Адрес проверки туннеля» в разделе «Соединение».",
   "assets": {
     "linux/amd64/deb": {
-      "url": "https://github.com/lm705/vair/releases/download/v3.0.0/vair_3.0.0-1_amd64.deb",
-      "sha256": "a891368f744ea20151364864f061b85abac7ae794b4beacb78eda10fa23d12b0"
+      "url": "https://github.com/lm705/vair/releases/download/v3.0.1/vair_3.0.1-1_amd64.deb",
+      "sha256": "b371be5acb6a3e4ac0feca6ce4272489f19815931559da42e038030dbce14166"
     },
     "linux/amd64/rpm": {
-      "url": "https://github.com/lm705/vair/releases/download/v3.0.0/vair-3.0.0-1.x86_64.rpm",
-      "sha256": "61f30683b60f399570f28a6669a49124fb44d218886b5e6367c8a05edc07bfa6"
+      "url": "https://github.com/lm705/vair/releases/download/v3.0.1/vair-3.0.1-1.x86_64.rpm",
+      "sha256": "c8a7d535ae7e42da8993bfeb5071016315a4d7dcfc8e6f46753c071de8df90a6"
     },
     "linux/amd64/archlinux": {
-      "url": "https://github.com/lm705/vair/releases/download/v3.0.0/vair-3.0.0-1-x86_64.pkg.tar.zst",
-      "sha256": "3cae6e56d79bc511ac939bfd872e3108acb340cfe6f01cee9d4a44e39b8bf08f"
+      "url": "https://github.com/lm705/vair/releases/download/v3.0.1/vair-3.0.1-1-x86_64.pkg.tar.zst",
+      "sha256": "4c4527e32bb007ab49a31ab45d6129470406810ca3735d8f582ed89f060d4c09"
     },
     "windows/amd64/installer": {
-      "url": "https://github.com/lm705/vair/releases/download/v3.0.0/Vair_3.0.0_setup.exe",
-      "sha256": "b855b9c8cc15add49be125049c0a350c8c16254a5c2aecff6cd32728d84bd7b7"
+      "url": "https://github.com/lm705/vair/releases/download/v3.0.1/Vair_3.0.1_setup.exe",
+      "sha256": "3fe58922cda92c719b421f54821ee27a88c033b160838929b2c37c6ae58219c1"
     }
   }
 }
