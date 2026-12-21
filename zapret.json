@@ -1,8 +1,8 @@
 {
-  "version": "2026.11.22-dev18",
-  "min_vair": "3.0.0",
+  "version": "2026.12.21-dev20",
+  "min_vair": "3.1.0",
   "lua_compat": 6,
-  "archive_sha256": "18cf0473293b2fc138c26bcc345ffb1494ad124f5f92e736bad6c23d6a0200b4",
+  "archive_sha256": "fb25b4e2f57ac781c6f2e151389cc48fcc47196e138e141a0b4cffdd36ed1605",
   "archive_url": "https://raw.githubusercontent.com/lm705/vair/main/zapret.tar.gz",
   "presets": [
     {
@@ -702,6 +702,87 @@
       },
       "file": "vpn/igareck/ig-g37.txt",
       "group": "igareck"
+    },
+    {
+      "id": "quic-general",
+      "name": {
+        "en": "General",
+        "ru": "Основной"
+      },
+      "file": "vpn/quic/general.txt",
+      "kind": "quic"
+    },
+    {
+      "id": "quic-google11",
+      "name": {
+        "en": "Google ×11",
+        "ru": "Google ×11"
+      },
+      "file": "vpn/quic/google11.txt",
+      "kind": "quic"
+    },
+    {
+      "id": "quic-empty",
+      "name": {
+        "en": "Empty fakes",
+        "ru": "Пустые фейки"
+      },
+      "file": "vpn/quic/empty.txt",
+      "kind": "quic"
+    },
+    {
+      "id": "quic-ipfrag",
+      "name": {
+        "en": "Fake + IP fragments",
+        "ru": "Фейк + IP-фрагменты"
+      },
+      "file": "vpn/quic/ipfrag.txt",
+      "kind": "quic"
+    },
+    {
+      "id": "quic-frag",
+      "name": {
+        "en": "IP fragments (no fake)",
+        "ru": "IP-фрагменты (без фейка)"
+      },
+      "file": "vpn/quic/frag.txt",
+      "kind": "quic"
+    },
+    {
+      "id": "wg-general",
+      "name": {
+        "en": "General",
+        "ru": "Основной"
+      },
+      "file": "vpn/wg/general.txt",
+      "kind": "wireguard"
+    },
+    {
+      "id": "wg-zero5",
+      "name": {
+        "en": "Zeros ×5",
+        "ru": "Нули ×5"
+      },
+      "file": "vpn/wg/zero5.txt",
+      "kind": "wireguard"
+    },
+    {
+      "id": "wg-quic",
+      "name": {
+        "en": "As QUIC (google.com)",
+        "ru": "Под QUIC (google.com)"
+      },
+      "file": "vpn/wg/quic.txt",
+      "kind": "wireguard"
+    },
+    {
+      "id": "wg-frag",
+      "name": {
+        "en": "IP fragments (no fake)",
+        "ru": "IP-фрагменты (без фейка)"
+      },
+      "file": "vpn/wg/frag.txt",
+      "kind": "wireguard"
     }
   ],
   "files": {
@@ -756,10 +837,10 @@
     "lists/zg-whatsapp.txt": "dc56939b02c825eeb60871ee2a02573b1d224d5ce467c9c4826f4fcbbcc010fa",
     "lists/zg-x.txt": "f86e70e4f6b8529722a67df3b842d89ae7427c7e1cc84490dca429d0c848afd5",
     "lua/vair.lua": "77060e4541f059c16711da9077a7ebb5dc9cd09bc8516b2375696feaa994f0d9",
-    "lua/zapret-antidpi.lua": "6d1fa9168e5de1682fef91fd174f68b58c50f6739ef00f42ca7db2b940b6246d",
-    "lua/zapret-auto.lua": "23a9b99a776d868d92f4cc0ee5110f5c1f12fe746620d9c0337022dbc2f52df0",
-    "lua/zapret-lib.lua": "6bf528fef1f0fc3c65e189216fc8a06bb873f6e25d1c29d2bfa4695a09b73440",
-    "lua/zapret-obfs.lua": "e2d75840a9f1e3bfb74fa7463886932e03eb02ab33c6146d6392d6a231d1cfd5",
+    "lua/zapret-antidpi.lua": "89f7185d50f9313fd0678ee71edfee96b1d5a88925226067824ee0396f2d9bee",
+    "lua/zapret-auto.lua": "a098ed59ca27285f2e2676d78af8b9348e61a118e4629978f006d0cd1aff9e61",
+    "lua/zapret-lib.lua": "e5a0e83ca363f8df8ff8e7460fa1dc5e3b4a930932be1048593a9465fffbd944",
+    "lua/zapret-obfs.lua": "aeceea3b375b93a2744fa93e746a45c7637e4dd9596f50cb12e56fb3c534c19a",
     "lua/zapret-pcap.lua": "6866c37c92fbc62075accf94228da48af618c7f416edc682eba99b2196e05f45",
     "lua/zapret-tests.lua": "82664cb50a751a531b63dce094ac03de5045b16b489e726ff32a9a1034811459",
     "presets/auto.txt": "ac33653572e7b85a7673bc304a72924dcb04d13156b0c544cdd7d6b251e0b69e",
@@ -818,6 +899,15 @@
     "vpn/igareck/ig-g29.txt": "7f10b415aa2f8ccf845865d7c77fa39803da53bf7a7113b1b9f02e4520844922",
     "vpn/igareck/ig-g33.txt": "6560deb4ea62b338e132b558f3b2afe3257e39b5f150029fb3bb3bf9f641655a",
     "vpn/igareck/ig-g37.txt": "23cf3beadcb154cfe4643aaa36cff7161ab93abd463ddaa4a3ec4ccf3f872500",
-    "vpn/split.txt": "371853f1a988e12819f0d5d255e76ee272c61721c58aee704f8fe9d26333a965"
+    "vpn/quic/empty.txt": "3912e0256c27dbabe1760ba32652f44ff09d857cfca03da6739cc6d55ebabe33",
+    "vpn/quic/frag.txt": "459e0dabf2cc224ee94c5becce990baf496f3b7c613bcb63a4b6a74a448e876a",
+    "vpn/quic/general.txt": "0e602ca477f13bc053ce744e1bb7cd8ece97b8a57fc675cf588a15d93f32b707",
+    "vpn/quic/google11.txt": "2333e9cd39aeb778dea54c6084cab697341813a9020538ffeb8d9cb87ce34695",
+    "vpn/quic/ipfrag.txt": "e942edfd6be1a49c1c10fdb154e9e6b280ef443a5c88f32d1ce290dac7e9d314",
+    "vpn/split.txt": "371853f1a988e12819f0d5d255e76ee272c61721c58aee704f8fe9d26333a965",
+    "vpn/wg/frag.txt": "9b2776322bd0a0f9589f4d000277105b6aa4b9970c79beab033f3cdbbcd0a531",
+    "vpn/wg/general.txt": "4e8a54317074a73a2e222a12f682f22eeae18399cbe1eb0a50fc9802b17c0475",
+    "vpn/wg/quic.txt": "60f8ba8f2822c67c62f3f6ca8f9bb7e50fc99efa392c2d02f6e380241b11394d",
+    "vpn/wg/zero5.txt": "abcd1d8a4b2d0b43683490fae842921a39822da1d8b622176fcae104962236d1"
   }
 }
