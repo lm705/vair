@@ -1,24 +1,24 @@
 {
-  "version": "3.0.1",
-  "url": "https://github.com/lm705/vair/releases/download/v3.0.1/Vair.exe",
-  "sha256": "53b30acd793f457f6ec8570f01e1ad71621163c737c136b764699bd065c1ac73",
-  "notes": "Исправления режима TUN: туннель поднимается, если в Windows выключен IPv6, а проверка подключения всегда идёт через VPN (раньше при выбранном в обходе DPI YouTube она шла напрямую). Новая настройка «Адрес проверки туннеля» в разделе «Соединение».",
+  "version": "3.1.0",
+  "url": "https://github.com/lm705/vair/releases/download/v3.1.0/Vair.exe",
+  "sha256": "baee27d7cc8b7c7e31b47d167afca76e128082bee5fcdca8a11424eec5fe19a1",
+  "notes": "Обход DPI для QUIC- и WireGuard-серверов, отчёт для диагностики, автообновление вкладок-кандидатов в AUTO. С TUN Kill-switch соединения, открытые до подключения, больше не уходят мимо туннеля. В Windows служба и движки ставятся в Program Files\\Vair. Движки: sing-box 1.14.10, zapret2 1.0.9.",
   "assets": {
     "linux/amd64/deb": {
-      "url": "https://github.com/lm705/vair/releases/download/v3.0.1/vair_3.0.1-1_amd64.deb",
-      "sha256": "b371be5acb6a3e4ac0feca6ce4272489f19815931559da42e038030dbce14166"
+      "url": "https://github.com/lm705/vair/releases/download/v3.1.0/vair_3.1.0-1_amd64.deb",
+      "sha256": "8d749e8a8353c3d6563103cadb184fc710c82160ad54390c664f5d3cb0f0ad75"
     },
     "linux/amd64/rpm": {
-      "url": "https://github.com/lm705/vair/releases/download/v3.0.1/vair-3.0.1-1.x86_64.rpm",
-      "sha256": "c8a7d535ae7e42da8993bfeb5071016315a4d7dcfc8e6f46753c071de8df90a6"
+      "url": "https://github.com/lm705/vair/releases/download/v3.1.0/vair-3.1.0-1.x86_64.rpm",
+      "sha256": "5db449aff110a47a9ca9f9d68e367c3ec609c4f5f57abc5065c7712370380e30"
     },
     "linux/amd64/archlinux": {
-      "url": "https://github.com/lm705/vair/releases/download/v3.0.1/vair-3.0.1-1-x86_64.pkg.tar.zst",
-      "sha256": "4c4527e32bb007ab49a31ab45d6129470406810ca3735d8f582ed89f060d4c09"
+      "url": "https://github.com/lm705/vair/releases/download/v3.1.0/vair-3.1.0-1-x86_64.pkg.tar.zst",
+      "sha256": "97b467c75009d52c40d4caeb76693890fde396e2df81c497e08a012223a34b17"
     },
     "windows/amd64/installer": {
-      "url": "https://github.com/lm705/vair/releases/download/v3.0.1/Vair_3.0.1_setup.exe",
-      "sha256": "3fe58922cda92c719b421f54821ee27a88c033b160838929b2c37c6ae58219c1"
+      "url": "https://github.com/lm705/vair/releases/download/v3.1.0/Vair_3.1.0_setup.exe",
+      "sha256": "7da9a7b950ea943a63d5ba4e84b34c0e92d0e79db7cbaac113e5b3bf8cd367af"
     }
   }
 }
