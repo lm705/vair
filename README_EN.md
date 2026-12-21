@@ -11,28 +11,26 @@
 
 > ⚠️ This is an AI translation and may be inaccurate. The [Russian version](README.md) is the source of truth.
 
-Vair is a VPN client for Windows and Linux with built-in [zapret](https://github.com/bol-van/zapret2) for DPI bypass. It tests and connects configurations of the **VLESS, VMess, Trojan, Shadowsocks (including SS2022 and ShadowTLS), Hysteria2, Hysteria, TUIC, AnyTLS, WireGuard, SSH** protocols, as well as ordinary **SOCKS5, HTTP and HTTPS** proxies. It runs on the [Xray-core](https://github.com/XTLS/Xray-core) and [sing-box](https://github.com/SagerNet/sing-box) engines.
+Vair is a VPN client for Windows and Linux with built-in [zapret](https://github.com/bol-van/zapret2) for DPI bypass.
 
-[**DPI bypass**](https://github.com/lm705/vair/wiki/Обход-DPI) (since 3.0.0, experimental): chosen sites open without the VPN, and a connection to a VPN server that the provider blocks can be brought back to life.
+It supports the **VLESS, VMess, Trojan, Shadowsocks (including SS2022 and ShadowTLS), Hysteria2, Hysteria, TUIC, AnyTLS, WireGuard and SSH** protocols, as well as **SOCKS5, HTTP and HTTPS** proxies. It runs on the [Xray-core](https://github.com/XTLS/Xray-core) and [sing-box](https://github.com/SagerNet/sing-box) engines.
 
-**You can start without configurations of your own:** the **SOURCES** tab already holds a list of free ones that is refreshed regularly and checked automatically. In [**AUTO**](https://github.com/lm705/vair/wiki/Авто-подключение) mode the app tests the configurations itself, connects to the fastest working one and switches to another if it stops responding. The **RELOAD** button fetches the latest version of the list.
+Vair tests the latency, speed and exit IP of configurations. You can connect to any of them. In **AUTO** mode the app picks the fastest working configuration itself. If the server stops answering, AUTO switches to another one.
+
+Configurations come from subscriptions, files and links. To get started, the **SOURCES** tab holds a ready list of free ones.
 
 > ℹ️ **Note:** that built-in list is collected and tested **inside Russia only**, so it may not work in your country. In that case add your own subscriptions and configurations — everything below works exactly the same with them.
 
-You can add your own too: **subscription links**, files and individual configurations sort into tabs, and the same testing, routing and AUTO work for them.
-
-**Windows and Linux:**
-
-* **Windows, installer** `Vair_<version>_setup.exe` — installs the program for all users together with a small helper service. After that Vair runs without administrator rights, TUN mode and the kill-switch included.
-* **Windows, portable** `Vair.exe` — runs without installation, engines inside. For TUN mode and the DPI bypass it has to be run as administrator.
-* **Linux** — `.deb`, `.rpm` and Arch packages; the engines are installed and updated with the package.
-
-<a href="screenshots/main-window.png"><img src="screenshots/main-window.png" alt="Vair main window: configurations of different protocols with test results" width="900"></a> <a href="screenshots/auto-panel.png"><img src="screenshots/auto-panel.png" alt="The AUTO panel: the connection, the candidates and the IP check" width="450"></a>
+<a href="screenshots/main-window.png"><img src="screenshots/main-window.png" alt="Vair main window: configurations of different protocols with test results" width="900"></a>
 
 <details>
 <summary><b>More screenshots</b></summary>
 
 <br>
+
+**The AUTO panel: the connection, the candidates and the IP check**
+
+<a href="screenshots/auto-panel.png"><img src="screenshots/auto-panel.png" alt="The AUTO panel: the connection, the candidates and the IP check" width="450"></a>
 
 **The DPI panel: the bypass for chosen sites and the strategy**
 
@@ -58,56 +56,82 @@ You can add your own too: **subscription links**, files and individual configura
 
 ## Feedback
 
-* **News, releases and test builds** — the Telegram channel [**t.me/vair705**](https://t.me/vair705) *(in Russian)*.
-* **Bugs and suggestions** — in [**Issues**](https://github.com/lm705/vair/issues), in any language.
-* **Write to me directly** — Telegram [**t.me/mial705**](https://t.me/mial705).
-* **Discussion** — the chat [**t.me/vair705chat**](https://t.me/vair705chat).
+- **Bugs and suggestions** — in [**Issues**](https://github.com/lm705/vair/issues), in any language. Attach a diagnostics report: **Settings → System → Save diagnostics…**.
+- **News, releases and test builds** — the Telegram channel [**t.me/vair705**](https://t.me/vair705) *(in Russian)*.
+- **Write to me directly** — [**t.me/mial705**](https://t.me/mial705).
+
+## Download
+
+All files are on the [**Releases**](https://github.com/lm705/vair/releases/latest) page.
+
+| File | System | What it is |
+|---|---|---|
+| `Vair_<version>_setup.exe` | Windows 10 and 11, 64-bit | The installer. Installs the program for all users together with the helper service: after that TUN, the kill-switch and the DPI bypass work without administrator rights. |
+| `Vair.exe` | Windows 10 and 11, 64-bit | The portable version: no installation, engines inside. Without the installed service, TUN and the DPI bypass need administrator rights. |
+| `vair_<version>-1_amd64.deb` | Debian 13+, Ubuntu 24.04+, Kali | A package with the helper service and the engines. |
+| `vair-<version>-1.x86_64.rpm` | recent Fedora | The same. |
+| `vair-<version>-1-x86_64.pkg.tar.zst` | Arch | The same. |
+
+```bash
+sudo apt install ./vair_*_amd64.deb             # Debian, Ubuntu, Kali
+sudo dnf install ./vair-*.x86_64.rpm            # Fedora
+sudo pacman -U ./vair-*-x86_64.pkg.tar.zst      # Arch
+```
+
+**Requirements.** Windows — the WebView2 Runtime: it is built into Windows 11, and the installer adds it when it is missing. Linux — x86_64, GTK 4.10+ and WebKitGTK 6.0 (Ubuntu 22.04 will not do); the DPI bypass needs `nftables`, which the package recommends. The xray, sing-box and DPI bypass engines (winws2 with WinDivert on Windows, nfqws2 on Linux) come with the program.
+
+**Checking the files.** The Windows files are not signed with a certificate, so on the first launch Windows may show “Windows protected your PC”: click “More info” → “Run anyway”. The SHA-256 of each file is shown on the release page. An update from inside the program downloads a file only if the signature of the update list is valid, and installs it only if the SHA-256 matches.
+
+More in [Installation and launch](https://github.com/lm705/vair/wiki/Установка-и-запуск) *(in Russian)*.
 
 ## Quick start
 
-1. Download from the [**Releases**](https://github.com/lm705/vair/releases) page: `Vair_<version>_setup.exe` (the installer) or `Vair.exe` (portable, runs with no installation).
-
-   On Linux, install the downloaded package:
-
-   ```bash
-   sudo apt install ./vair_*_amd64.deb             # Debian, Ubuntu, Kali
-   sudo dnf install ./vair-*.x86_64.rpm            # Fedora
-   sudo pacman -U ./vair-*-x86_64.pkg.tar.zst      # Arch
-   ```
-
-   The Windows files are not signed, so on the first launch Windows may show “Windows protected your PC”: click “More info” → “Run anyway”.
-
+1. Install and launch Vair.
 2. Open the **SOURCES** tab and press **RELOAD** — a fresh list of configurations is fetched.
-3. Press **PING ALL** or **SPEED ALL** to check them and connect to any working one — or turn on **AUTO** and the app will do it for you.
+3. Press **PING ALL** or **SPEED ALL** and connect to any working one — or turn on **AUTO** and the app will do it for you.
 
-More in [Getting started](https://github.com/lm705/vair/wiki/Начало-работы) in the Wiki.
-
-## System requirements
-
-* **Windows 10 or 11**, 64-bit, with the WebView2 Runtime: built into Windows 11, and the installer adds it when it is missing.
-* **Linux x86_64** with GTK 4.10+ and WebKitGTK 6.0: Ubuntu 24.04+, Debian 13+, recent Fedora and Arch, Kali. Ubuntu 22.04 will not do.
-* The xray-core and sing-box engines and the DPI bypass engine (winws2 with WinDivert on Windows, nfqws2 on Linux) come with the program. On Linux the DPI bypass needs `nftables`, which the package recommends.
+Your own configurations: copy the links and press **Ctrl+V** in the program window; for a subscription, create a tab with the **+** button next to the tabs and enter its address in the tab's settings. More in [Getting started](https://github.com/lm705/vair/wiki/Начало-работы) *(in Russian)*.
 
 ## Features
 
-* **Protocols.** VLESS, VMess, Trojan, Shadowsocks (including SS2022 and ShadowTLS), Hysteria2, Hysteria, TUIC, AnyTLS, WireGuard and SSH, as well as SOCKS5, HTTP and HTTPS proxies. TLS and REALITY are supported, and so are Xray 26 link parameters.
-* **Connection modes.** System proxy (HTTP/SOCKS) or TUN, which captures all system traffic.
-* [**DPI bypass**](https://github.com/lm705/vair/wiki/Обход-DPI) (experimental). Two parts on the zapret2 engine: chosen sites (Discord, YouTube and other sets, or your own) open directly, without the VPN; the handshake with VPN servers is changed so that the provider's DPI does not recognise it. Strategies from several projects, and a picker that tries them on the sites or by pinging the servers.
-* [**Auto-connect (AUTO)**](https://github.com/lm705/vair/wiki/Авто-подключение). Picks the fastest working configuration and switches to another one when the server stops responding.
-* **Status panel.** At the right of the table, without covering the server list: what the current connection runs with, what AUTO is doing and what the DPI bypass is doing.
-* **Testing.** Latency, speed and exit IP of each configuration, one at a time or in bulk. Results persist between launches and build up a measurement history. A separate check shows which services are reachable through each server.
-* **Routing.** Five modes: all traffic through the VPN; everything except the sites of selected countries (🇷🇺 🇨🇳 🇮🇷 🇰🇿); only resources blocked in Russia; only resources blocked in China; only selected sites. Custom rules for domains, IP addresses, ports, protocols and applications on top, in an order you choose, or rules written in JSON the Xray way.
-* **Leak protection.** A kill-switch and DNS protection in TUN mode and a leak check after every connection, on Windows and Linux. On Windows, also a block that stays in place after the program is closed. IPv6 handling is configured separately.
-* **Connection monitoring.** The connections panel shows the program, destination, applied rule and traffic volume; connections that bypass the VPN are listed in a separate table.
-* **Chains.** Connections through several servers in sequence, including servers that run on different engines. A browser TLS fingerprint (uTLS) and Mux.
-* **Configuration management.** Tabs, subscription links (Clash and mihomo included), files and private GitHub repositories, scheduled refresh and filters. Each tab has its own set of columns. Lists of up to ~250,000 configurations work without noticeable lag (stored in SQLite).
-* **Phone access.** Proxy sharing over the local network from TUN mode and [controlling the app from a phone](https://github.com/lm705/pc-vpn-to-phone).
-* **Other.** QR codes; manual configuration creation, including raw Xray and sing-box JSON; checking for and downloading updates; autostart; dark and light themes with colour schemes, your own colours and a background picture; Russian and English interface.
+- **Formats.** TLS and REALITY, Xray 26 link parameters, Clash and mihomo subscriptions, Xray and sing-box JSON configurations.
+- **Modes.** System proxy (HTTP/SOCKS) or TUN — all system traffic through the tunnel.
+- [**DPI bypass**](https://github.com/lm705/vair/wiki/Обход-DPI) (experimental). Chosen sites — Discord, YouTube, other sets or your own — open directly, without the VPN. For a connection to a VPN server that the provider blocks, the engine changes the start of the connection: the TLS and REALITY handshake, the first QUIC packet (Hysteria, Hysteria2, TUIC) and the WireGuard handshake. Strategies from Flowseal, Zapret GUI and Igareck AntiDPI, and a picker that tries them on the sites or by pinging the servers.
+- [**AUTO**](https://github.com/lm705/vair/wiki/Авто-подключение). Tests the candidates, connects to the fastest working one and leaves a server that stopped answering.
+- [**Testing**](https://github.com/lm705/vair/wiki/Тестирование). Latency, speed, exit IP and which services are reachable through each server — one configuration at a time or a whole tab. Results persist between launches, and each configuration has a measurement history.
+- **Routing.** All traffic through the VPN; everything except the sites of selected countries (🇷🇺 🇨🇳 🇮🇷 🇰🇿); only resources blocked in Russia or in China; only selected sites. Custom rules for domains, IP addresses, ports, protocols and applications, their order, and rules in JSON the Xray way.
+- [**Chains**](https://github.com/lm705/vair/wiki/Цепочки). Connecting through several servers in a row, including servers on different engines. A browser TLS fingerprint (uTLS) and Mux.
+- [**Connections**](https://github.com/lm705/vair/wiki/Соединения). Which program connects where, by which rule and with how much traffic; connections that bypass the VPN are in a separate table.
+- [**Tabs and sources**](https://github.com/lm705/vair/wiki/Вкладки-и-источники). Subscription links, files and private GitHub repositories, scheduled refresh, filters, and each tab's own set of columns. Lists of up to ~250,000 configurations work without noticeable lag.
+- **Phone access.** A proxy for devices on the local network and [controlling the app from a phone](https://github.com/lm705/pc-vpn-to-phone).
+- **Diagnostics report.** One zip file with what it takes to sort out a problem; server and site addresses in it are replaced with tokens, and passwords and keys are left out.
+- **Other.** QR codes, manual configuration creation, autostart, dark and light themes with your own colours and a background picture, Russian and English interface.
+
+### Windows and Linux
+
+|  | Windows | Linux |
+|---|:---:|:---:|
+| PROXY and TUN | ✓ | ✓ |
+| TUN Kill-switch and DNS leak protection | ✓ | ✓ |
+| Leak check after connecting | ✓ | ✓ |
+| PROXY Kill-switch | ✓ | |
+| Persistent kill-switch (the block stays after the program is closed and after a reboot) | ✓ | |
+| DPI bypass for sites | ✓ | ✓ |
+| DPI bypass for VPN servers: TLS and REALITY, QUIC, WireGuard | ✓ | ✓ |
+| Working without administrator rights (through the helper service) | ✓ | ✓ |
+| Portable version | ✓ | |
+| Diagnostics report | ✓ | ✓ |
 
 ## Documentation
 
-* [**Wiki**](https://github.com/lm705/vair/wiki) — the full manual: settings, modes, routing, DPI bypass, chains, testing, FAQ. *(in Russian)*
-* 📱 [**How to use this PC's VPN on your phone**](https://github.com/lm705/pc-vpn-to-phone) — sharing over Wi-Fi and access from anywhere via Tailscale.
+The [**Wiki**](https://github.com/lm705/vair/wiki) is the full manual *(in Russian)*. The pages needed most often:
+
+- [Getting started](https://github.com/lm705/vair/wiki/Начало-работы)
+- [Connection modes](https://github.com/lm705/vair/wiki/Режимы-подключения)
+- [Settings](https://github.com/lm705/vair/wiki/Настройки)
+- [DPI bypass](https://github.com/lm705/vair/wiki/Обход-DPI)
+- [Known issues](https://github.com/lm705/vair/wiki/Известные-проблемы) and [FAQ](https://github.com/lm705/vair/wiki/FAQ)
+- 📱 [How to use this PC's VPN on your phone](https://github.com/lm705/pc-vpn-to-phone) — sharing over Wi-Fi and access from anywhere via Tailscale
 
 ## vless_alive.txt and all_alive.txt
 
@@ -136,7 +160,7 @@ The country listed in the name may differ from the actual exit IP.
 
 **DPI bypass: strategies, lists and ideas**
 
-* [zapret-discord-youtube](https://github.com/Flowseal/zapret-discord-youtube) (Flowseal) — strategies for sites.
+* [zapret-discord-youtube](https://github.com/Flowseal/zapret-discord-youtube) (Flowseal) — strategies for sites and for QUIC and WireGuard servers.
 * [Zapret GUI](https://git.zapret.moe/zapretdiscordyoutube/zapretgui) (loop-uh, censorliber) — strategies and site lists.
 * [Igareck AntiDPI](https://github.com/igareck/anti-dpi-for-russia) (Igor Krauch) — the idea of a DPI bypass for the connection to the VPN server, and the strategies for it.
 
@@ -162,7 +186,22 @@ The country listed in the name may differ from the actual exit IP.
 
 * [Mullvad VPN](https://github.com/mullvad/mullvadvpn-app) — the leak check after connecting, and installing Windows Filtering Platform filters in one transaction (as [WireGuard for Windows](https://git.zx2c4.com/wireguard-windows/) and [Tailscale](https://github.com/tailscale/tailscale) also do).
 
-## Disclaimer
+## Support
+
+[DALINK](https://dalink.to/lm705) (open it without a VPN for prices to show in RUB)
+
+| Network | Address |
+|---|---|
+| ERC20 (USDT) | `0x37072eb42019a258a801df002e5c8d5542709165` |
+| TRC20 (USDT) | `TGz3wkGFL7PNjSoxpDnM5WgXEvod3qfz3k` |
+| SOL (USDT) | `F7pVS8N74ARDJYmiTqFeViRVHZhXJ8toJsxyrmWstfmi` |
+| TON (USDT) | `UQBxGaG0hBVKarg6TJVaqvCN0hOFAodQjnCZ9rdnUaWxcbDV` |
+
+The "payment" address information is provided for informational purposes only.
+
+## License and disclaimer
+
+Vair is distributed under the [GPL-3.0](LICENSE) license.
 
 This software is provided "as is", without any express or implied warranties.
 
@@ -171,36 +210,6 @@ The program is a technical tool for working with network protocols. **This is no
 The `vless_alive.txt` and `all_alive.txt` files contain configurations collected from publicly available sources on the Internet. The author is not the owner or operator of, and does not control, the servers listed in the configurations. Availability, security, and privacy when using these servers are not guaranteed.
 
 The user bears full and sole responsibility for compliance with the laws of their jurisdiction when using this software.
-
->## Support
->
->[DALINK](https://dalink.to/lm705) (open it without a VPN for prices to show in RUB)
->
->The "payment" address information is provided for informational purposes only.
->
->ERC20:
->
->```
->0x37072eb42019a258a801df002e5c8d5542709165
->```
->
->TRC20:
->
->```
->TGz3wkGFL7PNjSoxpDnM5WgXEvod3qfz3k
->```
->
->SOL:
->
->```
->F7pVS8N74ARDJYmiTqFeViRVHZhXJ8toJsxyrmWstfmi
->```
->
->TON:
->
->```
->UQBxGaG0hBVKarg6TJVaqvCN0hOFAodQjnCZ9rdnUaWxcbDV
->```
 
 ## Repository statistics
 
