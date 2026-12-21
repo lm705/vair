@@ -80,15 +80,16 @@ export function StartPick(group: string): $CancellablePromise<void> {
 }
 
 /**
- * StartVPNPick checks every strategy for the VPN servers against the servers of
- * the open tab in the background: their ping with the bypass off, then once per
- * strategy. Progress and the result come as dpi_vpn_pick events; it returns at
- * once, or with the reason it cannot run.
+ * StartVPNPick checks every strategy for one kind of VPN server against the
+ * servers of that kind in the open tab, in the background: their ping with the
+ * bypass off, then once per strategy. Progress and the result come as
+ * dpi_vpn_pick events; it returns at once, or with the reason it cannot run.
  * 
+ * kind: "tls", "quic" (Hysteria, Hysteria2, TUIC) or "wireguard".
  * group: as for StartPick ("igareck" for Igareck's).
  */
-export function StartVPNPick(group: string): $CancellablePromise<void> {
-    return $Call.ByID(428588365, group);
+export function StartVPNPick(kind: string, group: string): $CancellablePromise<void> {
+    return $Call.ByID(428588365, kind, group);
 }
 
 /**
@@ -121,8 +122,8 @@ export function UsePreset(id: string): $CancellablePromise<void> {
 }
 
 /**
- * UseVPNStrategy makes a strategy the chosen one for the VPN servers and turns
- * that bypass on with it.
+ * UseVPNStrategy makes a strategy the chosen one for its kind of VPN server and
+ * turns that bypass on with it.
  */
 export function UseVPNStrategy(id: string): $CancellablePromise<void> {
     return $Call.ByID(2255090336, id);

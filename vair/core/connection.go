@@ -8,6 +8,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/http/httptrace"
 	"os"
 	"os/exec"
 	"runtime/debug"
@@ -261,7 +262,7 @@ func startProxyConnectionOnTab(entry *ConfigEntry, connTab string) {
 	// The address this connection dials: the VPN servers' bypass acts on its
 	// handshake (ensureVPNTarget), or the DPI bypass keeps it out of its
 	// interception (noteVPNServers).
-	ensureVPNTarget(n, vpnConnectWait)
+	ensureVPNConnTarget(n)
 	noteVPNServers(n.Host)
 
 	cm.mu.Lock()
@@ -365,7 +366,7 @@ func startChainOnTab(entries []*ConfigEntry, connTab string, mode ConnMode) {
 	// Only the first hop is dialled from this machine; it is the one address the
 	// DPI bypass must keep out of its interception (see noteVPNServers).
 	if len(nodes) > 0 {
-		ensureVPNTarget(nodes[0], vpnConnectWait)
+		ensureVPNConnTarget(nodes[0])
 		noteVPNServers(nodes[0].Host)
 	}
 
@@ -377,7 +378,7 @@ func startChainOnTab(entries []*ConfigEntry, connTab string, mode ConnMode) {
 		state.broadcast(SSEEvent{Type: "conn_update", Payload: cm.snap()})
 		awaitTUNReap()
 		tunIface := tunIfaceName()
-		setLiveTUNIface(tunIface) // the ghost sweep skips this one
+		claimTUNIface(tunIface) // the sweeps skip this one
 		if len(segs) == 2 {
 			setConnError(cm, entries[0], "chain: a chain that needs both engines runs in proxy mode for now — TUN is not wired for it yet", connTab)
 			return
@@ -900,7 +901,7 @@ func startTUNConnectionOnTab(entry *ConfigEntry, connTab string) {
 	// The address this connection dials: the VPN servers' bypass acts on its
 	// handshake (ensureVPNTarget), or the DPI bypass keeps it out of its
 	// interception (noteVPNServers).
-	ensureVPNTarget(n, vpnConnectWait)
+	ensureVPNConnTarget(n)
 	noteVPNServers(n.Host)
 
 	cm.mu.Lock()
@@ -912,7 +913,7 @@ func startTUNConnectionOnTab(entry *ConfigEntry, connTab string) {
 	// Even if Windows hasn't fully cleaned the previous adapter kernel-side,
 	// a new name means sing-box never conflicts with the old one.
 	tunIface := tunIfaceName()
-	setLiveTUNIface(tunIface) // the ghost sweep skips this one
+	claimTUNIface(tunIface) // the sweeps skip this one
 
 	// Engine branch. TCP-family protocols use the hybrid path (sing-box TUN
 	// front-end → xray outbound). UDP-family (Hysteria2/TUIC) run as a
@@ -1059,7 +1060,7 @@ func startTUNConnectionHybrid(cm *connManager, entry *ConfigEntry, n *Node, conn
 	// needs the tunnel device, so only it goes to the helper.
 	if tunRunsInHelper() {
 		startHybridTUNViaHelper(cm, entry, n, connTab, tunIface, cfg, hybridParts{
-			xrayCmd: xrayCmd, xrayCancel: xrayCancel, xrayTmp: xrayTmpPath,
+			xrayCmd: xrayCmd, xrayCancel: xrayCancel, xrayTmp: xrayTmpPath, hopHTTPPort: xrayHTTPPort,
 			counter: counter, fwdCancel: fwdCancel,
 			isChain: isChain, chainLabels: chainLabels, chainRaws: chainRaws,
 			facts: facts,
@@ -1082,6 +1083,17 @@ func startTUNConnectionHybrid(cm *connManager, entry *ConfigEntry, n *Node, conn
 		data, _ := json.MarshalIndent(cfg, "", "  ")
 		os.WriteFile(debugPath, data, 0644)
 	}
+
+	// The kill-switch's block before the engine, not after it: see
+	// engageStartBlock. Undone only if this start fails before the tunnel's
+	// block replaces it.
+	undoStartBlock := engageStartBlock()
+	tunnelBlockUp := false
+	defer func() {
+		if !tunnelBlockUp {
+			undoStartBlock()
+		}
+	}()
 
 	ctx, cancel := context.WithCancel(context.Background())
 	cmd := exec.CommandContext(ctx, state.singboxBin, "run", "-c", tmpPath)
@@ -1172,6 +1184,7 @@ func startTUNConnectionHybrid(cm *connManager, entry *ConfigEntry, n *Node, conn
 	cm.xrayCmd = xrayCmd
 	cm.xrayCancel = xrayCancel
 	cm.xrayTmpCfg = xrayTmpPath
+	cm.hopHTTPPort = xrayHTTPPort
 	cm.counter = counter
 	cm.fwdCancel = fwdCancel
 	cm.startedWith = facts
@@ -1204,6 +1217,7 @@ func startTUNConnectionHybrid(cm *connManager, entry *ConfigEntry, n *Node, conn
 		ensureEngineFirewallRule(tunIface)
 	}
 	engageTunnelBlock(tunIface)
+	tunnelBlockUp = true
 	engagePersistentKillSwitch(tunIface)
 	dropBlockNobodyWants(ModeTUN)
 	if !verifyTUNCarriesTraffic(cm, cmd, entry, connTab) {
@@ -1267,6 +1281,17 @@ func startTUNSingboxCfg(cm *connManager, entry *ConfigEntry, cfg map[string]inte
 		data, _ := json.MarshalIndent(cfg, "", "  ")
 		os.WriteFile(debugPath, data, 0644)
 	}
+
+	// The kill-switch's block before the engine, not after it: see
+	// engageStartBlock. Undone only if this start fails before the tunnel's
+	// block replaces it.
+	undoStartBlock := engageStartBlock()
+	tunnelBlockUp := false
+	defer func() {
+		if !tunnelBlockUp {
+			undoStartBlock()
+		}
+	}()
 
 	ctx, cancel := context.WithCancel(context.Background())
 	cmd := exec.CommandContext(ctx, state.singboxBin, "run", "-c", tmpPath)
@@ -1349,6 +1374,7 @@ func startTUNSingboxCfg(cm *connManager, entry *ConfigEntry, cfg map[string]inte
 	cm.xrayCmd = nil
 	cm.xrayCancel = nil
 	cm.xrayTmpCfg = ""
+	cm.hopHTTPPort = 0
 	cm.counter = nil
 	cm.fwdCancel = nil
 	cm.startedWith = facts
@@ -1378,6 +1404,7 @@ func startTUNSingboxCfg(cm *connManager, entry *ConfigEntry, cfg map[string]inte
 		ensureEngineFirewallRule(tunIface)
 	}
 	engageTunnelBlock(tunIface)
+	tunnelBlockUp = true
 	engagePersistentKillSwitch(tunIface)
 	dropBlockNobodyWants(ModeTUN)
 	if !verifyTUNCarriesTraffic(cm, cmd, entry, connTab) {
@@ -1453,6 +1480,7 @@ func stopConnectionLocked(cm *connManager, keepProxy, sweepGhosts bool) {
 	cm.xrayCmd = nil
 	cm.xrayCancel = nil
 	cm.xrayTmpCfg = ""
+	cm.hopHTTPPort = 0
 	cm.fwdCancel = nil
 	cm.counter = nil
 	cm.mu.Unlock()
@@ -1587,9 +1615,12 @@ func stopConnectionLocked(cm *connManager, keepProxy, sweepGhosts bool) {
 		setLiveTUNIface("") // this session's adapter is a ghost now, sweep it too
 		go func() {
 			tunReapMu.Lock()
-			defer tunReapMu.Unlock()
 			removeTUNAdapter()
 			tunReapDone++
+			tunReapMu.Unlock()
+			// This session's adapter leaves its record too; a moment
+			// later, for the device to be gone.
+			removeHiddenTUNAdapters(2 * time.Second)
 		}()
 	}
 
@@ -1879,12 +1910,40 @@ func noTrafficMessage(mode ConnMode, blocked bool) string {
 // cannot tell which; the message says where to look instead of naming the
 // mode.
 func noTrafficMessageFor(mode ConnMode, blocked, chain bool) string {
+	return noTrafficMessageWith(mode, blocked, chain, causeUnknown)
+}
+
+// noTrafficCause is what the check could tell about a session that carried
+// nothing, beyond the fact.
+type noTrafficCause int
+
+const (
+	causeUnknown noTrafficCause = iota
+	// The system sends ordinary traffic through another adapter: nothing
+	// reaches the tunnel, whatever the server does (waitTunnelRoutes).
+	causeRoutedElsewhere
+	// The server answers through the session's own xray, but the check through
+	// the tunnel gets nothing: the fault is between the programs on this
+	// computer and the tunnel, not at the far end (serverAnswersAround).
+	causeThisComputer
+)
+
+// noTrafficMessageWith is noTrafficMessageFor with what the check found out.
+// A cause, when there is one, replaces the plain "no traffic": it points away
+// from the server, which is where a user looks first — and AUTO with them.
+func noTrafficMessageWith(mode ConnMode, blocked, chain bool, cause noTrafficCause) string {
 	what := "the tunnel started but no traffic goes through it"
 	if mode == ModeProxy {
 		what = "the proxy started but no traffic goes through it"
 	}
 	if chain {
 		what = "the chain started but no traffic goes through it — test its configs one by one to find the one that does not answer"
+	}
+	switch cause {
+	case causeRoutedElsewhere:
+		what = "the tunnel started, but Windows sends traffic past it — another VPN or a network program holds the routes"
+	case causeThisComputer:
+		what = "the server answers, but programs' traffic does not get through the tunnel — an antivirus, a firewall, a DNS filter or another VPN on this computer may be in the way"
 	}
 	if blocked && blockWillLapse() {
 		return what + " — traffic stays blocked for 20 s (kill-switch), then the normal connection returns"
@@ -1916,10 +1975,27 @@ func verifyCarriesTraffic(cm *connManager, cmd *exec.Cmd, entry *ConfigEntry, co
 	// until this session's check came in. A new run, so that a check of the
 	// last session still probing cannot write over it either.
 	setLeakResultOf(newLeakRun(), leakCheckResult{verdict: leakNotRun})
+	cause := causeUnknown
+	// TUN: no question to the tunnel before the system sends anything into it
+	// (tunroute.go). A route that ends up somewhere else fails the session
+	// without a probe: a request that got through then would have gone past the
+	// tunnel, and passing the session on it would be passing a leak.
+	if mode == ModeTUN {
+		cm.mu.Lock()
+		iface := cm.state.TUNIface
+		cm.mu.Unlock()
+		if v, _ := waitTunnelRoutes(cm, cmd, iface); v == routeElsewhere {
+			cause = causeRoutedElsewhere
+		}
+	}
+	kind := "tunnel check"
+	if mode == ModeProxy {
+		kind = "proxy check"
+	}
 	// Twice, with a pause first — the same shape auto-connect uses. Routes are
 	// installed a moment after the engine says it is up, and a single failed
 	// request is a thin reason to throw a session away.
-	for attempt := 0; attempt < 2; attempt++ {
+	for attempt := 0; attempt < 2 && cause == causeUnknown; attempt++ {
 		// TUN waits before the first try: auto_route installs the routes a moment
 		// after the engine reports itself up, and probing into that gap fails a
 		// tunnel that was about to work. A proxy has no routes to wait for — the
@@ -1931,7 +2007,8 @@ func verifyCarriesTraffic(cm *connManager, cmd *exec.Cmd, entry *ConfigEntry, co
 		if !sessionStillOurs(cm, cmd) {
 			return true // torn down or replaced while we were probing
 		}
-		if alive, _ := probeLiveTunnel(cm); alive {
+		alive, _, why := probeLiveTunnelWhy(cm)
+		if alive {
 			cm.mu.Lock()
 			if cm.state.Status == ConnConnected && cm.cmd == cmd {
 				cm.state.Checking = false
@@ -1946,6 +2023,12 @@ func verifyCarriesTraffic(cm *connManager, cmd *exec.Cmd, entry *ConfigEntry, co
 			afterSessionUp()
 			return true
 		}
+		// Where the request stopped: a name that never resolved, a connection
+		// that never completed, a handshake nobody answered. Each points at a
+		// different culprit, and "no traffic" alone points at none.
+		if why != "" {
+			vlog("info", "%s %d/2 failed: %s", kind, attempt+1, why)
+		}
 	}
 	if !sessionStillOurs(cm, cmd) {
 		return true
@@ -1954,13 +2037,29 @@ func verifyCarriesTraffic(cm *connManager, cmd *exec.Cmd, entry *ConfigEntry, co
 	if mode == ModeProxy {
 		warn = "the proxy came up but carries no traffic — the server accepts connections and answers nothing"
 	}
+	switch {
+	case cause == causeRoutedElsewhere:
+		warn = "tunnel came up but the system does not send traffic into it"
+	case mode == ModeTUN:
+		// A hybrid session can still ask the server without the tunnel, and the
+		// answer splits the failure in two: the far end, or this computer.
+		switch answered, asked := serverAnswersAround(cm); {
+		case answered:
+			cause = causeThisComputer
+			warn = "tunnel came up but carries no traffic, while the server answers through xray — something on this computer keeps programs' connections out of the tunnel (antivirus, firewall, DNS filter, another VPN)"
+		case asked:
+			warn = "tunnel came up but carries no traffic, and the server does not answer through xray either — the server or the way to it is at fault"
+		}
+	}
 	blocked := PersistentKillSwitchHeld()
-	if blocked {
+	if blocked || cause != causeUnknown {
 		// Do not let AUTO charge this to the server. With our own block standing,
 		// a probe that gets nowhere proves nothing about the far end — the packet
 		// may never have left this machine, and the allow list, not the config,
 		// is the suspect. Marking the row failed there drives a good server down
-		// the ranking over a fault on this side of the wire.
+		// the ranking over a fault on this side of the wire. The same goes for a
+		// route that leads elsewhere, and for a server that answered around the
+		// tunnel.
 		noteFailureWasOurs()
 	}
 	// The message counts the session's own block too (trafficHeldNow); the
@@ -1968,7 +2067,7 @@ func verifyCarriesTraffic(cm *connManager, cmd *exec.Cmd, entry *ConfigEntry, co
 	cm.mu.Lock()
 	isChain := len(cm.state.Chain) > 1
 	cm.mu.Unlock()
-	msg := noTrafficMessageFor(mode, trafficHeldNow(), isChain)
+	msg := noTrafficMessageWith(mode, trafficHeldNow(), isChain, cause)
 	vlog("warning", "%s", warn)
 	noteSessionEndReason("came up but carried no traffic")
 	// The system proxy stays pointed at the local port while AUTO still has
@@ -1983,6 +2082,52 @@ func verifyCarriesTraffic(cm *connManager, cmd *exec.Cmd, entry *ConfigEntry, co
 	stopConnectionLocked(cm, keepProxy, mode == ModeTUN)
 	setConnError(cm, entry, msg, connTab)
 	return false
+}
+
+// serverAnswersAround asks for the check address through the hybrid session's
+// own xray — the hop sing-box hands the tunnel's traffic to — instead of
+// through the tunnel. asked is false when there is no such hop (a session
+// sing-box runs alone).
+//
+// It tells apart two failures that look the same from outside. A server that
+// does not answer here is down or cut off, and the session deserves its error.
+// One that does answer has a working way out — the xray's own connection to it
+// even goes through the tunnel's adapter — and what the tunnel check could not
+// reach is the tunnel itself: something on this computer stops programs'
+// connections or their name lookups before sing-box sees them.
+func serverAnswersAround(cm *connManager) (answered, asked bool) {
+	cm.mu.Lock()
+	port := cm.hopHTTPPort
+	cm.mu.Unlock()
+	if port <= 0 {
+		return false, false
+	}
+	tr := makeSharedTransport(port, proxyAuthUser, proxyAuthPass)
+	defer tr.CloseIdleConnections()
+	client := &http.Client{
+		Transport:     tr,
+		Timeout:       5 * time.Second,
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	}
+	req, err := http.NewRequest("GET", liveCheckURL(cm), nil)
+	if err != nil {
+		return false, false
+	}
+	pt := &probeTrace{viaProxy: true}
+	req = req.WithContext(httptrace.WithClientTrace(req.Context(), pt.clientTrace()))
+	resp, err := client.Do(req)
+	if err != nil {
+		vlog("info", "the check through xray, around the tunnel, failed: %s", pt.why(err, client.Timeout))
+		return false, true
+	}
+	io.Copy(io.Discard, io.LimitReader(resp.Body, 4096)) //nolint:errcheck
+	resp.Body.Close()
+	if resp.StatusCode >= 500 {
+		vlog("info", "the check through xray, around the tunnel: HTTP %d", resp.StatusCode)
+		return false, true
+	}
+	vlog("info", "the check through xray, around the tunnel, got an answer (HTTP %d)", resp.StatusCode)
+	return true, true
 }
 
 // noteIPv6Reachability says once, in the log, whether the server actually

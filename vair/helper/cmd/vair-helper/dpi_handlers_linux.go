@@ -99,9 +99,20 @@ func (srv *server) startDPI(s *session, req *api.Request) error {
 	v4, v6 := splitExcludes(dpiFakeRange, exStr)
 	eng.configureExcludes(v4, v6)
 	// The capture lives in the nft rules here, not in the argv: the defaults plus
-	// whatever ports the profiles filter on (a voice section's UDP ranges).
-	tcp, udp := zapret.CapturePorts(args)
+	// whatever ports the profiles filter on (a voice section's UDP ranges), and
+	// the handshakes of the UDP VPN servers.
+	tcp, udp := zapret.PlanCapturePorts(run.Plan)
 	eng.configureCapture(tcp, udp)
+	var hs dpiHandshakes
+	for _, a := range run.UDPAddrs() {
+		if a.Is4() {
+			hs.V4 = append(hs.V4, a.String())
+		} else {
+			hs.V6 = append(hs.V6, a.String())
+		}
+	}
+	hs.Ports = run.UDPPorts()
+	eng.configureHandshakes(hs)
 
 	srv.dpi.Stop() // a restart by the same owner replaces the running one
 	// Only now, with every check passed and the old engine down, is the list of
@@ -200,7 +211,9 @@ func (srv *server) dpiStatus() *api.DPIState {
 	}
 	st.TCPTimestamps = st.Running && srv.tcpts.Active()
 	if st.Running {
-		st.VPN, st.VPNTargets = srv.bundles.VPNState()
+		var ids api.DPIVPN
+		ids, st.VPNTargets = srv.bundles.VPNState()
+		st.VPN, st.VPNQUIC, st.VPNWireGuard = ids.Strategy, ids.QUIC, ids.WireGuard
 	}
 	return &st
 }

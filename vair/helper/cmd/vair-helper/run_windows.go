@@ -20,11 +20,11 @@ func run(o options) error {
 	case o.cleanup:
 		return errors.New("-cleanup is Linux's; on Windows the service clears up as it starts")
 	case o.install:
-		return installService()
+		return installService(o.app)
 	case o.uninstall:
 		return uninstallService()
 	case o.repair:
-		return installService()
+		return installService("")
 	case o.stop:
 		return stopService()
 	}
@@ -61,6 +61,12 @@ func (*service) Execute(_ []string, r <-chan svc.ChangeRequest, status chan<- sv
 	log.Printf("starting (protocol %d, version %s, installed in %s)", api.ProtocolVersion, version, p.installDir)
 
 	srv := newServer(p, &engineProc{path: p.engine, dir: p.dataDir, config: p.configPath}, realSystem{})
+	// Checked, not fixed: the setup program and the app's repair give the
+	// folder its permissions. One somebody can change runs nothing as SYSTEM.
+	if why := p.insecureInstallDir(); why != "" {
+		srv.unsafeDir = unsafeInstallText(why)
+		log.Print(srv.unsafeDir)
+	}
 	srv.startup()
 
 	// Running before the pipe is open: opening it can take a while when the

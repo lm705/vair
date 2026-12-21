@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
-import Group from './setgroup'
+import Group, { DepPanel, needsOnNote } from './setgroup'
 import Toggle from './Toggle'
 import Check from './Check'
 import Select from './Select'
@@ -14,10 +14,11 @@ import { Hint, opt, whenOn, whenOff } from './hints'
 // Two bypasses run in one engine: one for sites, one for the VPN servers' own
 // handshake. Both switches stand at the top with what each is doing, always in
 // sight; below them a tab at a time — the sites (which ones, then the strategy),
-// the VPN servers (the strategy), and what the two share. The engine runs while
-// either is on. The dpi control in the main window turns both off and brings
-// back the ones that were on (core SetDPIPart). Everything applies at once: a
-// running engine is restarted on the new choice.
+// the VPN servers (a strategy for each kind: TLS, QUIC, WireGuard), and what
+// the two share. The engine runs while either is on. The dpi control in the
+// main window turns both off and brings back the ones that were on (core
+// SetDPIPart). Everything applies at once: a running engine is restarted on
+// the new choice.
 //
 // A dialog, so it is translated (the main window's own rows are not).
 
@@ -166,7 +167,9 @@ function StrategyList({
     if (!s) srcs.push((s = { id: it.group, label: groupName(it.group), items: [] }))
     s.items.push(it)
   }
-  const eff = running ? PICK_ALL : filt
+  // One source (the UDP kinds' lists): nothing to filter by, and no filter row.
+  const one = srcs.filter((s) => s.items.length > 0).length <= 1
+  const eff = running || one ? PICK_ALL : filt
   const shown = eff === PICK_ALL ? srcs : srcs.filter((s) => s.id === eff)
   const setF = setFilt
   // The row in use (or being tried) in view inside the list, not the page.
@@ -182,33 +185,35 @@ function StrategyList({
   }, [eff, trying, running])
   return (
     <>
-      <div className="dpi-filt" role="group" aria-label={tt('Show strategies')}>
-        <button type="button" className={'auto-tab-pill' + (eff === PICK_ALL ? ' active' : '')} aria-pressed={eff === PICK_ALL} disabled={running} onClick={() => setF(PICK_ALL)}>
-          {tt('All')} <span className="dpi-n">{items.length}</span>
-        </button>
-        {srcs
-          .filter((s) => s.items.length > 0)
-          .map((s) => {
-            const ok = worksOf ? s.items.filter((i) => worksOf(i.id)).length : 0
-            return (
-              <button
-                key={s.id || 'own'}
-                type="button"
-                className={'auto-tab-pill' + (eff === s.id ? ' active' : '')}
-                aria-pressed={eff === s.id}
-                disabled={running}
-                onClick={() => setF(s.id)}
-              >
-                {s.label} <span className="dpi-n">{s.items.length}</span>
-                {ok > 0 && <span className="dpi-n ok">✓{ok}</span>}
-              </button>
-            )
-          })}
-      </div>
+      {!one && (
+        <div className="dpi-filt" role="group" aria-label={tt('Show strategies')}>
+          <button type="button" className={'auto-tab-pill' + (eff === PICK_ALL ? ' active' : '')} aria-pressed={eff === PICK_ALL} disabled={running} onClick={() => setF(PICK_ALL)}>
+            {tt('All')} <span className="dpi-n">{items.length}</span>
+          </button>
+          {srcs
+            .filter((s) => s.items.length > 0)
+            .map((s) => {
+              const ok = worksOf ? s.items.filter((i) => worksOf(i.id)).length : 0
+              return (
+                <button
+                  key={s.id || 'own'}
+                  type="button"
+                  className={'auto-tab-pill' + (eff === s.id ? ' active' : '')}
+                  aria-pressed={eff === s.id}
+                  disabled={running}
+                  onClick={() => setF(s.id)}
+                >
+                  {s.label} <span className="dpi-n">{s.items.length}</span>
+                  {ok > 0 && <span className="dpi-n ok">✓{ok}</span>}
+                </button>
+              )
+            })}
+        </div>
+      )}
       <div className="dpi-list" role="radiogroup" aria-label={tt('Strategy')} ref={box}>
         {shown.map((s) => (
           <div key={s.id || 'own'} className="dpi-src" role="presentation">
-            {eff === PICK_ALL && s.items.length > 0 && <div className="dpi-src-head">{s.label}</div>}
+            {eff === PICK_ALL && !one && s.items.length > 0 && <div className="dpi-src-head">{s.label}</div>}
             {s.items.map((it) => (
               <button
                 type="button"
@@ -237,7 +242,23 @@ function StrategyList({
 // fold of the less used settings. The panel is rebuilt every time the inspector
 // opens it, and coming back to a different tab than the one left read as the
 // panel resetting itself.
-const memo: { tab: DpiTab; filt: Record<string, string>; more: boolean } = { tab: 'sites', filt: {}, more: false }
+// udp keeps the strategy of a UDP kind turned off, for when it is turned on again.
+const memo: { tab: DpiTab; filt: Record<string, string>; more: boolean; udp: Record<string, string> } = {
+  tab: 'sites',
+  filt: {},
+  more: false,
+  udp: {},
+}
+
+// The kinds of VPN server, each with its own strategies (3.1.0): TLS and
+// REALITY over TCP, QUIC (Hysteria, Hysteria2, TUIC) and WireGuard. The UDP
+// ones are off until turned on; their setting holds the strategy, "" for off.
+type VpnKind = 'tls' | 'quic' | 'wireguard'
+const UDP_KINDS: { kind: VpnKind; key: string; title: string }[] = [
+  { kind: 'quic', key: 'dpi_vpn_quic', title: 'QUIC' },
+  { kind: 'wireguard', key: 'dpi_vpn_wireguard', title: 'WireGuard' },
+]
+const kindOf = (v: any): VpnKind => (v?.kind === 'quic' || v?.kind === 'wireguard' ? v.kind : 'tls')
 type DpiTab = 'sites' | 'vpn' | 'common'
 
 export default function DpiPanel({
@@ -277,9 +298,10 @@ export default function DpiPanel({
   onPickStart: (group: string) => Promise<string>
   onPickCancel: () => void
   onUsePreset: (id: string) => void
-  // The same for the strategies of the VPN servers' bypass (dpi_vpn_pick events).
+  // The same for the strategies of the VPN servers' bypass (dpi_vpn_pick events),
+  // one kind of server at a time: "tls", "quic" or "wireguard".
   vpnPick: any
-  onVPNPickStart: (group: string) => Promise<string>
+  onVPNPickStart: (kind: string, group: string) => Promise<string>
   onVPNPickCancel: () => void
   onUseVPN: (id: string) => void
 }) {
@@ -415,12 +437,32 @@ export default function DpiPanel({
     ...pickSites,
   ]
 
-  const vpnItems: any[] = dpiMan?.vpn || []
+  const vpnAll: any[] = dpiMan?.vpn || []
+  const itemsOf = (k: VpnKind) => vpnAll.filter((v) => kindOf(v) === k)
+  const vpnItems = itemsOf('tls')
   // What each list has chosen, as the settings hold it: a click shows at once,
   // also while a picker holds the engine — the engine takes the choice when the
   // check is over (it puts the bypass back with the settings as they are then).
   const presetChosen: string = stg?.dpi_preset || dpi?.preset || ''
   const vpnChosen: string = stg?.dpi_vpn_strategy || dpi?.vpn || ''
+  // A UDP kind's strategy as chosen, "" while it is off; a name the package no
+  // longer has stands for its first one, as in core.
+  const udpChosen = (k: VpnKind) => {
+    const id: string = stg?.[UDP_KINDS.find((u) => u.kind === k)!.key] || ''
+    const items = itemsOf(k)
+    return !id ? '' : items.some((i) => i.id === id) ? id : items[0]?.id || ''
+  }
+  const chosenOf = (k: VpnKind) => (k === 'tls' ? vpnChosen : udpChosen(k))
+  const setUdp = (k: VpnKind, v: boolean) => {
+    const key = UDP_KINDS.find((u) => u.kind === k)!.key
+    const items = itemsOf(k)
+    if (!v) {
+      memo.udp[k] = udpChosen(k)
+      apply({ [key]: '' })
+    } else {
+      apply({ [key]: items.some((i) => i.id === memo.udp[k]) ? memo.udp[k] : items[0]?.id || '' })
+    }
+  }
   // Each list's filter: the user's last choice, or the source of the one chosen.
   const groupOf = (items: any[], id: string) => items.find((i) => i.id === id)?.group || ''
   const [filts, setFilts] = useState<Record<string, string>>({ ...memo.filt })
@@ -430,14 +472,20 @@ export default function DpiPanel({
     setFilts((o) => ({ ...o, [which]: f }))
   }
   const sitesFilt = filtOf('sites', presets, presetChosen)
-  const vpnFilt = filtOf('vpn', dpiMan?.vpn || [], vpnChosen)
+  const vpnFilt = filtOf('vpn', vpnItems, vpnChosen)
   // The group a picker checks, named on its button.
-  const filtLabel = (f: string, items: any[]) =>
-    f === PICK_ALL ? tt('all') + ' ' + items.length : (f ? groupName(f) : tt('Built-in')) + ' ' + items.filter((i) => (i.group || '') === f).length
-  const [vpnMsg, setVpnMsg] = useState('')
-  const vpnName = (id: string) => name(vpnItems.find((v) => v.id === id)) || id
+  // A group that holds the whole list is "all" — the UDP kinds' lists have one.
+  const filtLabel = (f: string, items: any[]) => {
+    const n = items.filter((i) => (i.group || '') === f).length
+    return f === PICK_ALL || n === items.length ? tt('all') + ' ' + items.length : (f ? groupName(f) : tt('Built-in')) + ' ' + n
+  }
+  const [vpnMsg, setVpnMsg] = useState<Record<string, string>>({})
+  const vpnName = (id: string) => name(vpnAll.find((v) => v.id === id)) || id
   const vRow = (id: string) => (vpnPick?.rows || []).find((r: any) => r.strategy === id)
-  const vHasResult = !vpnPicking && !!vpnPick?.baseline && (vpnPick?.rows || []).length > 0
+  // The picker runs for one kind at a time; its run and result show under that
+  // kind's list.
+  const vpnPickKind: VpnKind = vpnPick?.kind || 'tls'
+  const vHasResultOf = (k: VpnKind) => !vpnPicking && vpnPickKind === k && !!vpnPick?.baseline && (vpnPick?.rows || []).length > 0
   const vBadge = (id: string) => {
     if (vpnPicking && vpnPick?.current === id) return <span className="pick-badge run">{tt('checking…')}</span>
     const r = vRow(id)
@@ -451,9 +499,10 @@ export default function DpiPanel({
       </span>
     )
   }
-  const startVPNPick = () => {
-    setVpnMsg('')
-    onVPNPickStart(vpnFilt).then(setVpnMsg)
+  const vFiltOf = (k: VpnKind) => (k === 'tls' ? vpnFilt : filtOf('vpn-' + k, itemsOf(k), chosenOf(k)))
+  const startVPNPick = (k: VpnKind) => {
+    setVpnMsg((m) => ({ ...m, [k]: '' }))
+    onVPNPickStart(k, vFiltOf(k)).then((msg) => setVpnMsg((m) => ({ ...m, [k]: msg })))
   }
 
   // Without the group's prefix inside its own source: "Universal V13" under
@@ -488,7 +537,10 @@ export default function DpiPanel({
         ? { cls: 'off', text: tt('The installed package has no strategies for the VPN servers.') }
         : vpnOn
           ? dpi?.vpn_targets
-            ? { cls: 'on', text: vpnName(dpi?.vpn) + ' · ' + tt('servers') + ': ' + dpi.vpn_targets }
+            ? {
+                cls: 'on',
+                text: [vpnName(dpi?.vpn), dpi?.vpn_quic ? 'QUIC' : '', dpi?.vpn_wireguard ? 'WireGuard' : ''].filter(Boolean).join(' + ') + ' · ' + tt('servers') + ': ' + dpi.vpn_targets,
+              }
             : { cls: 'on', text: tt('It starts with the first VPN server connected or tested.') }
           : { cls: 'off', text: tt('Off') }
 
@@ -515,6 +567,85 @@ export default function DpiPanel({
       : fbTime
         ? { cls: 'on', text: tt('Last check') + ' ' + fbTime + ': ' + tt('the bypass opens every chosen set.') }
         : { cls: '', text: tt('It checks while a VPN is connected and the bypass for sites is on.') }
+
+  // One kind's picker: its run, its result, or the button that starts it. One
+  // run at a time, whatever the kind.
+  const vpnPickBlock = (k: VpnKind) => {
+    const mine = vpnPickKind === k
+    const items = itemsOf(k)
+    const otherRun = vpnPicking && !mine
+    return (
+      <div className="modal-row dpi-stack dpi-pick" id={k === 'tls' ? 'dpi-vpn-pick' : 'dpi-vpn-pick-' + k} data-hint-owner>
+        {vpnPicking && mine ? (
+          <>
+            <div className="pick-line">
+              <span className="pick-run">
+                {vpnPick.current ? tt('Checking') + ': ' + vpnName(vpnPick.current) : tt('Checking without the bypass')}
+                {' · '}
+                {vpnPick.step + 1} {tt('of')} {vpnPick.steps}
+              </span>
+              <button type="button" className="dpi-link" onClick={onVPNPickCancel}>
+                {tt('Cancel')}
+              </button>
+            </div>
+            <div className="pick-bar">
+              <i style={{ width: Math.round((100 * vpnPick.step) / Math.max(1, vpnPick.steps)) + '%' }} />
+            </div>
+          </>
+        ) : vHasResultOf(k) ? (
+          <>
+            <div className="pick-line pick-sum">
+              {vpnPick.cancelled ? (
+                <span className="dpi-dim">{tt('The check was cancelled; the result is partial.')}</span>
+              ) : vpnPick.best ? (
+                <span>
+                  {tt('Best')}: <b>{vpnName(vpnPick.best)}</b> · {vRow(vpnPick.best)?.alive}/{vpnPick.servers}{' '}
+                  {tt('servers answer')} ({tt('without the bypass')}: {vpnPick.baseline?.alive}/{vpnPick.servers})
+                </span>
+              ) : (
+                <span className="pick-bad">
+                  {tt('No strategy brought back a server here')} ({tt('without the bypass')}: {vpnPick.baseline?.alive}/
+                  {vpnPick.servers})
+                </span>
+              )}
+            </div>
+            <div className="pick-line">
+              {vpnPick.best && (vpnPick.best !== chosenOf(k) || !vpnOn) ? (
+                <button type="button" className="btn ghost sm primary" onClick={() => onUseVPN(vpnPick.best)}>
+                  {tt('Use')} «{vpnName(vpnPick.best)}»
+                </button>
+              ) : vpnPick.best ? (
+                <span className="dpi-dim">{tt('The best one is in use.')}</span>
+              ) : (
+                <span />
+              )}
+              <span className="pick-tools">
+                <button type="button" className="dpi-link" onClick={() => startVPNPick(k)} disabled={picking}>
+                  {tt('check again')}
+                </button>
+              </span>
+            </div>
+          </>
+        ) : (
+          <div className="pick-line">
+            <button
+              type="button"
+              className="btn ghost sm primary"
+              id={k === 'tls' ? 'dpi-vpn-pick-start' : 'dpi-vpn-pick-start-' + k}
+              onClick={() => startVPNPick(k)}
+              disabled={picking || otherRun}
+              data-hint-name
+            >
+              {tt('Find a strategy by ping')} · {filtLabel(vFiltOf(k), items)}
+            </button>
+            {picking && <span className="dpi-dim">{tt('The strategies for sites are being checked.')}</span>}
+            {otherRun && <span className="dpi-dim">{tt('The strategies for other VPN servers are being checked.')}</span>}
+          </div>
+        )}
+        {vpnMsg[k] && <div className="dpi-pop-state warn">{tt(vpnMsg[k])}</div>}
+      </div>
+    )
+  }
 
   return (
     <div className="dpi-panel cardset" id="dpi-panel" data-hint-scope>
@@ -548,7 +679,7 @@ export default function DpiPanel({
           <Toggle on={vpnShown} busy={vpnBusy} onChange={(v) => !locked && !dpi?.vpn_none && flip('vpn', v)} />
         </div>
         <Hint
-          en="For when the provider blocks the connection to the VPN server itself. Changes the TLS handshake with the VPN servers Vair connects to or tests, in every mode, TUN included, for configurations over TLS or REALITY. Works on its own or together with the bypass for sites. While it is on, PING ALL and SPEED ALL test the servers through the bypass."
+          en="For when the provider blocks the connection to the VPN server itself. Changes the handshake with the VPN servers Vair connects to or tests, in every mode, TUN included: for configurations over TLS or REALITY always, for QUIC and WireGuard ones when the bypass is turned on for them on the «VPN servers» tab. Works on its own or together with the bypass for sites. While it is on, PING ALL and SPEED ALL test the servers through the bypass."
           opts={[whenOn('the handshakes with the VPN servers are changed.'), whenOff('they go out unchanged.', true)]}
         />
       </Group>
@@ -898,12 +1029,9 @@ export default function DpiPanel({
 
       {tab === 'vpn' && (
         <div className="dpi-pane" role="tabpanel" aria-labelledby="dpi-tab-vpn">
-          <Group
-            title={tt('Strategy')}
-            id="dpi-vpn-strategy"
-          >
+          <Group title={tt('TLS and REALITY')} id="dpi-vpn-strategy">
             <Hint
-              en="How the handshake with the VPN server is changed. Which one works depends on the provider; the picker by ping below tries each on the configurations of the open tab."
+              en="How the TLS handshake with the VPN server is changed, for configurations over TLS or REALITY. Which strategy works depends on the provider; the picker by ping below tries each on the configurations of the open tab."
               opts={[
                 opt('Auto (picks per server)', "cycles through five strategies (zapret2's circular orchestrator): General, Split and Igareck's Golden 23, 6 and 26. Each server starts on the first and moves to the next when a handshake with it fails.", true),
                 opt('General', 'the site strategy of the same name, on the handshake with the server.'),
@@ -921,7 +1049,7 @@ export default function DpiPanel({
                   <StrategyList
                     items={vpnItems}
                     current={vpnChosen}
-                    running={vpnPicking}
+                    running={vpnPicking && vpnPickKind === 'tls'}
                     trying={vpnPick?.current}
                     onPick={(id) => apply({ dpi_vpn_strategy: id })}
                     nameOf={shortName}
@@ -931,73 +1059,95 @@ export default function DpiPanel({
                     tt={tt}
                   />
                 </div>
-                <div className="modal-row dpi-stack dpi-pick" id="dpi-vpn-pick" data-hint-owner>
-                  {vpnPicking ? (
-                    <>
-                      <div className="pick-line">
-                        <span className="pick-run">
-                          {vpnPick.current ? tt('Checking') + ': ' + vpnName(vpnPick.current) : tt('Checking without the bypass')}
-                          {' · '}
-                          {vpnPick.step + 1} {tt('of')} {vpnPick.steps}
-                        </span>
-                        <button type="button" className="dpi-link" onClick={onVPNPickCancel}>
-                          {tt('Cancel')}
-                        </button>
-                      </div>
-                      <div className="pick-bar">
-                        <i style={{ width: Math.round((100 * vpnPick.step) / Math.max(1, vpnPick.steps)) + '%' }} />
-                      </div>
-                    </>
-                  ) : vHasResult ? (
-                    <>
-                      <div className="pick-line pick-sum">
-                        {vpnPick.cancelled ? (
-                          <span className="dpi-dim">{tt('The check was cancelled; the result is partial.')}</span>
-                        ) : vpnPick.best ? (
-                          <span>
-                            {tt('Best')}: <b>{vpnName(vpnPick.best)}</b> · {vRow(vpnPick.best)?.alive}/{vpnPick.servers}{' '}
-                            {tt('servers answer')} ({tt('without the bypass')}: {vpnPick.baseline?.alive}/{vpnPick.servers})
-                          </span>
-                        ) : (
-                          <span className="pick-bad">
-                            {tt('No strategy brought back a server here')} ({tt('without the bypass')}: {vpnPick.baseline?.alive}/
-                            {vpnPick.servers})
-                          </span>
-                        )}
-                      </div>
-                      <div className="pick-line">
-                        {vpnPick.best && (vpnPick.best !== vpnChosen || !vpnOn) ? (
-                          <button type="button" className="btn ghost sm primary" onClick={() => onUseVPN(vpnPick.best)}>
-                            {tt('Use')} «{vpnName(vpnPick.best)}»
-                          </button>
-                        ) : vpnPick.best ? (
-                          <span className="dpi-dim">{tt('The best one is in use.')}</span>
-                        ) : (
-                          <span />
-                        )}
-                        <span className="pick-tools">
-                          <button type="button" className="dpi-link" onClick={startVPNPick}>
-                            {tt('check again')}
-                          </button>
-                        </span>
-                      </div>
-                    </>
-                  ) : (
-                    <div className="pick-line">
-                      <button type="button" className="btn ghost sm primary" id="dpi-vpn-pick-start" onClick={startVPNPick} disabled={picking} data-hint-name>
-                        {tt('Find a strategy by ping')} · {filtLabel(vpnFilt, vpnItems)}
-                      </button>
-                      {picking && <span className="dpi-dim">{tt('The strategies for sites are being checked.')}</span>}
-                    </div>
-                  )}
-                  {vpnMsg && <div className="dpi-pop-state warn">{tt(vpnMsg)}</div>}
-                </div>
-                {!vpnPicking && !vHasResult && (
+                {vpnPickBlock('tls')}
+                {!(vpnPicking && vpnPickKind === 'tls') && !vHasResultOf('tls') && (
                   <Hint en="Pings up to 30 configurations of the open tab (over TLS or REALITY), first without the bypass, then with each strategy of the group shown in the list above, and shows how many servers answer. It takes several minutes; the current connection can stay up." />
                 )}
               </>
             )}
           </Group>
+
+          {UDP_KINDS.map(({ kind: k, key, title }) => {
+            const items = itemsOf(k)
+            const cur = udpChosen(k)
+            const quic = k === 'quic'
+            const label = quic ? 'Bypass for QUIC servers' : 'Bypass for WireGuard servers'
+            return (
+              <Group title={title} id={'dpi-vpn-' + k} key={k}>
+                <div className="modal-row" data-hint-owner>
+                  <span className="modal-row-label" data-hint-name>
+                    {tt(label)}
+                  </span>
+                  <Toggle on={!!cur} onChange={(v) => !locked && items.length > 0 && setUdp(k, v)} />
+                </div>
+                {quic ? (
+                  <Hint
+                    en="For Hysteria, Hysteria2 and TUIC configurations: the engine changes the first packet of the connection to the server, its QUIC Initial; the data of the tunnel goes out unchanged. Hysteria2 with salamander obfuscation, and Hysteria with obfuscation or over anything but plain UDP, are left alone: their first packet is not a QUIC Initial. It works while the bypass for the VPN servers is on."
+                    opts={[whenOn('the first packets of the QUIC servers are changed.'), whenOff('they go out unchanged.', true)]}
+                  />
+                ) : (
+                  <Hint
+                    en="For WireGuard configurations, WARP included: the engine changes the handshake initiation, the first packet of the connection to the server; the data of the tunnel goes out unchanged. It works while the bypass for the VPN servers is on."
+                    opts={[whenOn('the handshakes with the WireGuard servers are changed.'), whenOff('they go out unchanged.', true)]}
+                  />
+                )}
+                {items.length === 0 ? (
+                  <div className="modal-row">
+                    <span className="dpi-dim">
+                      {tt(quic ? 'The installed package has no strategies for QUIC servers.' : 'The installed package has no strategies for WireGuard servers.')}
+                    </span>
+                  </div>
+                ) : (
+                  <DepPanel off={!cur} note={needsOnNote(tt, lang, tt(label))}>
+                    <div className="modal-row dpi-stack">
+                      <StrategyList
+                        items={items}
+                        current={cur}
+                        running={vpnPicking && vpnPickKind === k}
+                        trying={vpnPick?.current}
+                        onPick={(id) => apply({ [key]: id })}
+                        nameOf={shortName}
+                        badgeOf={vBadge}
+                        filt={vFiltOf(k)}
+                        setFilt={setFiltOf('vpn-' + k)}
+                        tt={tt}
+                      />
+                    </div>
+                    {quic ? (
+                      <Hint
+                        en="How the first packet of the connection is changed. Which strategy works depends on the provider; the picker by ping below tries each one."
+                        opts={[
+                          opt('General', 'six fake QUIC Initials for www.google.com before the real one (Flowseal).', true),
+                          opt('Google ×11', 'the same with eleven fakes (Flowseal).'),
+                          opt('Empty fakes', "ten fakes of zeros, zapret2's own (Flowseal)."),
+                          opt('Fake + IP fragments', 'three fakes, then the real packet in two IP fragments (Zapret GUI).'),
+                          opt('IP fragments (no fake)', 'the real packet in two IP fragments, with no fakes (Zapret GUI).'),
+                        ]}
+                      />
+                    ) : (
+                      <Hint
+                        en="How the handshake is changed. Which strategy works depends on the provider; the picker by ping below tries each one."
+                        opts={[
+                          opt('General', 'twelve packets of 64 zero bytes before the handshake (Flowseal).', true),
+                          opt('Zeros ×5', 'the same with five packets (Flowseal).'),
+                          opt('As QUIC (google.com)', 'twelve fake QUIC Initials for www.google.com before the handshake (Flowseal).'),
+                          opt('IP fragments (no fake)', 'the handshake in two IP fragments, with no fakes (Zapret GUI).'),
+                        ]}
+                      />
+                    )}
+                    {vpnPickBlock(k)}
+                    {!(vpnPicking && vpnPickKind === k) &&
+                      !vHasResultOf(k) &&
+                      (quic ? (
+                        <Hint en="Pings up to 30 Hysteria, Hysteria2 and TUIC configurations of the open tab, first without the bypass, then with each strategy in the list above, and shows how many servers answer. It takes several minutes; the current connection can stay up." />
+                      ) : (
+                        <Hint en="Pings up to 30 WireGuard configurations of the open tab, first without the bypass, then with each strategy in the list above, and shows how many servers answer. It takes several minutes; the current connection can stay up." />
+                      ))}
+                  </DepPanel>
+                )}
+              </Group>
+            )
+          })}
         </div>
       )}
 

@@ -57,6 +57,13 @@ func (t *TabService) SetSettings(id string, req core.TabSettingsReq) {
 	core.SetTabSettings(id, req)
 }
 
+// SetRefresh changes only a tab's auto-refresh (the AUTO panel's copy of the
+// tab-settings Auto-refresh group): the interval in minutes, whether it is
+// off, and the test after a scheduled refresh ("", "ping" or "speed").
+func (t *TabService) SetRefresh(id string, min int, disabled bool, test string) {
+	core.SetTabRefresh(id, min, disabled, test)
+}
+
 // PickFiles opens the native multi-select file dialog and returns the picked
 // files' metadata (name/path/size/mtime) for the tab-settings Files list.
 func (t *TabService) PickFiles() []core.TabFile {

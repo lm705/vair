@@ -1,5 +1,7 @@
 package core
 
+import "time"
+
 // removeTUNAdapter is a no-op on Linux, and deliberately so.
 //
 // A tun device here belongs to the process that opened it: when sing-box exits
@@ -17,3 +19,6 @@ func removeTUNAdapter() {}
 // routes, the moment that process ends — there is no equivalent of a registered
 // adapter outliving its engine.
 func sweepGhostTunnelAtStart() {}
+
+// removeHiddenTUNAdapters: Windows keeps an adapter's record; Linux does not.
+func removeHiddenTUNAdapters(time.Duration) {}

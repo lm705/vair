@@ -604,6 +604,7 @@ export default function SettingsModal({
   version,
   caps,
   initialTab,
+  onReport,
 }: {
   stg: any
   apply: (patch: Record<string, any>) => void
@@ -616,6 +617,8 @@ export default function SettingsModal({
   // The section to open on, when something other than the gear opened the
   // dialog (the mode line's "lists and rules").
   initialTab?: string
+  // Opens the diagnostics report (ReportModal, rendered by the app).
+  onReport?: () => void
 }) {
   const tt = (en: string) => t10(lang, en)
   // Raised by turning the persistent block on, not by opening this dialog:
@@ -2883,6 +2886,17 @@ export default function SettingsModal({
               whenOff('nothing is written to disk.', true),
             ])}
             {logPath && <div className="set-note log-path">{logPath}</div>}
+            {onReport && (
+              <>
+                <div className="modal-row">
+                  <span className="modal-row-label">{tt('Diagnostics report')}</span>
+                  <button className="btn ghost" onClick={onReport}>
+                    {tt('Save diagnostics…')}
+                  </button>
+                </div>
+                {hint('Saves a zip file on the desktop with what a diagnosis of a problem needs: the versions, the settings and the engines\' configs without passwords and keys, the state of the connection, the network adapters, routes and DNS settings, other VPN clients and security programs found on this computer, Vair\'s crashes from the system\'s event log, and the end of the log. Addresses of servers and sites are replaced with tokens. Nothing is sent: attach the file to an issue on GitHub or send it in Telegram.')}
+              </>
+            )}
             </Group>
             <Group title={tt('Updates')}>
             <div className="modal-row">
@@ -3090,19 +3104,18 @@ export default function SettingsModal({
           </div>
         </div>
 
-        {/* The credit, centred, with the news channel beside it and a quiet
-            line under it. The dialog closes from the ✕ in its title bar. */}
+        {/* The credit, centred, with the news channel and the donation link
+            beside it. The dialog closes from the ✕ in its title bar. */}
         <div className="set-foot">
           <div className="upd-attrib">
             Vair · by <a onClick={() => openLink('https://github.com/lm705/vair')}>lm705</a> ·{' '}
             <a title="t.me/vair705" onClick={() => openLink('https://t.me/vair705')}>
               {tt('Telegram channel')}
+            </a>{' '}
+            ·{' '}
+            <a title="dalink.to/lm705" onClick={() => openLink('https://dalink.to/lm705')}>
+              {tt('Support Vair')}
             </a>
-            <div className="upd-star">
-              <a onClick={() => openLink('https://github.com/lm705/vair')}>
-                {tt('Like Vair? Give it a star on GitHub')}
-              </a>
-            </div>
           </div>
         </div>
       </div>

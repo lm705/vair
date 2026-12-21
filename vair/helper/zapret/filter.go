@@ -1,6 +1,7 @@
 package zapret
 
 import (
+	"fmt"
 	"net/netip"
 	"strings"
 )
@@ -53,6 +54,50 @@ const ExcludeLimit = 40
 // ExcludeLimit, tun first since dropping a server from the filter only leaves it
 // in capture while dropping the TUN would corrupt the tunnel.
 func ExcludeFilter(fakeRange netip.Prefix, tun, servers []netip.Addr) string {
+	f, _, _ := CaptureFilter(fakeRange, tun, nil, servers)
+	return f
+}
+
+// The shape of the UDP VPN servers' handshakes, as WinDivert tests it: a QUIC
+// Initial — a long header with the fixed bit (0b11xxxxxx) in a datagram padded
+// to the 1200 bytes RFC 9000 asks of a client's Initial — or a WireGuard
+// handshake initiation, 148 bytes of message type 1. The test is on the first
+// byte alone, not on the three reserved bytes after it, which Cloudflare WARP
+// fills. A QUIC packet never starts with 0x01 (its fixed bit is 0x40) and a
+// WireGuard data packet starts with 0x04, so neither kind of server's tunnel
+// packets fit either shape.
+const handshakeShape = "udp.PayloadLength>=1200 and udp.Payload[0]>=0xC0 or udp.PayloadLength=148 and udp.Payload[0]=0x01"
+
+// udpServerCost is what a UDP VPN server costs in ExcludeLimit's addresses: it
+// is tested three times (source and destination in the filter, destination in
+// the capture), plus its share of the handshake's shape. Measured against
+// WinDivertHelperCompileFilter with the widest preset: each takes the place of
+// about one and a half excluded addresses.
+const udpServerCost = 2
+
+// CaptureFilter is ExcludeFilter for an engine that also has UDP VPN servers:
+// it returns the --wf-raw-filter value and the --wf-raw-part that captures
+// those servers' handshakes and nothing else of theirs.
+//
+// The filter keeps the exclusion first — the fakeip range, the TUN and the
+// servers stay out whatever they send — and then lets through, of a UDP
+// server's packets, only an outgoing handshake:
+//
+//	(<excluded> ? false : ((udp and <a UDP server>) ? (outbound and <handshake>) : true))
+//
+// and the raw part captures those handshakes whatever their port, which the
+// capture by port would otherwise have to name — taking every packet of the
+// tunnel, and of any other program on the same ports, with them. Both shapes
+// were checked against WinDivert's own WinDivertHelperEvalFilter: a WireGuard
+// or WARP initiation and a QUIC Initial to the server are taken, its data and
+// whatever it sends back are not.
+//
+// The UDP servers must all fit (after tun, at udpServerCost each, under
+// ExcludeLimit): one left out would have its tunnel's packets captured by
+// port and handed to a profile that passes unknown payloads (vpnPayloads) —
+// an error, which api.MaxVPNUDPServers keeps from happening. The servers fill
+// what is left, as for ExcludeFilter.
+func CaptureFilter(fakeRange netip.Prefix, tun, udpServers, servers []netip.Addr) (filter, handshakes string, err error) {
 	var tests []string
 
 	if fakeRange.IsValid() && fakeRange.Addr().Is4() {
@@ -63,28 +108,57 @@ func ExcludeFilter(fakeRange netip.Prefix, tun, servers []netip.Addr) string {
 		)
 	}
 
-	n := 0
-	for _, a := range append(append([]netip.Addr{}, tun...), servers...) {
-		if n >= ExcludeLimit {
-			break
-		}
+	budget := ExcludeLimit
+	add := func(list []string, a netip.Addr, src bool) []string {
 		a = a.WithZone("") // a scope id has no place in a filter
 		field := "ip"
 		if a.Is6() {
 			field = "ipv6"
 		}
-		s := a.String()
-		tests = append(tests,
-			field+".DstAddr="+s,
-			field+".SrcAddr="+s,
-		)
-		n++
+		list = append(list, field+".DstAddr="+a.String())
+		if src {
+			list = append(list, field+".SrcAddr="+a.String())
+		}
+		return list
+	}
+	for _, a := range tun {
+		if budget <= 0 {
+			break
+		}
+		tests = add(tests, a, true)
+		budget--
+	}
+	var udpTests, udpDst []string
+	for _, a := range udpServers {
+		if budget < udpServerCost {
+			return "", "", fmt.Errorf("%d UDP VPN servers do not fit in the capture filter", len(udpServers))
+		}
+		udpTests = add(udpTests, a, true)
+		udpDst = add(udpDst, a, false)
+		budget -= udpServerCost
+	}
+	for _, a := range servers {
+		if budget <= 0 {
+			break
+		}
+		tests = add(tests, a, true)
+		budget--
 	}
 
-	if len(tests) == 0 {
-		return ""
+	if len(udpTests) > 0 {
+		inner := "((udp and (" + strings.Join(udpTests, " or ") + ")) ? (outbound and (" + handshakeShape + ")) : true)"
+		if len(tests) == 0 {
+			filter = inner
+		} else {
+			filter = "(" + strings.Join(tests, " or ") + " ? false : " + inner + ")"
+		}
+		handshakes = "outbound and udp and (" + strings.Join(udpDst, " or ") + ") and (" + handshakeShape + ")"
+		return filter, handshakes, nil
 	}
-	return "(" + strings.Join(tests, " or ") + " ? false : true)"
+	if len(tests) == 0 {
+		return "", "", nil
+	}
+	return "(" + strings.Join(tests, " or ") + " ? false : true)", "", nil
 }
 
 // v4Bounds returns the first and last address of a v4 prefix, as strings for

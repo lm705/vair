@@ -56,13 +56,14 @@ func (DPIService) PickStatus() core.DPIPickState { return core.DPIPickStatus() }
 // UsePreset makes a preset the chosen one and turns the bypass on with it.
 func (DPIService) UsePreset(id string) error { return core.UseDPIPreset(id) }
 
-// StartVPNPick checks every strategy for the VPN servers against the servers of
-// the open tab in the background: their ping with the bypass off, then once per
-// strategy. Progress and the result come as dpi_vpn_pick events; it returns at
-// once, or with the reason it cannot run.
+// StartVPNPick checks every strategy for one kind of VPN server against the
+// servers of that kind in the open tab, in the background: their ping with the
+// bypass off, then once per strategy. Progress and the result come as
+// dpi_vpn_pick events; it returns at once, or with the reason it cannot run.
 //
+// kind: "tls", "quic" (Hysteria, Hysteria2, TUIC) or "wireguard".
 // group: as for StartPick ("igareck" for Igareck's).
-func (DPIService) StartVPNPick(group string) error { return core.StartDPIVPNPick(group) }
+func (DPIService) StartVPNPick(kind, group string) error { return core.StartDPIVPNPick(kind, group) }
 
 // CancelVPNPick stops a running check; the bypass is put back as it was.
 func (DPIService) CancelVPNPick() { core.CancelDPIVPNPick() }
@@ -70,6 +71,6 @@ func (DPIService) CancelVPNPick() { core.CancelDPIVPNPick() }
 // VPNPickStatus is the check's progress, or the last result.
 func (DPIService) VPNPickStatus() core.DPIVPNPickState { return core.DPIVPNPickStatus() }
 
-// UseVPNStrategy makes a strategy the chosen one for the VPN servers and turns
-// that bypass on with it.
+// UseVPNStrategy makes a strategy the chosen one for its kind of VPN server and
+// turns that bypass on with it.
 func (DPIService) UseVPNStrategy(id string) error { return core.UseDPIVPNStrategy(id) }

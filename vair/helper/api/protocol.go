@@ -24,7 +24,7 @@ import (
 // keeps running the old code until it is reinstalled. Without a version, that
 // mismatch shows up as a request the helper half-understands. With one, it
 // shows up as a message telling the user to reinstall the helper.
-const ProtocolVersion = 7
+const ProtocolVersion = 8
 
 // Protocol 4: the kill-switch follows the session on Linux as it does on
 // Windows — kill_switch turns it on or off for the running tunnel, and a stop
@@ -57,6 +57,16 @@ const ProtocolVersion = 7
 // matches only those. dpi_vpn_targets replaces the servers of a running engine
 // without a restart, when the new ones need no port the engine does not
 // already capture. Either the sites or the VPN servers may be empty, not both.
+//
+// Protocol 8: the VPN servers' bypass also acts on servers over UDP — the QUIC
+// Initial of Hysteria, Hysteria2 and TUIC, and WireGuard's handshake
+// initiation. DPIVPN names a strategy for each kind (QUIC, WireGuard beside the
+// TLS one), a target says which kind it is (DPIVPNTarget.Proto) and may carry
+// the further ports a server hops between. Only the handshake is acted on, and
+// only the handshake is captured: the tunnel's own packets never pass through
+// the engine. An app must send UDP servers only to a helper that speaks 8 — a
+// helper of 7 would take them for TLS servers. And diagnostics: what the
+// service alone can see, for the diagnostics report.
 
 // SocketPath is where the helper listens, and DirPath the directory systemd
 // creates for it (RuntimeDirectory=vair, mode 0750, group = the installing
@@ -193,6 +203,13 @@ const (
 	// no VPN strategy, when the list is empty, or when a server needs a port the
 	// engine was not started with — the app restarts the engine then.
 	OpDPIVPNTargets Op = "dpi_vpn_targets"
+
+	// OpDiagnostics asks what only the service can see, for the diagnostics
+	// report: the end of its own log, with the lines about other accounts left
+	// out, and the filtering set up by other programs (Windows: the Windows
+	// Filtering Platform's providers, sublayers and callouts; Linux: the
+	// nftables tables and chains). Read-only.
+	OpDiagnostics Op = "diagnostics"
 )
 
 // Request is one line of JSON from the GUI.
@@ -282,13 +299,30 @@ type Request struct {
 	VPN *DPIVPN `json:"vpn,omitempty"`
 }
 
-// DPIVPN names a strategy from the bundle's "vpn" list and the servers it
-// applies to. Nothing here is a path or an engine argument: the helper maps the
-// id to a bundle file and writes the servers into files of its own.
+// DPIVPN names strategies from the bundle's "vpn" list and the servers they
+// apply to. Nothing here is a path or an engine argument: the helper maps each
+// id to a bundle file and writes the servers into files of its own. Strategy is
+// for the servers with a TLS handshake over TCP; QUIC and WireGuard (protocol
+// 8) for the UDP ones. An empty id is no bypass for that kind of server, and a
+// target of a kind with no strategy is refused.
 type DPIVPN struct {
-	Strategy string         `json:"strategy,omitempty"`
-	Targets  []DPIVPNTarget `json:"targets,omitempty"`
+	Strategy  string         `json:"strategy,omitempty"`
+	QUIC      string         `json:"quic,omitempty"`
+	WireGuard string         `json:"wireguard,omitempty"`
+	Targets   []DPIVPNTarget `json:"targets,omitempty"`
 }
+
+// The kinds of VPN server (DPIVPNTarget.Proto) and of VPN strategy
+// (DPIItem.Kind): what the handshake the bypass acts on is.
+const (
+	// VPNProtoTLS: a TLS ClientHello over TCP — VLESS, Trojan, VMess with TLS
+	// or REALITY, an HTTPS proxy, AnyTLS. The empty Proto means this too.
+	VPNProtoTLS = "tls"
+	// VPNProtoQUIC: a QUIC Initial over UDP — Hysteria, Hysteria2, TUIC.
+	VPNProtoQUIC = "quic"
+	// VPNProtoWireGuard: WireGuard's handshake initiation over UDP.
+	VPNProtoWireGuard = "wireguard"
+)
 
 // DPIVPNTarget is one VPN server: the address and TCP port the engine dials,
 // and the server name its TLS handshake carries (Reality's mask name, or the
@@ -298,11 +332,29 @@ type DPIVPNTarget struct {
 	IP   string `json:"ip"`
 	Port int    `json:"port"`
 	SNI  string `json:"sni,omitempty"`
+	// Proto is the kind of server (VPNProto*; protocol 8), empty for TLS. A
+	// UDP server is matched by its address and ports alone and carries no SNI.
+	Proto string `json:"proto,omitempty"`
+	// Ports are the further ports a UDP server answers on, beside Port — what
+	// Hysteria hops between, written as its links write it: "20000-30000,443"
+	// (protocol 8). At most MaxVPNPortRanges entries.
+	Ports string `json:"ports,omitempty"`
 }
 
 // MaxVPNTargets bounds the servers one request may carry: every configuration
 // of a large subscription, resolved, with room to spare.
 const MaxVPNTargets = 4096
+
+// MaxVPNPortRanges bounds the port ranges of one server: Hysteria's hopping is a
+// range or a few, never dozens.
+const MaxVPNPortRanges = 16
+
+// MaxVPNUDPServers bounds the distinct addresses of the UDP servers one request
+// may carry. Unlike a TLS server's, a UDP server's address goes into the
+// engine's capture itself — on Windows into WinDivert's filter, whose length is
+// limited (zapret.ExcludeLimit) — so that only its handshake is taken and the
+// tunnel's own packets never pass through the engine.
+const MaxVPNUDPServers = 16
 
 // BlockHandoverSec is how long a kept block waits for the next tunnel — the
 // same grace the Windows block has (tunnelHandoverGrace in core).
@@ -399,6 +451,71 @@ type Response struct {
 
 	// DPILists answers dpi_lists: service id -> its domains.
 	DPILists map[string][]string `json:"dpi_lists,omitempty"`
+
+	// Diagnostics answers diagnostics.
+	Diagnostics *Diagnostics `json:"diagnostics,omitempty"`
+}
+
+// Diagnostics is what the service adds to a diagnostics report. It names no
+// account but the caller's, and that one as "‹you›": the report leaves the
+// machine, and other people's sessions on a shared computer are not the
+// caller's to send.
+type Diagnostics struct {
+	// Log is the end of the service's own log, oldest first.
+	Log []string `json:"log,omitempty"`
+	// LogLeftOut counts the lines left out because they name another account.
+	LogLeftOut int `json:"log_left_out,omitempty"`
+	// LogError says why there is no log.
+	LogError string `json:"log_error,omitempty"`
+
+	// WFP is the Windows Filtering Platform as the service sees it.
+	WFP *WFPInventory `json:"wfp,omitempty"`
+	// Nftables is `nft list chains` on Linux: every table and chain with its
+	// hook and priority, the rules themselves left out.
+	Nftables []string `json:"nftables,omitempty"`
+	// FilterError says why the filtering could not be read.
+	FilterError string `json:"filter_error,omitempty"`
+}
+
+// WFPInventory is who has put what into the Windows Filtering Platform:
+// counts and names, not the filters' conditions.
+type WFPInventory struct {
+	Providers []WFPProvider `json:"providers,omitempty"`
+	Sublayers []WFPSublayer `json:"sublayers,omitempty"`
+	Callouts  []WFPCallouts `json:"callouts,omitempty"`
+}
+
+// WFPProvider is one provider: a program that registered itself.
+type WFPProvider struct {
+	Name       string `json:"name"`
+	Service    string `json:"service,omitempty"`
+	Persistent bool   `json:"persistent,omitempty"`
+	Filters    int    `json:"filters"`
+}
+
+// WFPSublayer is one sublayer with what its filters do. Between sublayers a
+// block wins; Weight orders who is asked first.
+type WFPSublayer struct {
+	Name     string `json:"name"`
+	Provider string `json:"provider,omitempty"`
+	Weight   uint16 `json:"weight"`
+	Filters  int    `json:"filters"`
+	// Blocks are blocking filters where programs open connections (ALE
+	// connect) or accept them (ALE receive/accept).
+	BlocksOut int `json:"blocks_out,omitempty"`
+	BlocksIn  int `json:"blocks_in,omitempty"`
+	// Redirects are filters at the connect- and bind-redirect layers: a
+	// program that sends other programs' connections through itself.
+	Redirects int `json:"redirects,omitempty"`
+	// Callouts are filters that hand packets to a driver to inspect.
+	Callouts int `json:"callouts,omitempty"`
+}
+
+// WFPCallouts is one provider's callouts: the drivers that look at traffic.
+type WFPCallouts struct {
+	Provider string   `json:"provider,omitempty"`
+	Count    int      `json:"count"`
+	Names    []string `json:"names,omitempty"` // a few of them
 }
 
 // DPIManifest is the part of the staged bundle the window needs to show: what
@@ -416,6 +533,24 @@ type DPIManifest struct {
 	VPN []DPIItem `json:"vpn,omitempty"`
 }
 
+// ForProtocol is the manifest as a connection that agreed on protocol spoken
+// sees it. Before protocol 8 every VPN strategy was for TLS servers, and an app
+// that old would offer a UDP server's strategy for its TLS ones; it gets the
+// TLS strategies alone.
+func (m *DPIManifest) ForProtocol(spoken int) *DPIManifest {
+	if m == nil || spoken <= 0 || spoken >= 8 {
+		return m
+	}
+	out := *m
+	out.VPN = nil
+	for _, v := range m.VPN {
+		if v.Kind == "" || v.Kind == VPNProtoTLS {
+			out.VPN = append(out.VPN, v)
+		}
+	}
+	return &out
+}
+
 // DPIItem is one preset, service or subnet set: its id, its display name per
 // language, whether it has a UDP game section (presets only), and whether the
 // app turns it on by default before the user has chosen (services only).
@@ -431,6 +566,9 @@ type DPIItem struct {
 	// Check: a service's addresses for the app's preset picker (see
 	// zapret.DomSet.Check). Older helpers leave it out.
 	Check []string `json:"check,omitempty"`
+	// Kind: what kind of VPN server a VPN strategy is for (VPNProto*), empty
+	// for TLS (protocol 8; older helpers leave it out, and all theirs are TLS).
+	Kind string `json:"kind,omitempty"`
 }
 
 // DPIState is what the DPI-bypass engine is doing.
@@ -453,10 +591,13 @@ type DPIState struct {
 	// for the running preset (its fakes are fooled with them) and will turn them
 	// off again when the engine stops. False when they were on already.
 	TCPTimestamps bool `json:"tcp_timestamps,omitempty"`
-	// VPN is the strategy the engine runs for the VPN servers, empty when none;
-	// VPNTargets how many servers it applies to.
-	VPN        string `json:"vpn,omitempty"`
-	VPNTargets int    `json:"vpn_targets,omitempty"`
+	// VPN is the strategy the engine runs for the VPN servers with a TLS
+	// handshake, VPNQUIC and VPNWireGuard those for the UDP ones (protocol 8);
+	// empty when none. VPNTargets is how many servers they apply to.
+	VPN          string `json:"vpn,omitempty"`
+	VPNQUIC      string `json:"vpn_quic,omitempty"`
+	VPNWireGuard string `json:"vpn_wireguard,omitempty"`
+	VPNTargets   int    `json:"vpn_targets,omitempty"`
 }
 
 // BlockState is which of the blocks that hold traffic are standing (Windows).
@@ -592,7 +733,7 @@ func (c *Conn) readLine() ([]byte, error) {
 }
 
 // MinProtocolVersion is the oldest protocol a helper still answers an app in.
-// Protocols 6 and 7 only added requests and fields: nothing an app speaking 5
+// Protocols 6 to 8 only added requests and fields: nothing an app speaking 5
 // sends means anything else now. And 2.7.x, which speaks 5, accepts only a
 // helper that answers exactly that — so once a newer Vair had installed its
 // service, an older copy could not use TUN at all, and its "Repair" could not
@@ -619,6 +760,8 @@ func OpProtocol(op Op) int {
 		return 6
 	case OpDPIVPNTargets:
 		return 7
+	case OpDiagnostics:
+		return 8
 	}
 	return 0
 }

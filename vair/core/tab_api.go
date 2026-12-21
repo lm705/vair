@@ -22,6 +22,11 @@ type TabDTO struct {
 	// The table learned it only from a one-time event, so a window or web page
 	// opened afterwards showed an empty tab with nothing to say why.
 	SourceError string `json:"source_error,omitempty"`
+	// The tab's auto-refresh, for the AUTO panel, which shows and edits it for
+	// each candidate tab alongside the tab's own settings dialog.
+	RefreshMin      int    `json:"refresh_min"`
+	RefreshDisabled bool   `json:"refresh_disabled"`
+	AutoRefreshTest string `json:"auto_refresh_test,omitempty"`
 }
 
 // tabSourceError is the first reason a source of the tab failed on its last
@@ -59,6 +64,7 @@ func Tabs() []TabDTO {
 			ID: t.ID, Name: t.Name, IsMain: t.IsMain, Closable: t.Closable,
 			Count: memTabVisibleCount(t.ID), Fetching: fetching[t.ID], Dedup: t.DedupMode,
 			All: memTabCount(t.ID), SourceError: tabSourceError(t),
+			RefreshMin: t.RefreshMin, RefreshDisabled: t.RefreshDisabled, AutoRefreshTest: t.AutoRefreshTest,
 		})
 	}
 	return out

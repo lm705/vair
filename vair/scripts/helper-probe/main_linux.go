@@ -1,14 +1,19 @@
 //go:build linux
 
-// Command helper-probe drives the Linux helper service's DPI engine the way the
-// app does, one step per argument, and prints every answer. A development tool:
-// it is how nfqws2 under the service is checked in a test VM without the GUI.
+// Command helper-probe drives the Linux helper service's DPI engine and TUN the
+// way the app does, one step per argument, and prints every answer. A
+// development tool: it is how nfqws2 and the kill-switch under the service are
+// checked in a test VM without the GUI.
 //
 //	sudo helper-probe hello bundle=/path/to/embed dpi=auto,svc=discord status wait=20 dpistop
+//	sudo helper-probe hello start=tun.json,ks,srv=203.0.113.10 wait=30 stop
 //
-// Steps: hello[=<protocol>], status (dpi_status), manifest, bundle=<dir with
+// Steps: hello[=<protocol>], start=<sing-box config>[,ks][,lan][,srv=<ip>]…
+// (start_tun; srv are the server addresses the kill-switch lets through), stop,
+// status (dpi_status), manifest, bundle=<dir with
 // zapret.json, zapret.json.sig, bundle.tar.gz>, dpi=<preset>[,svc=<id>]…
-// [,net=<id>]…[,dom=<host>]…[,game][,vpn=<strategy>,t=<ip>:<port>[:<sni>]…],
+// [,net=<id>]…[,dom=<host>]…[,game][,vpn=<strategy>,t=<ip>:<port>[:<sni>]…]
+// [,quic=<strategy>,q=<IPv4>:<port>[:<hop range>]…][,wg=<strategy>,w=<IPv4>:<port>…],
 // dpistop, wait=<seconds>. A dpi= with no svc, net or dom runs the VPN
 // servers' bypass alone. The connection is the
 // engine's owner: it stops when the probe exits.
@@ -88,6 +93,28 @@ func run(steps []string) error {
 				p = n
 			}
 			req = &api.Request{Op: api.OpHello, Protocol: p}
+		case "start":
+			parts := strings.Split(arg, ",")
+			cfg, err := os.ReadFile(parts[0])
+			if err != nil {
+				return err
+			}
+			req = &api.Request{Op: api.OpStartTUN, Config: cfg, LeaseSec: 60}
+			for _, p := range parts[1:] {
+				k, v, _ := strings.Cut(p, "=")
+				switch k {
+				case "ks":
+					req.KillSwitch = true
+				case "lan":
+					req.AllowLAN = true
+				case "srv":
+					req.ServerIPs = append(req.ServerIPs, v)
+				default:
+					return fmt.Errorf("start: unknown part %q", p)
+				}
+			}
+		case "stop":
+			req = &api.Request{Op: api.OpStop}
 		case "status":
 			req = &api.Request{Op: api.OpDPIStatus}
 		case "manifest":
@@ -136,6 +163,32 @@ func run(steps []string) error {
 					t := api.DPIVPNTarget{IP: f[0], Port: port}
 					if len(f) > 2 {
 						t.SNI = f[2]
+					}
+					req.VPN.Targets = append(req.VPN.Targets, t)
+				case "quic", "wg":
+					// The UDP servers' (3.1.0): quic=<strategy> / wg=<strategy>, then
+					// q=<IPv4>:<port>[:<hop range>] / w=<IPv4>:<port>; one hop range,
+					// as "," separates the parts.
+					if req.VPN == nil {
+						req.VPN = &api.DPIVPN{}
+					}
+					if k == "quic" {
+						req.VPN.QUIC = v
+					} else {
+						req.VPN.WireGuard = v
+					}
+				case "q", "w":
+					f := strings.SplitN(v, ":", 3)
+					if len(f) < 2 || req.VPN == nil {
+						return fmt.Errorf("dpi: %s=<ip>:<port> after quic= or wg=", k)
+					}
+					port, _ := strconv.Atoi(f[1])
+					t := api.DPIVPNTarget{IP: f[0], Port: port, Proto: api.VPNProtoQUIC}
+					if k == "w" {
+						t.Proto = api.VPNProtoWireGuard
+					}
+					if len(f) > 2 {
+						t.Ports = f[2]
 					}
 					req.VPN.Targets = append(req.VPN.Targets, t)
 				default:

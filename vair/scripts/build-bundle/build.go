@@ -293,8 +293,9 @@ func Build(srcDir, archiveURL string) (*zapret.Manifest, []byte, error) {
 	return m, archive, nil
 }
 
-// checkVPN gates the VPN strategies and builds each into both engines'
-// command lines, with servers of both kinds and the first preset behind it.
+// checkVPN gates the VPN strategies, each for its kind of server, and builds
+// each into both engines' command lines, with servers of every kind and the
+// first preset behind it.
 func checkVPN(sp spec, byRel map[string][]byte) error {
 	if len(sp.VPN) == 0 {
 		return nil
@@ -302,12 +303,14 @@ func checkVPN(sp spec, byRel map[string][]byte) error {
 	targets, err := zapret.CleanVPNTargets([]api.DPIVPNTarget{
 		{IP: "192.0.2.1", Port: 443, SNI: "vpn.example.com"},
 		{IP: "192.0.2.2", Port: 8443},
+		{IP: "192.0.2.3", Port: 443, Proto: api.VPNProtoQUIC, Ports: "20000-30000"},
+		{IP: "192.0.2.4", Port: 51820, Proto: api.VPNProtoWireGuard},
 	})
 	if err != nil {
 		return err
 	}
 	contents := zapret.SplitVPNTargets(targets)
-	files := zapret.VPNFiles{NamedIPs: "/run/vpn-named-ip", Names: "/run/vpn-names", AnyIPs: "/run/vpn-ip"}
+	files := zapret.VPNFiles{NamedIPs: "/run/vpn-named-ip", Names: "/run/vpn-names", AnyIPs: "/run/vpn-ip", QUICIPs: "/run/vpn-quic-ip", WireGuardIPs: "/run/vpn-wg-ip"}
 	var site zapret.Plan
 	if len(sp.Presets) > 0 {
 		rel, _ := zapret.BundleRel(sp.Presets[0].File)
@@ -318,11 +321,24 @@ func checkVPN(sp spec, byRel map[string][]byte) error {
 	for _, v := range sp.VPN {
 		rel, _ := zapret.BundleRel(v.File)
 		fail := func(err error) error { return fmt.Errorf("VPN strategy %q (%s): %w", v.ID, rel, err) }
-		args, blobs, err := zapret.ParseVPNStrategy(byRel[rel])
+		kind, err := zapret.VPNKind(v.Kind)
 		if err != nil {
 			return fail(err)
 		}
-		plan := zapret.Plan{Blobs: append(blobs, site.Blobs...), Groups: append(zapret.VPNGroups(args, contents, files), site.Groups...)}
+		args, blobs, err := zapret.ParseVPNStrategy(byRel[rel], kind)
+		if err != nil {
+			return fail(err)
+		}
+		var s zapret.VPNStrategies
+		switch kind {
+		case api.VPNProtoQUIC:
+			s.QUIC = args
+		case api.VPNProtoWireGuard:
+			s.WireGuard = args
+		default:
+			s.TLS = args
+		}
+		plan := zapret.Plan{Blobs: append(blobs, site.Blobs...), Groups: append(zapret.VPNGroups(s, contents, files), site.Groups...)}
 		if _, err := zapret.BuildWinwsArgs(zapret.Command{Plan: plan}); err != nil {
 			return fail(err)
 		}

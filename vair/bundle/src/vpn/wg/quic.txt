@@ -1,0 +1,8 @@
+# As QUIC (WireGuard): twelve fake QUIC Initials for www.google.com before the
+# handshake, so the DPI takes the connection for Google's QUIC. The server
+# drops them. Flowseal's recipe for unknown UDP in the game filter
+# (zapret-discord-youtube, general; MIT — see licenses/flowseal.txt). The fake
+# names its payload for WARP (see General).
+
+--blob=vpn_quic_google:@bin/flowseal/quic_initial_www_google_com.bin
+--lua-desync=fake:blob=vpn_quic_google:repeats=12:payload=wireguard_initiation,unknown

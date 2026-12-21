@@ -2684,8 +2684,6 @@ body.theme-light .tw::-webkit-scrollbar-button:single-button:vertical:increment:
 .report-modal .report-lang{margin-left:0}
 .report-modal .report-lang .seg-btn{display:flex;align-items:center;padding:3px 8px;font-size:calc(var(--modal-fs-base) - 2px)}
 .report-note{width:100%;box-sizing:border-box;resize:vertical;font:inherit}
-.report-row{display:flex;gap:8px}
-.report-row .modal-input{flex:1;min-width:0}
 .report-what ul{margin:4px 0 6px;padding-left:18px}
 .report-path{font-family:var(--mono,ui-monospace,Consolas,monospace);word-break:break-all;user-select:text;color:var(--text)}
 

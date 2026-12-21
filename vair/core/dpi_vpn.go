@@ -1,8 +1,10 @@
 package core
 
 import (
+	"fmt"
 	"net/netip"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -10,16 +12,27 @@ import (
 	"vair/helper/api"
 )
 
-// The bypass for the VPN servers' own handshake (3.0.0): which servers the
-// engine's first profile applies to, and keeping that list current.
+// The bypass for the VPN servers' own handshake (3.0.0; UDP servers 3.1.0):
+// which servers the engine's first profiles apply to, and keeping that list
+// current.
 //
 // A server becomes a target when this program is about to dial it — a
 // connection, a PING or SPEED test, an AUTO sweep — after its name has been
 // resolved the way those resolve it (preResolveHost: the bootstrap resolver,
-// not the system's). Only a server whose handshake is TLS: VLESS and Trojan
-// over TLS or REALITY, VMess over TLS, an HTTPS proxy, a raw configuration
-// that says TLS or REALITY. Its address, port and the server name the
-// handshake carries go to the helper (see helper/zapret/vpn.go).
+// not the system's). Only a server whose handshake the engine can tell apart:
+//
+//   - TLS: VLESS and Trojan over TLS or REALITY, VMess over TLS, an HTTPS
+//     proxy, AnyTLS, a raw configuration that says TLS or REALITY — its address,
+//     port and the server name the handshake carries;
+//   - QUIC: Hysteria2, Hysteria over UDP, TUIC — its address, port and the
+//     ports it hops between. Not with obfuscation (salamander, xplus): there is
+//     no QUIC Initial to recognise then, for the engine or for a DPI;
+//   - WireGuard, WARP included — its address and port.
+//
+// They go to the helper (see helper/zapret/vpn.go) for the kinds whose
+// strategy is chosen. The UDP servers' addresses go into the engine's capture
+// itself, so it takes at most api.MaxVPNUDPServers of them: the server of the
+// connection first, then the most recently used.
 //
 // The list outlives a connection, like the servers kept out of interception:
 // switching back to a server tested a minute ago then costs nothing. When it
@@ -40,22 +53,74 @@ var dpiVPN = struct {
 	sync.Mutex
 	used    map[api.DPIVPNTarget]uint64 // target → when it was last dialled, as a count
 	seq     uint64                      // the count
-	ips     map[string]int              // address → how many targets have it
+	conn    api.DPIVPNTarget            // the server of the latest connection, first in the list
+	sent    map[api.DPIVPNTarget]bool   // the list the engine has, as last sent
 	gen     uint64                      // bumped when a target is added
 	applied uint64                      // the gen the engine has
 	done    chan struct{}               // closed when an apply finishes
 	kick    chan struct{}
 	started bool
-}{used: map[api.DPIVPNTarget]uint64{}, ips: map[string]int{}, done: make(chan struct{}), kick: make(chan struct{}, 1)}
+}{used: map[api.DPIVPNTarget]uint64{}, done: make(chan struct{}), kick: make(chan struct{}, 1)}
+
+// vpnKinds are the strategies of a start or a run for each kind of server, ""
+// for a kind without the bypass.
+type vpnKinds struct {
+	TLS, QUIC, WireGuard string
+}
+
+func (k vpnKinds) any() bool { return k.TLS != "" || k.QUIC != "" || k.WireGuard != "" }
+
+// String is the strategies as the session panel shows them: the TLS one
+// alone, as before 3.1.0, or each with its kind once a UDP one runs.
+func (k vpnKinds) String() string {
+	if k.QUIC == "" && k.WireGuard == "" {
+		return k.TLS
+	}
+	var parts []string
+	for _, p := range []struct{ kind, id string }{{"TLS", k.TLS}, {"QUIC", k.QUIC}, {"WireGuard", k.WireGuard}} {
+		if p.id != "" {
+			parts = append(parts, p.kind+" "+p.id)
+		}
+	}
+	return strings.Join(parts, ", ")
+}
+
+// of is the strategy for a target's kind (api.VPNProto*, "" for TLS).
+func (k vpnKinds) of(proto string) string {
+	switch proto {
+	case api.VPNProtoQUIC:
+		return k.QUIC
+	case api.VPNProtoWireGuard:
+		return k.WireGuard
+	}
+	return k.TLS
+}
+
+// onlyWith keeps the strategies of the kinds the targets have: a kind with no
+// server gets no profile in the engine, and the run says so.
+func (k vpnKinds) onlyWith(ts []api.DPIVPNTarget) vpnKinds {
+	var out vpnKinds
+	for _, t := range ts {
+		switch t.Proto {
+		case api.VPNProtoQUIC:
+			out.QUIC = k.QUIC
+		case api.VPNProtoWireGuard:
+			out.WireGuard = k.WireGuard
+		default:
+			out.TLS = k.TLS
+		}
+	}
+	return out
+}
 
 // vpnTargetOf is the target a node's handshake would be, once preResolveHost
-// has put an address in place of its name; false when it has no TLS handshake
-// or no address.
+// has put an address in place of its name; false when it has no handshake the
+// bypass works on, or no address.
 func vpnTargetOf(n *Node) (api.DPIVPNTarget, bool) {
 	if n == nil {
 		return api.DPIVPNTarget{}, false
 	}
-	var host, sni, security string
+	var host, sni, security, proto, hops string
 	port := n.Port
 	switch n.Kind {
 	case KindVLESS:
@@ -94,25 +159,107 @@ func vpnTargetOf(n *Node) (api.DPIVPNTarget, bool) {
 		// A raw configuration names its server name deep in its own JSON; it is
 		// matched by its address alone.
 		host, security, port = n.JSON.Host, n.JSON.Security, n.JSON.Port
+	case KindHysteria2:
+		// Salamander makes every packet noise: no QUIC Initial to act on.
+		if n.Hysteria2 == nil || n.Hysteria2.ObfsType != "" {
+			return api.DPIVPNTarget{}, false
+		}
+		host, port, proto, hops = n.Hysteria2.Host, n.Hysteria2.Port, api.VPNProtoQUIC, n.Hysteria2.Ports
+	case KindHysteria:
+		// Hysteria 1 over plain UDP only: xplus obfuscation hides the Initial,
+		// and its other transports are not QUIC on the wire.
+		if n.Hysteria == nil || n.Hysteria.Obfs != "" || (n.Hysteria.Protocol != "" && n.Hysteria.Protocol != "udp") {
+			return api.DPIVPNTarget{}, false
+		}
+		host, port, proto, hops = n.Hysteria.Host, n.Hysteria.Port, api.VPNProtoQUIC, n.Hysteria.Ports
+	case KindTUIC:
+		if n.TUIC == nil {
+			return api.DPIVPNTarget{}, false
+		}
+		host, port, proto = n.TUIC.Host, n.TUIC.Port, api.VPNProtoQUIC
+	case KindWireGuard:
+		if n.WireGuard == nil {
+			return api.DPIVPNTarget{}, false
+		}
+		host, port, proto = n.WireGuard.Host, n.WireGuard.Port, api.VPNProtoWireGuard
 	default:
 		return api.DPIVPNTarget{}, false
 	}
-	switch strings.ToLower(security) {
-	case "tls", "reality", "xtls":
-	default:
-		return api.DPIVPNTarget{}, false
+	if proto == "" {
+		switch strings.ToLower(security) {
+		case "tls", "reality", "xtls":
+		default:
+			return api.DPIVPNTarget{}, false
+		}
 	}
 	ip, err := netip.ParseAddr(strings.TrimSpace(host))
 	if err != nil || port < 1 || port > 65535 {
 		return api.DPIVPNTarget{}, false
 	}
-	t := api.DPIVPNTarget{IP: ip.Unmap().String(), Port: port}
+	t := api.DPIVPNTarget{IP: ip.Unmap().String(), Port: port, Proto: proto}
+	if proto != "" {
+		// A UDP server is matched by address and ports alone.
+		t.Ports = vpnHopPorts(hops, port)
+		return t, true
+	}
 	if s := strings.ToLower(strings.TrimSpace(sni)); s != "" {
 		if _, err := netip.ParseAddr(s); err != nil {
 			t.SNI = s
 		}
 	}
 	return t, true
+}
+
+// vpnHopPorts is the ports a server hops between as the helper takes them —
+// "20000-30000,443", merged, without the server's own port on its own — from
+// what a link writes ("20000-30000,443" or sing-box's "20000:30000"). An entry
+// that is not a port or a range is left out, as sing-box leaves it out; past
+// api.MaxVPNPortRanges the rest is too, and those hops go without the bypass.
+func vpnHopPorts(spec string, port int) string {
+	type r struct{ lo, hi int }
+	var rs []r
+	for _, part := range strings.Split(spec, ",") {
+		part = strings.TrimSpace(part)
+		if part == "" {
+			continue
+		}
+		lo, hi, ok := strings.Cut(strings.ReplaceAll(part, ":", "-"), "-")
+		if !ok {
+			hi = lo
+		}
+		a, errA := strconv.Atoi(strings.TrimSpace(lo))
+		b, errB := strconv.Atoi(strings.TrimSpace(hi))
+		if errA != nil || errB != nil || a < 1 || b > 65535 || a > b {
+			continue
+		}
+		rs = append(rs, r{a, b})
+	}
+	sort.Slice(rs, func(i, j int) bool { return rs[i].lo < rs[j].lo })
+	var merged []r
+	for _, x := range rs {
+		if n := len(merged); n > 0 && x.lo <= merged[n-1].hi+1 {
+			if x.hi > merged[n-1].hi {
+				merged[n-1].hi = x.hi
+			}
+			continue
+		}
+		merged = append(merged, x)
+	}
+	var out []string
+	for _, x := range merged {
+		if x.lo == port && x.hi == port {
+			continue // the server's own port is the target's Port already
+		}
+		if len(out) == api.MaxVPNPortRanges {
+			break
+		}
+		if x.lo == x.hi {
+			out = append(out, strconv.Itoa(x.lo))
+		} else {
+			out = append(out, fmt.Sprintf("%d-%d", x.lo, x.hi))
+		}
+	}
+	return strings.Join(out, ",")
 }
 
 // noteVPNTargets records targets as used now. fresh is true when one was not
@@ -123,7 +270,6 @@ func noteVPNTargets(ts ...api.DPIVPNTarget) (fresh bool) {
 	for _, t := range ts {
 		if _, ok := dpiVPN.used[t]; !ok {
 			fresh = true
-			dpiVPN.ips[t.IP]++
 		}
 		dpiVPN.seq++
 		dpiVPN.used[t] = dpiVPN.seq
@@ -151,85 +297,146 @@ func trimVPNTargetsLocked() {
 	sort.Slice(all, func(i, j int) bool { return all[i].u < all[j].u })
 	for _, x := range all[:len(all)-vpnTargetsMax] {
 		delete(dpiVPN.used, x.t)
-		if dpiVPN.ips[x.t.IP]--; dpiVPN.ips[x.t.IP] <= 0 {
-			delete(dpiVPN.ips, x.t.IP)
-		}
 	}
 }
 
-// vpnTargetIP reports whether an address is one of the targets.
-func vpnTargetIP(ip string) bool {
+// vpnTargetList is the list as the helper takes it for the kinds k has a
+// strategy for: the connection's server first, then the most recently used,
+// with at most api.MaxVPNUDPServers addresses of UDP servers.
+func vpnTargetList(k vpnKinds) []api.DPIVPNTarget {
 	dpiVPN.Lock()
 	defer dpiVPN.Unlock()
-	return dpiVPN.ips[ip] > 0
+	return vpnTargetListLocked(k)
 }
 
-// vpnTargetList is the list as the helper takes it, most recently used first.
-func vpnTargetList() []api.DPIVPNTarget {
-	dpiVPN.Lock()
-	defer dpiVPN.Unlock()
-	return vpnTargetListLocked()
-}
-
-func vpnTargetListLocked() []api.DPIVPNTarget {
+func vpnTargetListLocked(k vpnKinds) []api.DPIVPNTarget {
 	out := make([]api.DPIVPNTarget, 0, len(dpiVPN.used))
 	for t := range dpiVPN.used {
-		out = append(out, t)
+		if k.of(t.Proto) != "" {
+			out = append(out, t)
+		}
 	}
-	sort.Slice(out, func(i, j int) bool { return dpiVPN.used[out[i]] > dpiVPN.used[out[j]] })
-	if len(out) > api.MaxVPNTargets {
-		out = out[:api.MaxVPNTargets]
+	conn := dpiVPN.conn
+	sort.Slice(out, func(i, j int) bool {
+		if ci, cj := out[i] == conn, out[j] == conn; ci != cj {
+			return ci
+		}
+		return dpiVPN.used[out[i]] > dpiVPN.used[out[j]]
+	})
+	udp := map[string]bool{}
+	kept := out[:0]
+	for _, t := range out {
+		if t.Proto != "" && !udp[t.IP] {
+			if len(udp) == api.MaxVPNUDPServers {
+				continue
+			}
+			udp[t.IP] = true
+		}
+		kept = append(kept, t)
 	}
-	return out
+	if len(kept) > api.MaxVPNTargets {
+		kept = kept[:api.MaxVPNTargets]
+	}
+	return kept
 }
 
-// reconcileVPNStrategy keeps the chosen strategy if the sets still offer it,
-// else the first they offer; "" when they offer none.
-func reconcileVPNStrategy(id string, m api.DPIManifest) string {
+// vpnStrategyOfKind keeps the chosen strategy if the sets offer it for that
+// kind of server, else their first of that kind; "" when they offer none.
+func vpnStrategyOfKind(id string, m api.DPIManifest, proto string) string {
+	first := ""
 	for _, v := range m.VPN {
+		if vpnItemKind(v) != proto {
+			continue
+		}
 		if v.ID == id {
 			return id
 		}
+		if first == "" {
+			first = v.ID
+		}
 	}
-	if len(m.VPN) > 0 {
-		return m.VPN[0].ID
-	}
-	return ""
+	return first
 }
 
-// planVPNRequest is the VPN half of a start: nil when the switch is off, the
-// sets offer no strategy, or no server is known. With none known yet, the
-// servers of the open tab are looked up first — the user has just asked for
-// the bypass, and these are the servers they are about to use.
-func planVPNRequest(m api.DPIManifest) *api.DPIVPN {
-	on, strategy := dpiVPNSelection()
+// vpnItemKind is a strategy's kind as a target names it: "" for TLS.
+func vpnItemKind(v api.DPIItem) string {
+	if v.Kind == api.VPNProtoTLS {
+		return ""
+	}
+	return v.Kind
+}
+
+// reconcileVPNStrategy keeps the chosen strategy for the TLS servers if the
+// sets still offer it, else the first they offer; "" when they offer none.
+func reconcileVPNStrategy(id string, m api.DPIManifest) string {
+	return vpnStrategyOfKind(id, m, "")
+}
+
+// dpiVPNKinds is the strategy a start runs for each kind of server: the
+// switch and the chosen strategies checked against the sets — or, during a
+// pass of the strategy picker, the one strategy it tries.
+func dpiVPNKinds(m api.DPIManifest) vpnKinds {
 	if vpnOverride.set { // a pass of the strategy picker (dpi_vpn_pick.go)
-		on, strategy = vpnOverride.strategy != "", vpnOverride.strategy
+		var k vpnKinds
+		switch vpnOverride.kind {
+		case api.VPNProtoQUIC:
+			k.QUIC = vpnOverride.strategy
+		case api.VPNProtoWireGuard:
+			k.WireGuard = vpnOverride.strategy
+		default:
+			k.TLS = vpnOverride.strategy
+		}
+		return k
 	}
+	on, tls := dpiVPNSelection()
 	if !on {
-		return nil
+		return vpnKinds{}
 	}
-	strategy = reconcileVPNStrategy(strategy, m)
-	if strategy == "" {
-		vlog("warning", "DPI bypass: the installed sets have no strategy for the VPN servers — the bypass runs for the sites only")
-		return nil
+	quic, wg := dpiVPNUDPSelection()
+	k := vpnKinds{TLS: reconcileVPNStrategy(tls, m)}
+	if quic != "" {
+		k.QUIC = vpnStrategyOfKind(quic, m, api.VPNProtoQUIC)
 	}
-	if len(vpnTargetList()) == 0 {
+	if wg != "" {
+		k.WireGuard = vpnStrategyOfKind(wg, m, api.VPNProtoWireGuard)
+	}
+	return k
+}
+
+// dpiVPNKindsChosen is dpiVPNKinds against the sets the window knows, for
+// whoever has no manifest at hand.
+func dpiVPNKindsChosen() vpnKinds { return dpiVPNKinds(DPIManifest()) }
+
+// planVPNRequest is the VPN half of a start, and the strategies it was planned
+// for: nil when the switch is off, the sets offer no strategy for a kind
+// chosen, or no server of those kinds is known. With none known yet, the servers of the open tab are looked up first
+// — the user has just asked for the bypass, and these are the servers they are
+// about to use. A kind goes in only with servers of its own.
+func planVPNRequest(m api.DPIManifest) (*api.DPIVPN, vpnKinds) {
+	k := dpiVPNKinds(m)
+	if !k.any() {
+		if on, _ := dpiVPNSelection(); on && !vpnOverride.set {
+			vlog("warning", "DPI bypass: the installed sets have no strategy for the VPN servers — the bypass runs for the sites only")
+		}
+		return nil, k
+	}
+	if len(vpnTargetList(k)) == 0 {
 		seedVPNTargets(activeTabID())
 	}
-	ts := vpnTargetList()
+	ts := vpnTargetList(k)
 	if len(ts) == 0 {
-		return nil
+		return nil, k
 	}
 	dpiVPN.Lock()
 	gen := dpiVPN.gen
 	dpiVPN.Unlock()
 	markVPNApplied(gen)
-	return &api.DPIVPN{Strategy: strategy, Targets: ts}
+	run := k.onlyWith(ts)
+	return &api.DPIVPN{Strategy: run.TLS, QUIC: run.QUIC, WireGuard: run.WireGuard, Targets: ts}, k
 }
 
-// seedVPNTargets looks up the servers of a tab and records the ones with a TLS
-// handshake — with a bound on how many and how long, since a start waits on it.
+// seedVPNTargets looks up the servers of a tab and records the ones the bypass
+// works on — with a bound on how many and how long, since a start waits on it.
 func seedVPNTargets(tabID string) {
 	entries := loadTestEntries(tabID, nil)
 	if len(entries) > 512 {
@@ -239,7 +446,7 @@ func seedVPNTargets(tabID string) {
 }
 
 // collectVPNTargets resolves the entries' servers, in parallel, and records
-// those with a TLS handshake. Returns whether one was new.
+// those the bypass works on. Returns whether one was new.
 func collectVPNTargets(entries []*ConfigEntry, budget time.Duration) bool {
 	if len(entries) == 0 {
 		return false
@@ -321,6 +528,13 @@ func vpnTargetBeforeResolve(n *Node) (api.DPIVPNTarget, bool) {
 		v := *n.Proxy
 		v.Host = "192.0.2.1"
 		c.Proxy = &v
+	case KindAnyTLS:
+		if n.AnyTLS == nil {
+			return api.DPIVPNTarget{}, false
+		}
+		v := *n.AnyTLS
+		v.Host = "192.0.2.1"
+		c.AnyTLS = &v
 	case KindJSON:
 		if n.JSON == nil {
 			return api.DPIVPNTarget{}, false
@@ -328,6 +542,34 @@ func vpnTargetBeforeResolve(n *Node) (api.DPIVPNTarget, bool) {
 		v := *n.JSON
 		v.Host = "192.0.2.1"
 		c.JSON = &v
+	case KindHysteria2:
+		if n.Hysteria2 == nil {
+			return api.DPIVPNTarget{}, false
+		}
+		v := *n.Hysteria2
+		v.Host = "192.0.2.1"
+		c.Hysteria2 = &v
+	case KindHysteria:
+		if n.Hysteria == nil {
+			return api.DPIVPNTarget{}, false
+		}
+		v := *n.Hysteria
+		v.Host = "192.0.2.1"
+		c.Hysteria = &v
+	case KindTUIC:
+		if n.TUIC == nil {
+			return api.DPIVPNTarget{}, false
+		}
+		v := *n.TUIC
+		v.Host = "192.0.2.1"
+		c.TUIC = &v
+	case KindWireGuard:
+		if n.WireGuard == nil {
+			return api.DPIVPNTarget{}, false
+		}
+		v := *n.WireGuard
+		v.Host = "192.0.2.1"
+		c.WireGuard = &v
 	default:
 		return api.DPIVPNTarget{}, false
 	}
@@ -338,30 +580,86 @@ func vpnTargetBeforeResolve(n *Node) (api.DPIVPNTarget, bool) {
 func vpnBypassRunning() bool {
 	dpi.Lock()
 	defer dpi.Unlock()
-	return dpi.run.on && dpi.run.vpn != ""
+	return dpi.run.on && dpi.run.vpn.any()
 }
 
-// vpnBypassWanted is whether a start would run the VPN servers' bypass.
+// vpnBypassWanted is whether the running engine was started for the VPN
+// servers' bypass — with servers already, or waiting for its first.
 func vpnBypassWanted() bool {
-	on, _ := dpiVPNSelection()
 	dpi.Lock()
 	defer dpi.Unlock()
-	return on && dpi.run.on
+	return dpi.run.on && dpi.run.vpnWant.any()
 }
 
-// ensureVPNTarget records the server n is about to dial and, when the engine
-// runs the VPN bypass and did not know it, has the engine take it — waiting up
-// to wait. n has been through preResolveHost.
-func ensureVPNTarget(n *Node, wait time.Duration) {
+// setVPNSent records the list the engine has now.
+func setVPNSent(ts []api.DPIVPNTarget) {
+	dpiVPN.Lock()
+	defer dpiVPN.Unlock()
+	dpiVPN.sent = make(map[api.DPIVPNTarget]bool, len(ts))
+	for _, t := range ts {
+		dpiVPN.sent[t] = true
+	}
+}
+
+// vpnTargetSent reports whether an address is a server the engine acts on.
+func vpnTargetSent(ip string) bool {
+	dpiVPN.Lock()
+	defer dpiVPN.Unlock()
+	for t := range dpiVPN.sent {
+		if t.IP == ip {
+			return true
+		}
+	}
+	return false
+}
+
+// ensureVPNTarget records the server a test is about to dial and, when the
+// engine runs the VPN bypass for its kind and did not know it, has the engine
+// take it — waiting up to wait. n has been through preResolveHost.
+func ensureVPNTarget(n *Node, wait time.Duration) { ensureVPNTargetFor(n, wait, false) }
+
+// ensureVPNConnTarget is ensureVPNTarget for the server a connection dials:
+// it goes first in the list, and is taken even when it was known already but
+// left out — of the UDP servers, only so many fit in the engine.
+func ensureVPNConnTarget(n *Node) { ensureVPNTargetFor(n, vpnConnectWait, true) }
+
+func ensureVPNTargetFor(n *Node, wait time.Duration, conn bool) {
 	t, ok := vpnTargetOf(n)
 	if !ok {
 		return
 	}
 	fresh := noteVPNTargets(t)
-	if !fresh || !vpnBypassWanted() {
-		return
+	dpi.Lock()
+	wanted := dpi.run.on && dpi.run.vpnWant.of(t.Proto) != ""
+	dpi.Unlock()
+	dpiVPN.Lock()
+	if conn {
+		dpiVPN.conn = t
 	}
-	waitVPNApplied(wait)
+	missing := vpnMissingLocked(t, fresh, conn, wanted)
+	dpiVPN.Unlock()
+	if missing {
+		waitVPNApplied(wait)
+	}
+}
+
+// vpnMissingLocked is whether a dial of t has to wait for the engine to take
+// the list, asking for it when nothing else has. dpiVPN is held.
+func vpnMissingLocked(t api.DPIVPNTarget, fresh, conn, wanted bool) bool {
+	if !wanted || dpiVPN.sent[t] {
+		return false
+	}
+	if !fresh && dpiVPN.applied >= dpiVPN.gen {
+		// Known, but not in what the engine has. A connection asks for the list
+		// again. A test does not when the server is a UDP one: their addresses
+		// are part of the engine's start, so each such test of a PING ALL past
+		// the limit would restart the engine; it goes without the bypass instead.
+		if !conn && t.Proto != "" {
+			return false
+		}
+		dpiVPN.gen++
+	}
+	return true
 }
 
 // prepareVPNTargets records the servers of a PING ALL or SPEED ALL before it
@@ -432,28 +730,29 @@ func vpnApplyLoop() {
 	for range dpiVPN.kick {
 		time.Sleep(vpnApplyDebounce)
 		dpiOp.Lock()
-		dpiVPN.Lock()
-		gen := dpiVPN.gen
-		list := vpnTargetListLocked()
-		dpiVPN.Unlock()
 		dpi.Lock()
 		h, run := dpi.h, dpi.run
 		dpi.Unlock()
+		dpiVPN.Lock()
+		gen := dpiVPN.gen
+		list := vpnTargetListLocked(run.vpnWant)
+		dpiVPN.Unlock()
 		switch {
 		case !run.on:
 			// Nothing runs; the next start takes the list as it is.
-		case run.vpn == "":
-			// The engine runs for the sites only: the switch was turned on after
-			// it started, or there was no server then. A start takes it now.
-			if on, _ := dpiVPNSelection(); on {
-				restartForVPN("the VPN servers' bypass has its first servers")
-				gen = 0 // the start marked what it took
-			}
+		case run.vpnWant.onlyWith(list) != run.vpn:
+			// The list has a kind of server the engine was started without — its
+			// first servers, say: a start adds that kind's profile.
+			restartForVPN("the VPN servers' bypass has servers of a new kind")
+			gen = 0 // the start marked what it took
+		case !run.vpn.any():
+			// No server of a kind the bypass is for: nothing to hand over.
 		case h != nil:
 			if err := h.DPIVPNTargets(list); err != nil {
 				restartForVPN("the VPN servers need a new start: " + err.Error())
 				gen = 0
 			} else {
+				setVPNSent(list)
 				dpi.Lock()
 				dpi.run.vpnTargets = len(list)
 				dpi.Unlock()
@@ -495,8 +794,8 @@ func vpnBypassRow() SessionFactRow {
 	dpi.Unlock()
 	r := SessionFactRow{Label: "DPI bypass for the VPN server", Value: "off"}
 	switch {
-	case run.on && run.vpn != "":
-		r.Value = run.vpn
+	case run.on && run.vpn.any():
+		r.Value = run.vpn.String()
 	case on && !run.on:
 		r.Note = vpnNoteEngineOff
 	case on:

@@ -6,6 +6,8 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+
+	"vair/helper/api"
 )
 
 // reportDir is the desktop as xdg-user-dir names it, else ~/Desktop when it
@@ -59,3 +61,14 @@ func reportHelperState() string {
 	}
 	return "absent"
 }
+
+// reportServiceAbsent says why there is no helper to ask, "" if there is one.
+func reportServiceAbsent() string {
+	if !helperInstalled() {
+		return "is not installed"
+	}
+	return ""
+}
+
+// reportLocalWFP: Linux has no filtering platform to read from here.
+func reportLocalWFP(*api.Diagnostics) (*api.WFPInventory, string) { return nil, "" }

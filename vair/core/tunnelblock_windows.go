@@ -123,6 +123,55 @@ func engageSessionBlock(iface string) error {
 		return err
 	}
 	o.V6Around = iface != "" && !ipv6InTunnel()
+	return replaceTunnelBlock(o)
+}
+
+// engageStartBlock puts the kill-switch's block up before the local engine of
+// a TUN session starts (the service does the same for its engine: see the
+// helper's startTUN).
+//
+// The tunnel's own block names the adapter, and the adapter appears only once
+// the engine runs — but by then the engine has reached the server and the
+// routes have changed, and whatever programs sent in those seconds went out on
+// the ordinary connection. A capture showed exactly that: connections opened
+// before the connect still sending through the physical adapter for about two
+// seconds after the first packet to the server. So the block goes up first,
+// with no tunnel to let through yet — the engines and this program, loopback,
+// DHCP and, unless blocked, the local network — and the tunnel's replaces it
+// in one step when the adapter is there. Windows authorises a flow it has
+// already let through again when the filters change, so a connection opened
+// before the connect is held from its next packet on.
+//
+// It returns what undoes it if the start fails before the tunnel's block takes
+// over: a block that stood before this start (a switch) is handed over again,
+// as the teardown left it; one this start put up comes down, as there was none.
+func engageStartBlock() (undo func()) {
+	if serviceMode() || !killSwitchEnabled() {
+		return func() {}
+	}
+	tunnelBlock.Lock()
+	had := tunnelBlock.close != nil
+	tunnelBlock.Unlock()
+	o, err := ksBlockOptions("")
+	if err == nil {
+		o.V6Around = !ipv6InTunnel()
+		err = replaceTunnelBlock(o)
+	}
+	if err != nil {
+		vlog("warn", "kill-switch: the block could not be put up before the engine starts — %v. It goes up with the tunnel", err)
+	}
+	if had {
+		return handOverTunnelBlock
+	}
+	if err != nil {
+		return func() {}
+	}
+	return releaseTunnelBlock
+}
+
+// replaceTunnelBlock puts a block built from o up and takes the standing one,
+// if any, down after it.
+func replaceTunnelBlock(o blockOptions) error {
 	closeFn, err := wfpOpenTunnelBlock(o)
 	if err != nil {
 		return err

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"os"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -128,6 +129,42 @@ func ServiceInstallDir() string {
 		return ""
 	}
 	return filepath.Dir(serviceState.exe)
+}
+
+// DefaultServiceDir is where the setup program puts the service and the
+// engines — Program Files\Vair — wherever it put the program. "" when the
+// folder cannot be named.
+func DefaultServiceDir() string { return defaultServiceDir() }
+
+func defaultServiceDir() string {
+	pf, err := windows.KnownFolderPath(windows.FOLDERID_ProgramFiles, 0)
+	if err != nil {
+		return ""
+	}
+	return filepath.Join(pf, "Vair")
+}
+
+// repairableHelper is the vair-helper.exe a repair runs: the registered
+// service's, else the one in Program Files\Vair, else one beside the
+// program. "" when there is none.
+func repairableHelper() string {
+	var dirs []string
+	if d := ServiceInstallDir(); d != "" {
+		dirs = append(dirs, d)
+	}
+	if d := defaultServiceDir(); d != "" {
+		dirs = append(dirs, d)
+	}
+	if exe, err := os.Executable(); err == nil {
+		dirs = append(dirs, filepath.Dir(exe))
+	}
+	for _, d := range dirs {
+		h := filepath.Join(d, "vair-helper.exe")
+		if st, err := os.Stat(h); err == nil && !st.IsDir() {
+			return h
+		}
+	}
+	return ""
 }
 
 // helperInstalled is serviceMode, under the name the shared code uses.

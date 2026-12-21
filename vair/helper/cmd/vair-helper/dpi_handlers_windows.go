@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 
 	"vair/helper/api"
@@ -45,6 +46,9 @@ func (srv *server) putDPIBundle(s *session, req *api.Request) error {
 
 // startDPI runs winws2 from the active bundle on the chosen preset.
 func (srv *server) startDPI(s *session, req *api.Request) error {
+	if srv.unsafeDir != "" {
+		return errors.New(srv.unsafeDir)
+	}
 	if ok, holder := srv.mayDriveDPI(s); !ok {
 		return fmt.Errorf("the DPI engine belongs to %s's session", holder)
 	}

@@ -1,0 +1,7 @@
+# IP fragments (WireGuard, no fake): the handshake sent as two IP fragments —
+# the UDP header alone, then the rest — and nothing else, for a DPI that does
+# not put fragments back together. Zapret GUI's fragments (MIT — see
+# licenses/zapret-gui.txt) without their fake.
+
+--lua-desync=send:ipfrag:ipfrag_pos_udp=8
+--lua-desync=drop

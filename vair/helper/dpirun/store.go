@@ -334,7 +334,7 @@ func ManifestOf(m *zapret.Manifest) *api.DPIManifest {
 		out.Subnets = append(out.Subnets, api.DPIItem{ID: s.ID, Name: s.Name})
 	}
 	for _, v := range m.VPN {
-		out.VPN = append(out.VPN, api.DPIItem{ID: v.ID, Name: v.Name, Group: v.Group})
+		out.VPN = append(out.VPN, api.DPIItem{ID: v.ID, Name: v.Name, Group: v.Group, Kind: v.Kind})
 	}
 	return out
 }

@@ -7,7 +7,7 @@
 import { useEffect, useRef, useState } from 'react'
 import Check from './Check'
 import { Events } from '@wailsio/runtime'
-import { AutoService, LogService } from '../bindings/vair/internal/services'
+import { AutoService, LogService, TabService } from '../bindings/vair/internal/services'
 import { t10 } from './i18n'
 import LangSelect from './langselect'
 import { Hint, opt, whenOn, whenOff } from './hints'
@@ -108,6 +108,98 @@ function NumField({
     />
   )
 }
+
+// AutoTabRefresh is one candidate tab's auto-refresh, as a row of the
+// candidate-tabs block: the tab's name, the interval and the switch. These are
+// the tab's own saved values — the Auto-refresh group of its settings — so a
+// change here is applied to the tab (debounced as the dialog does it) and shows
+// there, and a change made there, or in another window, arrives with the tab
+// list. The test after a refresh is left out: with AUTO on, the candidates are
+// re-tested by AUTO's own setting below, and the tab's choice is kept as it is.
+function AutoTabRefresh({ tab, lang }: { tab: any; lang: string }) {
+  const tt = (en: string) => t10(lang, en)
+  const [min, setMin] = useState<number>(tab.refresh_min || 0)
+  const [off, setOff] = useState<boolean>(!!tab.refresh_disabled)
+  const [txt, setTxt] = useState<string>(tab.refresh_min > 0 ? String(tab.refresh_min) : '')
+  const timer = useRef(0)
+  const cur = useRef({ min, off, test: tab.auto_refresh_test || '' })
+  cur.current = { min, off, test: tab.auto_refresh_test || '' }
+  // What is saved, unless an edit made here is still waiting to be applied.
+  useEffect(() => {
+    if (timer.current) return
+    setMin(tab.refresh_min || 0)
+    setOff(!!tab.refresh_disabled)
+    setTxt(tab.refresh_min > 0 ? String(tab.refresh_min) : '')
+  }, [tab.refresh_min, tab.refresh_disabled])
+  const flush = () => {
+    const c = cur.current
+    TabService.SetRefresh(tab.id, c.min || 0, c.off, c.test)
+  }
+  const schedule = () => {
+    if (timer.current) window.clearTimeout(timer.current)
+    timer.current = window.setTimeout(() => {
+      timer.current = 0
+      flush()
+    }, 250)
+  }
+  // An edit still waiting when the panel closes or the tab is deselected is
+  // applied, not lost.
+  useEffect(
+    () => () => {
+      if (timer.current) {
+        window.clearTimeout(timer.current)
+        timer.current = 0
+        flush()
+      }
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [],
+  )
+  const on = !off && min > 0
+  return (
+    <div className="modal-row">
+      <span className="modal-row-label">{tab.name || tab.id}</span>
+      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+        <input
+          className="modal-input num-input"
+          type="number"
+          min={1}
+          title={tt('Interval (minutes)')}
+          placeholder={String(AUTO_REFRESH_DEFAULT_MIN)}
+          disabled={!on}
+          value={txt}
+          onChange={(e) => {
+            setTxt(e.target.value)
+            const n = Math.floor(+e.target.value)
+            if (n >= 1) {
+              setMin(n)
+              schedule()
+            }
+          }}
+          onBlur={() => setTxt(min > 0 ? String(min) : '')}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') (e.target as HTMLInputElement).blur()
+          }}
+        />
+        <Toggle
+          on={on}
+          onChange={(v) => {
+            setOff(!v)
+            if (v && min < 1) {
+              setMin(AUTO_REFRESH_DEFAULT_MIN)
+              setTxt(String(AUTO_REFRESH_DEFAULT_MIN))
+            }
+            schedule()
+          }}
+        />
+      </span>
+    </div>
+  )
+}
+
+// The interval a tab's auto-refresh starts at when it is turned on with none
+// set — the same as in the tab's settings (tabshared REFRESH_DEFAULT_MIN).
+const AUTO_REFRESH_DEFAULT_MIN = 60
 
 export default function AutoModal({
   stg,
@@ -606,9 +698,27 @@ export default function AutoModal({
               ))}
             </div>
             </div>
-            {hint('Tabs whose configurations auto-connect may choose from. Each tab\'s exclude filter applies: hidden configurations are never chosen, and a connection the filter comes to hide is switched away from after the minimum time on a server — as is one whose tab is deselected. Each tab\'s auto-refresh interval keeps its list current.', [
+            {hint('Tabs whose configurations auto-connect may choose from. Configurations hidden by a tab\'s exclude filter are never chosen. If the filter starts hiding the current server, or its tab is deselected, AUTO moves to another server once the minimum time on a server has passed.', [
               opt('Sources', '', true),
             ])}
+            {/* Each candidate tab's auto-refresh: the same setting as in the
+                tab's own settings, kept in step with it. */}
+            {tabs.some((tb) => tabOn(tb.id)) && (
+              <>
+                <div className="modal-row" style={{ display: 'block' }}>
+                  <span className="modal-row-label stack">{tt('Auto-refresh of candidate tabs (minutes)')}</span>
+                </div>
+                {tabs
+                  .filter((tb) => tabOn(tb.id))
+                  .map((tb) => (
+                    <AutoTabRefresh key={tb.id} tab={tb} lang={lang} />
+                  ))}
+                {hint('How often each candidate tab reloads its list. This is the same setting as Auto-refresh in the tab\'s own settings: a change here shows there, and the other way round.', [
+                  whenOn('the tab reloads its list on the interval; what AUTO does next is set by "Re-test candidates after refresh".', true),
+                  whenOff('the tab changes only on RELOAD.'),
+                ])}
+              </>
+            )}
             <div className="modal-row">
               <span className="modal-row-label">{tt('Re-test candidates after refresh')}</span>
               <Toggle

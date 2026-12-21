@@ -20,11 +20,12 @@ import (
 // options are the command line. Most of it is for the setup program, which
 // is the only thing that installs, repairs or removes the Windows service.
 type options struct {
-	cleanup   bool // Linux: remove leftovers of a previous run and exit (ExecStartPre)
-	install   bool // Windows: register the service and start it
-	uninstall bool // Windows: stop it, take every block and rule of ours down, remove it
-	repair    bool // Windows: register it again if it is missing, and start it
-	stop      bool // Windows: stop it, before the setup program replaces its files
+	cleanup   bool   // Linux: remove leftovers of a previous run and exit (ExecStartPre)
+	install   bool   // Windows: register the service and start it
+	uninstall bool   // Windows: stop it, take every block and rule of ours down, remove it
+	repair    bool   // Windows: register it again if it is missing, and start it
+	stop      bool   // Windows: stop it, before the setup program replaces its files
+	app       string // Windows, with -install-service: where the setup program put Vair.exe
 }
 
 func main() {
@@ -39,6 +40,8 @@ func main() {
 		"register the Windows service again if it is missing, and start it")
 	flag.BoolVar(&o.stop, "stop-service", false,
 		"stop the Windows service; the setup program runs this before replacing files")
+	flag.StringVar(&o.app, "app", "",
+		"with -install-service: the path of Vair.exe, when the setup program put it outside the service's folder")
 	flag.Parse()
 
 	if err := run(o); err != nil {

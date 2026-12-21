@@ -1,0 +1,12 @@
+# General (WireGuard): twelve packets of 64 zero bytes go out before the
+# handshake, so the DPI does not see a WireGuard connection begin. The server
+# drops them: they are no WireGuard message. Flowseal's recipe for the game
+# filter's WireGuard (zapret-discord-youtube, general; MIT — see
+# licenses/flowseal.txt).
+#
+# Every fake here names its payload: WARP's handshake carries its client id
+# where zapret2 expects zeros, so it arrives as "unknown", which fake skips by
+# default.
+
+--blob=vpn_zero64:0x00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+--lua-desync=fake:blob=vpn_zero64:repeats=12:payload=wireguard_initiation,unknown

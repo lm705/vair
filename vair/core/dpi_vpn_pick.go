@@ -8,9 +8,12 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"vair/helper/api"
 )
 
-// The strategy picker for the VPN servers' bypass (3.0.0). Which strategy gets
+// The strategy picker for the VPN servers' bypass (3.0.0; per kind of server
+// since 3.1.0). Which strategy gets
 // a blocked server's handshake through depends on the network, so the only way
 // to know is to try: the servers of the open tab are pinged with the bypass
 // off, then once per strategy with the engine running on it, and the window is
@@ -38,6 +41,9 @@ type DPIVPNPickRow struct {
 // DPIVPNPickState is the picker's progress and result, sent as dpi_vpn_pick
 // events and kept until the next run.
 type DPIVPNPickState struct {
+	// Kind is the kind of server the run is for: "tls", "quic" or
+	// "wireguard" (api.VPNProto*).
+	Kind    string `json:"kind"`
 	Running bool   `json:"running"`
 	Step    int    `json:"step"`
 	Steps   int    `json:"steps"`
@@ -58,10 +64,13 @@ var (
 		st     DPIVPNPickState
 		cancel context.CancelFunc
 	}
-	// vpnOverride makes a start run a given VPN strategy ("" = none) whatever
-	// the settings say — the picker's passes. Read and written under dpiOp.
+	// vpnOverride makes a start run a given VPN strategy ("" = none) for one
+	// kind of server (api.VPNProto*, "" for TLS) and none for the others,
+	// whatever the settings say — the picker's passes. Read and written under
+	// dpiOp.
 	vpnOverride struct {
 		set      bool
+		kind     string
 		strategy string
 	}
 )
@@ -88,8 +97,9 @@ func broadcastVPNPick() {
 }
 
 // vpnPickServers are the servers a run pings: the open tab's configurations
-// with a TLS handshake, in the table's order, at most maxVPNPickServers.
-func vpnPickServers() []*ConfigEntry {
+// the bypass works on with the strategies of one kind ("" for TLS), in the
+// table's order, at most maxVPNPickServers.
+func vpnPickServers(kind string) []*ConfigEntry {
 	var out []*ConfigEntry
 	for _, e := range loadTestEntries(activeTabID(), nil) {
 		if len(out) >= maxVPNPickServers {
@@ -102,19 +112,35 @@ func vpnPickServers() []*ConfigEntry {
 		if err != nil || nodeUnsupportedReason(n) != "" {
 			continue
 		}
-		if _, ok := vpnTargetOf(n); ok {
+		if t, ok := vpnTargetOf(n); ok && t.Proto == kind {
 			out = append(out, e)
-		} else if _, ok := vpnTargetBeforeResolve(n); ok {
+		} else if t, ok := vpnTargetBeforeResolve(n); ok && t.Proto == kind {
 			out = append(out, e)
 		}
 	}
 	return out
 }
 
-// StartDPIVPNPick starts a run over the strategies of one group (see
-// StartDPIPick) in the background. Progress and the result arrive as
-// dpi_vpn_pick events.
-func StartDPIVPNPick(group string) error {
+// vpnPickKind is a kind as the window names it ("tls", "quic", "wireguard")
+// in the form a target and a strategy carry it ("" for TLS); false for none.
+func vpnPickKind(kind string) (string, bool) {
+	switch kind {
+	case "", api.VPNProtoTLS:
+		return "", true
+	case api.VPNProtoQUIC, api.VPNProtoWireGuard:
+		return kind, true
+	}
+	return "", false
+}
+
+// StartDPIVPNPick starts a run over the strategies of one kind of server
+// ("tls", "quic", "wireguard") and one group (see StartDPIPick) in the
+// background. Progress and the result arrive as dpi_vpn_pick events.
+func StartDPIVPNPick(kind, group string) error {
+	kind, ok := vpnPickKind(kind)
+	if !ok {
+		return errors.New("no such kind of VPN server")
+	}
 	if dpiPicking.Load() {
 		return errors.New("the strategies for sites are being checked — wait for the check to finish, or cancel it")
 	}
@@ -129,16 +155,24 @@ func StartDPIVPNPick(group string) error {
 		return err
 	}
 	m := DPIManifest()
-	if len(m.VPN) == 0 {
-		return fail(errors.New("the installed package has no strategies for the VPN servers"))
+	if vpnStrategyOfKind("", m, kind) == "" {
+		return fail(errors.New(map[string]string{
+			"":                    "the installed package has no strategies for the VPN servers",
+			api.VPNProtoQUIC:      "the installed package has no strategies for QUIC servers",
+			api.VPNProtoWireGuard: "the installed package has no strategies for WireGuard servers",
+		}[kind]))
 	}
-	servers := vpnPickServers()
+	servers := vpnPickServers(kind)
 	if len(servers) == 0 {
-		return fail(errors.New("the open tab has no configuration over TLS or REALITY to check"))
+		return fail(errors.New(map[string]string{
+			"":                    "the open tab has no configuration over TLS or REALITY to check",
+			api.VPNProtoQUIC:      "the open tab has no Hysteria, Hysteria2 or TUIC configuration to check",
+			api.VPNProtoWireGuard: "the open tab has no WireGuard configuration to check",
+		}[kind]))
 	}
 	strategies := make([]string, 0, len(m.VPN))
 	for _, v := range m.VPN {
-		if InPickGroup(v.Group, group) {
+		if vpnItemKind(v) == kind && InPickGroup(v.Group, group) {
 			strategies = append(strategies, v.ID)
 		}
 	}
@@ -147,11 +181,11 @@ func StartDPIVPNPick(group string) error {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	dpiVPNPick.Lock()
-	dpiVPNPick.st = DPIVPNPickState{Running: true, Steps: 1 + len(strategies), Servers: len(servers), Rows: []DPIVPNPickRow{}}
+	dpiVPNPick.st = DPIVPNPickState{Kind: vpnKindName(kind), Running: true, Steps: 1 + len(strategies), Servers: len(servers), Rows: []DPIVPNPickRow{}}
 	dpiVPNPick.cancel = cancel
 	dpiVPNPick.Unlock()
 	broadcastVPNPick()
-	go runDPIVPNPick(ctx, servers, strategies)
+	go runDPIVPNPick(ctx, kind, servers, strategies)
 	return nil
 }
 
@@ -166,7 +200,15 @@ func CancelDPIVPNPick() {
 	}
 }
 
-func runDPIVPNPick(ctx context.Context, servers []*ConfigEntry, strategies []string) {
+// vpnKindName is a kind as the window names it: "tls" for "".
+func vpnKindName(kind string) string {
+	if kind == "" {
+		return api.VPNProtoTLS
+	}
+	return kind
+}
+
+func runDPIVPNPick(ctx context.Context, kind string, servers []*ConfigEntry, strategies []string) {
 	// The servers first, looked up and on the list, so every pass's engine
 	// starts with all of them.
 	collectVPNTargets(servers, 15*time.Second)
@@ -176,7 +218,7 @@ func runDPIVPNPick(ctx context.Context, servers []*ConfigEntry, strategies []str
 	wasOn := dpi.run.on
 	dpi.Unlock()
 	defer func() {
-		vpnOverride.set, vpnOverride.strategy = false, ""
+		vpnOverride.set, vpnOverride.kind, vpnOverride.strategy = false, "", ""
 		if wasOn {
 			if err := startDPILocked(); err != nil {
 				syncDPIAfterFailure()
@@ -211,7 +253,7 @@ func runDPIVPNPick(ctx context.Context, servers []*ConfigEntry, strategies []str
 	}
 
 	// The baseline: the sites' bypass as chosen, the servers' off.
-	vpnOverride.set, vpnOverride.strategy = true, ""
+	vpnOverride.set, vpnOverride.kind, vpnOverride.strategy = true, "", ""
 	plan := planDPI(DPIManifest())
 	if len(plan.services) > 0 || len(plan.own) > 0 || len(plan.subnets) > 0 {
 		if err := startDPIWith(""); err != nil {
@@ -231,7 +273,7 @@ func runDPIVPNPick(ctx context.Context, servers []*ConfigEntry, strategies []str
 
 	for _, id := range strategies {
 		set(func(s *DPIVPNPickState) { s.Current = id })
-		vpnOverride.set, vpnOverride.strategy = true, id
+		vpnOverride.set, vpnOverride.kind, vpnOverride.strategy = true, kind, id
 		row := DPIVPNPickRow{Strategy: id}
 		if err := startDPIWith(""); err != nil {
 			row.Error = err.Error()
@@ -261,7 +303,7 @@ func runDPIVPNPick(ctx context.Context, servers []*ConfigEntry, strategies []str
 		})
 	}
 	st := DPIVPNPickStatus()
-	vlog("info", "VPN strategy check: %d of %d servers answer without the bypass; best %q", st.Baseline.Alive, st.Servers, st.Best)
+	vlog("info", "VPN strategy check (%s): %d of %d servers answer without the bypass; best %q", st.Kind, st.Baseline.Alive, st.Servers, st.Best)
 }
 
 // pingVPNServers pings the servers the way PING ALL does, outside the table:
@@ -353,16 +395,17 @@ func bestVPNRow(rows []DPIVPNPickRow) string {
 	return rows[best].Strategy
 }
 
-// UseDPIVPNStrategy makes id the chosen strategy and turns the VPN servers'
-// bypass on with it — what the picker's "use" does. A running engine restarts
-// on it; a stopped one is started.
+// UseDPIVPNStrategy makes id the chosen strategy for its kind of server and
+// turns the VPN servers' bypass on with it — what the picker's "use" does. A
+// running engine restarts on it; a stopped one is started.
 func UseDPIVPNStrategy(id string) error {
-	if reconcileVPNStrategy(id, DPIManifest()) != id {
-		return errors.New("the installed package has no such strategy")
-	}
+	m := DPIManifest()
 	settingsMu.Lock()
 	old := appSettings
-	appSettings.DPIVPN, appSettings.DPIVPNStrategy = true, id
+	if !chooseVPNStrategy(&appSettings, m, id) {
+		settingsMu.Unlock()
+		return errors.New("the installed package has no such strategy")
+	}
 	applied := appSettings
 	settingsMu.Unlock()
 	saveSettings()
@@ -376,4 +419,25 @@ func UseDPIVPNStrategy(id string) error {
 	}
 	// Off: this half alone comes on, as its switch in the panel would.
 	return SetDPIPart("vpn", true)
+}
+
+// chooseVPNStrategy turns the VPN servers' bypass on in s with id as the
+// strategy of its kind of server; false when the sets have no such strategy.
+func chooseVPNStrategy(s *AppSettings, m api.DPIManifest, id string) bool {
+	for _, v := range m.VPN {
+		if v.ID != id {
+			continue
+		}
+		s.DPIVPN = true
+		switch vpnItemKind(v) {
+		case api.VPNProtoQUIC:
+			s.DPIVPNQUIC = id
+		case api.VPNProtoWireGuard:
+			s.DPIVPNWireGuard = id
+		default:
+			s.DPIVPNStrategy = id
+		}
+		return true
+	}
+	return false
 }

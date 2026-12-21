@@ -255,7 +255,7 @@ func notifyLeakFound(dns bool) string {
 	case dns:
 		return "Leak check: a DNS query was answered outside the tunnel. Site names can reach the provider — see the log"
 	case lang == "ru":
-		return "Проверка утечек: пакет вышел с этой машины мимо туннеля. Защита не удерживает трафик — подробности в журнале"
+		return "Проверка утечек: пакет вышел с этого компьютера мимо туннеля. Защита не удерживает трафик — подробности в журнале"
 	}
 	return "Leak check: a packet left this machine outside the tunnel. The protection is not holding traffic in — see the log"
 }

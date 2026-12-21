@@ -429,6 +429,38 @@ func SetTabSettings(id string, req TabSettingsReq) {
 	}
 }
 
+// SetTabRefresh changes only a tab's auto-refresh: the switch, the interval
+// and the test after a scheduled refresh. The AUTO panel edits these for each
+// candidate tab; SetTabSettings would need the whole dialog's state, sources
+// included. The tab-settings dialog learns of the change from "tabs_update".
+func SetTabRefresh(id string, min int, disabled bool, test string) {
+	if min < 0 {
+		min = 0
+	}
+	switch test {
+	case "ping", "speed":
+	default:
+		test = ""
+	}
+	found := false
+	state.mu.Lock()
+	for i := range state.tabs {
+		if state.tabs[i].ID == id {
+			state.tabs[i].RefreshMin = min
+			state.tabs[i].RefreshDisabled = disabled
+			state.tabs[i].AutoRefreshTest = test
+			found = true
+			break
+		}
+	}
+	state.mu.Unlock()
+	if !found {
+		return
+	}
+	state.broadcast(SSEEvent{Type: "tabs_update", Payload: state.tabs})
+	saveTabs()
+}
+
 // Reload re-fetches the ACTIVE tab's sources (1.10 handleReload): main →
 // fetchAndInit; a tab with sources → fetchTabURLs; a paste-only tab → reset
 // stale ping/speed results so they get re-tested.

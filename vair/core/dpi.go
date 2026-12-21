@@ -68,9 +68,12 @@ type dpiRun struct {
 	servers []string // the VPN servers this run keeps out of interception
 	game    bool
 	since   time.Time
-	// vpn is the strategy of the VPN servers' bypass ("" when none) and
-	// vpnTargets how many servers the engine has.
-	vpn        string
+	// vpn is the strategies of the VPN servers' bypass the engine runs, one
+	// for each kind of server it has (none when it has no server); vpnWant the
+	// ones it was started for, servers or not yet; vpnTargets how many servers
+	// the engine has.
+	vpn        vpnKinds
+	vpnWant    vpnKinds
 	vpnTargets int
 }
 
@@ -108,6 +111,13 @@ type DPIInfo struct {
 	VPN        string `json:"vpn,omitempty"`
 	VPNTargets int    `json:"vpn_targets,omitempty"`
 	VPNNone    bool   `json:"vpn_none,omitempty"`
+	// VPNQUIC and VPNWireGuard are the strategies for the UDP servers the
+	// engine runs with, or would ("" for a kind left off); the None fields say
+	// the installed sets offer no strategy of that kind.
+	VPNQUIC          string `json:"vpn_quic,omitempty"`
+	VPNWireGuard     string `json:"vpn_wireguard,omitempty"`
+	VPNQUICNone      bool   `json:"vpn_quic_none,omitempty"`
+	VPNWireGuardNone bool   `json:"vpn_wireguard_none,omitempty"`
 	// TCPTimestamps: the helper turned the machine's TCP timestamps on for the
 	// running preset, which fools the DPI with them, and turns them off when the
 	// bypass stops. False when they were on already, or the preset does not use
@@ -437,11 +447,11 @@ func startDPIWith(presetOverride string) error {
 		return errors.New("the installed DPI sets have no preset")
 	}
 	servers := dpiExcludedServers()
-	vpn := planVPNRequest(m)
+	vpn, vpnWant := planVPNRequest(m)
 	if vpn == nil && len(plan.services) == 0 && len(plan.own) == 0 && len(plan.subnets) == 0 {
 		if on, _ := dpiVPNSelection(); on {
 			if !dpiSitesSelected() {
-				return errors.New("the bypass for the VPN servers has no server yet — connect, or open a tab with configurations over TLS or REALITY")
+				return errors.New("the bypass for the VPN servers has no server yet — connect, or open a tab with configurations it works on")
 			}
 			return errors.New("there is nothing to bypass yet: no sites are chosen, and no VPN server is known — connect, or test the list")
 		}
@@ -478,10 +488,14 @@ func startDPIWith(presetOverride string) error {
 	}
 	dpi.Lock()
 	dpi.run = dpiRun{on: true, preset: plan.preset, services: plan.services, own: plan.own,
-		routed: routed, bySet: bySet, sig: listSignature(routed), servers: servers, game: plan.game, since: time.Now()}
+		routed: routed, bySet: bySet, sig: listSignature(routed), servers: servers, game: plan.game, since: time.Now(),
+		vpnWant: vpnWant}
+	var sent []api.DPIVPNTarget
 	if vpn != nil {
-		dpi.run.vpn, dpi.run.vpnTargets = vpn.Strategy, len(vpn.Targets)
+		dpi.run.vpn = vpnKinds{TLS: vpn.Strategy, QUIC: vpn.QUIC, WireGuard: vpn.WireGuard}
+		dpi.run.vpnTargets, sent = len(vpn.Targets), vpn.Targets
 	}
+	setVPNSent(sent)
 	dpi.note, dpi.warn = "", ""
 	dpi.Unlock()
 	return nil
@@ -650,15 +664,33 @@ func DPIStatus() DPIInfo {
 	info.VPNOn, info.VPN = dpiVPNSelection()
 	info.SitesOn = dpiSitesSelected()
 	info.VPN = reconcileVPNStrategy(info.VPN, m)
-	info.VPNNone = len(m.VPN) == 0
+	info.VPNNone = info.VPN == ""
+	quic, wg := dpiVPNUDPSelection()
+	if quic != "" {
+		info.VPNQUIC = vpnStrategyOfKind(quic, m, api.VPNProtoQUIC)
+	}
+	if wg != "" {
+		info.VPNWireGuard = vpnStrategyOfKind(wg, m, api.VPNProtoWireGuard)
+	}
+	info.VPNQUICNone = vpnStrategyOfKind("", m, api.VPNProtoQUIC) == ""
+	info.VPNWireGuardNone = vpnStrategyOfKind("", m, api.VPNProtoWireGuard) == ""
 	if run.on {
 		info.Running = true
 		info.Preset, info.Services, info.Game = run.preset, run.services, run.game
 		info.OwnDomains, info.Routed = len(run.own), len(run.routed)
 		info.Since = run.since.Unix()
 		info.TCPTimestamps = st.Running && st.TCPTimestamps
-		if run.vpn != "" {
-			info.VPN, info.VPNTargets = run.vpn, run.vpnTargets
+		if run.vpn.any() {
+			info.VPNTargets = run.vpnTargets
+			if run.vpn.TLS != "" {
+				info.VPN = run.vpn.TLS
+			}
+			if run.vpn.QUIC != "" {
+				info.VPNQUIC = run.vpn.QUIC
+			}
+			if run.vpn.WireGuard != "" {
+				info.VPNWireGuard = run.vpn.WireGuard
+			}
 		}
 	} else {
 		plan := planDPI(m)
@@ -814,6 +846,7 @@ func embeddedDPIManifest() api.DPIManifest {
 			ID    string            `json:"id"`
 			Name  map[string]string `json:"name"`
 			Group string            `json:"group"`
+			Kind  string            `json:"kind"`
 		} `json:"vpn"`
 	}
 	if err := json.Unmarshal(embeddedDPIBundle.manifest, &m); err != nil {
@@ -830,7 +863,7 @@ func embeddedDPIManifest() api.DPIManifest {
 		out.Subnets = append(out.Subnets, api.DPIItem{ID: s.ID, Name: s.Name})
 	}
 	for _, v := range m.VPN {
-		out.VPN = append(out.VPN, api.DPIItem{ID: v.ID, Name: v.Name, Group: v.Group})
+		out.VPN = append(out.VPN, api.DPIItem{ID: v.ID, Name: v.Name, Group: v.Group, Kind: v.Kind})
 	}
 	return out
 }
@@ -936,6 +969,7 @@ func AfterDPISettingsChange(old, applied AppSettings) {
 	}
 	same := old.DPIPreset == applied.DPIPreset && (old.DPIGameFilter == nil || *old.DPIGameFilter) == (applied.DPIGameFilter == nil || *applied.DPIGameFilter) &&
 		old.DPIVPN == applied.DPIVPN && old.DPIVPNStrategy == applied.DPIVPNStrategy &&
+		old.DPIVPNQUIC == applied.DPIVPNQUIC && old.DPIVPNWireGuard == applied.DPIVPNWireGuard &&
 		old.DPISitesOff == applied.DPISitesOff &&
 		sameStrings(old.DPIDomains, applied.DPIDomains) && sameStrings(old.DPIServices, applied.DPIServices) &&
 		sameStrings(old.DPISubnets, applied.DPISubnets) &&
@@ -994,7 +1028,7 @@ func noteVPNServers(ips ...string) {
 			}
 		}
 		dpi.servers = append(kept, s)
-		if !containsString(dpi.run.servers, s) && !(dpi.run.vpn != "" && vpnTargetIP(s)) {
+		if !containsString(dpi.run.servers, s) && !(dpi.run.vpn.any() && vpnTargetSent(s)) {
 			fresh = append(fresh, s)
 		}
 	}

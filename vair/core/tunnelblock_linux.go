@@ -10,6 +10,10 @@ func tunnelBlockHeld() bool    { return helperTunnelBlockHeld() }
 // the helper to keep the block (StopForHandover), and the helper runs the grace.
 func handOverTunnelBlock() {}
 
+// engageStartBlock has nothing to do here: the engine always runs in the
+// helper, which puts its block up before it (see the helper's startTUN).
+func engageStartBlock() func() { return func() {} }
+
 // The proxy kill-switch is Windows-only (killswitch_other.go): there is no
 // session block to put up for it here.
 const proxyBlockIsSessions = false

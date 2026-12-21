@@ -71,7 +71,7 @@ export default function Inspector({
   onPickCancel: () => void
   onUsePreset: (id: string) => void
   vpnPick: any
-  onVPNPickStart: (group: string) => Promise<string>
+  onVPNPickStart: (kind: string, group: string) => Promise<string>
   onVPNPickCancel: () => void
   onUseVPN: (id: string) => void
   // onReport opens the testers' report; absent in a release build.

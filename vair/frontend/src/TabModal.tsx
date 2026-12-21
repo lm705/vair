@@ -119,6 +119,13 @@ export default function TabModal({
       const t = ((e?.data?.payload || []) as any[]).find((x) => x?.id === tabId)
       if (!t) return
       setTab((prev: any) => (prev ? { ...prev, subs: t.subs, github_error: t.github_error } : prev))
+      // Auto-refresh can also be changed from the AUTO panel: take what is
+      // saved, unless an edit made here is still waiting to be applied.
+      if (loadedRef.current && !applyTimer.current) {
+        setRefreshMin(t.refresh_min || 0)
+        setRefreshDisabled(!!t.refresh_disabled)
+        setRefreshTest(t.auto_refresh_test || '')
+      }
       setFiles((prev) =>
         prev.map((f) => {
           const m = (t.source_files || []).find((x: any) => x.path === f.path)

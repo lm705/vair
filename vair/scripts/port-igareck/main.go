@@ -32,6 +32,7 @@ import (
 	"strconv"
 	"strings"
 
+	"vair/helper/api"
 	"vair/helper/zapret"
 	"vair/scripts/internal/bundlespec"
 )
@@ -113,7 +114,7 @@ func run(src, out, rev string) error {
 		}
 		b.WriteString("\n" + strings.Join(args, "\n") + "\n")
 		body := []byte(b.String())
-		if _, _, err := zapret.ParseVPNStrategy(body); err != nil {
+		if _, _, err := zapret.ParseVPNStrategy(body, api.VPNProtoTLS); err != nil {
 			return fmt.Errorf("strategy %d does not pass the gate: %w", n, err)
 		}
 		id := fmt.Sprintf("ig-g%02d", n)

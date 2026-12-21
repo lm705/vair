@@ -1,0 +1,8 @@
+# General (QUIC): six fake QUIC Initials for www.google.com go out before the
+# real one, so the DPI takes the connection for Google's. They reach the
+# server, and neither side keeps them: their connection ids are not the
+# connection's. Flowseal's recipe for QUIC (zapret-discord-youtube, general;
+# MIT — see licenses/flowseal.txt).
+
+--blob=vpn_quic_google:@bin/flowseal/quic_initial_www_google_com.bin
+--lua-desync=fake:blob=vpn_quic_google:repeats=6

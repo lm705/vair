@@ -834,6 +834,16 @@ export interface AppSettings {
     "dpi_vpn_strategy"?: string;
 
     /**
+     * DPIVPNQUIC and DPIVPNWireGuard name the strategies for the VPN servers
+     * over UDP (3.1.0): QUIC — Hysteria, Hysteria2, TUIC — and WireGuard, WARP
+     * included; each from the bundle's "vpn" list of that kind. "" is no bypass
+     * for that kind of server, the default; a name the bundle no longer has
+     * means its first strategy of that kind. Under the same switch (DPIVPN).
+     */
+    "dpi_vpn_quic"?: string;
+    "dpi_vpn_wireguard"?: string;
+
+    /**
      * DPISitesOff turns the sites' half of the bypass off, leaving the engine
      * to the VPN servers' (DPIVPN). The two are switched apart in the DPI panel;
      * the dpi control in the main window turns the bypass off and back on with
@@ -1467,8 +1477,9 @@ export interface ConnState {
     /**
      * NoAnswer reports that the server of a live connection has stopped
      * answering — bytes leave and nothing comes back, and a probe confirmed it —
-     * while nothing is set to act on that (no AUTO, no "Monitor the connected
-     * server"). The connection is left up; the bar says what is wrong with it.
+     * while nothing is set to act on that (no AUTO, no "Disconnect when the
+     * server stops answering"). The connection is left up; the bar says what is
+     * wrong with it.
      */
     "no_answer"?: boolean;
 
@@ -1592,6 +1603,16 @@ export interface DPIInfo {
     "vpn"?: string;
     "vpn_targets"?: number;
     "vpn_none"?: boolean;
+
+    /**
+     * VPNQUIC and VPNWireGuard are the strategies for the UDP servers the
+     * engine runs with, or would ("" for a kind left off); the None fields say
+     * the installed sets offer no strategy of that kind.
+     */
+    "vpn_quic"?: string;
+    "vpn_wireguard"?: string;
+    "vpn_quic_none"?: boolean;
+    "vpn_wireguard_none"?: boolean;
 
     /**
      * TCPTimestamps: the helper turned the machine's TCP timestamps on for the
@@ -1737,6 +1758,11 @@ export interface DPIVPNPickRow {
  * events and kept until the next run.
  */
 export interface DPIVPNPickState {
+    /**
+     * Kind is the kind of server the run is for: "tls", "quic" or
+     * "wireguard" (api.VPNProto*).
+     */
+    "kind": string;
     "running": boolean;
     "step": number;
     "steps": number;
@@ -2314,6 +2340,14 @@ export interface TabDTO {
      * opened afterwards showed an empty tab with nothing to say why.
      */
     "source_error"?: string;
+
+    /**
+     * The tab's auto-refresh, for the AUTO panel, which shows and edits it for
+     * each candidate tab alongside the tab's own settings dialog.
+     */
+    "refresh_min": number;
+    "refresh_disabled": boolean;
+    "auto_refresh_test"?: string;
 }
 
 export interface TabFile {
@@ -2410,13 +2444,17 @@ export interface TableColumns {
 }
 
 /**
- * TesterReportInput is what the tester adds in the report dialog.
+ * TesterReportInput is what the user adds in the report dialog. (The name is
+ * from the test builds; the generated bindings carry it.)
  */
 export interface TesterReportInput {
     "note": string;
-    "provider": string;
-    "city": string;
     "with_log": boolean;
+
+    /**
+     * Checks runs the network checks of checks.txt before saving.
+     */
+    "checks": boolean;
 }
 
 /**

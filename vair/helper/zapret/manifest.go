@@ -107,6 +107,10 @@ type Preset struct {
 	// IPSet says the preset has profiles for the IP sets (an "#@ipset"
 	// section); the builder takes it from the file.
 	IPSet bool `json:"ipset,omitempty"`
+	// Kind is the kind of VPN server a VPN strategy is for (api.VPNProto*):
+	// empty for TLS, the only kind before 3.1.0, "quic" or "wireguard". Only
+	// the VPN strategies have one.
+	Kind string `json:"kind,omitempty"`
 }
 
 // DomSet is a named set of domains (a service like "youtube") or subnets (a
@@ -230,6 +234,14 @@ func (m *Manifest) sanity() error {
 	for _, v := range m.VPN {
 		if err := check("vpn", v.ID, v.File); err != nil {
 			return err
+		}
+		if _, err := VPNKind(v.Kind); err != nil {
+			return fmt.Errorf("vpn %q: %w", v.ID, err)
+		}
+	}
+	for _, p := range m.Presets {
+		if p.Kind != "" {
+			return fmt.Errorf("preset %q has a kind, which only a VPN strategy has", p.ID)
 		}
 	}
 	return nil

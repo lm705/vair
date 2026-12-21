@@ -27,6 +27,12 @@ export interface DPIItem {
      * zapret.DomSet.Check). Older helpers leave it out.
      */
     "check"?: string[] | null;
+
+    /**
+     * Kind: what kind of VPN server a VPN strategy is for (VPNProto*), empty
+     * for TLS (protocol 8; older helpers leave it out, and all theirs are TLS).
+     */
+    "kind"?: string;
 }
 
 /**

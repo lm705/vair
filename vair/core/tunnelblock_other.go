@@ -6,6 +6,7 @@ package core
 func engageTunnelBlock(string) {}
 func releaseTunnelBlock()      {}
 func handOverTunnelBlock()     {}
+func engageStartBlock() func() { return func() {} }
 func tunnelBlockHeld() bool    { return false }
 
 // The proxy kill-switch is Windows-only (killswitch_other.go): there is no

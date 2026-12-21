@@ -1,6 +1,6 @@
 {
-  "version": "2026.11.22-dev18",
-  "min_vair": "3.0.0",
+  "version": "2026.12.21-dev20",
+  "min_vair": "3.1.0",
   "lua_compat": 6,
   "presets": [
     { "id": "auto", "name": { "en": "Auto (picks per site)", "ru": "Авто (подбирает для каждого сайта)" }, "file": "presets/auto.txt" },
@@ -76,7 +76,16 @@
     { "id": "ig-g26", "name": { "en": "Golden 26 · hostfakesplit (vk.com) · MD5", "ru": "Golden 26 · hostfakesplit (vk.com) · MD5" }, "file": "vpn/igareck/ig-g26.txt", "group": "igareck" },
     { "id": "ig-g29", "name": { "en": "Golden 29 · hostfakesplit (yandex.ru) · TS", "ru": "Golden 29 · hostfakesplit (yandex.ru) · TS" }, "file": "vpn/igareck/ig-g29.txt", "group": "igareck" },
     { "id": "ig-g33", "name": { "en": "Golden 33 · fake + multisplit (SNI google.com, real ClientHello) · TS", "ru": "Golden 33 · fake + multisplit (SNI google.com, реальный ClientHello) · TS" }, "file": "vpn/igareck/ig-g33.txt", "group": "igareck" },
-    { "id": "ig-g37", "name": { "en": "Golden 37 · fake + multisplit (SNI vk.com, real ClientHello) · TS", "ru": "Golden 37 · fake + multisplit (SNI vk.com, реальный ClientHello) · TS" }, "file": "vpn/igareck/ig-g37.txt", "group": "igareck" }
+    { "id": "ig-g37", "name": { "en": "Golden 37 · fake + multisplit (SNI vk.com, real ClientHello) · TS", "ru": "Golden 37 · fake + multisplit (SNI vk.com, реальный ClientHello) · TS" }, "file": "vpn/igareck/ig-g37.txt", "group": "igareck" },
+    { "id": "quic-general", "name": { "en": "General", "ru": "Основной" }, "file": "vpn/quic/general.txt", "kind": "quic" },
+    { "id": "quic-google11", "name": { "en": "Google ×11", "ru": "Google ×11" }, "file": "vpn/quic/google11.txt", "kind": "quic" },
+    { "id": "quic-empty", "name": { "en": "Empty fakes", "ru": "Пустые фейки" }, "file": "vpn/quic/empty.txt", "kind": "quic" },
+    { "id": "quic-ipfrag", "name": { "en": "Fake + IP fragments", "ru": "Фейк + IP-фрагменты" }, "file": "vpn/quic/ipfrag.txt", "kind": "quic" },
+    { "id": "quic-frag", "name": { "en": "IP fragments (no fake)", "ru": "IP-фрагменты (без фейка)" }, "file": "vpn/quic/frag.txt", "kind": "quic" },
+    { "id": "wg-general", "name": { "en": "General", "ru": "Основной" }, "file": "vpn/wg/general.txt", "kind": "wireguard" },
+    { "id": "wg-zero5", "name": { "en": "Zeros ×5", "ru": "Нули ×5" }, "file": "vpn/wg/zero5.txt", "kind": "wireguard" },
+    { "id": "wg-quic", "name": { "en": "As QUIC (google.com)", "ru": "Под QUIC (google.com)" }, "file": "vpn/wg/quic.txt", "kind": "wireguard" },
+    { "id": "wg-frag", "name": { "en": "IP fragments (no fake)", "ru": "IP-фрагменты (без фейка)" }, "file": "vpn/wg/frag.txt", "kind": "wireguard" }
   ],
   "files": [
     "lua/zapret-lib.lua",

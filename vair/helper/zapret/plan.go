@@ -215,6 +215,11 @@ type Group struct {
 	Hostlists []string
 	// Ipsets go into every profile of an IP-set group, in place of hostlists.
 	Ipsets []string
+	// ByHandshake: the group's packets reach the engine by their handshake's
+	// shape, which the service captures itself (the UDP VPN servers: see
+	// CaptureFilter and the Linux nft rules), not by the ports the group filters
+	// on — those stay out of the capture by port (PlanCapturePorts).
+	ByHandshake bool
 }
 
 // Plan is a preset resolved against a selection: the blobs it loads and its

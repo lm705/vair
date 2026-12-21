@@ -9,6 +9,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 
@@ -16,6 +17,7 @@ import (
 	"vair/helper/dpirun"
 	"vair/helper/validate"
 	"vair/helper/wfp"
+	"vair/helper/winsys"
 )
 
 // The Windows service's request handling.
@@ -84,10 +86,17 @@ type server struct {
 	eng engine
 	sys system
 
-	mu    sync.Mutex
-	owner *session // the connection whose tunnel runs; nil when none
-	iface string   // the running tunnel's adapter
-	stack string   // its TCP/IP stack: gvisor needs no inbound rule
+	mu       sync.Mutex
+	owner    *session // the connection whose tunnel runs; nil when none
+	iface    string   // the running tunnel's adapter
+	stack    string   // its TCP/IP stack: gvisor needs no inbound rule
+	starting string   // the adapter of a tunnel being started
+
+	// adapterMu is held while a start names its adapter and around each
+	// hidden adapter's removal (removeHiddenAdapters). Taken before mu.
+	adapterMu sync.Mutex
+	// hiddenRun keeps removals of hidden adapters to one at a time.
+	hiddenRun sync.Mutex
 
 	// The session block: the tunnel's, or the proxy kill-switch's.
 	block     func()      // takes it down; nil when none stands
@@ -95,6 +104,10 @@ type server struct {
 	blockKept *time.Timer // the hand-over's deadline
 
 	persist persisted // the persistent block's record
+
+	// unsafeDir is why the engines are not run: someone other than the
+	// administrators can change them or their folder. "" when they are safe.
+	unsafeDir string
 
 	// The DPI-bypass engine (protocol 6). One winws2 per machine, like the
 	// tunnel, owned by the connection that started it.
@@ -118,6 +131,7 @@ func newServer(p paths, eng engine, sys system) *server {
 // it.
 func (srv *server) startup() {
 	srv.sys.ghostSweep([]string{srv.p.engine, srv.p.winws2})
+	go srv.removeHiddenAdapters()
 	srv.sys.removeEngineRule(srv.p.engine)
 	srv.bundles.Load()
 	// Timestamps an earlier run turned on for a preset and never turned off.
@@ -129,6 +143,31 @@ func (srv *server) startup() {
 			savePersisted(srv.p.statePath, srv.persist)
 		}
 	}
+}
+
+// removeHiddenAdapters clears the records of the adapters killed engines left
+// (see winsys.RemoveHidden). In the background: a few hundred of them take
+// seconds, and the service has to report itself running long before that. A
+// start that comes meanwhile names its adapter under adapterMu, and the
+// removal skips that name.
+func (srv *server) removeHiddenAdapters() {
+	if !srv.hiddenRun.TryLock() {
+		return // one is running; it, or the next teardown's, takes the rest
+	}
+	defer srv.hiddenRun.Unlock()
+	r := srv.sys.removeHidden(winsys.Guard{Lock: &srv.adapterMu, InUse: srv.adapterInUse})
+	if r.Removed > 0 || r.Err != nil {
+		log.Printf("hidden TUN adapters: %d removed, %d left (last error: %v)", r.Removed, r.Left, r.Err)
+	}
+}
+
+// adapterInUse says whether name is the adapter of the running tunnel or of
+// one being started.
+func (srv *server) adapterInUse(name string) bool {
+	srv.mu.Lock()
+	defer srv.mu.Unlock()
+	return (srv.iface != "" && strings.EqualFold(name, srv.iface)) ||
+		(srv.starting != "" && strings.EqualFold(name, srv.starting))
 }
 
 // shutdown is the service stopping, or Windows going down: the tunnel and the
@@ -309,7 +348,7 @@ func (srv *server) handle(s *session, req *api.Request) {
 		s.write(&api.Response{ID: req.ID, OK: true, DPI: srv.dpiStatus()})
 
 	case api.OpDPIManifest:
-		s.write(&api.Response{ID: req.ID, OK: true, DPIManifest: srv.dpiManifest()})
+		s.write(&api.Response{ID: req.ID, OK: true, DPIManifest: srv.dpiManifest().ForProtocol(s.protocol)})
 
 	case api.OpDPILists:
 		lists, err := srv.bundles.ServiceLists(req.Services)
@@ -325,6 +364,9 @@ func (srv *server) handle(s *session, req *api.Request) {
 			return
 		}
 		s.write(&api.Response{ID: req.ID, OK: true, DPI: srv.dpiStatus()})
+
+	case api.OpDiagnostics:
+		s.write(&api.Response{ID: req.ID, OK: true, Diagnostics: srv.diagnostics(s)})
 
 	default:
 		fail(fmt.Errorf("unknown op %q", req.Op))
@@ -380,6 +422,9 @@ func (srv *server) startTUN(s *session, req *api.Request) error {
 	if len(req.Config) == 0 {
 		return errors.New("start_tun needs a config")
 	}
+	if srv.unsafeDir != "" {
+		return errors.New(srv.unsafeDir)
+	}
 	opt := validate.Options{Windows: true, AllowedPathPrefixes: []string{srv.p.ruleSetDir}}
 	if err := validate.Config(req.Config, opt); err != nil {
 		log.Printf("rejected config from %s: %v", s.who, err)
@@ -407,6 +452,52 @@ func (srv *server) startTUN(s *session, req *api.Request) error {
 	}
 
 	iface, stack := ifaceFromConfig(req.Config), stackFromConfig(req.Config)
+	// Named under adapterMu: a hidden adapter's removal either finished
+	// before this or sees the name taken (the name is the device's GUID too,
+	// so a removal now would take the record this start brings back).
+	srv.adapterMu.Lock()
+	srv.mu.Lock()
+	srv.starting = iface
+	srv.mu.Unlock()
+	srv.adapterMu.Unlock()
+	defer func() {
+		srv.mu.Lock()
+		srv.starting = ""
+		srv.mu.Unlock()
+	}()
+	// With the kill-switch, the block goes up before the engine, not after it.
+	// The tunnel's block names the adapter, which exists only once the engine
+	// runs — and by then the engine has reached the server and the routes have
+	// changed: a capture showed connections opened before the connect sending
+	// through the physical adapter for about two seconds after the first packet
+	// to the server. So first a block with no tunnel to let through (the
+	// engines and the program, loopback, DHCP and, unless blocked, the local
+	// network), replaced by the tunnel's in one step once the adapter is there.
+	// Windows authorises a flow it has already let through again when the
+	// filters change, so a connection opened before is held from its next
+	// packet on.
+	hadBlock := srv.hasBlock()
+	startBlock := false
+	if req.KillSwitch {
+		o := wfp.BlockOptions{Apps: srv.p.blockApps(), LAN: req.AllowLAN, V6Around: req.IPv6Around}
+		if err := srv.setBlock(s, o); err != nil {
+			log.Printf("block before the engine for %s: %v", iface, err)
+			s.logf(api.LogLine{Src: "helper", Lvl: "warn",
+				Text: "kill-switch: the block could not be put up before the engine starts — " + err.Error() + ". It goes up with the tunnel"})
+		} else {
+			startBlock = true
+		}
+	}
+	// What a failed start leaves: a block that stood before it (a switch, an
+	// AUTO candidate) stays for its grace, as the teardown left it; one this
+	// start put up comes down, as there was none.
+	undoStartBlock := func() {
+		if hadBlock {
+			srv.keepBlock()
+		} else if startBlock {
+			srv.dropBlock()
+		}
+	}
 	err := srv.eng.start(req.Config, iface, s.logf, func() {
 		// The engine died without being asked to. Tell the owner in a form it
 		// can act on, and hand the block over: a reconnect within the grace
@@ -427,7 +518,7 @@ func (srv *server) startTUN(s *session, req *api.Request) error {
 		// A block standing for this start stays for its grace: AUTO goes from
 		// candidate to candidate, and a failed one must not let traffic out
 		// before the next.
-		srv.keepBlock()
+		undoStartBlock()
 		return err
 	}
 
@@ -448,6 +539,12 @@ func (srv *server) startTUN(s *session, req *api.Request) error {
 			log.Printf("tunnel block for %s: %v", iface, err)
 			s.logf(api.LogLine{Src: "helper", Lvl: "error",
 				Text: "kill-switch: the tunnel's block could not be put up — " + err.Error()})
+			// The block from before the engine lets no tunnel through: left
+			// standing, it would stop the tunnel it was meant to protect. It
+			// goes the way a failed start's would.
+			if startBlock {
+				undoStartBlock()
+			}
 		}
 	} else {
 		srv.dropBlock()
@@ -480,7 +577,18 @@ func (srv *server) afterEngine(stack string) {
 		srv.sys.removeEngineRule(srv.p.engine)
 	}
 	srv.sys.sweepAdapters("")
+	// Every session leaves its adapter's record behind, a clean stop as much
+	// as a crash: wintun's device goes with its handle, the record stays.
+	// A moment later, for the device to be gone.
+	go func() {
+		time.Sleep(hiddenAfterTeardown)
+		srv.removeHiddenAdapters()
+	}()
 }
+
+// hiddenAfterTeardown is how long after a teardown its adapter's record is
+// looked for.
+var hiddenAfterTeardown = 2 * time.Second
 
 func (srv *server) stop(s *session, req *api.Request) error {
 	if ok, holder := srv.mayDrive(s); !ok {
@@ -582,6 +690,14 @@ func (srv *server) setBlock(s *session, o wfp.BlockOptions) error {
 		prev()
 	}
 	return nil
+}
+
+// hasBlock reports whether a session block stands, its own session's or one
+// kept for the next.
+func (srv *server) hasBlock() bool {
+	srv.mu.Lock()
+	defer srv.mu.Unlock()
+	return srv.block != nil
 }
 
 // dropBlock takes the session block down now.

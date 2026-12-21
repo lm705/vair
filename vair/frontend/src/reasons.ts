@@ -6,6 +6,17 @@
 // engine's own error text — is shown as it came.
 export function endReasonText(r: string, tt: (s: string) => string): string {
   if (!r) return ''
+  // The service refuses to run engines from a folder other accounts can change
+  // (helper unsafeInstallText); the detail in brackets names the folder and who.
+  const unsafe = /the Vair service's folder can be changed by other accounts \((.*)\), so it does not run programs from it as SYSTEM; reinstall Vair \(the setup puts the service in Program Files\)/.exec(r)
+  if (unsafe)
+    return (
+      r.slice(0, unsafe.index) +
+      tt("Vair's service folder can be changed by other accounts") +
+      ' (' + unsafe[1] + '). ' +
+      tt('The service does not run programs from it with system rights. Reinstall Vair: the setup puts the service in Program Files.') +
+      r.slice(unsafe.index + unsafe[0].length)
+    )
   // "auto: too slow 661ms" carries the figure that tripped it.
   const slow = /^auto: too slow (\d+)ms$/.exec(r)
   if (slow) return tt('AUTO: too slow') + ', ' + slow[1] + ' ms'
@@ -24,6 +35,9 @@ export function endReasonText(r: string, tt: (s: string) => string): string {
     'the proxy started but no traffic goes through it',
     'the tunnel started but no traffic goes through it',
     'the chain started but no traffic goes through it — test its configs one by one to find the one that does not answer',
+    // What the check found out, when it could (core noTrafficMessageWith).
+    'the tunnel started, but Windows sends traffic past it — another VPN or a network program holds the routes',
+    "the server answers, but programs' traffic does not get through the tunnel — an antivirus, a firewall, a DNS filter or another VPN on this computer may be in the way",
   ]) {
     if (r.startsWith(head)) {
       const tail = r.slice(head.length)

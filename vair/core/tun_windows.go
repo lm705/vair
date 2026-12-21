@@ -2,7 +2,13 @@
 
 package core
 
-import "vair/helper/winsys"
+import (
+	"strings"
+	"sync"
+	"time"
+
+	"vair/helper/winsys"
+)
 
 // removeTUNAdapter reaps leftover TUN adapters by name so they don't linger in
 // the system and cause "file already exists" on the next connect.
@@ -61,8 +67,33 @@ func sweepGhostTunnelAtStart() {
 	// wait for it.
 	tunReapMu.Lock()
 	go func() {
-		defer tunReapMu.Unlock()
 		winsys.GhostSweep(engines)
 		tunReapDone++
+		tunReapMu.Unlock()
+		removeHiddenTUNAdapters(0)
 	}()
+}
+
+// hiddenRun keeps removals of hidden adapters to one at a time.
+var hiddenRun sync.Mutex
+
+// removeHiddenTUNAdapters removes the records the sessions' adapters left
+// (see winsys.RemoveHidden) — every session leaves one, a disconnect as much
+// as a crash. After the sweep's lock is let go: a few hundred take seconds,
+// and a connect must not wait for them. Each removal takes the lock again, and
+// a connect names its adapter under it (claimTUNIface), so the removal skips
+// the name it picked. The service does this itself.
+func removeHiddenTUNAdapters(after time.Duration) {
+	if serviceMode() || !hiddenRun.TryLock() {
+		return
+	}
+	defer hiddenRun.Unlock()
+	time.Sleep(after)
+	r := winsys.RemoveHidden(winsys.Guard{Lock: &tunReapMu, InUse: func(name string) bool {
+		live := liveTUNIface()
+		return live != "" && strings.EqualFold(name, live)
+	}}, 0)
+	if r.Removed > 0 || r.Err != nil {
+		vlog("info", "hidden TUN adapters: %d removed, %d left", r.Removed, r.Left)
+	}
 }

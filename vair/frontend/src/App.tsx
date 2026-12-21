@@ -1677,8 +1677,8 @@ export default function App() {
     DPIService.StartPick(group)
       .then(() => '')
       .catch((e: any) => callError(e))
-  const startDpiVPNPick = (group: string): Promise<string> =>
-    DPIService.StartVPNPick(group)
+  const startDpiVPNPick = (kind: string, group: string): Promise<string> =>
+    DPIService.StartVPNPick(kind, group)
       .then(() => '')
       .catch((e: any) => callError(e))
   const useDpiVPN = (id: string) => {
@@ -3263,7 +3263,16 @@ export default function App() {
           ? 'conn-dpi'
           : ''
   const dpiPresetName = (dpiMan?.presets || []).find((p: any) => p.id === dpi?.preset)?.name?.en || dpi?.preset || ''
-  const dpiVPNName = (dpiMan?.vpn || []).find((v: any) => v.id === dpi?.vpn)?.name?.en || dpi?.vpn || ''
+  const dpiVPNNameOf = (id: string) => (dpiMan?.vpn || []).find((v: any) => v.id === id)?.name?.en || id
+  // The strategy for the TLS servers, then QUIC's and WireGuard's when chosen;
+  // the chip keeps to the first, the titles say all.
+  const dpiVPNName = [
+    dpi?.vpn ? dpiVPNNameOf(dpi.vpn) : '',
+    dpi?.vpn_quic ? 'QUIC: ' + dpiVPNNameOf(dpi.vpn_quic) : '',
+    dpi?.vpn_wireguard ? 'WireGuard: ' + dpiVPNNameOf(dpi.vpn_wireguard) : '',
+  ]
+    .filter(Boolean)
+    .join(', ')
   // PING ALL and SPEED ALL go through the VPN servers' bypass while it runs, so
   // a server that answers may answer only thanks to it. Main window: English.
   const vpnBypassTitle = dpi?.running && dpi?.vpn ? 'Tests go through the DPI bypass for VPN servers (' + dpiVPNName + ')' : undefined
@@ -4862,7 +4871,6 @@ export default function App() {
       )}
 
       </div>
-      {reportOpen && <ReportModal lang={lang} logToFile={!!stg?.log_to_file} onClose={() => setReportOpen(false)} />}
       {inspTab && !STANDALONE_AUTO && (
         <>
           <div className="insp-edge" onPointerDown={startInspDrag} title="Drag to resize" />
@@ -4961,13 +4969,25 @@ export default function App() {
             nothing leaves outside the tunnel in between — and a chip offering
             to lift it for that half-second read as something gone wrong. */}
         {conn?.blocked && (conn.status === 'idle' || conn.status === 'error') && <BlockedChip tt={tt} />}
+        {/* After a failed connect the report that says why is one click away:
+            the state it records — the error, the blocks, the routes — is the
+            state on screen now, and gone by the next attempt. */}
+        {isError && (
+          <button
+            className="pchip"
+            title={tt('Save a diagnostics report: a zip file on the desktop with what a diagnosis of this error needs. Nothing is sent.')}
+            onClick={() => setReportOpen(true)}
+          >
+            {tt('save diagnostics')}
+          </button>
+        )}
         {/* The server stopped answering and nothing is set to act on it (no
-            AUTO, no "Monitor the connected server"): the connection stays up,
+            AUTO, no "Disconnect when the server stops answering"): the connection stays up,
             and this is the only place that says it carries nothing. */}
         {connected && conn?.no_answer && (
           <span
             className="pchip silent-chip"
-            title={tt('Nothing has come back from the server for a while. The connection is still open: connect to another server, or turn on “Monitor the connected server” to have such a connection closed.')}
+            title={tt('Nothing has come back from the server for a while. The connection is still open: connect to another server, or turn on “Disconnect when the server stops answering” to have such a connection closed.')}
           >
             {tt('server not answering')}
           </span>
@@ -5066,7 +5086,7 @@ export default function App() {
             onClick={() => openInspector('dpi')}
           >
             <span className="ml-dot dpi" />
-            DPI&nbsp;<b>{dpi.sites_on ? dpiPresetName : 'VPN · ' + dpiVPNName}</b>
+            DPI&nbsp;<b>{dpi.sites_on ? dpiPresetName : 'VPN · ' + dpiVPNNameOf(dpi.vpn || '')}</b>
           </div>
         )}
         {!dpi?.running && (dpi?.conflict || dpi?.note) && (
@@ -5583,6 +5603,17 @@ export default function App() {
           lang={lang}
           version={version}
           caps={appInfo?.caps}
+          onReport={() => setReportOpen(true)}
+        />
+      )}
+
+      {/* After the settings dialog, so a report opened from it comes up on top. */}
+      {reportOpen && (
+        <ReportModal
+          lang={lang}
+          logToFile={!!stg?.log_to_file}
+          testers={!!appInfo?.caps?.tester_report}
+          onClose={() => setReportOpen(false)}
         />
       )}
 

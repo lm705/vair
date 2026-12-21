@@ -121,8 +121,9 @@ type ConnState struct {
 	Blocked bool `json:"blocked,omitempty"`
 	// NoAnswer reports that the server of a live connection has stopped
 	// answering — bytes leave and nothing comes back, and a probe confirmed it —
-	// while nothing is set to act on that (no AUTO, no "Monitor the connected
-	// server"). The connection is left up; the bar says what is wrong with it.
+	// while nothing is set to act on that (no AUTO, no "Disconnect when the
+	// server stops answering"). The connection is left up; the bar says what is
+	// wrong with it.
 	NoAnswer bool `json:"no_answer,omitempty"`
 	// Checking is set while a session that has just come up is still being
 	// asked whether anything goes through it (verifyCarriesTraffic). The bar
@@ -160,12 +161,16 @@ type connManager struct {
 	// privileged helper rather than as our own child — the Linux path, where
 	// the app is deliberately unprivileged. Exactly one of the two is non-nil
 	// for a TUN session, and teardown checks this first.
-	tunRemote  tunStopper
-	xrayCmd    *exec.Cmd // secondary xray process (hybrid TUN mode only)
-	cancel     context.CancelFunc
-	xrayCancel context.CancelFunc
-	tmpCfg     string
-	xrayTmpCfg string
+	tunRemote tunStopper
+	xrayCmd   *exec.Cmd // secondary xray process (hybrid TUN mode only)
+	// hopHTTPPort is that xray's own HTTP inbound in a hybrid TUN session, 0
+	// otherwise. Nothing routes through it; the tunnel check uses it to ask the
+	// server directly when the tunnel itself carries nothing (serverAnswersAround).
+	hopHTTPPort int
+	cancel      context.CancelFunc
+	xrayCancel  context.CancelFunc
+	tmpCfg      string
+	xrayTmpCfg  string
 	// Per-session traffic counter. Allocated fresh on every connect so
 	// the byte tallies don't bleed across sessions. nil while idle.
 	counter *trafficCounter

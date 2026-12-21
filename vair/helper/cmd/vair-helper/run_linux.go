@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strconv"
 	"sync"
 	"syscall"
 	"time"
@@ -31,6 +32,9 @@ func run(o options) error {
 	if o.cleanup {
 		return cleanupLeftovers()
 	}
+	// The journal keeps the log; the ring keeps the end of it for a
+	// diagnostics report, which the app's user may not read from the journal.
+	log.SetOutput(io.MultiWriter(os.Stderr, helperLog))
 	if os.Geteuid() != 0 {
 		// Not a permission check — the kernel makes that for us. This is so the
 		// failure reads as "you started it wrong" rather than as a mysterious
@@ -193,7 +197,8 @@ type session struct {
 	mu sync.Mutex // serialises writes: the encoder is not concurrency-safe
 
 	greeted  bool
-	protocol int // what the hello agreed on (api.NegotiateProtocol)
+	protocol int    // what the hello agreed on (api.NegotiateProtocol)
+	uid      string // the caller's account, as the kernel says; "" if unknown
 	// ruleSets names the files this session has staged. Touched only by the
 	// serve goroutine, which handles one request at a time, so it needs no lock
 	// of its own — unlike the write path above, which other goroutines share.
@@ -228,6 +233,9 @@ func (srv *server) serve(nc net.Conn) {
 	log.Printf("client connected (%s)", peer)
 
 	s := &session{c: api.NewConn(nc), nc: nc}
+	if cred := peerCred(nc); cred != nil {
+		s.uid = strconv.FormatUint(uint64(cred.Uid), 10)
+	}
 	defer func() {
 		nc.Close()
 		// THE teardown rule: if this connection owned the tunnel, it goes now.
@@ -386,7 +394,7 @@ func (srv *server) handle(s *session, req *api.Request) {
 		s.write(&api.Response{ID: req.ID, OK: true, DPI: srv.dpiStatus()})
 
 	case api.OpDPIManifest:
-		s.write(&api.Response{ID: req.ID, OK: true, DPIManifest: srv.dpiManifest()})
+		s.write(&api.Response{ID: req.ID, OK: true, DPIManifest: srv.dpiManifest().ForProtocol(s.protocol)})
 
 	case api.OpDPILists:
 		lists, err := srv.bundles.ServiceLists(req.Services)
@@ -402,6 +410,9 @@ func (srv *server) handle(s *session, req *api.Request) {
 			return
 		}
 		s.write(&api.Response{ID: req.ID, OK: true, DPI: srv.dpiStatus()})
+
+	case api.OpDiagnostics:
+		s.write(&api.Response{ID: req.ID, OK: true, Diagnostics: srv.diagnostics(s)})
 
 	default:
 		s.write(&api.Response{ID: req.ID, Error: fmt.Sprintf("unknown op %q", req.Op)})
@@ -515,8 +526,26 @@ func (srv *server) startTUN(s *session, req *api.Request) error {
 	}
 
 	iface := ifaceFromConfig(req.Config)
+	nets := tunNetsFromConfig(req.Config)
+	logf := func(l api.LogLine) { s.write(&api.Response{Log: &l}) }
+
+	// With the kill-switch, the block goes up before the engine, not after it.
+	// The block names the tunnel interface, which exists only once the engine
+	// runs — and by then the engine has reached the server and the routes have
+	// changed, and what programs sent in those seconds went out on the
+	// ordinary connection. So first the table without the interface: loopback,
+	// the server addresses, the engine by its cgroup and, unless blocked, the
+	// local network; the full one replaces it in one transaction below. The
+	// table drops packets, not connections, so one opened before the connect
+	// is held from its next packet on.
+	if req.KillSwitch {
+		if err := installKillSwitch("", nets, req.ServerIPs, req.AllowLAN, logf); err != nil {
+			srv.dropBlock() // a kept block included: nothing is coming to take it over
+			return err
+		}
+	}
 	if err := srv.tunnel.start(req.Config, iface,
-		func(l api.LogLine) { s.write(&api.Response{Log: &l}) },
+		logf,
 		func() {
 			// The engine died without being asked to. Tell the owner in a form
 			// it can act on — an unsolicited status frame — rather than only as
@@ -533,7 +562,6 @@ func (srv *server) startTUN(s *session, req *api.Request) error {
 		return err
 	}
 
-	nets := tunNetsFromConfig(req.Config)
 	srv.mu.Lock()
 	srv.blockIface, srv.blockNets = iface, nets
 	srv.mu.Unlock()
@@ -545,11 +573,10 @@ func (srv *server) startTUN(s *session, req *api.Request) error {
 		return fmt.Errorf("tunnel guard: %w", err)
 	}
 
-	// After the engine, not before: the block names the tunnel interface, and
-	// until the engine has created it there is nothing to allow.
+	// Now with the interface the engine has created, replacing the table from
+	// before the engine in one transaction.
 	if req.KillSwitch {
-		if err := installKillSwitch(iface, nets, req.ServerIPs, req.AllowLAN,
-			func(l api.LogLine) { s.write(&api.Response{Log: &l}) }); err != nil {
+		if err := installKillSwitch(iface, nets, req.ServerIPs, req.AllowLAN, logf); err != nil {
 			srv.tunnel.stop()
 			srv.dropBlock() // a kept block included: nothing is coming to take it over
 			return err
@@ -660,23 +687,33 @@ func tunNetsFromConfig(raw []byte) []string {
 // informational — the access decision was made by the socket's permissions
 // before this connection existed.
 func peerDescription(nc net.Conn) string {
+	cred := peerCred(nc)
+	if cred == nil {
+		return "unknown"
+	}
+	return fmt.Sprintf("pid=%d uid=%d", cred.Pid, cred.Uid)
+}
+
+// peerCred is the kernel's word on the process at the other end, nil if it
+// gives none.
+func peerCred(nc net.Conn) *syscall.Ucred {
 	uc, ok := nc.(*net.UnixConn)
 	if !ok {
-		return "unknown"
+		return nil
 	}
 	raw, err := uc.SyscallConn()
 	if err != nil {
-		return "unknown"
+		return nil
 	}
 	var cred *syscall.Ucred
 	var credErr error
 	raw.Control(func(fd uintptr) { //nolint:errcheck
 		cred, credErr = syscall.GetsockoptUcred(int(fd), syscall.SOL_SOCKET, syscall.SO_PEERCRED)
 	})
-	if credErr != nil || cred == nil {
-		return "unknown"
+	if credErr != nil {
+		return nil
 	}
-	return fmt.Sprintf("pid=%d uid=%d", cred.Pid, cred.Uid)
+	return cred
 }
 
 // dirGroup returns the group owning a directory — the group systemd was told to

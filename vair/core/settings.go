@@ -580,6 +580,13 @@ type AppSettings struct {
 	// switch (DPIEnabled); see dpi_vpn.go.
 	DPIVPN         bool   `json:"dpi_vpn,omitempty"`
 	DPIVPNStrategy string `json:"dpi_vpn_strategy,omitempty"`
+	// DPIVPNQUIC and DPIVPNWireGuard name the strategies for the VPN servers
+	// over UDP (3.1.0): QUIC — Hysteria, Hysteria2, TUIC — and WireGuard, WARP
+	// included; each from the bundle's "vpn" list of that kind. "" is no bypass
+	// for that kind of server, the default; a name the bundle no longer has
+	// means its first strategy of that kind. Under the same switch (DPIVPN).
+	DPIVPNQUIC      string `json:"dpi_vpn_quic,omitempty"`
+	DPIVPNWireGuard string `json:"dpi_vpn_wireguard,omitempty"`
 	// DPISitesOff turns the sites' half of the bypass off, leaving the engine
 	// to the VPN servers' (DPIVPN). The two are switched apart in the DPI panel;
 	// the dpi control in the main window turns the bypass off and back on with
@@ -1948,9 +1955,18 @@ func dpiPickSelection() (sets, sites []string) {
 	return sets, sites
 }
 
-// dpiVPNSelection is the VPN servers' bypass as chosen: on, and the strategy.
+// dpiVPNSelection is the VPN servers' bypass as chosen: on, and the strategy
+// for the TLS servers.
 func dpiVPNSelection() (on bool, strategy string) {
 	settingsMu.RLock()
 	defer settingsMu.RUnlock()
 	return appSettings.DPIVPN, appSettings.DPIVPNStrategy
+}
+
+// dpiVPNUDPSelection is the strategies chosen for the UDP servers, "" for a
+// kind left off.
+func dpiVPNUDPSelection() (quic, wireguard string) {
+	settingsMu.RLock()
+	defer settingsMu.RUnlock()
+	return appSettings.DPIVPNQUIC, appSettings.DPIVPNWireGuard
 }

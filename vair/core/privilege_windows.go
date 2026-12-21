@@ -68,17 +68,14 @@ func ensureService() string {
 	if ok, _ := helperReachable(); ok {
 		return ""
 	}
-	dir := ServiceInstallDir()
-	if dir == "" {
-		exe, err := os.Executable()
-		if err != nil {
-			return err.Error()
-		}
-		dir = filepath.Dir(exe)
+	helper := repairableHelper()
+	if helper == "" {
+		return "the Vair helper service is missing from " + defaultServiceDir() + " — reinstall Vair"
 	}
-	helper := filepath.Join(dir, "vair-helper.exe")
-	if _, err := os.Stat(helper); err != nil {
-		return "the Vair helper service is missing from " + dir + " — reinstall Vair"
+	// It runs as administrator: not from a folder others can change. A release
+	// up to 3.0.1 may have put it beside the program, wherever that was.
+	if why := winsys.ChangeableByOthers(helper); why != "" {
+		return "the Vair helper service is not repaired from a folder other accounts can change (" + why + ") — reinstall Vair"
 	}
 	esc := func(s string) string { return strings.ReplaceAll(s, "'", "''") }
 	script := "$p = Start-Process -FilePath '" + esc(helper) + "' -ArgumentList '-repair' -Verb RunAs -WindowStyle Hidden -Wait -PassThru; exit $p.ExitCode"

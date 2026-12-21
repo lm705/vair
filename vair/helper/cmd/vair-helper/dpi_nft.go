@@ -55,7 +55,13 @@ const dpiFwmark = 0x40000000
 // what winws2's WinDivert filter captures on its own on Windows. They keep
 // nfqws2's connection tracking right, and they are how the "circular"
 // orchestrator sees a DPI reset; the data of the downloads stays out.
-func dpiNftScript(queue int, mark uint32, excludeV4, excludeV6 []string, tcpPorts, udpPorts []zapret.PortRange) string {
+//
+// The UDP VPN servers (hs) get rules of their own ahead of the capture by
+// port: of what goes to them, only a packet of their handshake's shape is
+// queued — whenever it comes, since WireGuard renews its keys every two
+// minutes on the same flow — and the rest is accepted, so the tunnel's packets
+// never pass through the engine (the Linux twin of zapret.CaptureFilter).
+func dpiNftScript(queue int, mark uint32, excludeV4, excludeV6 []string, tcpPorts, udpPorts []zapret.PortRange, hs dpiHandshakes) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "table inet %s {\n", dpiNftTable)
 	b.WriteString("  chain output {\n")
@@ -86,6 +92,33 @@ func dpiNftScript(queue int, mark uint32, excludeV4, excludeV6 []string, tcpPort
 		if len(ok) > 0 {
 			fmt.Fprintf(&b, "    %s daddr { %s } accept\n", fam.nftIP, strings.Join(ok, ", "))
 		}
+	}
+
+	hsPorts := portSet(hs.Ports, nil)
+	for _, fam := range []struct {
+		nftIP  string
+		addrs  []string
+		isFour bool
+	}{
+		{"ip", hs.V4, true},
+		{"ip6", hs.V6, false},
+	} {
+		var ok []string
+		for _, raw := range fam.addrs {
+			if validIP(raw, fam.isFour) && !strings.Contains(raw, "/") {
+				ok = append(ok, raw)
+			}
+		}
+		if len(ok) == 0 {
+			continue
+		}
+		to := fmt.Sprintf("%s daddr { %s }", fam.nftIP, strings.Join(ok, ", "))
+		if hsPorts != "" {
+			for _, shape := range handshakeShapes {
+				fmt.Fprintf(&b, "    %s udp dport %s %s queue num %d bypass\n", to, hsPorts, shape, queue)
+			}
+		}
+		fmt.Fprintf(&b, "    %s meta l4proto udp accept\n", to)
 	}
 
 	if ports := portSet(tcpPorts, zapret.Ports(80, 443)); ports != "" {
@@ -124,6 +157,24 @@ func dpiNftScript(queue int, mark uint32, excludeV4, excludeV6 []string, tcpPort
 	}
 	b.WriteString("  }\n}\n")
 	return b.String()
+}
+
+// dpiHandshakes are the UDP VPN servers, whose handshake alone the engine
+// takes: their addresses by family and their ports.
+type dpiHandshakes struct {
+	V4, V6 []string
+	Ports  []zapret.PortRange
+}
+
+// handshakeShapes are the UDP VPN servers' handshakes as nft matches them —
+// the same shapes as zapret's WinDivert filter (handshakeShape): a WireGuard
+// initiation, 148 bytes of message type 1 (the reserved bytes after it, which
+// Cloudflare WARP fills, are not tested), and a QUIC Initial, a long header
+// with the fixed bit in a datagram of at least 1200 bytes. "udp length" counts
+// the 8-byte UDP header; @th,64,8 is the first byte after it.
+var handshakeShapes = []string{
+	"udp length 156 @th,64,8 0x01",
+	"udp length >= 1208 @th,64,8 & 0xc0 == 0xc0",
 }
 
 // validIP accepts an IP or CIDR of the asked family; the second pair of eyes on

@@ -3,11 +3,15 @@
 package engines
 
 import (
+	"bytes"
 	"fmt"
 	"os"
 	"path/filepath"
 
+	"golang.org/x/sys/windows"
+
 	"vair/core"
+	"vair/helper/winsys"
 )
 
 // Engine discovery on Windows. Two layouts, one search order, and the same
@@ -39,7 +43,12 @@ func installedBinDir() string {
 	// With the helper service: its own bin\ — the engines it runs and the
 	// ones its blocks let out are those, so the app runs the same files. A
 	// portable copy on a machine with an installed Vair uses them too.
-	if dir := core.ServiceInstallDir(); dir != "" {
+	// Then Program Files\Vair, where the setup program puts them whatever
+	// folder it put the program in — for a copy whose service is missing.
+	for _, dir := range []string{core.ServiceInstallDir(), core.DefaultServiceDir()} {
+		if dir == "" {
+			continue
+		}
 		bin := filepath.Join(dir, "bin")
 		if fileExists(filepath.Join(bin, "sing-box.exe")) && fileExists(filepath.Join(bin, "xray.exe")) {
 			return bin
@@ -60,6 +69,38 @@ func installedBinDir() string {
 	}
 	return ""
 }
+
+// elevatedBinSDDL protects the engines an elevated portable copy runs:
+// SYSTEM and the administrators, nobody else.
+const elevatedBinSDDL = "D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)"
+
+// elevatedBinDir is %ProgramData%\Vair\portable\bin: where a portable copy
+// running as administrator unpacks the engines it then runs as administrator.
+// Not the profile's bin\ — every program the user runs, without elevation,
+// can change that, and would get the administrator's rights through it.
+func elevatedBinDir() (string, error) {
+	pd, err := windows.KnownFolderPath(windows.FOLDERID_ProgramData, 0)
+	if err != nil {
+		return "", err
+	}
+	top := filepath.Join(pd, "Vair")
+	dir := filepath.Join(top, "portable", "bin")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return "", fmt.Errorf("create %s: %w", dir, err)
+	}
+	// Anyone may make a folder in ProgramData: whoever made Vair's first
+	// is its owner until this hands it to the administrators.
+	if err := winsys.ProtectDir(top, elevatedBinSDDL); err != nil {
+		return "", err
+	}
+	if why := winsys.ChangeableByOthers(dir); why != "" {
+		return "", fmt.Errorf("%s can be changed by other accounts: %s", dir, why)
+	}
+	return dir, nil
+}
+
+// elevated: this process runs with an administrator's rights.
+func elevated() bool { return windows.GetCurrentProcessToken().IsElevated() }
 
 // writableBinDir is %LOCALAPPDATA%\vair\bin — the portable build's own copy of
 // the engines, and the fallback for a dev tree.
@@ -108,6 +149,9 @@ func RegisterPaths() {
 		installed = dir
 	} else {
 		d, err := writableBinDir()
+		if elevated() {
+			d, err = elevatedBinDir()
+		}
 		if err != nil {
 			return
 		}
@@ -142,6 +186,9 @@ func Extract(files []File) error {
 		return nil
 	}
 	bin, err := writableBinDir()
+	if elevated() {
+		bin, err = elevatedBinDir()
+	}
 	if err != nil {
 		return err
 	}
@@ -233,22 +280,10 @@ func needsExtract(dst string, src []byte) bool {
 	if err != nil || info.Size() != int64(len(src)) {
 		return true
 	}
-	f, err := os.Open(dst)
-	if err != nil {
-		return true
-	}
-	defer f.Close()
-	buf := make([]byte, 512)
-	n, _ := f.Read(buf)
-	if n < 512 || n > len(src) {
-		return true
-	}
-	for i := 0; i < n; i++ {
-		if buf[i] != src[i] {
-			return true
-		}
-	}
-	return false
+	// Every byte: a file of the same size and the same start, changed
+	// further in, is not the engine this build carries.
+	have, err := os.ReadFile(dst)
+	return err != nil || !bytes.Equal(have, src)
 }
 
 // sweepLegacyRuleSets removes the geo data left in the profile's bin\ folder by

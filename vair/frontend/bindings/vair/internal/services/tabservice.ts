@@ -83,6 +83,15 @@ export function Reorder(ids: string[] | null): $CancellablePromise<void> {
 }
 
 /**
+ * SetRefresh changes only a tab's auto-refresh (the AUTO panel's copy of the
+ * tab-settings Auto-refresh group): the interval in minutes, whether it is
+ * off, and the test after a scheduled refresh ("", "ping" or "speed").
+ */
+export function SetRefresh(id: string, min: number, disabled: boolean, test: string): $CancellablePromise<void> {
+    return $Call.ByID(3046746523, id, min, disabled, test);
+}
+
+/**
  * SetSettings applies the tab-settings modal state (live apply — re-fetches
  * sources when they changed, etc.; the 1.10 /api/tab/set-url).
  */

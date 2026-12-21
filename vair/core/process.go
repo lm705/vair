@@ -40,6 +40,15 @@ func awaitTUNReap() {
 var tunLiveIface atomic.Value
 
 func setLiveTUNIface(name string) { tunLiveIface.Store(name) }
+
+// claimTUNIface names the adapter of the session being brought up, under the
+// sweep's lock: the removal of hidden adapters checks each name under the same
+// lock, so it is either done with this name's record already or sees it taken.
+func claimTUNIface(name string) {
+	tunReapMu.Lock()
+	setLiveTUNIface(name)
+	tunReapMu.Unlock()
+}
 func liveTUNIface() string {
 	if v, ok := tunLiveIface.Load().(string); ok {
 		return v

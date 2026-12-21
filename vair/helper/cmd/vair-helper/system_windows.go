@@ -5,6 +5,7 @@ import (
 	"os"
 	"time"
 
+	"vair/helper/api"
 	"vair/helper/wfp"
 	"vair/helper/winsys"
 )
@@ -25,12 +26,16 @@ type system interface {
 	removeEngineRule(singbox string)
 	sweepAdapters(except string)
 	ghostSweep(engines []string)
+	removeHidden(g winsys.Guard) winsys.HiddenResult
 
 	remoteRule(port int, program string)
 	removeRemoteRule()
 	lanRule(httpPort, socksPort int, programs ...string)
 	removeLANRule()
 	removeProgramRules(programs ...string) []string
+
+	// wfpInventory is what the filtering platform holds, for a report.
+	wfpInventory() (*api.WFPInventory, error)
 }
 
 type realSystem struct{}
@@ -65,6 +70,9 @@ func (realSystem) engineRule(singbox, iface string) error {
 func (realSystem) removeEngineRule(singbox string) { winsys.RemoveEngineRule(singbox) }
 func (realSystem) sweepAdapters(except string)     { winsys.Reap(except) }
 func (realSystem) ghostSweep(engines []string)     { winsys.GhostSweep(engines) }
+func (realSystem) removeHidden(g winsys.Guard) winsys.HiddenResult {
+	return winsys.RemoveHidden(g, 0)
+}
 
 func (realSystem) remoteRule(port int, program string) { winsys.EnsureRemoteRule(port, program) }
 func (realSystem) removeRemoteRule()                   { winsys.RemoveRemoteRule() }

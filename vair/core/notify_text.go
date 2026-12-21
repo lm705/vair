@@ -55,9 +55,9 @@ func notifyServerSilent(name string) string {
 		name += ": "
 	}
 	if lang == "ru" {
-		return name + "сервер не отвечает. Подключение не закрыто — подключитесь к другому серверу или включите «Следить за подключённым сервером»"
+		return name + "сервер не отвечает. Подключение не закрыто — подключитесь к другому серверу или включите «Отключаться, если сервер не отвечает»"
 	}
-	return name + "the server is not answering. The connection is still open — connect to another server, or turn on \"Monitor the connected server\""
+	return name + "the server is not answering. The connection is still open — connect to another server, or turn on \"Disconnect when the server stops answering\""
 }
 
 // notifyChainGone is the message for a chain that stopped answering.
@@ -113,10 +113,10 @@ func NotifyWatchTurnedOn() {
 		return
 	}
 	if lang == "ru" {
-		desktopNotify("Vair", "Присмотр включён — сюда придёт сообщение, если сервер замолчит")
+		desktopNotify("Vair", "Уведомления работают: сюда придёт сообщение, если сервер перестанет отвечать")
 		return
 	}
-	desktopNotify("Vair", "Watching is on — this is where a server going quiet will be reported")
+	desktopNotify("Vair", "Notifications work: this is where a server that stops answering will be reported")
 }
 
 // notifyRestoreGone is raised when a start was to bring the last connection

@@ -1,0 +1,9 @@
+# Fake + IP fragments (QUIC): three fake Initials for www.google.com, then the
+# real one sent as two IP fragments — the UDP header alone, then the rest —
+# for a DPI that does not put fragments back together. From Zapret GUI's UDP
+# strategies (MIT — see licenses/zapret-gui.txt), on Flowseal's fake.
+
+--blob=vpn_quic_google:@bin/flowseal/quic_initial_www_google_com.bin
+--lua-desync=fake:blob=vpn_quic_google:repeats=3
+--lua-desync=send:ipfrag:ipfrag_pos_udp=8
+--lua-desync=drop

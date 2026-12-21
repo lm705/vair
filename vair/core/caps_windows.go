@@ -3,6 +3,9 @@ package core
 import (
 	"os"
 	"path/filepath"
+	"strings"
+
+	"golang.org/x/sys/windows/registry"
 )
 
 // isPrivileged reports whether we can do the things TUN mode needs — create the
@@ -97,8 +100,33 @@ func installKind() string {
 // Inno Setup writes it there as unins000.exe with its log beside it (a higher
 // number when the folder already held one).
 func installedBySetup(dir string) bool {
-	m, _ := filepath.Glob(filepath.Join(dir, "unins[0-9][0-9][0-9].dat"))
-	return len(m) > 0
+	if m, _ := filepath.Glob(filepath.Join(dir, "unins[0-9][0-9][0-9].dat")); len(m) > 0 {
+		return true
+	}
+	// Since 3.1.0 the uninstaller stays in Program Files\Vair with the service,
+	// and the program goes wherever the user picked: the setup's own entry
+	// says where that is.
+	loc := setupInstallLocation()
+	return loc != "" && strings.EqualFold(filepath.Clean(loc), filepath.Clean(dir))
+}
+
+// setupAppID is the setup program's AppId, as its uninstall entry is named.
+const setupAppID = `{8F3C7A21-6B4E-4D2F-9E15-0C7A5B93D4E8}_is1`
+
+// setupInstallLocation is the folder the setup program put Vair.exe in, from
+// its all-users uninstall entry; "" when there is none.
+func setupInstallLocation() string {
+	k, err := registry.OpenKey(registry.LOCAL_MACHINE,
+		`SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\`+setupAppID, registry.QUERY_VALUE)
+	if err != nil {
+		return ""
+	}
+	defer k.Close()
+	v, _, err := k.GetStringValue("InstallLocation")
+	if err != nil || !filepath.IsAbs(v) {
+		return ""
+	}
+	return v
 }
 
 // tunUnavailableReason is unreachable on Windows: TUN is always supported here.

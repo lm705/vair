@@ -7,7 +7,7 @@
 #   scripts/download-engines.sh                     # linux/amd64, the pinned engines (adds nfqws2)
 #   scripts/download-engines.sh --os windows        # cross-fetch for a Windows build (adds winws2)
 #   scripts/download-engines.sh --arch arm64
-#   scripts/download-engines.sh --xray v26.11.9 --singbox v1.14.8 --zapret v1.0.6
+#   scripts/download-engines.sh --xray v26.11.9 --singbox v1.14.10 --zapret v1.0.9
 #
 # The geo files are OS-independent, so they are fetched once regardless of --os.
 #
@@ -29,9 +29,9 @@ ZAPRET_VERSION=""
 # From 26.9 xray refuses VLESS/Trojan without TLS to a public address; those
 # configurations run on sing-box — see download-engines.ps1.
 PINNED_XRAY=v26.11.9
-PINNED_SINGBOX=v1.14.8
+PINNED_SINGBOX=v1.14.10
 # zapret2 (bol-van): winws2, the Windows DPI engine, fetched only for --os windows.
-PINNED_ZAPRET=v1.0.6
+PINNED_ZAPRET=v1.0.9
 
 # pinned_sha256 prints the SHA-256 GitHub lists for a pinned release asset.
 pinned_sha256() {
@@ -39,10 +39,10 @@ pinned_sha256() {
     XTLS/Xray-core/v26.11.9/Xray-linux-64.zip)        echo b651f7e1d9966ee2c1b1ee1bf8b52c72771824d3065dce96bbc8bcc19ed95f82 ;;
     XTLS/Xray-core/v26.11.9/Xray-linux-arm64-v8a.zip) echo 64ed6858982a7f5eb85d88b811089063bd4f17561f4c8f44e0f1dc8e6f6430be ;;
     XTLS/Xray-core/v26.11.9/Xray-windows-64.zip)      echo 1262522266337b824f07beb8e1375786b437683b3890105469088f8e17e0a69d ;;
-    SagerNet/sing-box/v1.14.8/sing-box-1.14.8-linux-amd64.tar.gz) echo 6e8f1df4be5a483351e55a2e6ab24e21b7a2c804d2d787a7899c7a969ee9f9b7 ;;
-    SagerNet/sing-box/v1.14.8/sing-box-1.14.8-linux-arm64.tar.gz) echo 26f6c5b2d0b5aa6d7397e55dfe594bdcd4cdb2a40e196bbe01c2acacd111fd70 ;;
-    SagerNet/sing-box/v1.14.8/sing-box-1.14.8-windows-amd64.zip)  echo 2d92eebbfe43cba7830eabac506309a97bf7ba6b2e8ba54543dc49baf3fb84f6 ;;
-    bol-van/zapret2/v1.0.6/zapret2-v1.0.6.zip)                      echo e141b51b60c895fe9548f4d644365461dcad8155e068d284a9aae1724504237d ;;
+    SagerNet/sing-box/v1.14.10/sing-box-1.14.10-linux-amd64.tar.gz) echo 735c69efe07748af75f29ab5cb6c75b233980cc8591cb8439b037e2d1d1d00ef ;;
+    SagerNet/sing-box/v1.14.10/sing-box-1.14.10-linux-arm64.tar.gz) echo 93eb704158172adbc85b44670a3dc547db43efd4613a99400e84fdc079de7578 ;;
+    SagerNet/sing-box/v1.14.10/sing-box-1.14.10-windows-amd64.zip)  echo d7511909646e200c4e37ca518755d9c111d890eb41db7314e88c92c5f8005a77 ;;
+    bol-van/zapret2/v1.0.9/zapret2-v1.0.9.zip)                      echo e0c9bcc6044e285717bab15a2d32f9cb2ea1c266f51bcea03277d6509e47789f ;;
   esac
 }
 
@@ -176,7 +176,7 @@ if [ "$OS" = "windows" ]; then
   ZDIR="bin/zapret2-tmp/zapret2-$ZAPRET_VERSION/binaries/windows-x86_64"
   # name:sha256, the four files winws2 needs to run.
   for pair in \
-    "winws2.exe:ba4ceccdea3576da0a0991a50d7893ea911de197281338132dbec02a5b2fcf58" \
+    "winws2.exe:9f03a077ddf22cc5704176bd5c2bcbf54246f83bf3f04d001301f91e2408ed2d" \
     "cygwin1.dll:103104a52e5293ce418944725df19e2bf81ad9269b9a120d71d39028e821499b" \
     "WinDivert.dll:16abd6a029e65557c6a309bea7b13bf81fff4e193567582e1cddbf6719f323e0" \
     "WinDivert64.sys:8da085332782708d8767bcace5327a6ec7283c17cfb85e40b03cd2323a90ddc2"; do
@@ -198,8 +198,8 @@ fi
 # again against its pinned per-arch hash — the same belt-and-braces as winws2.
 if [ "$OS" = "linux" ]; then
   case "$ARCH" in
-    amd64) ZLINUX_DIR="linux-x86_64"; NFQWS2_SHA=25049b2bff954c02051e1102a06d34f2f0f946b069d350c9065a86ecd88267c1 ;;
-    arm64) ZLINUX_DIR="linux-arm64";  NFQWS2_SHA=13de150f596193ac3acea07584e5281e37c0732c9275f1ead98bce6732bdc724 ;;
+    amd64) ZLINUX_DIR="linux-x86_64"; NFQWS2_SHA=4b2e7811b1f69968792702dc69a9b899055d42ac3195738fe2476cade6811936 ;;
+    arm64) ZLINUX_DIR="linux-arm64";  NFQWS2_SHA=adfab62bed1d16c8994968413efbfabef399eca09f6f542466d44857eb2f0484 ;;
     *) fail "nfqws2: no pinned zapret2 $ZAPRET_VERSION binary for linux/$ARCH" ;;
   esac
   step "nfqws2 (zapret2 $ZAPRET_VERSION, $ZLINUX_DIR)"

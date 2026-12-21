@@ -1,0 +1,7 @@
+# IP fragments (QUIC, no fake): the real Initial sent as two IP fragments and
+# nothing else — nothing extra reaches the server. The gentlest of the lot,
+# for a DPI that does not put fragments back together. Zapret GUI's fragments
+# (MIT — see licenses/zapret-gui.txt) without their fake.
+
+--lua-desync=send:ipfrag:ipfrag_pos_udp=8
+--lua-desync=drop

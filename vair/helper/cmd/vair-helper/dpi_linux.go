@@ -52,6 +52,7 @@ type dpiEngineLinux struct {
 	excludeV6 []string
 	tcpPorts  []zapret.PortRange // what the nft rules queue; nil means the defaults
 	udpPorts  []zapret.PortRange
+	hs        dpiHandshakes // the UDP VPN servers, of which only the handshake is queued
 }
 
 // configureExcludes sets the addresses the nft rules must let past (the fakeip
@@ -68,6 +69,14 @@ func (d *dpiEngineLinux) configureExcludes(v4, v6 []string) {
 func (d *dpiEngineLinux) configureCapture(tcp, udp []zapret.PortRange) {
 	d.mu.Lock()
 	d.tcpPorts, d.udpPorts = tcp, udp
+	d.mu.Unlock()
+}
+
+// configureHandshakes sets the UDP VPN servers whose handshake alone the nft
+// rules queue (see dpiNftScript). Called by the handler before start.
+func (d *dpiEngineLinux) configureHandshakes(hs dpiHandshakes) {
+	d.mu.Lock()
+	d.hs = hs
 	d.mu.Unlock()
 }
 
@@ -101,6 +110,7 @@ func (d *dpiEngineLinux) Start(cwd string, args []string, preset string, logf fu
 	d.cwd, d.args, d.preset, d.logf, d.onGiveUp = cwd, args, preset, logf, onGiveUp
 	v4, v6 := d.excludeV4, d.excludeV6
 	tcp, udp := d.tcpPorts, d.udpPorts
+	hs := d.hs
 	d.mu.Unlock()
 
 	// nfqws2 reads packets from an nfqueue, which needs the nfnetlink_queue
@@ -109,7 +119,7 @@ func (d *dpiEngineLinux) Start(cwd string, args []string, preset string, logf fu
 	// ensureNfqueueModule).
 	ensureNfqueueModule(logf)
 
-	if err := installDPINft(dpiNftScript(dpiQueue, dpiFwmark, v4, v6, tcp, udp)); err != nil {
+	if err := installDPINft(dpiNftScript(dpiQueue, dpiFwmark, v4, v6, tcp, udp, hs)); err != nil {
 		d.mu.Lock()
 		d.want = false
 		d.mu.Unlock()

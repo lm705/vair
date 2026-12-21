@@ -157,7 +157,7 @@ func noticeSilentServer(cm *connManager, live *livenessWatch, lastProbe *time.Ti
 			return
 		}
 		if markNoAnswer(cm, cs.ConnRaw, true) {
-			vlog("warning", "%s: the server is not answering — the connection is still up; \"Monitor the connected server\" closes such a connection, AUTO moves to another server", cs.EntryName)
+			vlog("warning", "%s: the server is not answering — the connection is still up; \"Disconnect when the server stops answering\" closes such a connection, AUTO moves to another server", cs.EntryName)
 			desktopNotify("Vair", notifyServerSilent(cs.EntryName))
 		}
 	}
@@ -246,7 +246,7 @@ func watchIdleConnection(cm *connManager, fails *int, lastProbe *time.Time, live
 	}
 	*lastProbe = time.Now()
 
-	alive, rtt := probeLiveTunnel(cm)
+	alive, rtt, why := probeLiveTunnelWhy(cm)
 	if alive {
 		*fails = 0
 		live.answered()
@@ -264,7 +264,10 @@ func watchIdleConnection(cm *connManager, fails *int, lastProbe *time.Time, live
 	if threshold < 1 {
 		threshold = 2
 	}
-	vlog("warning", "health probe failed (%d/%d) for %s", *fails, threshold, cs.EntryName)
+	if why == "" {
+		why = "no answer"
+	}
+	vlog("warning", "health probe failed (%d/%d) for %s: %s", *fails, threshold, cs.EntryName, why)
 	if *fails < threshold {
 		return
 	}
@@ -347,15 +350,15 @@ func notifyAutoNeedsAdmin(state string) string {
 	ru := lang == "ru"
 	switch {
 	case state == "needs_service" && ru:
-		return "Авто-подключение не подключается: для режима TUN нужна служба-помощник Vair, а её нет. Восстановите её в «Настройки → Система» или выберите режим прокси в окне AUTO"
+		return "Авто-подключение не подключается: для режима TUN нужна служба Vair, а её нет. Восстановите её в «Настройки → Система» или выберите режим «Proxy» в окне AUTO"
 	case state == "needs_service":
 		return "Auto-connect is not connecting: TUN mode needs the Vair helper service, and it is missing. Repair it in Settings → System, or choose proxy mode in the AUTO window"
 	case state == "needs_helper" && ru:
-		return "Авто-подключение не подключается: для режима TUN нужен служебный помощник. Установите его кнопкой у переключателя TUN или выберите режим прокси в окне AUTO"
+		return "Авто-подключение не подключается: для режима TUN нужна служба Vair. Установите её кнопкой у переключателя TUN или выберите режим «Proxy» в окне AUTO"
 	case state == "needs_helper":
 		return "Auto-connect is not connecting: TUN mode needs the helper. Install it with the button next to the TUN switch, or choose proxy mode in the AUTO window"
 	case ru:
-		return "Авто-подключение не подключается: для режима TUN нужны права администратора. Перезапустите Vair от имени администратора или выберите режим прокси в окне AUTO"
+		return "Авто-подключение не подключается: для режима TUN нужны права администратора. Перезапустите Vair от имени администратора или выберите режим «Proxy» в окне AUTO"
 	}
 	return "Auto-connect is not connecting: TUN mode needs administrator rights. Restart Vair as administrator, or choose proxy mode in the AUTO window"
 }

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"golang.org/x/sys/windows"
@@ -27,11 +28,19 @@ import (
 // it stays with administrators.
 const serviceSDDL = "D:(A;;CCLCSWRPWPDTLOCRRC;;;SY)(A;;CCDCLCSWRPWPDTLOCRSDRCWDWO;;;BA)(A;;CCLCSWRPLORC;;;IU)"
 
-func installService() error {
+// installService registers the service from this exe's folder and starts it.
+// app is where the setup program put Vair.exe ("" keeps what it said before).
+// A folder someone other than the administrators could change is refused: the
+// service would run its programs as SYSTEM.
+func installService(app string) error {
 	p, err := servicePaths()
 	if err != nil {
 		return err
 	}
+	if err := p.secureInstallDir(); err != nil {
+		return err
+	}
+	fmt.Println("folder: only administrators can change", p.installDir)
 	if err := p.ensureDataDir(); err != nil {
 		return fmt.Errorf("data directory %s: %w", p.dataDir, err)
 	}
@@ -48,12 +57,16 @@ func installService() error {
 	}
 	defer m.Disconnect() //nolint:errcheck
 
+	// The installation before this one, when it was somewhere else: releases
+	// up to 3.0.1 put the service beside the program, wherever that was.
+	var before *paths
 	s, err := m.OpenService(api.ServiceName)
 	if err == nil {
 		// Already registered — an upgrade, or a repair. Point it at this exe:
 		// the setup program may have installed somewhere else this time.
 		cfg, err := s.Config()
 		if err == nil {
+			before = previousInstall(cfg.BinaryPathName, p)
 			cfg.BinaryPathName = `"` + exe + `"`
 			cfg.StartType = mgr.StartAutomatic
 			cfg.Dependencies = []string{"BFE"}
@@ -78,6 +91,27 @@ func installService() error {
 		fmt.Println("service: registered")
 	}
 	defer s.Close()
+
+	if app != "" {
+		if a := appPathOf(app); a == "" {
+			fmt.Println("app: not a path to Vair.exe, ignored:", app)
+		} else if err := storeAppPath(a); err != nil {
+			fmt.Println("app: path not recorded:", err)
+		} else {
+			fmt.Println("app:", a)
+		}
+	}
+	if now, err := servicePaths(); err == nil {
+		if before == nil && p.app != now.app {
+			// Only the program moved.
+			b := now
+			b.app = p.app
+			before = &b
+		}
+		if before != nil {
+			carryOver(*before, now)
+		}
+	}
 
 	// As Mullvad does: back after 3 s, then 30 s, then 10 min; the count
 	// starts over after a day without a failure.
@@ -114,6 +148,63 @@ func installService() error {
 	}
 	fmt.Println("service: running")
 	return nil
+}
+
+// previousInstall is the installation the registered service ran from, when
+// it was not cur's folder: its engines and program, by the paths that folder
+// gave them. nil when it was the same folder or cannot be read.
+func previousInstall(binaryPath string, cur paths) *paths {
+	exe := strings.Trim(strings.TrimSpace(binaryPath), `"`)
+	if exe == "" || !filepath.IsAbs(exe) {
+		return nil
+	}
+	dir := filepath.Dir(exe)
+	if strings.EqualFold(filepath.Clean(dir), filepath.Clean(cur.installDir)) {
+		return nil
+	}
+	old := cur
+	old.installDir = dir
+	old.exe = exe
+	old.engine = filepath.Join(dir, "bin", "sing-box.exe")
+	old.xray = filepath.Join(dir, "bin", "xray.exe")
+	old.winws2 = filepath.Join(dir, "bin", "winws2.exe")
+	old.app = cur.app // what the Parameters key said before this install
+	if storedAppPath() == "" {
+		old.app = filepath.Join(dir, "Vair.exe")
+	}
+	return &old
+}
+
+// carryOver moves what names the old installation's files over to the new
+// ones. The firewall rules and the persistent block allow programs by their
+// path: left as they were, they would go on letting out whatever is put at
+// the old paths — in a folder others may change — and keep out the engines
+// that now run.
+func carryOver(old, cur paths) {
+	var gone []string
+	for _, f := range [][2]string{{old.app, cur.app}, {old.engine, cur.engine}, {old.xray, cur.xray}} {
+		if !strings.EqualFold(f[0], f[1]) {
+			gone = append(gone, f[0])
+		}
+	}
+	if len(gone) == 0 {
+		return
+	}
+	fmt.Println("moved from:", old.installDir)
+	if !strings.EqualFold(old.engine, cur.engine) {
+		winsys.RemoveEngineRule(old.engine)
+	}
+	for _, line := range winsys.RemoveProgramRules(gone...) {
+		fmt.Println(line)
+	}
+	if present, _ := wfp.PersistentPresent(); present {
+		st := loadPersisted(cur.statePath)
+		if err := wfp.InstallPersistent(wfp.BlockOptions{Apps: cur.blockApps(), LAN: st.LAN}); err != nil {
+			fmt.Println("kill switch: still lets out the old paths —", err)
+		} else {
+			fmt.Println("kill switch: now lets out", strings.Join(cur.blockApps(), ", "))
+		}
+	}
 }
 
 func setServiceDACL(h windows.Handle) error {
@@ -191,6 +282,9 @@ func uninstallService() error {
 	}
 	winsys.GhostSweep([]string{p.engine, p.xray})
 	fmt.Println("TUN adapters: swept")
+	if r := winsys.RemoveHidden(winsys.Guard{}, 0); r.Removed > 0 || r.Err != nil {
+		fmt.Printf("hidden TUN adapters: %d removed, %d left\n", r.Removed, r.Left)
+	}
 
 	if m, err := mgr.Connect(); err == nil {
 		if s, err := m.OpenService(api.ServiceName); err == nil {

@@ -40,17 +40,20 @@ type Win struct {
 var setBypass = wfp.SetBypass
 
 // captureOf is what a winws2 command line captures, as the blocks take it: the
-// ports of its --wf-tcp-out and --wf-udp-out, and those its --wf-raw-part
-// captures by content name (zapret.RawPartPorts).
+// ports of its --wf-tcp-out and --wf-udp-out, those its --wf-raw-part
+// captures by content name (zapret.RawPartPorts), and those its profiles filter
+// on — the UDP VPN servers' handshakes are captured by their shape and address
+// whatever their port, and only a profile's ports are where the engine can
+// send what it takes.
 func captureOf(args []string) wfp.Bypass {
 	var b wfp.Bypass
 	for _, a := range args {
 		name, value, _ := strings.Cut(a, "=")
 		var dst *[]wfp.PortRange
 		switch name {
-		case "--wf-tcp-out":
+		case "--wf-tcp-out", "--filter-tcp":
 			dst = &b.TCP
-		case "--wf-udp-out":
+		case "--wf-udp-out", "--filter-udp":
 			dst = &b.UDP
 		case "--wf-raw-part":
 			// A capture by content — the voice profiles' Discord IP discovery
@@ -185,7 +188,9 @@ func (w *Win) Status() *api.DPIState {
 	}
 	st.TCPTimestamps = st.Running && w.TS.Active()
 	if st.Running {
-		st.VPN, st.VPNTargets = w.Store.VPNState()
+		var ids api.DPIVPN
+		ids, st.VPNTargets = w.Store.VPNState()
+		st.VPN, st.VPNQUIC, st.VPNWireGuard = ids.Strategy, ids.QUIC, ids.WireGuard
 	} else {
 		if name, err := winsys.FindConflictingBypass(w.BinDir); err == nil && name != "" {
 			st.Conflict = name
@@ -222,8 +227,14 @@ func (w *Win) BuildArgs(m *zapret.Manifest, dir string, req *api.Request) (run R
 	// The same connection leaves the machine again from the real adapter, and is
 	// acted on there. Found in the test VM: full TUN with the VPN servers'
 	// bypass, "the tunnel started but no traffic goes through it".
-	exclude := zapret.ExcludeFilter(fake, api.TUNAddrs(), excluded)
-	args, err = zapret.BuildWinwsArgs(zapret.Command{Plan: run.Plan, Exclude: exclude})
+	//
+	// The UDP VPN servers' handshakes are captured by their shape, and nothing
+	// else of theirs is (zapret.CaptureFilter).
+	exclude, handshakes, err := zapret.CaptureFilter(fake, api.TUNAddrs(), run.UDPAddrs(), excluded)
+	if err != nil {
+		return run, nil, nil, err
+	}
+	args, err = zapret.BuildWinwsArgs(zapret.Command{Plan: run.Plan, Exclude: exclude, Handshakes: handshakes})
 	return run, args, excluded, err
 }
 

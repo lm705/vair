@@ -3,22 +3,30 @@
 ;
 ; What this installs, and why it looks the way it does:
 ;
-;   {app}\Vair.exe         the program, built WITHOUT the portable build tag, so
-;                          it carries no engines inside it
-;   {app}\vair-helper.exe  the Vair helper service (VairHelper): the small part
-;                          that runs as SYSTEM and does what needs administrator
-;                          rights — the tunnel, the kill switch's filters, the
-;                          firewall rules — so the program itself never does
-;   {app}\bin\             sing-box, xray, the geo data and the rule-set
-;                          baselines, as ordinary files
+;   {app}\Vair.exe             the program, built WITHOUT the portable build tag,
+;                              so it carries no engines inside it; {app} is
+;                              wherever the user chooses
+;   ServiceDir\vair-helper.exe  the Vair helper service (VairHelper): the small
+;                              part that runs as SYSTEM and does what needs
+;                              administrator rights — the tunnel, the kill
+;                              switch's filters, the firewall rules — so the
+;                              program itself never does
+;   ServiceDir\bin\            sing-box, xray, winws2, the geo data and the
+;                              rule-set baselines, as ordinary files
+;   ServiceDir\unins000.*       the uninstaller
 ;
-; For all users, in Program Files, and nowhere else: the service runs the
-; engines in {app}\bin as SYSTEM and lets them out of its blocks, so the folder
-; they live in must be one no ordinary account can write — the same rule the
-; Linux packages have followed from the start. Hence the administrator prompt
-; at install and at every update; the program itself then runs with the user's
-; ordinary rights. The app finds the engines by looking beside itself first
-; (internal/engines/engines_windows.go). See dev/WINDOWS-SERVICE.md.
+; ServiceDir is Program Files\Vair, always — {app} too unless the user picks
+; another folder. The service runs the engines in its bin\ as SYSTEM and lets
+; them out of its blocks, so the folder they live in must be one no ordinary
+; account can write — the same rule the Linux packages have followed from the
+; start. A folder the user picks may not be: C:\Vair, or one under Downloads,
+; lets every program the user runs replace an engine and get SYSTEM's rights.
+; So only the program goes there; the service, the engines and the uninstaller
+; (which runs as administrator) stay in Program Files, and the service refuses
+; to run from a folder others can change (vair-helper -install-service). Hence
+; the administrator prompt at install and at every update; the program itself
+; then runs with the user's ordinary rights. The app finds the engines through
+; the service (internal/engines/engines_windows.go). See dev/WINDOWS-SERVICE.md.
 ;
 ; Nothing here writes the firewall, the kill switch or the vair:// association.
 ; Those are runtime state the program owns and turns on and off from its own
@@ -48,6 +56,13 @@
   #define OutputDir "..\..\..\bin"
 #endif
 
+; Where the service, the engines and the uninstaller go, whatever {app} is.
+#define ServiceDir "{commonpf64}\Vair"
+; The program this setup carries, by its hash: the uninstaller runs the
+; installed copy as administrator only while it is still this file (see
+; RunAppCleanup) — in a folder the user picked, anything may have replaced it.
+#define AppSHA256 GetSHA256OfFile(AddBackslash(SourcePath) + SourceExe)
+
 #define AppName "Vair"
 #define AppPublisher "lm705"
 #define AppURL "https://github.com/lm705/vair"
@@ -72,6 +87,8 @@ VersionInfoVersion={#AppVersion}
 PrivilegesRequired=admin
 DefaultDirName={autopf}\{#AppName}
 DefaultGroupName={#AppName}
+; The uninstaller runs as administrator: not from a folder the user picked.
+UninstallFilesDir={#ServiceDir}
 DisableProgramGroupPage=yes
 AllowNoIcons=yes
 
@@ -86,12 +103,17 @@ WizardStyle=modern
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 
-; The Restart Manager finds a Vair running from THIS folder and closes it, which
-; is what makes an upgrade over a running copy work. A portable copy running from
-; somewhere else is left alone — it is a different installation. The service is
-; stopped before that, by PrepareToInstall, rather than left to the Restart
-; Manager: stopping it is how its tunnel comes down cleanly.
-CloseApplications=yes
+; The Restart Manager finds a Vair running from THIS folder (or from the folder
+; the program is moving away from) and closes it, which is what makes an upgrade
+; over a running copy work. A portable copy running from somewhere else is left
+; alone — it is a different installation — unless it runs the engines being
+; replaced. The service is stopped before that, by PrepareToInstall, rather than
+; left to the Restart Manager: stopping it is how its tunnel comes down cleanly.
+; "force": the engines have no window, so the Restart Manager cannot ask them to
+; close and, without force, reports a failure even though they end with the
+; program that started them — a silent setup then gives up. With force, what
+; does not close when asked is ended.
+CloseApplications=force
 RestartApplications=no
 ; Held while this setup runs. Vair 3.0.0 and later look for it and do not start
 ; the helper service while it exists; older ones cannot, which is why the
@@ -109,6 +131,10 @@ en.Autostart=Start Vair when Windows starts (minimised to the tray)
 ru.Autostart=Запускать Vair при входе в Windows (свёрнутым в трей)
 en.LaunchApp=Run Vair
 ru.LaunchApp=Запустить Vair
+en.ServiceDirNote=The Vair service and the engines it runs (sing-box, xray, winws2) are always installed in %1: they run with system rights, and only administrators can change files there. Only the program goes to the folder chosen above.
+ru.ServiceDirNote=Служба Vair и запускаемые ею движки (sing-box, xray, winws2) всегда устанавливаются в %1: они работают с правами системы, а менять файлы там могут только администраторы. В выбранную выше папку устанавливается только сама программа.
+en.ReadyServiceDir=Service and engines:
+ru.ReadyServiceDir=Служба и движки:
 en.InstallingService=Installing the Vair helper service...
 ru.InstallingService=Устанавливается служба-помощник Vair...
 en.ServiceFailed=The Vair helper service could not be installed (%1). Vair works without it in proxy mode; for TUN mode and the kill switch, open Settings → System in Vair and press Repair, or run this setup again.
@@ -134,17 +160,18 @@ Name: "autostart"; Description: "{cm:Autostart}"; Flags: unchecked
 
 [Files]
 Source: "{#SourceExe}"; DestDir: "{app}"; DestName: "Vair.exe"; Flags: ignoreversion
-Source: "{#HelperExe}"; DestDir: "{app}"; DestName: "vair-helper.exe"; Flags: ignoreversion
+Source: "{#HelperExe}"; DestDir: "{#ServiceDir}"; DestName: "vair-helper.exe"; Flags: ignoreversion
 ; The engines, and everything the engines read. The .dat/.srs/gfw.txt copies here
 ; are baselines: the program seeds them into %LOCALAPPDATA%\vair\rulesets on
 ; first run and refreshes THAT copy, because this directory is read-only for the
-; user in an all-users install.
-Source: "{#EngineDir}\sing-box.exe"; DestDir: "{app}\bin"; Flags: ignoreversion
-Source: "{#EngineDir}\xray.exe"; DestDir: "{app}\bin"; Flags: ignoreversion
+; user in an all-users install. All of them go to ServiceDir, not {app}: see the
+; top of this file.
+Source: "{#EngineDir}\sing-box.exe"; DestDir: "{#ServiceDir}\bin"; Flags: ignoreversion
+Source: "{#EngineDir}\xray.exe"; DestDir: "{#ServiceDir}\bin"; Flags: ignoreversion
 ; The DPI engine (winws2) and its runtime — cygwin1.dll and WinDivert (the DLL
 ; and its driver). The service runs winws2.exe from here, as it runs sing-box.
-Source: "{#EngineDir}\winws2.exe"; DestDir: "{app}\bin"; Flags: ignoreversion
-Source: "{#EngineDir}\cygwin1.dll"; DestDir: "{app}\bin"; Flags: ignoreversion
+Source: "{#EngineDir}\winws2.exe"; DestDir: "{#ServiceDir}\bin"; Flags: ignoreversion
+Source: "{#EngineDir}\cygwin1.dll"; DestDir: "{#ServiceDir}\bin"; Flags: ignoreversion
 ;
 ; WinDivert is a kernel driver, and it stays loaded after winws2 exits — until
 ; its driver service is stopped or the machine restarts. Replacing the loaded
@@ -154,11 +181,11 @@ Source: "{#EngineDir}\cygwin1.dll"; DestDir: "{app}\bin"; Flags: ignoreversion
 ; service stops), a file of the same version is left alone rather than copied
 ; over itself, and one that still cannot be replaced is replaced at the next
 ; restart instead of aborting the setup.
-Source: "{#EngineDir}\WinDivert.dll"; DestDir: "{app}\bin"; Flags: restartreplace uninsrestartdelete
-Source: "{#EngineDir}\WinDivert64.sys"; DestDir: "{app}\bin"; Flags: restartreplace uninsrestartdelete
-Source: "{#EngineDir}\*.dat"; DestDir: "{app}\bin"; Flags: ignoreversion
-Source: "{#EngineDir}\*.srs"; DestDir: "{app}\bin"; Flags: ignoreversion
-Source: "{#EngineDir}\gfw.txt"; DestDir: "{app}\bin"; Flags: ignoreversion
+Source: "{#EngineDir}\WinDivert.dll"; DestDir: "{#ServiceDir}\bin"; Flags: restartreplace uninsrestartdelete
+Source: "{#EngineDir}\WinDivert64.sys"; DestDir: "{#ServiceDir}\bin"; Flags: restartreplace uninsrestartdelete
+Source: "{#EngineDir}\*.dat"; DestDir: "{#ServiceDir}\bin"; Flags: ignoreversion
+Source: "{#EngineDir}\*.srs"; DestDir: "{#ServiceDir}\bin"; Flags: ignoreversion
+Source: "{#EngineDir}\gfw.txt"; DestDir: "{#ServiceDir}\bin"; Flags: ignoreversion
 ; The WebView2 bootstrapper: 1.7 MB that downloads the runtime when the machine
 ; has none. Deleted after use — it is a tool, not part of the installation.
 Source: "MicrosoftEdgeWebview2Setup.exe"; DestDir: "{tmp}"; Flags: deleteafterinstall
@@ -220,6 +247,10 @@ end;
 
 const
   AppIdKey = '{8F3C7A21-6B4E-4D2F-9E15-0C7A5B93D4E8}_is1';
+  MOVEFILE_DELAY_UNTIL_REBOOT = 4;
+  GENERIC_READ = $80000000;
+  FILE_SHARE_READ = $00000001;
+  OPEN_EXISTING = 3;
   UninstallRoot = 'Software\Microsoft\Windows\CurrentVersion\Uninstall\';
   ServiceName = 'VairHelper';
   SC_MANAGER_CONNECT = $0001;
@@ -245,8 +276,20 @@ function QueryServiceStatus(hService: THandle; var ServiceStatus: TServiceStatus
   external 'QueryServiceStatus@advapi32.dll stdcall';
 function CloseServiceHandle(hSCObject: THandle): Boolean;
   external 'CloseServiceHandle@advapi32.dll stdcall';
+function CreateFile(lpFileName: String; dwDesiredAccess, dwShareMode, lpSecurityAttributes,
+  dwCreationDisposition, dwFlagsAndAttributes, hTemplateFile: Cardinal): Integer;
+  external 'CreateFileW@kernel32.dll stdcall';
+function CloseHandle(hObject: Integer): Boolean;
+  external 'CloseHandle@kernel32.dll stdcall';
+function MoveFileEx(lpExistingFileName: String; lpNewFileName: Cardinal; dwFlags: Cardinal): Boolean;
+  external 'MoveFileExW@kernel32.dll stdcall';
 
 var
+  { The uninstaller a release up to 3.0.1 left in the program's folder, read
+    off the old uninstall entry before this setup replaces it. }
+  OldUninstaller: String;
+  { Where the previous install put the program, from the same entry. }
+  OldLocation: String;
   HadOldAutostart: Boolean;
   { The service this setup stopped, and whether the new files went in: a
     setup that stops and then fails puts the old service back. }
@@ -256,6 +299,125 @@ var
     and a setup that fails does so itself (DeinitializeSetup). }
   DisabledService: Boolean;
   Installed: Boolean;
+
+{ The service's folder, and whether the user put the program elsewhere. }
+function ServiceDir(): String;
+begin
+  Result := ExpandConstant('{#ServiceDir}');
+end;
+
+function SameDir(A, B: String): Boolean;
+begin
+  Result := CompareText(RemoveBackslash(A), RemoveBackslash(B)) = 0;
+end;
+
+function AppOutsideServiceDir(): Boolean;
+begin
+  Result := not SameDir(ExpandConstant('{app}'), ServiceDir());
+end;
+
+{ The folder page says where the rest goes: the user picks the program's
+  folder, and the service and the engines are not in it. }
+procedure InitializeWizard();
+var
+  Note: TNewStaticText;
+begin
+  Note := TNewStaticText.Create(WizardForm);
+  Note.Parent := WizardForm.SelectDirPage;
+  Note.Left := WizardForm.DirEdit.Left;
+  Note.Top := WizardForm.DirEdit.Top + WizardForm.DirEdit.Height + ScaleY(16);
+  Note.Width := WizardForm.SelectDirPage.Width - Note.Left;
+  Note.AutoSize := False;
+  Note.WordWrap := True;
+  Note.Height := ScaleY(60);
+  Note.Caption := FmtMessage(CustomMessage('ServiceDirNote'), [ServiceDir()]);
+end;
+
+function UpdateReadyMemo(Space, NewLine, MemoUserInfoInfo, MemoDirInfo, MemoTypeInfo,
+  MemoComponentsInfo, MemoGroupInfo, MemoTasksInfo: String): String;
+begin
+  Result := '';
+  if MemoUserInfoInfo <> '' then
+    Result := Result + MemoUserInfoInfo + NewLine + NewLine;
+  if MemoDirInfo <> '' then
+    Result := Result + MemoDirInfo + NewLine + NewLine;
+  Result := Result + CustomMessage('ReadyServiceDir') + NewLine + Space + ServiceDir() + NewLine + NewLine;
+  if MemoTypeInfo <> '' then
+    Result := Result + MemoTypeInfo + NewLine + NewLine;
+  if MemoComponentsInfo <> '' then
+    Result := Result + MemoComponentsInfo + NewLine + NewLine;
+  if MemoGroupInfo <> '' then
+    Result := Result + MemoGroupInfo + NewLine + NewLine;
+  if MemoTasksInfo <> '' then
+    Result := Result + MemoTasksInfo + NewLine + NewLine;
+end;
+
+{ One file a release up to 3.0.1 left: deleted, or at the next restart when it
+  is in use (WinDivert's driver may be). }
+procedure RemoveLeft(Path: String);
+begin
+  if not FileExists(Path) then
+    Exit;
+  if DeleteFile(Path) then
+    Log('removed ' + Path)
+  else if MoveFileEx(Path, 0, MOVEFILE_DELAY_UNTIL_REBOOT) then
+    Log(Path + ' is removed at the next restart')
+  else
+    Log(Path + ' could not be removed');
+end;
+
+procedure RemoveLeftMatching(Dir, Pattern: String);
+var
+  FindRec: TFindRec;
+begin
+  if FindFirst(AddBackslash(Dir) + Pattern, FindRec) then
+  begin
+    try
+      repeat
+        if FindRec.Attributes and FILE_ATTRIBUTE_DIRECTORY = 0 then
+          RemoveLeft(AddBackslash(Dir) + FindRec.Name);
+      until not FindNext(FindRec);
+    finally
+      FindClose(FindRec);
+    end;
+  end;
+end;
+
+{ Releases up to 3.0.1 put the service and the engines beside the program. In a
+  folder the user picked they are left from before — and a folder anyone can
+  change is why they no longer go there — so they are removed: from this
+  install's folder, and from the previous one when the user picked another this
+  time (with the old program, too). By name only: the folder may hold other
+  programs' files. Program Files\Vair keeps its engines — they are this
+  install's. }
+procedure RemoveLeftInstall(Dir: String; WithApp: Boolean);
+var
+  Bin: String;
+begin
+  Dir := RemoveBackslash(Dir);
+  if Dir = '' then
+    Exit;
+  if WithApp then
+    RemoveLeft(Dir + '\Vair.exe');
+  if SameDir(Dir, ServiceDir()) then
+    Exit;
+  Bin := Dir + '\bin';
+  RemoveLeft(Dir + '\vair-helper.exe');
+  RemoveLeft(Bin + '\sing-box.exe');
+  RemoveLeft(Bin + '\xray.exe');
+  RemoveLeft(Bin + '\winws2.exe');
+  RemoveLeft(Bin + '\cygwin1.dll');
+  RemoveLeft(Bin + '\WinDivert.dll');
+  RemoveLeft(Bin + '\WinDivert64.sys');
+  RemoveLeft(Bin + '\gfw.txt');
+  RemoveLeftMatching(Bin, 'geoip*.dat');
+  RemoveLeftMatching(Bin, 'geosite*.dat');
+  RemoveLeftMatching(Bin, 'geoip-*.srs');
+  RemoveLeftMatching(Bin, 'geosite-*.srs');
+  RemoveDir(Bin);
+  if WithApp then
+    RemoveDir(Dir);
+end;
 
 { Whether a service is down: stopped, or not there at all. Asked of the
   service manager rather than read off net.exe, whose exit code is the same
@@ -338,7 +500,10 @@ begin
   if ServiceDown() then
     Exit;
   StoppedService := True;
-  Helper := ExpandConstant('{app}\vair-helper.exe');
+  { Only the copy in Program Files: a release up to 3.0.1 may have left its
+    helper in a folder anyone can change, and this setup runs as
+    administrator. The service manager stops that one just as well. }
+  Helper := ServiceDir() + '\vair-helper.exe';
   if not (FileExists(Helper) and Exec(Helper, '-stop-service', '', SW_HIDE, ewWaitUntilTerminated, ResultCode) and (ResultCode = 0)) then
     Exec(ExpandConstant('{sys}\net.exe'), 'stop ' + ServiceName, '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
   for I := 1 to 60 do
@@ -372,8 +537,40 @@ begin
   Log('WinDivert did not stop (sc.exe ' + IntToStr(ResultCode) + '); its files are replaced at the next restart if they must be.');
 end;
 
-function PrepareToInstall(var NeedsRestart: Boolean): String;
+{ The folder the installed copy is in, from its uninstall entry; '' if none. }
+function InstalledLocation(): String;
 begin
+  if not RegQueryStringValue(HKLM, UninstallRoot + AppIdKey, 'InstallLocation', Result) then
+    Result := '';
+end;
+
+{ The Restart Manager closes a Vair running from the folder being installed to.
+  When the program moves to another folder, the copy running from the old one
+  is closed the same way: its file goes (RemoveLeftInstall), and two copies
+  must not be left talking to one service. }
+procedure RegisterExtraCloseApplicationsResources();
+var
+  Location: String;
+begin
+  Location := InstalledLocation();
+  if (Location <> '') and not SameDir(Location, ExpandConstant('{app}')) then
+    RegisterExtraCloseApplicationsResource(AddBackslash(Location) + 'Vair.exe');
+end;
+
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+var
+  Uninstaller: String;
+begin
+  { A release up to 3.0.1 kept its uninstaller beside the program; this one
+    keeps it in ServiceDir and writes a new entry. The old one is removed once
+    this copy is in place (RemoveOldUninstaller). }
+  if RegQueryStringValue(HKLM, UninstallRoot + AppIdKey, 'UninstallString', Uninstaller) then
+  begin
+    Uninstaller := RemoveQuotes(Uninstaller);
+    if not SameDir(ExtractFileDir(Uninstaller), ServiceDir()) then
+      OldUninstaller := Uninstaller;
+  end;
+  OldLocation := InstalledLocation();
   Result := StopService();
   if Result = '' then
     ReleaseWinDivert();
@@ -424,6 +621,21 @@ begin
     RegWriteStringValue(HKLM, UninstallRoot + AppIdKey, 'DisplayName', '{#AppName}');
 end;
 
+{ The old uninstaller and its record, from a release that kept them beside the
+  program — only those two files, by the name the old entry gave. }
+procedure RemoveOldUninstaller();
+var
+  Dat: String;
+begin
+  if (OldUninstaller = '') or not FileExists(OldUninstaller) then
+    Exit;
+  Dat := ChangeFileExt(OldUninstaller, '.dat');
+  if not DeleteFile(OldUninstaller) then
+    Log('the old uninstaller ' + OldUninstaller + ' could not be removed');
+  if FileExists(Dat) and not DeleteFile(Dat) then
+    Log('the old uninstaller record ' + Dat + ' could not be removed');
+end;
+
 { After the files: the service is installed, or its registration brought up to
   date, and started, by its own program. A failure does not undo the install —
   the program works without the service in proxy mode and can repair it from
@@ -433,7 +645,7 @@ var
   ResultCode: Integer;
 begin
   WizardForm.StatusLabel.Caption := CustomMessage('InstallingService');
-  if not Exec(ExpandConstant('{app}\vair-helper.exe'), '-install-service', '', SW_HIDE, ewWaitUntilTerminated, ResultCode) then
+  if not Exec(ServiceDir() + '\vair-helper.exe', '-install-service -app "' + ExpandConstant('{app}\Vair.exe') + '"', '', SW_HIDE, ewWaitUntilTerminated, ResultCode) then
     SuppressibleMsgBox(FmtMessage(CustomMessage('ServiceFailed'), [SysErrorMessage(ResultCode)]), mbError, MB_OK, IDOK)
   else if ResultCode <> 0 then
     SuppressibleMsgBox(FmtMessage(CustomMessage('ServiceFailed'), [IntToStr(ResultCode)]), mbError, MB_OK, IDOK);
@@ -449,6 +661,10 @@ begin
     { The old copy first: its cleanup puts back what it changed, and the
       service then starts on a machine with nothing of the old copy left. }
     RemoveOldPerUserCopy();
+    RemoveOldUninstaller();
+    RemoveLeftInstall(ExpandConstant('{app}'), False);
+    if (OldLocation <> '') and not SameDir(OldLocation, ExpandConstant('{app}')) then
+      RemoveLeftInstall(OldLocation, True);
     InstallService();
     if HadOldAutostart and not WizardIsTaskSelected('autostart') then
       ExecAsOriginalUser(ExpandConstant('{app}\Vair.exe'), '--enable-autostart', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
@@ -470,12 +686,60 @@ begin
     Exec(ExpandConstant('{sys}\net.exe'), 'start ' + ServiceName, '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
 end;
 
+{ Runs the installed program's --uninstall-cleanup as administrator; the
+  result code, or 1 when it did not run. In ServiceDir that is as safe as the
+  uninstaller itself. In a folder the user picked, the file is held so nobody
+  can change or replace it, and run only if it is still the one this setup
+  installed: anything else there would get the administrator's rights. A file
+  that is not is skipped, not failed on — the uninstall would otherwise never
+  get past it — and the service's own uninstall, from Program Files, still
+  takes the blocks and the rules down. }
+function RunAppCleanup(App: String): Integer;
+var
+  Held: Integer;
+  Elevated: Boolean;
+begin
+  Result := 1;
+  Held := -1;
+  if AppOutsideServiceDir() then
+  begin
+    Held := CreateFile(App, GENERIC_READ, FILE_SHARE_READ, 0, OPEN_EXISTING, 0, 0);
+    if Held = -1 then
+    begin
+      Log('could not hold ' + App + '; its cleanup is not run');
+      Result := 0;
+      Exit;
+    end;
+    if CompareText(GetSHA256OfFile(App), '{#AppSHA256}') <> 0 then
+    begin
+      Log(App + ' is not the program this setup installed; its cleanup is not run');
+      CloseHandle(Held);
+      Result := 0;
+      Exit;
+    end;
+  end;
+  Log('running ' + App + ' --uninstall-cleanup');
+  Elevated := ShellExec('runas', App, '--uninstall-cleanup', '', SW_HIDE, ewWaitUntilTerminated, Result);
+  { Elevation can be refused, or be impossible — a silent uninstall has
+    nobody at the screen to answer the prompt. Then the cleanup ran not at
+    all, so run it again without elevation: the registry entries, the
+    system proxy and a copy started without administrator rights do not
+    need it, and the program will say so itself if what is left does. }
+  if (not Elevated) or (Result <> 0) then
+  begin
+    if not ShellExec('open', App, '--uninstall-cleanup', '', SW_HIDE, ewWaitUntilTerminated, Result) then
+      Result := 1;
+  end;
+  Log('the cleanup returned ' + IntToStr(Result));
+  if Held <> -1 then
+    CloseHandle(Held);
+end;
+
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 var
   ResultCode: Integer;
   DataDir: String;
   LogPath: String;
-  Elevated: Boolean;
 begin
   { Before the files go: ask the program to undo what it does to the SYSTEM.
     This matters more here than in most uninstallers. Vair can be holding a
@@ -496,19 +760,7 @@ begin
   begin
     if FileExists(ExpandConstant('{app}\Vair.exe')) then
     begin
-      Elevated := ShellExec('runas', ExpandConstant('{app}\Vair.exe'), '--uninstall-cleanup', '',
-                            SW_HIDE, ewWaitUntilTerminated, ResultCode);
-      { Elevation can be refused, or be impossible — a silent uninstall has
-        nobody at the screen to answer the prompt. Then the cleanup ran not at
-        all, so run it again without elevation: the registry entries, the
-        system proxy and a copy started without administrator rights do not
-        need it, and the program will say so itself if what is left does. }
-      if (not Elevated) or (ResultCode <> 0) then
-      begin
-        if not ShellExec('open', ExpandConstant('{app}\Vair.exe'), '--uninstall-cleanup', '',
-                         SW_HIDE, ewWaitUntilTerminated, ResultCode) then
-          ResultCode := 1;
-      end;
+      ResultCode := RunAppCleanup(ExpandConstant('{app}\Vair.exe'));
       if ResultCode <> 0 then
       begin
         { One statement per line, and never a line that starts with "[": the
@@ -518,9 +770,9 @@ begin
         Abort;
       end;
     end;
-    if FileExists(ExpandConstant('{app}\vair-helper.exe')) then
+    if FileExists(ServiceDir() + '\vair-helper.exe') then
     begin
-      if not Exec(ExpandConstant('{app}\vair-helper.exe'), '-uninstall-service', '', SW_HIDE, ewWaitUntilTerminated, ResultCode) then
+      if not Exec(ServiceDir() + '\vair-helper.exe', '-uninstall-service', '', SW_HIDE, ewWaitUntilTerminated, ResultCode) then
         ResultCode := -1;
       if ResultCode <> 0 then
       begin

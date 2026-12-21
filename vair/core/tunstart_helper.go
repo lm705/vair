@@ -73,7 +73,7 @@ func startTUNViaHelper(cm *connManager, entry *ConfigEntry, name, connTab, tunIf
 	// No local process, no counter: the engine is not our child and there is no
 	// local hop to instrument, exactly as in the local pure-sing-box path.
 	cm.cmd, cm.cancel, cm.tmpCfg = nil, nil, ""
-	cm.xrayCmd, cm.xrayCancel, cm.xrayTmpCfg = nil, nil, ""
+	cm.xrayCmd, cm.xrayCancel, cm.xrayTmpCfg, cm.hopHTTPPort = nil, nil, "", 0
 	cm.counter, cm.fwdCancel = nil, nil
 	cm.startedWith = facts
 	cm.state = ConnState{
@@ -153,6 +153,7 @@ func startHybridTUNViaHelper(cm *connManager, entry *ConfigEntry, n *Node, connT
 	cm.xrayCmd = parts.xrayCmd
 	cm.xrayCancel = parts.xrayCancel
 	cm.xrayTmpCfg = parts.xrayTmp
+	cm.hopHTTPPort = parts.hopHTTPPort
 	cm.counter = parts.counter
 	cm.fwdCancel = parts.fwdCancel
 	cm.startedWith = facts

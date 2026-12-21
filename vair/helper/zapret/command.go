@@ -48,8 +48,11 @@ type Command struct {
 	// 80 and 443; empty UDPPorts to 443.
 	TCPPorts []int
 	UDPPorts []int
-	// Exclude is an ExcludeFilter result, or "" for none.
+	// Exclude is an ExcludeFilter or CaptureFilter result, or "" for none.
 	Exclude string
+	// Handshakes is CaptureFilter's capture of the UDP VPN servers' handshakes,
+	// put in as one more --wf-raw-part; "" for none.
+	Handshakes string
 }
 
 // ownedGlobal reports the service-owned globals that a preset must not set for
@@ -188,8 +191,10 @@ func BuildWinwsArgs(c Command) ([]string, error) {
 	profiles := assemble(c.Plan.Groups, strip)
 	blobs := blobArgsOf(c.Plan)
 
-	// The capture: the service's ports plus whatever the profiles filter on.
-	ftcp, fudp := FilterPorts(profiles)
+	// The capture: the service's ports plus whatever the profiles filter on —
+	// but for the groups captured by their handshake (Group.ByHandshake), which
+	// the service's own raw part takes.
+	ftcp, fudp := planFilterPorts(c.Plan)
 	tcp := MergePorts(Ports(tcpBase...), ftcp)
 	udp := MergePorts(Ports(udpBase...), fudp)
 
@@ -201,6 +206,9 @@ func BuildWinwsArgs(c Command) ([]string, error) {
 	args = append(args, c.Plan.Globals...)
 	args = append(args, "--wf-tcp-out="+PortList(tcp), "--wf-udp-out="+PortList(udp))
 	args = append(args, rawParts...)
+	if c.Handshakes != "" {
+		args = append(args, "--wf-raw-part="+c.Handshakes)
+	}
 
 	if f := mergeFilter(presetFilter, c.Exclude); f != "" {
 		args = append(args, "--wf-raw-filter="+f)
@@ -315,11 +323,27 @@ func BuildNfqwsArgs(c NfqwsCommand) ([]string, error) {
 	return args, nil
 }
 
-// CapturePorts is what the firewall rules that feed nfqws2 must queue for a
-// built command line: the defaults every run captures plus the ports its
-// profiles filter on. winws2 is told the same thing in its own argv (--wf-*-out);
-// on Linux the capture lives in nftables, so the service asks for it here.
-func CapturePorts(args []string) (tcp, udp []PortRange) {
-	ftcp, fudp := FilterPorts(args)
+// PlanCapturePorts is what the firewall rules that feed nfqws2 must queue by
+// port for a plan: the defaults every run captures plus the ports its profiles
+// filter on, but for the groups captured by their handshake
+// (Group.ByHandshake), which have rules of their own. winws2 is told the same
+// thing in its own argv (--wf-*-out); on Linux the capture lives in nftables,
+// so the service asks for it here.
+func PlanCapturePorts(p Plan) (tcp, udp []PortRange) {
+	ftcp, fudp := planFilterPorts(p)
 	return MergePorts(Ports(80, 443), ftcp), MergePorts(Ports(443), fudp)
+}
+
+// planFilterPorts collects the ports the plan's groups filter on, leaving out
+// the groups captured by their handshake. The builders' stripping drops no
+// filter, so the groups' own arguments say it.
+func planFilterPorts(p Plan) (tcp, udp []PortRange) {
+	for _, g := range p.Groups {
+		if g.ByHandshake {
+			continue
+		}
+		t, u := FilterPorts(g.Args)
+		tcp, udp = append(tcp, t...), append(udp, u...)
+	}
+	return tcp, udp
 }

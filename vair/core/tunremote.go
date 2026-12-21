@@ -27,6 +27,7 @@ type hybridParts struct {
 	xrayCmd     *exec.Cmd
 	xrayCancel  context.CancelFunc
 	xrayTmp     string
+	hopHTTPPort int // the xray's HTTP inbound: connManager.hopHTTPPort
 	counter     *trafficCounter
 	fwdCancel   context.CancelFunc
 	isChain     bool

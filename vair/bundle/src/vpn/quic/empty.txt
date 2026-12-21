@@ -1,0 +1,5 @@
+# Empty fakes (QUIC): ten packets of zeros (zapret2's fake_default_quic) before
+# the real Initial, rather than another site's handshake. Flowseal's ALT3
+# (zapret-discord-youtube; MIT — see licenses/flowseal.txt).
+
+--lua-desync=fake:blob=fake_default_quic:repeats=10

@@ -1,0 +1,6 @@
+# Zeros ×5 (WireGuard): as General, with five fakes instead of twelve.
+# Flowseal's EXP (zapret-discord-youtube; MIT — see licenses/flowseal.txt).
+# The fake names its payload for WARP (see General).
+
+--blob=vpn_zero64:0x00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+--lua-desync=fake:blob=vpn_zero64:repeats=5:payload=wireguard_initiation,unknown
