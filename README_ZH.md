@@ -2,11 +2,14 @@
 
 [Русский](README.md) | [English](README_EN.md) | [فارسی](README_FA.md) | **中文**
 
-<table>
-<tr><td><b>下载</b></td><td><a href="https://github.com/lm705/vair/releases/latest"><img src="https://img.shields.io/github/v/release/lm705/vair?label=Release" alt="Release"></a> <a href="https://github.com/lm705/vair/releases"><img src="https://img.shields.io/github/downloads/lm705/vair/total?label=Downloads&amp;logo=github" alt="Downloads"></a> <img src="https://img.shields.io/badge/Platform-Windows%20%7C%20Linux-blue" alt="Platform"></td></tr>
-<tr><td><b>项目</b></td><td><a href="https://github.com/lm705/vair"><img src="https://img.shields.io/github/stars/lm705/vair?style=flat&amp;label=Stars" alt="Stars"></a> <a href="https://github.com/lm705/vair/blob/main/LICENSE"><img src="https://img.shields.io/github/license/lm705/vair?label=License" alt="License"></a></td></tr>
-<tr><td><b>链接</b></td><td><a href="https://t.me/vair705"><img src="https://img.shields.io/badge/Telegram-vair705-26A5E4?logo=telegram&amp;logoColor=white" alt="Telegram"></a> <a href="https://codeberg.org/lm705/vair"><img src="https://img.shields.io/badge/Mirror-Codeberg-2185D0?logo=codeberg&amp;logoColor=white" alt="Codeberg"></a></td></tr>
-</table>
+[![Release](https://img.shields.io/github/v/release/lm705/vair?label=Release)](https://github.com/lm705/vair/releases/latest)
+[![Downloads](https://img.shields.io/github/downloads/lm705/vair/total?label=Downloads&logo=github)](https://github.com/lm705/vair/releases)
+[![Stars](https://img.shields.io/github/stars/lm705/vair?style=flat&label=Stars)](https://github.com/lm705/vair)
+[![License](https://img.shields.io/github/license/lm705/vair?label=License)](LICENSE)
+![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20Linux-blue)<br>
+[![Telegram](https://img.shields.io/badge/Telegram-vair705-26A5E4?logo=telegram&logoColor=white)](https://t.me/vair705)
+[![Codeberg](https://img.shields.io/badge/Mirror-Codeberg-2185D0?logo=codeberg&logoColor=white)](https://codeberg.org/lm705/vair)
+[![Tribute](https://img.shields.io/badge/Support-Tribute-EA4AAA?logo=githubsponsors&logoColor=white)](https://t.me/tribute/app?startapp=dXb6)
 
 > ⚠️ 本翻译由 AI 生成，可能不够准确，请以[俄语版本](README.md)为准。
 
@@ -189,14 +192,16 @@ sudo pacman -U ./vair-*-x86_64.pkg.tar.zst      # Arch
 
 ## 支持
 
-[DALINK](https://dalink.to/lm705)（不使用 VPN 打开可显示卢布价格）
+- [**Tribute**](https://t.me/tribute/app?startapp=dXb6)（Telegram）
+- [**DALINK**](https://dalink.to/lm705)（不使用 VPN 打开可显示卢布价格）
 
 | 网络 | 地址 |
 |---|---|
-| ERC20 (USDT) | `0x37072eb42019a258a801df002e5c8d5542709165` |
+| ERC20 (USDT, ETH) | `0x37072eb42019a258a801df002e5c8d5542709165` |
 | TRC20 (USDT) | `TGz3wkGFL7PNjSoxpDnM5WgXEvod3qfz3k` |
 | SOL (USDT) | `F7pVS8N74ARDJYmiTqFeViRVHZhXJ8toJsxyrmWstfmi` |
-| TON (USDT) | `UQBxGaG0hBVKarg6TJVaqvCN0hOFAodQjnCZ9rdnUaWxcbDV` |
+| TON (USDT, TON) | `UQBxGaG0hBVKarg6TJVaqvCN0hOFAodQjnCZ9rdnUaWxcbDV` |
+| BTC | `18X54xGMxqNW7zfJikLm7yQMpKpP94uVJ2` |
 
 相关"支付"地址信息仅供参考。
 
