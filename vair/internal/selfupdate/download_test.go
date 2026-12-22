@@ -17,7 +17,7 @@ import (
 func TestOnlyACheckedDownloadStays(t *testing.T) {
 	oldMax, oldStall := maxDownload, stallLimit
 	defer func() { maxDownload, stallLimit = oldMax, oldStall }()
-	maxDownload, stallLimit = 1000, 200*time.Millisecond
+	maxDownload, stallLimit = 1000, time.Second
 
 	body := strings.Repeat("v", 600)
 	sum := sha256.Sum256([]byte(body))
@@ -30,7 +30,7 @@ func TestOnlyACheckedDownloadStays(t *testing.T) {
 		for i := 0; i < 6; i++ {
 			w.Write([]byte(body[:100])) //nolint:errcheck
 			w.(http.Flusher).Flush()
-			time.Sleep(60 * time.Millisecond)
+			time.Sleep(220 * time.Millisecond)
 		}
 	})
 	mux.HandleFunc("/short", func(w http.ResponseWriter, r *http.Request) {
