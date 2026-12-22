@@ -31,6 +31,7 @@ export function useBulkTests(activeTab: () => string, onProgress: () => void, on
   }
   const end = (set: (on: boolean) => void) => {
     set(false)
+    if (tab.current !== activeTab()) return // another tab's test: its bar was not on show
     setBarPct(100)
     setTimeout(() => setBarPct(0), 400)
   }
