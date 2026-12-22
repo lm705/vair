@@ -14,7 +14,7 @@ import (
 // what Windows itself, Edge, Chrome and most applications read.
 type wininetProxy struct{}
 
-func current() backend { return wininetProxy{} }
+func platform() backend { return wininetProxy{} }
 
 func (wininetProxy) name() string { return "wininet" }
 
@@ -23,8 +23,18 @@ func (wininetProxy) available() bool { return true }
 
 const wininetKey = `Software\Microsoft\Windows\CurrentVersion\Internet Settings`
 
-func (wininetProxy) set(host string, port int, sites []string) (snapshot, error) {
+func (wininetProxy) read() snapshot {
 	snap := readWininet()
+	if cur, err := queryPerConn(); err == nil {
+		snap["flags"] = strconv.FormatUint(uint64(cur.flags), 10)
+		snap["pac"] = cur.pac
+		snap["pcserver"] = cur.server
+		snap["pcbypass"] = cur.bypass
+	}
+	return snap
+}
+
+func (wininetProxy) set(host string, port int, sites []string) error {
 	addr := fmt.Sprintf("%s:%d", host, port)
 	// WinINET wants one semicolon-separated string, and <local> — the token for
 	// "any name without a dot" — has no equivalent in the neutral list.
@@ -40,37 +50,30 @@ func (wininetProxy) set(host string, port int, sites []string) (snapshot, error)
 	// someone on it — does the same with a proxy of its choosing. For the
 	// session both are switched off; what they were is in the snapshot, and
 	// revert puts them back.
-	if cur, err := queryPerConn(); err == nil {
-		snap["flags"] = strconv.FormatUint(uint64(cur.flags), 10)
-		snap["pac"] = cur.pac
-		snap["pcserver"] = cur.server
-		snap["pcbypass"] = cur.bypass
-		if err := setPerConn(perConnSettings{flags: proxyTypeDirect | proxyTypeProxy, server: addr, bypass: over}); err == nil {
-			notifyWininet()
-			return snap, nil
-		}
-		// The API refused: the registry values below are what is left.
-		delete(snap, "flags")
+	if err := setPerConn(perConnSettings{flags: proxyTypeDirect | proxyTypeProxy, server: addr, bypass: over}); err == nil {
+		notifyWininet()
+		return nil
 	}
+	// The API refused: the registry values are what is left.
 	k, err := registry.OpenKey(registry.CURRENT_USER, wininetKey, registry.SET_VALUE)
 	if err != nil {
-		return snap, fmt.Errorf("open Internet Settings: %w", err)
+		return fmt.Errorf("open Internet Settings: %w", err)
 	}
 	defer k.Close()
 	if err := k.SetDWordValue("ProxyEnable", 1); err != nil {
-		return snap, fmt.Errorf("ProxyEnable: %w", err)
+		return fmt.Errorf("ProxyEnable: %w", err)
 	}
 	if err := k.SetStringValue("ProxyServer", addr); err != nil {
-		return snap, fmt.Errorf("ProxyServer: %w", err)
+		return fmt.Errorf("ProxyServer: %w", err)
 	}
 	if err := k.SetStringValue("ProxyOverride", over); err != nil {
-		return snap, fmt.Errorf("ProxyOverride: %w", err)
+		return fmt.Errorf("ProxyOverride: %w", err)
 	}
 	notifyWininet()
-	return snap, nil
+	return nil
 }
 
-// revert restores what set found, rather than merely switching the proxy off.
+// revert restores what read found, rather than merely switching the proxy off.
 //
 // Switching it off was the old behaviour and it quietly cost users their own
 // configuration: someone on a corporate proxy who ran Vair once came back to a
@@ -105,7 +108,9 @@ func (wininetProxy) revert(snap snapshot) error {
 	if snap["enable"] == "1" {
 		enable = 1
 	}
-	k.SetDWordValue("ProxyEnable", enable) //nolint:errcheck
+	if err := k.SetDWordValue("ProxyEnable", enable); err != nil {
+		return fmt.Errorf("ProxyEnable: %w", err)
+	}
 	// An empty entry means the value did not exist before, so delete it instead
 	// of writing "": a ProxyServer of "" is not the same state as no ProxyServer.
 	for name, v := range map[string]string{"ProxyServer": snap["server"], "ProxyOverride": snap["override"]} {
@@ -118,9 +123,6 @@ func (wininetProxy) revert(snap snapshot) error {
 	return nil
 }
 
-// readWininet captures the three values set is about to overwrite. Read through
-// the registry API rather than by parsing `reg query` output, which is localised
-// and would have to be scraped.
 // pointsAt reads the two values that decide it: the switch and the address.
 func (wininetProxy) pointsAt(host string, port int) (bool, error) {
 	// The per-connection view first: it is what WinINET acts on, and it says
@@ -141,6 +143,9 @@ func (wininetProxy) pointsAt(host string, port int) (bool, error) {
 	return strings.Contains(snap["server"], fmt.Sprintf("%s:%d", host, port)), nil
 }
 
+// readWininet captures the three registry values. Read through the registry API
+// rather than by parsing `reg query` output, which is localised and would have
+// to be scraped.
 func readWininet() snapshot {
 	snap := snapshot{"enable": "0"}
 	k, err := registry.OpenKey(registry.CURRENT_USER, wininetKey, registry.QUERY_VALUE)

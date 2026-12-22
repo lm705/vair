@@ -45,7 +45,9 @@ func UninstallCleanup() []string {
 		out = append(out, "kill switch: not engaged")
 	}
 
-	if sysproxy.ClearStale() {
+	if held, err := sysproxy.ClearStale(); err != nil {
+		out = append(out, "system proxy: COULD NOT RESTORE: "+err.Error())
+	} else if held {
 		out = append(out, "system proxy: restored")
 	} else {
 		out = append(out, "system proxy: not set by Vair")

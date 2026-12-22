@@ -24,7 +24,10 @@ func PreloadSettings() {
 // May run AFTER the window is shown — it announces the loaded state at the end
 // so an already-mounted frontend picks it up.
 func Init() {
-	sysproxy.ClearStale() // crash recovery: drop a system proxy left set by a dirty exit
+	// Crash recovery: a system proxy left set by a dirty exit.
+	if _, err := sysproxy.ClearStale(); err != nil {
+		vlog("error", "system proxy: the setting from before Vair could not be put back: %v", err)
+	}
 	migrateDataLayout()
 	// The same idea one step further: a firewall block left standing by a crash
 	// means a machine with no way out, and the marker on disk is the only thing

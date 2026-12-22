@@ -11,8 +11,6 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
-
-	"vair/internal/sysproxy"
 )
 
 // Connect starts a connection to entry idx of the displayed table tab using the
@@ -193,7 +191,7 @@ func shutdown() {
 	// calls, and when Windows is ending the session it gives a program a few
 	// seconds before it stops waiting: what must not outlive the program goes
 	// first. stopConnection would do it too — after killing the engines.
-	sysproxy.Unset()
+	dropSystemProxy()
 	stopConnection()
 	// Dropping the DPI connection tells the helper to stop winws2. A single
 	// pipe close, so it is safe even on the bounded unattended exit.

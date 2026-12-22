@@ -13,8 +13,12 @@ package sysproxy
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
+	"net"
 	"os"
+	"strconv"
+	"sync/atomic"
 
 	"vair/internal/osutil"
 )
@@ -26,11 +30,12 @@ type backend interface {
 	name() string
 	// available reports whether this machine can actually be driven.
 	available() bool
-	// set points the OS at host:port and returns a snapshot of the settings it
-	// overwrote. Each backend renders proxyBypass and the sites that go around
-	// the proxy in its own syntax.
-	set(host string, port int, sites []string) (snapshot, error)
-	// revert puts back what set found. The snapshot may be empty (an older lock
+	// read is a snapshot of every setting set overwrites.
+	read() snapshot
+	// set points the OS at host:port. Each backend renders proxyBypass and the
+	// sites that go around the proxy in its own syntax.
+	set(host string, port int, sites []string) error
+	// revert puts back what read found. The snapshot may be empty (an older lock
 	// file, or a backend with nothing to remember), which must mean "turn the
 	// proxy off" rather than "do nothing".
 	revert(snap snapshot) error
@@ -44,6 +49,9 @@ type backend interface {
 	// alone" rather than as a mismatch.
 	pointsAt(host string, port int) (bool, error)
 }
+
+// current is the backend of this session; the tests put their own here.
+var current = platform
 
 // snapshot is opaque backend-specific state: whatever revert needs to put
 // the machine back exactly as it was.
@@ -149,10 +157,14 @@ type lock struct {
 	Snapshot snapshot `json:"snapshot,omitempty"`
 }
 
+// inForce is this session's own copy of the lock, for when the file could not be
+// written.
+var inForce lock
+
 func readLock() (lock, bool) {
 	data, err := os.ReadFile(lockPath())
 	if err != nil {
-		return lock{}, false
+		return inForce, inForce.Backend != ""
 	}
 	var l lock
 	// A 2.2.0-or-earlier lock file is the bare "127.0.0.1:8080" string, not
@@ -166,114 +178,131 @@ func readLock() (lock, bool) {
 	return l, true
 }
 
-// applied is the local port the system proxy currently points at, or 0
-// when we haven't set it. Skipping a redundant re-apply is what makes switching
-// between configs on the same port feel instant: on Windows it avoids three
-// registry writes plus a settings-changed broadcast to every top-level window.
+// applied is the local port the system proxy currently points at, or 0 when we
+// haven't set it. Skipping a redundant re-apply is what makes switching between
+// configs on the same port feel instant: on Windows it avoids three registry
+// writes plus a settings-changed broadcast to every top-level window.
 //
-// Only touched from the connect/disconnect paths, which are serialised by
-// cm.actionMu (plus ClearStale at startup, before any connection), so it
-// needs no lock of its own.
-var applied int
+// Set, Reapply and Unset are called one at a time (core's connect and
+// disconnect paths are serialised by actionMu); Port is asked from anywhere.
+var applied atomic.Int32
 
-// Set points the system proxy at our listener on port; sites go around
-// it.
+// Set points the system proxy at our listener on port; sites go around it.
 func Set(port int, sites []string) error {
-	if applied == port {
+	if Port() == port {
 		return nil // already pointed here
 	}
 	b := current()
 	if !b.available() {
-		return fmt.Errorf("system proxy: no supported backend on this desktop")
+		return errors.New("no supported proxy setting on this desktop")
 	}
-	// A lock file already here means a previous set is still in force, so what
-	// b.set is about to read as "the current settings" is OUR OWN configuration,
-	// not the user's. Keep the first snapshot: it is the only one that describes
-	// the machine as we found it.
-	prev, hadPrev := readLock()
-	snap, err := b.set("127.0.0.1", port, sites)
-	if err != nil {
-		return err
+	// A lock already here means a previous set is still in force, so what b.read
+	// would find as "the current settings" is OUR OWN configuration, not the
+	// user's. Keep the first snapshot: it is the only one that describes the
+	// machine as we found it.
+	l := lock{Backend: b.name(), Addr: fmt.Sprintf("127.0.0.1:%d", port), Snapshot: b.read()}
+	if prev, had := readLock(); had && prev.Backend == l.Backend && len(prev.Snapshot) > 0 {
+		l.Snapshot = prev.Snapshot
 	}
-	if hadPrev && prev.Backend == b.name() && len(prev.Snapshot) > 0 {
-		snap = prev.Snapshot
-	}
-	// Record that the proxy is ours and active, so a dirty shutdown can be
-	// detected and recovered from on the next launch.
-	os.MkdirAll(osutil.AppDir(), 0o755) //nolint:errcheck
-	if data, err := json.Marshal(lock{
-		Backend:  b.name(),
-		Addr:     fmt.Sprintf("127.0.0.1:%d", port),
-		Snapshot: snap,
-	}); err == nil {
-		// Durable, because this file is the way back: it holds the proxy the
-		// user had before ours, and a start after a crash reads it to put that
-		// proxy back. A torn copy would leave the machine pointing at a
-		// listener that no longer exists.
+	// Recorded before the setting is touched, so a dirty shutdown at any moment
+	// after this can be recovered from on the next launch. Durable, because this
+	// file is the way back: it holds the proxy the user had before ours, and a
+	// torn copy would leave the machine pointing at a listener that no longer
+	// exists. A disk that takes no file is no reason to leave the traffic outside
+	// the proxy: the record in memory serves this session.
+	inForce = l
+	if data, err := json.Marshal(l); err == nil {
 		osutil.WriteFileDurable(lockPath(), data, 0o600) //nolint:errcheck
 	}
-	applied = port
+	err := b.set("127.0.0.1", port, sites)
+	if err == nil {
+		// Written is not the same as in force: a policy may keep the setting
+		// where this account cannot change it.
+		if ok, perr := b.pointsAt("127.0.0.1", port); perr == nil && !ok {
+			err = errors.New("the system did not take the setting")
+		}
+	}
+	if err != nil {
+		applied.Store(0)
+		undo(b, l) //nolint:errcheck // the failure to set is the one to report
+		return err
+	}
+	applied.Store(int32(port))
 	return nil
 }
 
-// Reapply writes our address back into the OS setting after somebody
-// else overwrote it.
+// undo puts the machine back as the lock describes it. When that fails and the
+// machine is still pointed at us, the lock stays for the next launch to try
+// again.
+func undo(b backend, l lock) error {
+	if err := b.revert(l.Snapshot); err != nil {
+		host, port, _ := net.SplitHostPort(l.Addr)
+		n, _ := strconv.Atoi(port)
+		if ours, perr := b.pointsAt(host, n); perr != nil || ours {
+			return err
+		}
+	}
+	inForce = lock{}
+	os.Remove(lockPath()) //nolint:errcheck
+	return nil
+}
+
+// Reapply writes our address back into the OS setting after somebody else
+// overwrote it.
 //
-// Deliberately not Set: that one snapshots what it finds so the
-// user's settings can be restored later, and what it would find here is the
-// hijacker's value. The original snapshot — the machine as we first found it —
-// stays in the lock file untouched, which is the whole point.
+// Deliberately not Set: that one snapshots what it finds so the user's settings
+// can be restored later, and what it would find here is the hijacker's value.
+// The original snapshot — the machine as we first found it — stays in the lock
+// file untouched, which is the whole point.
 func Reapply(port int, sites []string) error {
 	b := current()
 	if !b.available() {
 		return nil
 	}
-	_, err := b.set("127.0.0.1", port, sites)
-	return err
+	return b.set("127.0.0.1", port, sites)
 }
 
-// Unset undoes only a proxy WE set — this session, or a stale one
-// from a dirty shutdown, which the lock file records. In non-system-proxy mode
-// we never touched the OS setting, and clearing it would clobber the user's own.
-func Unset() {
-	lock, had := readLock()
-	if applied == 0 && !had {
-		return
+// Unset undoes only a proxy WE set — this session, or a stale one from a dirty
+// shutdown, which the lock file records. In non-system-proxy mode we never
+// touched the OS setting, and clearing it would clobber the user's own.
+func Unset() error {
+	l, had := readLock()
+	if Port() == 0 && !had {
+		return nil
 	}
+	applied.Store(0)
 	b := current()
 	// A lock written by a different backend is not ours to undo: the user has
 	// switched desktop session since (GNOME to KDE, say), and applying a GNOME
 	// snapshot through kwriteconfig would write nonsense. Drop the stale file
 	// and leave that desktop's settings alone.
-	if lock.Backend == "" || lock.Backend == b.name() {
-		b.revert(lock.Snapshot) //nolint:errcheck
+	if l.Backend != "" && l.Backend != b.name() {
+		inForce = lock{}
+		os.Remove(lockPath()) //nolint:errcheck
+		return nil
 	}
-	os.Remove(lockPath()) //nolint:errcheck
-	applied = 0
+	return undo(b, l)
 }
 
-// Port is the local port the system proxy points at, 0 when it is not
-// ours.
-func Port() int { return applied }
+// Port is the local port the system proxy points at, 0 when it is not ours.
+func Port() int { return int(applied.Load()) }
 
-// PointsAt answers whether the system proxy is at our port now. An
-// error means "could not tell".
+// PointsAt answers whether the system proxy is at our port now. An error means
+// "could not tell".
 func PointsAt(port int) (bool, error) { return current().pointsAt("127.0.0.1", port) }
 
-// Available reports whether this desktop has a proxy setting to drive,
-// and Backend names what drives it: "wininet", "gsettings", "kde" or
-// "none".
+// Available reports whether this desktop has a proxy setting to drive.
 func Available() bool { return current().available() }
+
+// Backend names what drives it: "wininet", "gsettings", "kde" or "none".
 func Backend() string { return current().name() }
 
-// ClearStale runs at startup: if the lock file outlived the process that
-// wrote it, the machine is still pointed at a listener that no longer exists.
-//
-// It reports whether there was one.
-func ClearStale() bool {
+// ClearStale runs at startup: if the lock file outlived the process that wrote
+// it, the machine is still pointed at a listener that no longer exists. It
+// reports whether there was one.
+func ClearStale() (bool, error) {
 	if _, err := os.Stat(lockPath()); err != nil {
-		return false
+		return false, nil
 	}
-	Unset()
-	return true
+	return true, Unset()
 }

@@ -1,9 +1,6 @@
 package core
 
 import (
-	"fmt"
-	"os"
-
 	"vair/internal/enginecfg"
 
 	"vair/internal/sysproxy"
@@ -46,14 +43,38 @@ func SystemProxyActive() bool { return sysproxy.Port() > 0 }
 // ReapplySystemProxy reconciles the OS proxy with the NoSystemProxy setting
 // while a proxy-mode connection is live, so the toggle applies instantly:
 // off→on unsets it, on→off points it back at the running listener.
+//
+// The setting is the connect and disconnect paths' to write, one at a time: with
+// one of them at work this waits for it, off the caller's thread.
 func ReapplySystemProxy() {
+	cm := state.conn
+	if cm.actionMu.TryLock() {
+		defer cm.actionMu.Unlock()
+		reconcileSystemProxy()
+		return
+	}
+	go func() {
+		cm.actionMu.Lock()
+		defer cm.actionMu.Unlock()
+		reconcileSystemProxy()
+	}()
+}
+
+func reconcileSystemProxy() {
 	cs := state.conn.snap()
 	if cs.Status != ConnConnected || cs.Mode != ModeProxy || cs.HTTPPort <= 0 {
 		return
 	}
 	if noSystemProxyEnabled() {
-		sysproxy.Unset()
+		dropSystemProxy()
 	} else if err := sysproxy.Set(cs.HTTPPort, dpiProxySites()); err != nil {
-		fmt.Fprintf(os.Stderr, "⚠  setSystemProxy: %v\n", err)
+		vlog("error", "system proxy: not set: %v", err)
+	}
+}
+
+// dropSystemProxy puts the system proxy back as Vair found it.
+func dropSystemProxy() {
+	if err := sysproxy.Unset(); err != nil {
+		vlog("error", "system proxy: the setting from before Vair could not be put back: %v", err)
 	}
 }

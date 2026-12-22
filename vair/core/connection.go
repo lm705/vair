@@ -642,7 +642,7 @@ func finalizeProxyConnection(cm *connManager, entry *ConfigEntry, name, connTab 
 	// explicitly pointed at the local HTTP/SOCKS ports go through the tunnel.
 	if !noSystemProxyEnabled() {
 		if err := sysproxy.Set(httpPort, dpiProxySites()); err != nil {
-			fmt.Fprintf(os.Stderr, "⚠  setSystemProxy: %v\n", err)
+			vlog("error", "system proxy: not set: %v — only programs pointed at port %d themselves go through the VPN", err, httpPort)
 		}
 	}
 
@@ -1549,7 +1549,7 @@ func stopConnectionLocked(cm *connManager, keepProxy, sweepGhosts bool) {
 		// connect re-binds the same public port and sysproxy.Set dedups to a
 		// no-op). Only actually clear it on a real disconnect / switch to TUN.
 		if !keepProxy {
-			sysproxy.Unset()
+			dropSystemProxy()
 		}
 		// Still wait for the public port to free so the new forwarder can bind it
 		// (exits early via portFree — usually well under the 400ms cap).

@@ -1,10 +1,15 @@
 package sysproxy
 
 import (
+	"errors"
+	"maps"
 	"net"
+	"os"
 	"strconv"
 	"strings"
 	"testing"
+
+	"vair/internal/osutil"
 )
 
 // What must never go through the proxy. The list used to say "172.16.*", which
@@ -92,5 +97,149 @@ func TestTheSiteListIsBounded(t *testing.T) {
 	}
 	if got[0] != many[0] {
 		t.Errorf("the list does not start with the first site: %q", got[0])
+	}
+}
+
+// fakeBackend is a desktop's proxy setting in memory.
+type fakeBackend struct {
+	now       string // host:port, or whatever the user had
+	refuses   bool   // takes the write, stays as it was (a policy)
+	setErr    error
+	revertErr error
+}
+
+func (f *fakeBackend) name() string    { return "fake" }
+func (f *fakeBackend) available() bool { return true }
+func (f *fakeBackend) read() snapshot  { return snapshot{"now": f.now} }
+func (f *fakeBackend) set(host string, port int, _ []string) error {
+	if !f.refuses {
+		f.now = net.JoinHostPort(host, strconv.Itoa(port))
+	}
+	return f.setErr
+}
+func (f *fakeBackend) revert(s snapshot) error {
+	if f.revertErr == nil {
+		f.now = s["now"]
+	}
+	return f.revertErr
+}
+func (f *fakeBackend) pointsAt(host string, port int) (bool, error) {
+	return f.now == net.JoinHostPort(host, strconv.Itoa(port)), nil
+}
+
+func withFake(t *testing.T) *fakeBackend {
+	t.Helper()
+	f := &fakeBackend{now: "proxy.corp.example:3128"}
+	oldRoot := osutil.SetAppRootForTest(t.TempDir())
+	current = func() backend { return f }
+	t.Cleanup(func() {
+		current = platform
+		applied.Store(0)
+		inForce = lock{}
+		osutil.SetAppRootForTest(oldRoot)
+	})
+	return f
+}
+
+func hasLock() bool { _, err := os.Stat(lockPath()); return err == nil }
+
+func TestTheUsersProxyComesBack(t *testing.T) {
+	f := withFake(t)
+	if err := Set(18080, nil); err != nil {
+		t.Fatal(err)
+	}
+	// Another port in the same session: what is read now is our own setting.
+	if err := Set(18081, nil); err != nil {
+		t.Fatal(err)
+	}
+	if f.now != "127.0.0.1:18081" || Port() != 18081 || !hasLock() {
+		t.Fatalf("now %q, port %d, lock %v", f.now, Port(), hasLock())
+	}
+	if err := Unset(); err != nil {
+		t.Fatal(err)
+	}
+	if f.now != "proxy.corp.example:3128" || Port() != 0 || hasLock() {
+		t.Errorf("after Unset: now %q, port %d, lock %v", f.now, Port(), hasLock())
+	}
+}
+
+// Vair ended without a teardown; the next launch has nothing but the file.
+func TestTheUsersProxyComesBackAfterACrash(t *testing.T) {
+	f := withFake(t)
+	if err := Set(18080, nil); err != nil {
+		t.Fatal(err)
+	}
+	applied.Store(0)
+	inForce = lock{}
+	if held, err := ClearStale(); !held || err != nil {
+		t.Fatalf("ClearStale = %v, %v", held, err)
+	}
+	if f.now != "proxy.corp.example:3128" || hasLock() {
+		t.Errorf("now %q, lock %v", f.now, hasLock())
+	}
+	if held, _ := ClearStale(); held {
+		t.Error("cleared twice")
+	}
+}
+
+// A setting that failed halfway, or that the system did not take, is undone and
+// reported, not left behind with the program saying it is in force.
+func TestAProxyThatWasNotTakenIsUndone(t *testing.T) {
+	for name, breakIt := range map[string]func(*fakeBackend){
+		"half written": func(f *fakeBackend) { f.setErr = errors.New("schema missing") },
+		"refused":      func(f *fakeBackend) { f.refuses = true },
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := withFake(t)
+			breakIt(f)
+			if err := Set(18080, nil); err == nil {
+				t.Fatal("no error")
+			}
+			if f.now != "proxy.corp.example:3128" || Port() != 0 || hasLock() {
+				t.Errorf("now %q, port %d, lock %v", f.now, Port(), hasLock())
+			}
+		})
+	}
+}
+
+// While the machine still points at us the way back is kept for the next try.
+func TestAFailedRestoreIsTriedAgain(t *testing.T) {
+	f := withFake(t)
+	if err := Set(18080, nil); err != nil {
+		t.Fatal(err)
+	}
+	f.revertErr = errors.New("busy")
+	if err := Unset(); err == nil || !hasLock() {
+		t.Fatalf("Unset = %v, lock %v", err, hasLock())
+	}
+	f.revertErr = nil
+	if held, err := ClearStale(); !held || err != nil || f.now != "proxy.corp.example:3128" || hasLock() {
+		t.Errorf("ClearStale = %v, %v; now %q, lock %v", held, err, f.now, hasLock())
+	}
+}
+
+// The real setting of the desktop the test runs on, there and back. Not on a
+// machine somebody is using: VAIR_TEST_SYSPROXY=1 asks for it.
+func TestTheRealSettingThereAndBack(t *testing.T) {
+	if os.Getenv("VAIR_TEST_SYSPROXY") != "1" {
+		t.Skip("changes the desktop's proxy setting; VAIR_TEST_SYSPROXY=1 runs it")
+	}
+	old := osutil.SetAppRootForTest(t.TempDir())
+	defer osutil.SetAppRootForTest(old)
+	if !Available() {
+		t.Skip("no proxy setting here")
+	}
+	before := current().read()
+	if err := Set(18080, []string{"example.org"}); err != nil {
+		t.Fatal(err)
+	}
+	if ok, err := PointsAt(18080); !ok || err != nil {
+		t.Errorf("%s: PointsAt = %v, %v", Backend(), ok, err)
+	}
+	if err := Unset(); err != nil {
+		t.Fatal(err)
+	}
+	if after := current().read(); !maps.Equal(before, after) {
+		t.Errorf("before %v\nafter  %v", before, after)
 	}
 }

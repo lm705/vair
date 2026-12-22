@@ -23,7 +23,7 @@ import (
 // Hence Capabilities.SystemProxy and SystemProxyBackend: the UI says which
 // backend is driving, or that none is, instead of implying whole-system reach.
 
-func current() backend {
+func platform() backend {
 	desktop := strings.ToLower(os.Getenv("XDG_CURRENT_DESKTOP") + " " + os.Getenv("XDG_SESSION_DESKTOP"))
 	kdeFirst := strings.Contains(desktop, "kde") || strings.Contains(desktop, "plasma")
 
@@ -113,14 +113,17 @@ func (g gsettingsProxy) pointsAt(host string, port int) (bool, error) {
 	return strings.Trim(h, "'\"") == host && strings.TrimSpace(pt) == fmt.Sprint(port), nil
 }
 
-func (g gsettingsProxy) set(host string, port int, sites []string) (snapshot, error) {
+func (gsettingsProxy) read() snapshot {
 	snap := snapshot{}
 	for _, k := range gsettingsKeys {
 		if v, err := GSetting(k[0], k[1]); err == nil {
 			snap[k[0]+" "+k[1]] = v
 		}
 	}
+	return snap
+}
 
+func (gsettingsProxy) set(host string, port int, sites []string) error {
 	// ignore-hosts is an array of strings in GVariant text form.
 	quoted := make([]string, 0, len(proxyBypass))
 	for _, h := range bypassUnix(sites) {
@@ -149,10 +152,10 @@ func (g gsettingsProxy) set(host string, port int, sites []string) (snapshot, er
 	}
 	for _, w := range writes {
 		if err := exec.Command("gsettings", "set", w[0], w[1], w[2]).Run(); err != nil {
-			return snap, fmt.Errorf("gsettings set %s %s: %w", w[0], w[1], err)
+			return fmt.Errorf("gsettings set %s %s: %w", w[0], w[1], err)
 		}
 	}
-	return snap, nil
+	return nil
 }
 
 func (g gsettingsProxy) revert(snap snapshot) error {
@@ -163,8 +166,9 @@ func (g gsettingsProxy) revert(snap snapshot) error {
 	}
 	// Mode first here, for the mirror-image reason it went last in set: drop out
 	// of manual mode before restoring the individual keys.
+	var errs []error
 	if v, ok := snap["org.gnome.system.proxy mode"]; ok {
-		exec.Command("gsettings", "set", "org.gnome.system.proxy", "mode", v).Run() //nolint:errcheck
+		errs = append(errs, exec.Command("gsettings", "set", "org.gnome.system.proxy", "mode", v).Run())
 	}
 	for _, k := range gsettingsKeys {
 		key := k[0] + " " + k[1]
@@ -172,10 +176,10 @@ func (g gsettingsProxy) revert(snap snapshot) error {
 			continue
 		}
 		if v, ok := snap[key]; ok {
-			exec.Command("gsettings", "set", k[0], k[1], v).Run() //nolint:errcheck
+			errs = append(errs, exec.Command("gsettings", "set", k[0], k[1], v).Run())
 		}
 	}
-	return nil
+	return errors.Join(errs...)
 }
 
 // GSetting reads one key. The value comes back in GVariant text form —
@@ -216,13 +220,17 @@ var kdeProxyKeys = []string{"ProxyType", "httpProxy", "httpsProxy", "socksProxy"
 // strings, so a NUL would truncate the argument before kreadconfig saw it.
 const kdeAbsent = "__vair_absent__"
 
-func (k kdeProxy) set(host string, port int, sites []string) (snapshot, error) {
+func (k kdeProxy) read() snapshot {
 	snap := snapshot{}
 	for _, key := range kdeProxyKeys {
-		if v, err := k.read(key); err == nil {
+		if v, err := k.get(key); err == nil {
 			snap[key] = v
 		}
 	}
+	return snap
+}
+
+func (k kdeProxy) set(host string, port int, sites []string) error {
 	addr := fmt.Sprintf("http://%s:%d", host, port)
 	writes := [][2]string{
 		{"httpProxy", addr},
@@ -233,24 +241,24 @@ func (k kdeProxy) set(host string, port int, sites []string) (snapshot, error) {
 	}
 	for _, w := range writes {
 		if err := k.write(w[0], w[1]); err != nil {
-			return snap, fmt.Errorf("kwriteconfig %s: %w", w[0], err)
+			return fmt.Errorf("kwriteconfig %s: %w", w[0], err)
 		}
 	}
 	k.notify()
-	return snap, nil
+	return nil
 }
 
 // pointsAt reads kioslaverc. Without kreadconfig there is no way to tell, and
 // the error says so rather than guessing.
 func (k kdeProxy) pointsAt(host string, port int) (bool, error) {
-	mode, err := k.read("ProxyType")
+	mode, err := k.get("ProxyType")
 	if err != nil {
 		return false, err
 	}
 	if strings.TrimSpace(mode) != "1" { // 1 = manual
 		return false, nil
 	}
-	v, err := k.read("httpProxy")
+	v, err := k.get("httpProxy")
 	if err != nil {
 		return false, err
 	}
@@ -266,19 +274,20 @@ func (k kdeProxy) revert(snap snapshot) error {
 		k.notify()
 		return err
 	}
+	var errs []error
 	if v, ok := snap["ProxyType"]; ok {
-		k.write("ProxyType", v) //nolint:errcheck
+		errs = append(errs, k.write("ProxyType", v))
 	}
 	for _, key := range kdeProxyKeys {
 		if key == "ProxyType" {
 			continue
 		}
 		if v, ok := snap[key]; ok {
-			k.write(key, v) //nolint:errcheck
+			errs = append(errs, k.write(key, v))
 		}
 	}
 	k.notify()
-	return nil
+	return errors.Join(errs...)
 }
 
 func (k kdeProxy) write(key, value string) error {
@@ -288,7 +297,7 @@ func (k kdeProxy) write(key, value string) error {
 	return exec.Command(k.tool, "--file", "kioslaverc", "--group", "Proxy Settings", "--key", key, value).Run()
 }
 
-func (k kdeProxy) read(key string) (string, error) {
+func (k kdeProxy) get(key string) (string, error) {
 	if k.reader == "" {
 		return "", errors.New("no kreadconfig")
 	}
@@ -324,8 +333,10 @@ type noopProxy struct{}
 func (noopProxy) name() string    { return "none" }
 func (noopProxy) available() bool { return false }
 
-func (noopProxy) set(string, int, []string) (snapshot, error) {
-	return nil, errors.New("no system-proxy backend on this desktop (no GNOME schemas, no KDE tools)")
+func (noopProxy) read() snapshot { return nil }
+
+func (noopProxy) set(string, int, []string) error {
+	return errors.New("no system-proxy backend on this desktop (no GNOME schemas, no KDE tools)")
 }
 
 // revert is a no-op and returns nil on purpose: we never set anything, so there
