@@ -4,10 +4,12 @@
 
 [![Release](https://img.shields.io/github/v/release/lm705/vair?label=Release)](https://github.com/lm705/vair/releases/latest)
 [![Downloads](https://img.shields.io/github/downloads/lm705/vair/total?label=Downloads&logo=github)](https://github.com/lm705/vair/releases)
+[![Latest version downloads](https://img.shields.io/github/downloads/lm705/vair/latest/total?label=Latest%20version)](https://github.com/lm705/vair/releases/latest)
 [![Stars](https://img.shields.io/github/stars/lm705/vair?style=flat&label=Stars)](https://github.com/lm705/vair)
 [![License](https://img.shields.io/github/license/lm705/vair?label=License)](LICENSE)
 ![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20Linux-blue)<br>
 [![Telegram](https://img.shields.io/badge/Telegram-vair705-26A5E4?logo=telegram&logoColor=white)](https://t.me/vair705)
+[![Wiki](https://img.shields.io/badge/Wiki-Guide-6E5494?logo=gitbook&logoColor=white)](https://github.com/lm705/vair/wiki)
 [![Codeberg](https://img.shields.io/badge/Mirror-Codeberg-2185D0?logo=codeberg&logoColor=white)](https://codeberg.org/lm705/vair)
 [![Tribute](https://img.shields.io/badge/Support-Tribute-EA4AAA?logo=githubsponsors&logoColor=white)](https://t.me/tribute/app?startapp=dXb6)
 
