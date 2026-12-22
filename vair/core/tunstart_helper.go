@@ -192,9 +192,11 @@ func startHybridTUNViaHelper(cm *connManager, entry *ConfigEntry, n *link.Node, 
 // hybrid session still has our own xray child and its forwarder running, it
 // goes through the normal teardown rather than only rewriting the status.
 //
-// Restricted to TUN: the helper only ever speaks about the tunnel it runs, and
-// by the time its message arrives the user may have connected in proxy mode.
-func tunnelLost(reason string) { connectionLost(reason, ModeTUN) }
+// h is the connection that brought the news: it speaks about its own tunnel, and
+// by the time the message is read another may be up.
+func tunnelLost(h *tunclient.Client, reason string) {
+	connectionLost(reason, func(cm *connManager) bool { return cm.tunRemote == tunStopper(h) })
+}
 
 // serverIPsFromConfig collects the addresses the engine will dial, for the
 // kill-switch allow-list.

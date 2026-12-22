@@ -28,8 +28,8 @@ var (
 	Logf = func(level, format string, args ...interface{}) {}
 	// HelperLine receives a line the helper sent: its engine's, or its own.
 	HelperLine = func(src, level, text string) {}
-	// EngineStopped is told that the tunnel's engine ended by itself.
-	EngineStopped = func() {}
+	// EngineStopped is told that the engine of h's tunnel ended by itself.
+	EngineStopped = func(h *Client) {}
 	// DPIChanged is told the state of the DPI-bypass engine when it changed by
 	// itself.
 	DPIChanged = func(api.DPIState) {}
@@ -39,6 +39,8 @@ var (
 type Client struct {
 	conn *api.Conn
 	nc   net.Conn
+	// writeMu lets one request out at a time, each under its own deadline.
+	writeMu sync.Mutex
 
 	mu   sync.Mutex
 	next uint64
@@ -144,7 +146,7 @@ func (h *Client) readLoop() {
 			// us asking — today, an engine that died. Acting on it is what keeps
 			// the app from showing a connection that has already ended.
 			if resp.Status != nil && !resp.Status.Running {
-				go EngineStopped()
+				go EngineStopped(h)
 			}
 			// Likewise for the bypass: its engine exited and the helper has given
 			// up restarting it. Only the connection that owns the engine is sent
@@ -181,10 +183,15 @@ func (h *Client) call(req *api.Request, timeout time.Duration) (*api.Response, e
 	h.replies[req.ID] = ch
 	h.mu.Unlock()
 
+	h.writeMu.Lock()
 	h.nc.SetWriteDeadline(time.Now().Add(timeout)) //nolint:errcheck
 	err := h.conn.WriteRequest(req)
 	h.nc.SetWriteDeadline(time.Time{}) //nolint:errcheck
+	h.writeMu.Unlock()
 	if err != nil {
+		// Half a request may be on its way, and nothing after it would be read
+		// right: the connection is over.
+		h.Close()
 		h.mu.Lock()
 		delete(h.replies, req.ID)
 		h.mu.Unlock()
@@ -258,20 +265,25 @@ func (h *Client) StartTUN(cfg []byte, killSwitch, allowLAN, ipv6Around bool, ser
 	return api.Status{}, nil
 }
 
+// pingEvery is how often the lease is renewed, pingWait how long one answer is
+// waited for. Variables for the tests.
+var (
+	pingEvery = time.Duration(api.PingIntervalSec) * time.Second
+	pingWait  = 5 * time.Second
+)
+
 func (h *Client) keepAlive() {
-	t := time.NewTicker(time.Duration(api.PingIntervalSec) * time.Second)
+	t := time.NewTicker(pingEvery)
 	defer t.Stop()
 	for {
 		select {
 		case <-h.done:
 			return
 		case <-t.C:
-			if _, err := h.call(&api.Request{Op: api.OpPing}, 5*time.Second); err != nil {
-				// A failed ping means the connection is gone, which the helper
-				// has already noticed from its own side. Nothing to recover
-				// here; the read loop will close done.
-				return
-			}
+			// One that is not answered in time is no reason to stop: a helper
+			// or a machine that is busy for a few seconds would lose its tunnel
+			// when the lease ran out. A connection that is gone closes done.
+			h.call(&api.Request{Op: api.OpPing}, pingWait) //nolint:errcheck
 		}
 	}
 }

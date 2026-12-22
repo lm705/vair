@@ -4,6 +4,8 @@ import (
 	"os/exec"
 	"testing"
 	"time"
+
+	"vair/internal/tunclient"
 )
 
 // waitForStatus polls the connection state, because the watcher acts on its own
@@ -62,7 +64,7 @@ func connectedFixture(t *testing.T, iface string) *exec.Cmd {
 func TestEngineExitEndsTheSession(t *testing.T) {
 	cmd := connectedFixture(t, "")
 	exitCh := make(chan error, 1)
-	watchSession(state.conn, cmd, exitCh, "", ModeTUN)
+	watchSession(state.conn, cmd, exitCh, "")
 
 	exitCh <- nil // the engine is gone
 	cs := waitForStatus(t, ConnError, 3*time.Second)
@@ -80,7 +82,7 @@ func TestVanishedInterfaceEndsTheSession(t *testing.T) {
 	defer func() { tunWatchEvery = old }()
 
 	cmd := connectedFixture(t, "vair-does-not-exist")
-	watchSession(state.conn, cmd, make(chan error, 1), "vair-does-not-exist", ModeTUN)
+	watchSession(state.conn, cmd, make(chan error, 1), "vair-does-not-exist")
 	waitForStatus(t, ConnError, 3*time.Second)
 }
 
@@ -91,7 +93,7 @@ func TestVanishedInterfaceEndsTheSession(t *testing.T) {
 func TestOurOwnTeardownIsNotReportedAsALoss(t *testing.T) {
 	cmd := connectedFixture(t, "")
 	exitCh := make(chan error, 1)
-	watchSession(state.conn, cmd, exitCh, "", ModeTUN)
+	watchSession(state.conn, cmd, exitCh, "")
 
 	cm := state.conn
 	cm.mu.Lock()
@@ -103,5 +105,27 @@ func TestOurOwnTeardownIsNotReportedAsALoss(t *testing.T) {
 	time.Sleep(200 * time.Millisecond)
 	if cs := state.conn.snap(); cs.Status != ConnIdle {
 		t.Errorf("status = %q after our own teardown, want idle", cs.Status)
+	}
+}
+
+// Each of these is told late: by then another connection may be up, and the end
+// of the one before it is not its end.
+func TestOldNewsDoesNotEndTheNextSession(t *testing.T) {
+	connectedFixture(t, "")
+	old := state.conn.snap()
+	old.StartedAt = old.StartedAt.Add(-time.Minute)
+	gone := &tunclient.Client{}
+	for name, tell := range map[string]func(){
+		"the watch":   func() { connectionLost("the server stopped responding", sameSession(old)) },
+		"the service": func() { tunnelLost(gone, "the tunnel engine stopped unexpectedly") },
+		"the engine": func() {
+			other := exec.Command("cmd")
+			connectionLost("the engine stopped", func(cm *connManager) bool { return cm.cmd == other })
+		},
+	} {
+		tell()
+		if cs := state.conn.snap(); cs.Status != ConnConnected {
+			t.Fatalf("%s: status = %q, want the session left alone", name, cs.Status)
+		}
 	}
 }

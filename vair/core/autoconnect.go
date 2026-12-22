@@ -291,7 +291,7 @@ func watchIdleConnection(cm *connManager, fails *int, lastProbe *time.Time, live
 	} else if blocked {
 		reason = "the server stopped responding — traffic stays blocked (kill-switch); disconnect to release it"
 	}
-	connectionLost(reason, "")
+	connectionLost(reason, sameSession(cs))
 }
 
 // autoStillOn re-reads the toggle. Anything that loops for more than an instant
@@ -1937,7 +1937,7 @@ func startAutoSupervisor() {
 					why = "the chain stopped responding — traffic stays blocked (kill-switch); disconnect to release it"
 				}
 				noteSessionEndReason("auto: " + reason)
-				connectionLost(why, "")
+				connectionLost(why, sameSession(cs))
 				// And it stays ended: without this the next tick would find an idle
 				// connection with the intent still armed and connect a single config
 				// anyway — the same substitution by a longer route.

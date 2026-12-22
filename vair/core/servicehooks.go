@@ -17,6 +17,6 @@ func init() {
 		}
 		logs.Add(src, level, text)
 	}
-	tunclient.EngineStopped = func() { tunnelLost("the tunnel engine stopped unexpectedly") }
+	tunclient.EngineStopped = func(h *tunclient.Client) { tunnelLost(h, "the tunnel engine stopped unexpectedly") }
 	tunclient.DPIChanged = func(st api.DPIState) { dpiStateFromHelper(st) }
 }

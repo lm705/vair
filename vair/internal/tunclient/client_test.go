@@ -1,0 +1,110 @@
+package tunclient
+
+import (
+	"net"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"vair/helper/api"
+)
+
+// dialled is a client talking to answer, which gets every request after the
+// handshake and returns nil to stay silent.
+func dialled(t *testing.T, answer func(*api.Request) *api.Response) (*Client, *api.Conn) {
+	t.Helper()
+	near, far := net.Pipe()
+	c := api.NewConn(far)
+	go func() {
+		for {
+			r, err := c.ReadRequest()
+			if err != nil {
+				return
+			}
+			resp := &api.Response{OK: true, Protocol: api.ProtocolVersion, Version: "test"}
+			if r.Op != api.OpHello {
+				if resp = answer(r); resp == nil {
+					continue
+				}
+			}
+			resp.ID = r.ID
+			c.WriteResponse(resp) //nolint:errcheck
+		}
+	}()
+	h, err := New(near)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { h.Close(); far.Close() })
+	return h, c
+}
+
+// A ping nobody answered used to end the pinging, and with it the tunnel when
+// the lease ran out.
+func TestAPingWithoutAnAnswerIsNotTheLast(t *testing.T) {
+	oldEvery, oldWait := pingEvery, pingWait
+	pingEvery, pingWait = 10*time.Millisecond, 20*time.Millisecond
+	t.Cleanup(func() { pingEvery, pingWait = oldEvery, oldWait })
+	var pings atomic.Int32
+	h, _ := dialled(t, func(r *api.Request) *api.Response {
+		if r.Op == api.OpPing && pings.Add(1) == 1 {
+			return nil
+		}
+		return &api.Response{OK: true}
+	})
+	if _, err := h.StartTUN([]byte("{}"), false, false, false, nil); err != nil {
+		t.Fatal(err)
+	}
+	for end := time.Now().Add(5 * time.Second); pings.Load() < 3; time.Sleep(5 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatalf("%d pings, then silence", pings.Load())
+		}
+	}
+}
+
+// A request that could not be written whole ends the connection: what follows
+// half a frame would not be read right.
+func TestARequestCutShortEndsTheConnection(t *testing.T) {
+	near, far := net.Pipe()
+	defer far.Close()
+	go func() {
+		c := api.NewConn(far)
+		r, err := c.ReadRequest()
+		if err == nil {
+			c.WriteResponse(&api.Response{ID: r.ID, OK: true, Protocol: api.ProtocolVersion}) //nolint:errcheck
+		}
+		// And reads nothing more.
+	}()
+	h, err := New(near)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.call(&api.Request{Op: api.OpStatus}, 20*time.Millisecond); err == nil {
+		t.Fatal("answered")
+	}
+	select {
+	case <-h.Done():
+	case <-time.After(5 * time.Second):
+		t.Error("the connection stays open")
+	}
+}
+
+// The news that an engine stopped names the connection it came over.
+func TestTheEngineStoppedNamesItsConnection(t *testing.T) {
+	old := EngineStopped
+	t.Cleanup(func() { EngineStopped = old })
+	got := make(chan *Client, 1)
+	EngineStopped = func(h *Client) { got <- h }
+	h, far := dialled(t, func(*api.Request) *api.Response { return &api.Response{OK: true} })
+	if err := far.WriteResponse(&api.Response{Status: &api.Status{Running: false}}); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case c := <-got:
+		if c != h {
+			t.Error("another connection")
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("not told")
+	}
+}

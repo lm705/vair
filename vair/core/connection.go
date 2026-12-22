@@ -697,7 +697,7 @@ func finalizeProxyConnection(cm *connManager, entry *ConfigEntry, name, connTab 
 	}
 	// No interface to watch in proxy mode; the engine dying is the whole of it,
 	// and it left "connected" on screen with a listener nobody was serving.
-	watchSession(cm, mainCmd, exitCh, "", ModeProxy)
+	watchSession(cm, mainCmd, exitCh, "")
 	startUptimeTicker(cm)
 	startStatsTicker(cm)
 	if len(chain) > 0 {
@@ -1201,7 +1201,7 @@ func startTUNConnectionHybrid(cm *connManager, entry *ConfigEntry, n *link.Node,
 	if !verifyTUNCarriesTraffic(cm, cmd, entry, connTab) {
 		return
 	}
-	watchSession(cm, cmd, exitCh, tunIface, ModeTUN)
+	watchSession(cm, cmd, exitCh, tunIface)
 	// last-connected badge → exit hop for a chain, else the single node.
 	if isChain {
 		recordLastConnected(chainRaws[len(chainRaws)-1], chainRaws, ModeTUN)
@@ -1388,7 +1388,7 @@ func startTUNSingboxCfg(cm *connManager, entry *ConfigEntry, cfg map[string]inte
 	if !verifyTUNCarriesTraffic(cm, cmd, entry, connTab) {
 		return
 	}
-	watchSession(cm, cmd, exitCh, tunIface, ModeTUN)
+	watchSession(cm, cmd, exitCh, tunIface)
 	recordLastConnected(entry.Raw, nil, ModeTUN)
 	state.broadcast(SSEEvent{Type: "conn_update", Payload: cm.snap()})
 	startUptimeTicker(cm)
@@ -1633,22 +1633,23 @@ func setConnError(cm *connManager, entry *ConfigEntry, msg string, tab ...string
 // connectionLost tears down a connection that is up on paper but is not
 // carrying traffic, and leaves the reason where the user will see it.
 //
-// wantMode, when non-empty, restricts this to connections in that mode — the
-// helper's "the engine died" notification is about the TUN session specifically,
-// and must not tear down a proxy connection the user has since started.
+// ours says whether the connection up now is still the one the caller means. It
+// is asked here, under cm.mu and with every other connect and disconnect kept
+// out: what the caller saw may have been replaced while it waited its turn, and
+// the news of a dead session must not end the one that followed it.
 //
 // The teardown, rather than only a warning, is the honest end of the two
 // possibilities. In TUN mode a tunnel that has stopped passing traffic has also
 // taken the machine's networking with it, and removing it is what gives the user
 // their connection back; in proxy mode it is a listener that answers and then
 // fails every request. Either way "connected" was the wrong thing to be showing.
-func connectionLost(reason string, wantMode ConnMode) {
+func connectionLost(reason string, ours func(cm *connManager) bool) {
 	cm := state.conn
 	cm.actionMu.Lock()
 	defer cm.actionMu.Unlock()
 
 	cm.mu.Lock()
-	live := cm.state.Status == ConnConnected && (wantMode == "" || cm.state.Mode == wantMode)
+	live := cm.state.Status == ConnConnected && ours(cm)
 	entryRaw := cm.state.ConnRaw
 	connTab := cm.state.ConnTab
 	cm.mu.Unlock()
@@ -1664,6 +1665,12 @@ func connectionLost(reason string, wantMode ConnMode) {
 	} else {
 		state.broadcast(SSEEvent{Type: "conn_update", Payload: cm.snap()})
 	}
+}
+
+// sameSession is connectionLost's ours for a caller that knows the connection by
+// its state.
+func sameSession(cs ConnState) func(*connManager) bool {
+	return func(cm *connManager) bool { return cm.state.StartedAt.Equal(cs.StartedAt) }
 }
 
 func startUptimeTicker(cm *connManager) {
@@ -1799,10 +1806,11 @@ func persistCounterDelta(counter *trafficCounter) {
 // does not have to wait five seconds to see the watcher act.
 var tunWatchEvery = 5 * time.Second
 
-func watchSession(cm *connManager, cmd *exec.Cmd, exitCh <-chan error, iface string, mode ConnMode) {
+func watchSession(cm *connManager, cmd *exec.Cmd, exitCh <-chan error, iface string) {
 	if exitCh == nil && iface == "" {
 		return // nothing to follow (a split chain: its halves are tracked apart)
 	}
+	ours := func(cm *connManager) bool { return cm.cmd == cmd }
 	go func() {
 		tick := time.NewTicker(tunWatchEvery)
 		defer tick.Stop()
@@ -1812,7 +1820,7 @@ func watchSession(cm *connManager, cmd *exec.Cmd, exitCh <-chan error, iface str
 				if !sessionStillOurs(cm, cmd) {
 					return // we killed it: an ordinary disconnect or switch
 				}
-				connectionLost("the engine stopped", mode)
+				connectionLost("the engine stopped", ours)
 				return
 			case <-tick.C:
 				if !sessionStillOurs(cm, cmd) {
@@ -1822,12 +1830,7 @@ func watchSession(cm *connManager, cmd *exec.Cmd, exitCh <-chan error, iface str
 					continue
 				}
 				if _, err := net.InterfaceByName(iface); err != nil {
-					// Re-check that the session is still ours before acting: a
-					// disconnect may have landed between the lookup and here.
-					if !sessionStillOurs(cm, cmd) {
-						return
-					}
-					connectionLost("the tunnel interface is gone", mode)
+					connectionLost("the tunnel interface is gone", ours)
 					return
 				}
 			}
