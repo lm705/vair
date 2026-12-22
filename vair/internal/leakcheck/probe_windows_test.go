@@ -12,6 +12,9 @@ func TestPhysicalSourcesSkipTheTunnel(t *testing.T) {
 	if err != nil {
 		t.Skipf("no network on this machine: %v", err)
 	}
+	if len(defaultRouteLUIDs()) == 0 {
+		t.Error("an adapter leads to the internet and no default route was found")
+	}
 	for _, s := range srcs {
 		if !s.Addr.IsValid() || s.Addr.IsLoopback() || s.Addr.IsLinkLocalUnicast() {
 			t.Errorf("%s: %v is not an address a leak leaves from", s.Adapter, s.Addr)

@@ -166,8 +166,8 @@ type Source struct {
 }
 
 // PhysicalSources finds the addresses a leak would leave from: every adapter
-// that is up, has a gateway, and is not this program's tunnel — one IPv4 and,
-// where there is one, one global IPv6 address each.
+// that is up, leads to the internet, and is not this program's tunnel — one
+// IPv4 and, where there is one, one global IPv6 address each.
 func PhysicalSources() ([]Source, error) {
 	size := uint32(15 * 1024)
 	var buf []byte
@@ -184,10 +184,14 @@ func PhysicalSources() ([]Source, error) {
 		}
 		break
 	}
+	dialled := defaultRouteLUIDs()
 	var out []Source
 	for a := (*windows.IpAdapterAddresses)(unsafe.Pointer(&buf[0])); a != nil; a = a.Next {
 		name := windows.UTF16PtrToString(a.FriendlyName)
-		if a.OperStatus != windows.IfOperStatusUp || a.FirstGatewayAddress == nil ||
+		// A dialled connection — PPPoE, a modem — has no gateway address: its
+		// default route points at the link itself.
+		leadsOut := a.FirstGatewayAddress != nil || a.IfType == windows.IF_TYPE_PPP && dialled[a.Luid]
+		if a.OperStatus != windows.IfOperStatusUp || !leadsOut ||
 			a.IfType == windows.IF_TYPE_SOFTWARE_LOOPBACK || strings.HasPrefix(strings.ToLower(name), "vair") {
 			continue
 		}
@@ -215,7 +219,23 @@ func PhysicalSources() ([]Source, error) {
 		}
 	}
 	if len(out) == 0 {
-		return nil, fmt.Errorf("no network adapter with a gateway besides the tunnel")
+		return nil, fmt.Errorf("no network adapter that leads to the internet besides the tunnel")
 	}
 	return out, nil
+}
+
+// defaultRouteLUIDs names the interfaces holding a default route.
+func defaultRouteLUIDs() map[uint64]bool {
+	out := map[uint64]bool{}
+	var tab *windows.MibIpForwardTable2
+	if windows.GetIpForwardTable2(windows.AF_UNSPEC, &tab) != nil {
+		return out
+	}
+	defer windows.FreeMibTable(unsafe.Pointer(tab))
+	for _, r := range tab.Rows() {
+		if r.DestinationPrefix.PrefixLength == 0 {
+			out[r.InterfaceLuid] = true
+		}
+	}
+	return out
 }
