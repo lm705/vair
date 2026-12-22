@@ -683,8 +683,3 @@ func (s *AppState) broadcast(ev SSEEvent) {
 	}
 	Events.Emit(ev.Type, ev)
 }
-
-// The privilege probe used to live here as checkAdmin(), opening
-// \\.\PHYSICALDRIVE0 from a file compiled on every platform — so on Linux it
-// always answered false and TUN mode was unreachable even as root. It is now
-// osutil.Privileged() in core/caps_{windows,linux}.go, one implementation per OS.
