@@ -55,7 +55,15 @@ jobs:
           cache: npm
           cache-dependency-path: vair/frontend/package-lock.json
       - name: wails3
-        run: go install "github.com/wailsapp/wails/v3/cmd/wails3@$(go list -m -f '{{.Version}}' github.com/wailsapp/wails/v3)"
+        run: |
+          # The version go.mod pins. Retried: a dropped connection to the module
+          # proxy or the checksum database should not fail the run.
+          v=$(go list -m -f '{{.Version}}' github.com/wailsapp/wails/v3)
+          for i in 1 2 3; do
+            go install "github.com/wailsapp/wails/v3/cmd/wails3@$v" && break
+            [ "$i" = 3 ] && exit 1
+            sleep 20
+          done
       - name: Engines (pinned, SHA-256 checked)
         # Without PSModulePath: the runner's PowerShell 7 puts its own modules
         # there, which Windows PowerShell 5.1 cannot load.
@@ -126,7 +134,15 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends build-essential pkg-config libgtk-4-dev libwebkitgtk-6.0-dev
       - name: wails3
-        run: go install "github.com/wailsapp/wails/v3/cmd/wails3@$(go list -m -f '{{.Version}}' github.com/wailsapp/wails/v3)"
+        run: |
+          # The version go.mod pins. Retried: a dropped connection to the module
+          # proxy or the checksum database should not fail the run.
+          v=$(go list -m -f '{{.Version}}' github.com/wailsapp/wails/v3)
+          for i in 1 2 3; do
+            go install "github.com/wailsapp/wails/v3/cmd/wails3@$v" && break
+            [ "$i" = 3 ] && exit 1
+            sleep 20
+          done
       - name: Engines (pinned, SHA-256 checked)
         run: scripts/download-engines.sh
       - run: npm ci

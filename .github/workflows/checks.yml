@@ -84,7 +84,14 @@ jobs:
       # with the version go.mod pins.
       - name: Generate the bindings
         run: |
-          go install "github.com/wailsapp/wails/v3/cmd/wails3@$(go list -m -f '{{.Version}}' github.com/wailsapp/wails/v3)"
+          # Retried: a dropped connection to the module proxy or the checksum
+          # database should not fail the run.
+          v=$(go list -m -f '{{.Version}}' github.com/wailsapp/wails/v3)
+          for i in 1 2 3; do
+            go install "github.com/wailsapp/wails/v3/cmd/wails3@$v" && break
+            [ "$i" = 3 ] && exit 1
+            sleep 20
+          done
           wails3 generate bindings -clean=true -ts -i
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
