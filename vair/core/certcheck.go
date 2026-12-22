@@ -118,7 +118,11 @@ func certCheckLabel(n *Node) string {
 		return "pinned (SHA-256)"
 	case name != "":
 		return "checked against the name in the link"
-	case insecure:
+	case insecure && engineForNode(n) != "xray":
+		// Only where it is honoured. A configuration that asks for no check
+		// runs on sing-box when sing-box can carry it (engineForNode); when it
+		// cannot, it runs on xray, which has no such option and checks the
+		// certificate (noteCertCheckOnXray says so in the log).
 		return "not checked (allowInsecure)"
 	}
 	return "checked"

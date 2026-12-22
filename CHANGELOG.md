@@ -9,8 +9,12 @@
 ### Добавлено
 - Файлы релиза собираются на GitHub из кода этой версии, у каждого есть аттестация происхождения. Проверка: `gh attestation verify <файл> -R lm705/vair`.
 
+### Изменено
+- Строка **Server certificate / Проверка сертификата** на вкладке **session** называет способ проверки: **включена**, **выключена (allowInsecure)**, **по закреплённому SHA-256**, **по имени из ссылки**, **по ключу REALITY**.
+
 ### Исправлено
 - Ошибка sing-box `read http request: EOF` больше не появляется в логе работающего подключения.
+- Для конфигурации с `allowInsecure`, которая работает через xray, строка **Server certificate / Проверка сертификата** показывает **включена**: сертификат в этом случае проверяется.
 #### Windows
 - Команды PowerShell, которые запускает Vair, работают и тогда, когда программа запущена из окна PowerShell 7. Раньше Windows PowerShell 5.1 пытался загрузить модули версии 7 и не находил команды из них.
 
@@ -19,8 +23,12 @@
 ### Added
 - Release files are built on GitHub from this version's code, and each has a provenance attestation. To check one: `gh attestation verify <file> -R lm705/vair`.
 
+### Changed
+- In Russian, the **Server certificate** row on the **session** tab names how the certificate is checked: «Проверка сертификата: включена» rather than «Сертификат сервера: проверяется».
+
 ### Fixed
 - The sing-box error `read http request: EOF` no longer shows up in the log of a working connection.
+- For a configuration with `allowInsecure` that runs on xray, the **Server certificate** row says **checked**: the certificate is checked in that case.
 #### Windows
 - The PowerShell commands Vair runs also work when the program was started from a PowerShell 7 window. Windows PowerShell 5.1 used to try to load version 7's modules and did not find the commands in them.
 

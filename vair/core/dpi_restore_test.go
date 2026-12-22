@@ -140,6 +140,22 @@ func TestTheSessionShowsTheDPISettings(t *testing.T) {
 	if l := certCheckLabel(mustNode(t, insecureVless)); l != "not checked (allowInsecure)" {
 		t.Errorf("label %q", l)
 	}
+	// The same request on a transport only xray has: xray checks the
+	// certificate whatever the link asks, and the panel must not say otherwise.
+	xhttp := "vless://11111111-2222-3333-4444-555555555555@203.0.113.7:443?security=tls&sni=dpi.test&type=xhttp&encryption=none&allowInsecure=1#x"
+	if n := mustNode(t, xhttp); engineForNode(n) != "xray" {
+		t.Fatalf("the xhttp configuration runs on %s, not xray: the case below tests nothing", engineForNode(n))
+	} else if l := certCheckLabel(n); l != "checked" {
+		t.Errorf("xhttp with allowInsecure, run on xray: label %q, want checked", l)
+	}
+	// SOCKS over TLS stays on xray as well (sing-box has no TLS for SOCKS).
+	n := mustNode(t, "socks://dXNlcjpwYXNz@203.0.113.7:1080?security=tls&sni=dpi.test&allowInsecure=1#s")
+	if n.Proxy == nil || !n.Proxy.TLS || !n.Proxy.AllowInsecure || engineForNode(n) != "xray" {
+		t.Fatalf("SOCKS over TLS with allowInsecure: %+v on %s, want TLS, allowInsecure, xray", n.Proxy, engineForNode(n))
+	}
+	if l := certCheckLabel(n); l != "checked" {
+		t.Errorf("SOCKS over TLS with allowInsecure, run on xray: label %q, want checked", l)
+	}
 }
 
 // What xray says about a raw JSON configuration carrying allowInsecure is put

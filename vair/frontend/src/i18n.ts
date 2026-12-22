@@ -137,17 +137,17 @@ export const RU: Record<string, string> = {
     "AnyTLS runs inside one TLS connection to the server. Only sing-box has it: such a configuration connects through sing-box.":
       "AnyTLS работает внутри одного TLS-соединения с сервером. Он есть только в sing-box: такая конфигурация подключается через sing-box.",
     "Server certificate":
-      "Сертификат сервера",
+      "Проверка сертификата",
     "checked":
-      "проверяется",
+      "включена",
     "pinned (SHA-256)":
-      "закреплён (SHA-256)",
+      "по закреплённому SHA-256",
     "not checked (allowInsecure)":
-      "не проверяется (allowInsecure)",
+      "выключена (allowInsecure)",
     "REALITY key":
-      "ключ REALITY",
+      "по ключу REALITY",
     "checked against the name in the link":
-      "проверяется по имени из ссылки",
+      "по имени из ссылки",
     "The hops of the chain differ; this is the weakest of them.":
       "У серверов цепочки проверка разная; показан самый слабый вариант.",
     "Not saved — enter an address that starts with http:// or https://.":
