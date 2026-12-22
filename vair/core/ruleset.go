@@ -103,6 +103,12 @@ func customBlocklistPathFor(url string) string {
 	return filepath.Join(ruleSetRoot(), fmt.Sprintf("blocklist-%08x.txt", h.Sum32()))
 }
 
+// noRuleSetRoot: until the shell has named a folder (SetBinDir or SetRuleSetDir)
+// ruleSetRoot is empty, and a path built from it is relative — the list would be
+// downloaded into whatever the working directory is. The refreshers do nothing
+// then. The tests run in that state, so they neither go to the network for the
+// lists nor leave them in the source tree.
+
 // refreshBlockedRuleSets best-effort updates the RU-blocked sets.
 func refreshBlockedRuleSets() { refreshRuleSets(ruBlockedRuleSetDefs) }
 
@@ -123,6 +129,9 @@ func refreshCnBlockedList() { refreshRuleSets(cnBlockedListDefs) }
 // ruRefreshThrottle, and times out each download before falling back to the
 // existing local copy. Safe to call on every connect — usually returns at once.
 func refreshRuleSets(defs []ruRuleSetDef) {
+	if ruleSetRoot() == "" {
+		return // no folder for the lists yet: see noRuleSetRoot
+	}
 	ruRefreshMu.Lock()
 	defer ruRefreshMu.Unlock()
 
@@ -159,6 +168,9 @@ func refreshRuleSets(defs []ruRuleSetDef) {
 // per-URL file under binDir, with the same throttle/fallback as every other
 // list. A failed fetch keeps the last good copy for that URL.
 func refreshCustomBlocklists(urls []string) {
+	if ruleSetRoot() == "" {
+		return // see noRuleSetRoot
+	}
 	ruRefreshMu.Lock()
 	defer ruRefreshMu.Unlock()
 	client := ownHTTPClient(ruDownloadTimeout)
