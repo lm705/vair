@@ -48,3 +48,15 @@ func TestAppRootDirIsAlwaysAbsolute(t *testing.T) {
 		t.Fatalf("appRootDir() = %q with every env var empty; want an absolute path", got)
 	}
 }
+
+// A relative folder in the environment is no folder at all.
+func TestRelativeEnvironmentFoldersAreIgnored(t *testing.T) {
+	for _, k := range []string{"LOCALAPPDATA", "APPDATA", "XDG_DATA_HOME", "XDG_RUNTIME_DIR"} {
+		t.Setenv(k, "data")
+	}
+	for _, d := range []string{appRootDir(), volatileRootDir()} {
+		if !filepath.IsAbs(d) {
+			t.Errorf("%q is relative", d)
+		}
+	}
+}

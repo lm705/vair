@@ -15,10 +15,10 @@ import (
 // hand, and keeping settings.json beside it preserves the single-tree layout the
 // backup/export code assumes.
 func appRootDir() string {
-	if d := os.Getenv("XDG_DATA_HOME"); d != "" {
+	if d := envDir("XDG_DATA_HOME"); d != "" {
 		return filepath.Join(d, appDirName)
 	}
-	if h, err := os.UserHomeDir(); err == nil && h != "" {
+	if h, err := os.UserHomeDir(); err == nil && filepath.IsAbs(h) {
 		return filepath.Join(h, ".local", "share", appDirName)
 	}
 	return homeFallbackDir()
@@ -33,7 +33,7 @@ func appRootDir() string {
 // there; VolatileDir creates it 0700 either way, so the permission promise
 // holds even when tmpfs doesn't.
 func volatileRootDir() string {
-	if d := os.Getenv("XDG_RUNTIME_DIR"); d != "" {
+	if d := envDir("XDG_RUNTIME_DIR"); d != "" {
 		return filepath.Join(d, appDirName)
 	}
 	return filepath.Join(AppDir(), "runtime")

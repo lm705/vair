@@ -89,13 +89,23 @@ func DataPath(name string) string {
 // RuntimePath returns a transient runtime file's path under runtime/.
 func RuntimePath(name string) string { return filepath.Join(RuntimeDir(), name) }
 
+// envDir is the folder an environment variable names, or "". A relative one does
+// not count — the XDG specification says so in as many words, and the data would
+// be somewhere else at every start.
+func envDir(name string) string {
+	if d := os.Getenv(name); filepath.IsAbs(d) {
+		return d
+	}
+	return ""
+}
+
 // homeFallbackDir is the last resort shared by both platforms: an absolute,
 // per-user, predictable location. Anything is better than the "." this used to
 // return — a relative path puts the config DB in whatever directory the process
 // happened to be started from, which for a tray app launched at login is not a
 // place the user will ever find.
 func homeFallbackDir() string {
-	if h, err := os.UserHomeDir(); err == nil && h != "" {
+	if h, err := os.UserHomeDir(); err == nil && filepath.IsAbs(h) {
 		return filepath.Join(h, "."+appDirName)
 	}
 	return filepath.Join(os.TempDir(), appDirName)

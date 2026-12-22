@@ -1,9 +1,6 @@
 package osutil
 
-import (
-	"os"
-	"path/filepath"
-)
+import "path/filepath"
 
 // appRootDir is %LOCALAPPDATA%\vair, falling back to %APPDATA%\vair — the layout
 // the 1.10 release used, so an upgrading user's data is found in place.
@@ -14,13 +11,10 @@ import (
 // user never chose and will not think to look in, and two launches from
 // different places would silently see two different databases.
 func appRootDir() string {
-	if d := os.Getenv("LOCALAPPDATA"); d != "" {
+	if d := envDir("LOCALAPPDATA"); d != "" {
 		return filepath.Join(d, appDirName)
 	}
-	if d := os.Getenv("APPDATA"); d != "" {
-		return filepath.Join(d, appDirName)
-	}
-	if d, err := os.UserConfigDir(); err == nil && d != "" {
+	if d := envDir("APPDATA"); d != "" {
 		return filepath.Join(d, appDirName)
 	}
 	return homeFallbackDir()
