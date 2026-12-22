@@ -44,6 +44,7 @@
 - Конфигурации, вставленные сразу после переключения вкладки, попадают в открытую вкладку, а не в прежнюю.
 - Строки, которые приходят в момент открытия журнала, не теряются и не показываются дважды.
 #### Windows
+- Настройки сохраняются и тогда, когда их файл на мгновение занят другой программой — антивирусом или резервным копированием.
 - Команды PowerShell, которые запускает Vair, работают и тогда, когда программа запущена из окна PowerShell 7. Раньше Windows PowerShell 5.1 пытался загрузить модули версии 7 и не находил команды из них.
 
 ---
@@ -86,6 +87,7 @@
 - Configurations pasted right after a switch of tabs go to the tab on screen, not to the one before it.
 - Log lines that come while the log is being opened are neither lost nor shown twice.
 #### Windows
+- Settings are saved even when another program — an antivirus or a backup — holds their file for a moment.
 - The PowerShell commands Vair runs also work when the program was started from a PowerShell 7 window. Windows PowerShell 5.1 used to try to load version 7's modules and did not find the commands in them.
 
 ## [3.1.0] - 2026-12-21

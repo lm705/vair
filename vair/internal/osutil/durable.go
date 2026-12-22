@@ -43,7 +43,7 @@ func WriteFileDurable(path string, data []byte, perm os.FileMode) error {
 		os.Remove(tmp) //nolint:errcheck
 		return err
 	}
-	if err := os.Rename(tmp, path); err != nil {
+	if err := replaceFile(tmp, path); err != nil {
 		os.Remove(tmp) //nolint:errcheck
 		return err
 	}
