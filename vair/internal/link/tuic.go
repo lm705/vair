@@ -39,7 +39,8 @@ func parseTuic(raw string) (*TuicParams, error) {
 	if !strings.HasPrefix(raw, "tuic://") {
 		return nil, fmt.Errorf("not a tuic URL")
 	}
-	u, err := url.Parse(raw)
+	base, name := SplitFragment(raw)
+	u, err := url.Parse(base)
 	if err != nil {
 		return nil, fmt.Errorf("url.Parse: %w", err)
 	}
@@ -62,11 +63,11 @@ func parseTuic(raw string) (*TuicParams, error) {
 	} else if p.Port, err = strconv.Atoi(port); err != nil {
 		return nil, fmt.Errorf("bad port: %w", err)
 	}
-	p.Name = u.Fragment
+	p.Name = name
 	if p.Name == "" {
 		p.Name = fmt.Sprintf("%s:%d", p.Host, p.Port)
 	}
-	q := u.Query()
+	q := parseQuery(u.RawQuery)
 	get := func(k string) string { return q.Get(k) }
 	p.SNI = get("sni")
 	p.ALPN = get("alpn")

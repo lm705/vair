@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"net"
-	"net/url"
 	"strconv"
 	"strings"
 )
@@ -310,10 +309,7 @@ func defaultJSONName(p *JSONParams) string {
 func encodeJSONLink(ob map[string]interface{}, name string) string {
 	b, _ := json.Marshal(withoutTag(ob))
 	raw := jsonScheme + base64.RawURLEncoding.EncodeToString(b)
-	if name = strings.TrimSpace(name); name != "" {
-		raw += "#" + url.QueryEscape(name)
-	}
-	return raw
+	return withName(raw, strings.TrimSpace(name))
 }
 
 // JSONConfigsInText turns a pasted or downloaded JSON document into
@@ -322,7 +318,8 @@ func encodeJSONLink(ob map[string]interface{}, name string) string {
 //
 // Accepted: one outbound (xray or sing-box); a whole configuration, from which
 // every outbound that goes to a server is taken; and an array of either — the
-// shape of the JSON subscriptions some providers and v2rayNG hand out. In a
+// shape of the JSON subscriptions some providers and v2rayNG hand out. Several
+// documents one after another, as they come out of a few copies, are all read. In a
 // whole configuration the routing helpers (direct, block, dns …) are skipped;
 // everything else becomes a row, and one Vair cannot run shows why it cannot.
 func JSONConfigsInText(text string) (links []string, ok bool) {
@@ -332,18 +329,23 @@ func JSONConfigsInText(text string) (links []string, ok bool) {
 	}
 	d := json.NewDecoder(strings.NewReader(t))
 	d.UseNumber()
-	var v interface{}
-	if err := d.Decode(&v); err != nil {
-		return nil, false
-	}
 	var docs []map[string]interface{}
-	switch x := v.(type) {
-	case map[string]interface{}:
-		docs = append(docs, x)
-	case []interface{}:
-		for _, e := range x {
-			if m, ok := e.(map[string]interface{}); ok {
-				docs = append(docs, m)
+	for n := 0; ; n++ {
+		var v interface{}
+		if err := d.Decode(&v); err != nil {
+			if n == 0 {
+				return nil, false
+			}
+			break // the end, or text after the JSON
+		}
+		switch x := v.(type) {
+		case map[string]interface{}:
+			docs = append(docs, x)
+		case []interface{}:
+			for _, e := range x {
+				if m, ok := e.(map[string]interface{}); ok {
+					docs = append(docs, m)
+				}
 			}
 		}
 	}

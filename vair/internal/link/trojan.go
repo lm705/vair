@@ -33,44 +33,22 @@ func parseTrojan(raw string) (*TrojanParams, error) {
 		return nil, fmt.Errorf("not a trojan URL")
 	}
 
-	// Hand-parse the URL instead of relying on net/url. Real-world trojan
-	// passwords routinely contain characters that break url.Parse: '#'
-	// (taken as fragment delimiter), '<', '[', "'", '?' etc. Example:
-	//   trojan://8r<[9'l6hAO#8ZQi@host:port?...#@Name
-	// url.Parse on that string mis-locates the fragment and the userinfo,
-	// and the whole config gets rejected. We carve up the string by hand
-	// using the known grammar:  PASSWORD @ HOST [: PORT] [? QUERY] [# NAME]
-	body := raw[len("trojan://"):]
-
-	// 1) Fragment (name). If a '?' exists, the real fragment starts at the
-	//    first '#' AFTER the '?', so '#' embedded in the password is safe.
-	//    Without a '?', fall back to the last '#' as the fragment delimiter.
-	var fragment string
-	if qIdx := strings.Index(body, "?"); qIdx >= 0 {
-		if h := strings.Index(body[qIdx:], "#"); h >= 0 {
-			fragment = body[qIdx+h+1:]
-			body = body[:qIdx+h]
+	// Taken apart by hand, not by net/url: a trojan password is met with "#",
+	// "?", "<", "[" and "'" in it, as in 8r<[9'l6hAO#8ZQi@host:port?…#Name,
+	// and url.Parse then puts the name and the password in the wrong place.
+	base, name := SplitFragment(raw)
+	body := base[len("trojan://"):]
+	password, hostport, rawQuery, ok := splitAuthority(body)
+	if !ok {
+		// No port after the host, or something glued to it: the query starts
+		// at the first "?", the password ends at the last "@".
+		body, rawQuery, _ = strings.Cut(body, "?")
+		at := strings.LastIndex(body, "@")
+		if at < 0 {
+			return nil, fmt.Errorf("missing '@' in trojan URL")
 		}
-	} else if h := strings.LastIndex(body, "#"); h >= 0 {
-		fragment = body[h+1:]
-		body = body[:h]
+		password, hostport = body[:at], body[at+1:]
 	}
-
-	// 2) Query string.
-	var rawQuery string
-	if qIdx := strings.Index(body, "?"); qIdx >= 0 {
-		rawQuery = body[qIdx+1:]
-		body = body[:qIdx]
-	}
-
-	// 3) PASSWORD @ HOST[:PORT]. The host cannot contain '@', so the LAST
-	//    '@' bounds the password — any '@' inside the password is fine.
-	atIdx := strings.LastIndex(body, "@")
-	if atIdx < 0 {
-		return nil, fmt.Errorf("missing '@' in trojan URL")
-	}
-	password := body[:atIdx]
-	hostport := body[atIdx+1:]
 	if password == "" {
 		return nil, fmt.Errorf("empty password")
 	}
@@ -88,7 +66,7 @@ func parseTrojan(raw string) (*TrojanParams, error) {
 		hostport = hostport[:slashIdx]
 	}
 
-	// 4) host:port (with IPv6-in-brackets support via net.SplitHostPort).
+	// host:port (with IPv6-in-brackets support via net.SplitHostPort).
 	host, portStr, hpErr := net.SplitHostPort(hostport)
 	if hpErr != nil {
 		host = hostport
@@ -106,15 +84,6 @@ func parseTrojan(raw string) (*TrojanParams, error) {
 		port = n
 	}
 
-	// 5) Query parameters. ParseQuery tolerates un-encoded values.
-	q, _ := url.ParseQuery(rawQuery)
-
-	// 6) Visible name from the fragment (percent-decoded if applicable).
-	name := fragment
-	if dec, err := url.PathUnescape(name); err == nil {
-		name = dec
-	}
-
 	p := &TrojanParams{
 		Raw:      raw,
 		Password: password,
@@ -127,6 +96,6 @@ func parseTrojan(raw string) (*TrojanParams, error) {
 	}
 	// Trojan defaults to TLS (its whole reason for existing). Only override
 	// if the URL explicitly says otherwise.
-	p.StreamParams = parseStreamQuery(q, "tls")
+	p.StreamParams = parseStreamQuery(parseQuery(rawQuery), "tls")
 	return p, nil
 }

@@ -76,10 +76,10 @@ func parseStreamQuery(q url.Values, defSecurity string) StreamParams {
 		SNI:              get("sni"),
 		ALPN:             get("alpn"),
 		Fingerprint:      get("fp"),
-		AllowInsecure:    get("allowInsecure") == "1",
+		AllowInsecure:    truthyFlag(get("allowInsecure")),
 		PinnedCertSHA256: trim("pcs"),
 		VerifyCertName:   trim("vcn"),
-		ECH:              trim("ech"),
+		ECH:              strings.ReplaceAll(trim("ech"), " ", "+"), // "domain+https://…", or base64: a "+" in both, never a space
 
 		PublicKey:     get("pbk"),
 		ShortID:       get("sid"),

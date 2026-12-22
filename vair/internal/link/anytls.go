@@ -71,7 +71,7 @@ func parseAnyTLS(raw string) (*AnyTLSParams, error) {
 	if p.Name == "" {
 		p.Name = fmt.Sprintf("%s:%d", p.Host, p.Port)
 	}
-	q := u.Query()
+	q := parseQuery(u.RawQuery)
 	get := func(k string) string { return strings.TrimSpace(q.Get(k)) }
 	p.SNI = FirstNonEmpty(get("sni"), get("peer"))
 	p.ALPN = get("alpn")
@@ -96,6 +96,6 @@ func serializeAnyTLS(f ConfigForm) (string, error) {
 		q.Set("insecure", "1")
 	}
 	applyExtra(q, f.Extra)
-	u := url.URL{Scheme: "anytls", User: url.User(f.Password), Host: HostPort(f.Address, f.Port), Path: "/", RawQuery: q.Encode(), Fragment: f.Name}
-	return u.String(), nil
+	u := url.URL{Scheme: "anytls", User: url.User(f.Password), Host: HostPort(f.Address, f.Port), Path: "/", RawQuery: q.Encode()}
+	return withName(u.String(), f.Name), nil
 }

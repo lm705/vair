@@ -46,7 +46,7 @@ type SSParams struct {
 // parseShadowsocks accepts all four common ss:// URL forms (see SSParams).
 //
 // Strategy:
-//  1. Strip prefix + URL fragment (#name) + query (?plugin=...).
+//  1. Strip prefix + name (SplitFragment) + query (?plugin=...).
 //  2. If body contains '@', it's SIP002 / SS2022-plain. Split at the LAST
 //     '@' (password may contain '@'), validate hostport via net.SplitHostPort,
 //     then try userinfo as plain "method:password" first; fall back to a
@@ -58,27 +58,10 @@ func parseShadowsocks(raw string) (*SSParams, error) {
 	if !strings.HasPrefix(raw, "ss://") {
 		return nil, fmt.Errorf("not a ss URL")
 	}
-	body := raw[len("ss://"):]
-
-	// Fragment (#name) — extracted before the query split because some
-	// producers put the name after the query, others before. The LAST '#'
-	// is authoritative since the body never legitimately contains a '#'.
-	name := ""
-	if i := strings.LastIndex(body, "#"); i >= 0 {
-		if dec, err := url.QueryUnescape(body[i+1:]); err == nil {
-			name = dec
-		} else {
-			name = body[i+1:]
-		}
-		body = body[:i]
-	}
-
-	// Query (?plugin=...&...). SIP002 puts the query *before* the fragment,
-	// so this runs second.
-	queryStr := ""
-	if i := strings.Index(body, "?"); i >= 0 {
-		queryStr = body[i+1:]
-		body = body[:i]
+	base, name := SplitFragment(raw)
+	body, queryStr, _ := strings.Cut(base[len("ss://"):], "?")
+	if user, server, q, ok := splitAuthority(base[len("ss://"):]); ok && user != "" {
+		body, queryStr = user+"@"+server, q // a "?" in the password is not the query
 	}
 	// SIP002 sometimes inserts a trailing '/' between hostport and '?'.
 	body = strings.TrimSuffix(body, "/")
@@ -111,7 +94,8 @@ func parseShadowsocks(raw string) (*SSParams, error) {
 		// real ':'. Keep the raw form as a fallback in case the producer
 		// percent-escaped base64 padding instead.
 		userDecoded := userinfo
-		if dec, err := url.QueryUnescape(userinfo); err == nil {
+		// A "+" stays one: it is base64's, or a Shadowsocks 2022 key's.
+		if dec, err := url.PathUnescape(userinfo); err == nil {
 			userDecoded = dec
 		}
 		// Plain first (covers SS2022, SIP002-plain, and any feed that left the

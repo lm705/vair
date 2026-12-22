@@ -71,7 +71,7 @@ func parseHysteria(raw string) (*HysteriaParams, error) {
 	if p.Name == "" {
 		p.Name = fmt.Sprintf("%s:%d", p.Host, p.Port)
 	}
-	q := u.Query()
+	q := parseQuery(u.RawQuery)
 	get := func(k string) string { return strings.TrimSpace(q.Get(k)) }
 	p.Auth = FirstNonEmpty(q.Get("auth"), q.Get("auth_str"))
 	if p.Auth == "" && u.User != nil {
@@ -127,6 +127,6 @@ func serializeHysteria1(f ConfigForm) (string, error) {
 		q.Set("insecure", "1")
 	}
 	applyExtra(q, f.Extra)
-	u := url.URL{Scheme: "hysteria", Host: HostPort(f.Address, f.Port), RawQuery: q.Encode(), Fragment: f.Name}
-	return u.String(), nil
+	u := url.URL{Scheme: "hysteria", Host: HostPort(f.Address, f.Port), RawQuery: q.Encode()}
+	return withName(u.String(), f.Name), nil
 }

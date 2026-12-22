@@ -27,7 +27,7 @@ import (
 // looksLikeHTTPProxyLink reports whether an http:// or https:// URL is written
 // the way a proxy is handed out rather than the way a subscription is.
 func looksLikeHTTPProxyLink(raw string) bool {
-	s := strings.TrimSpace(raw)
+	s := NodeBody(strings.TrimSpace(raw))
 	rest := ""
 	switch {
 	case strings.HasPrefix(strings.ToLower(s), "https://"):
@@ -36,10 +36,6 @@ func looksLikeHTTPProxyLink(raw string) bool {
 		rest = s[len("http://"):]
 	default:
 		return false
-	}
-	// The name after # is ours and can contain anything, including a slash.
-	if i := strings.LastIndex(rest, "#"); i >= 0 {
-		rest = rest[:i]
 	}
 	// A query is a document's, not an endpoint's — except for the two knobs we
 	// ourselves write, which is what makes a link we produced round-trip.

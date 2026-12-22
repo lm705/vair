@@ -3,6 +3,7 @@ package link
 import (
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/url"
 	"strconv"
@@ -74,18 +75,10 @@ func parseVmess(raw string) (*VmessParams, error) {
 	if !strings.HasPrefix(raw, "vmess://") {
 		return nil, fmt.Errorf("not a vmess URL")
 	}
-	// Strip scheme + optional fragment (some producers append #name after
-	// the base64 blob; that fragment is decorative — the inner JSON's "ps"
-	// is authoritative for links of this form).
-	body := NodeBody(raw[len("vmess://"):])
-	body = strings.TrimSpace(body)
-	frag := ""
-	if i := strings.LastIndex(raw, "#"); i >= 0 {
-		// Decode the fragment if present (overrides ps when set).
-		if dec, err := url.QueryUnescape(raw[i+1:]); err == nil {
-			frag = dec
-		}
-	}
+	// The name after "#" is the one a rename in Vair writes: it wins over the
+	// "ps" inside the JSON.
+	base, frag := SplitFragment(raw)
+	body := strings.TrimSpace(base[len("vmess://"):])
 
 	// Try base64-of-JSON first (the common form). Match fetchURL's tolerant
 	// 4-variant decoder so URL-safe alphabets and missing padding both work.
@@ -93,7 +86,7 @@ func parseVmess(raw string) (*VmessParams, error) {
 		return p, nil
 	}
 	// Fall back to standard-URI form.
-	return tryParseVmessStandardURI(raw, frag)
+	return tryParseVmessStandardURI(raw, base, frag)
 }
 
 func tryParseVmessBase64(raw, body, fragName string) (*VmessParams, error) {
@@ -117,7 +110,10 @@ func tryParseVmessBase64(raw, body, fragName string) (*VmessParams, error) {
 		return nil, fmt.Errorf("vmess base64: %w", err)
 	}
 	var l vmessLink
-	if err := json.Unmarshal(decoded, &l); err != nil {
+	// A field of another type ("ps": 123, a host written as a list) is skipped
+	// and the rest is read: one such field is not a reason to lose the server.
+	var mistyped *json.UnmarshalTypeError
+	if err := json.Unmarshal(decoded, &l); err != nil && !errors.As(err, &mistyped) {
 		return nil, fmt.Errorf("vmess json: %w", err)
 	}
 	if l.ID == "" || l.Add == "" {
@@ -183,8 +179,8 @@ func tryParseVmessBase64(raw, body, fragName string) (*VmessParams, error) {
 	return p, nil
 }
 
-func tryParseVmessStandardURI(raw, fragName string) (*VmessParams, error) {
-	u, err := url.Parse(raw)
+func tryParseVmessStandardURI(raw, base, fragName string) (*VmessParams, error) {
+	u, err := url.Parse(base)
 	if err != nil {
 		return nil, fmt.Errorf("vmess url.Parse: %w", err)
 	}
@@ -202,7 +198,7 @@ func tryParseVmessStandardURI(raw, fragName string) (*VmessParams, error) {
 	} else if p.Port, err = strconv.Atoi(port); err != nil {
 		return nil, fmt.Errorf("vmess bad port: %w", err)
 	}
-	q := u.Query()
+	q := parseQuery(u.RawQuery)
 	get := func(k string) string { return q.Get(k) }
 	p.StreamParams = parseStreamQuery(q, "none")
 	// A VMess URI sometimes carries `security` and sometimes `encryption` for
@@ -230,8 +226,6 @@ func tryParseVmessStandardURI(raw, fragName string) (*VmessParams, error) {
 	}
 	if fragName != "" {
 		p.Name = fragName
-	} else if u.Fragment != "" {
-		p.Name = u.Fragment
 	} else {
 		p.Name = fmt.Sprintf("%s:%d", p.Host, p.Port)
 	}

@@ -31,7 +31,7 @@ type Hysteria2Params struct {
 	ObfsType     string // e.g. "salamander"; empty = no obfuscation
 	ObfsPassword string
 	PinSHA256    string // certificate pin; parsed for completeness/display
-	Ports        string // port hopping (mport= / ports=): "20000-30000,443"
+	Ports        string // port hopping (mport=, ports= or the address itself): "20000-30000,443"
 	Network      string // UI display: always "quic"
 	Security     string // UI display: always "tls"
 }
@@ -46,7 +46,9 @@ func parseHysteria2(raw string) (*Hysteria2Params, error) {
 	if strings.HasPrefix(raw, "hy2://") {
 		raw = "hysteria2://" + strings.TrimPrefix(raw, "hy2://")
 	}
-	u, err := url.Parse(raw)
+	base, name := SplitFragment(raw)
+	base, hop := splitMultiPort(base)
+	u, err := url.Parse(base)
 	if err != nil {
 		return nil, fmt.Errorf("url.Parse: %w", err)
 	}
@@ -72,11 +74,11 @@ func parseHysteria2(raw string) (*Hysteria2Params, error) {
 	} else if p.Port, err = strconv.Atoi(port); err != nil {
 		return nil, fmt.Errorf("bad port: %w", err)
 	}
-	p.Name = u.Fragment
+	p.Name = name
 	if p.Name == "" {
 		p.Name = fmt.Sprintf("%s:%d", p.Host, p.Port)
 	}
-	q := u.Query()
+	q := parseQuery(u.RawQuery)
 	get := func(k string) string { return q.Get(k) }
 	p.SNI = get("sni")
 	p.ALPN = get("alpn")
@@ -86,6 +88,28 @@ func parseHysteria2(raw string) (*Hysteria2Params, error) {
 	p.ObfsType = get("obfs")
 	p.ObfsPassword = FirstNonEmpty(get("obfs-password"), get("obfsParam"))
 	p.PinSHA256 = get("pinSHA256")
-	p.Ports = strings.TrimSpace(FirstNonEmpty(get("mport"), get("ports")))
+	p.Ports = strings.TrimSpace(FirstNonEmpty(get("mport"), get("ports"), hop))
 	return p, nil
+}
+
+// splitMultiPort takes port hopping out of the address, where Hysteria's own
+// link scheme writes it (host:443,20000-30000): the link with the first port
+// alone, and the whole list. A link with one port is returned as it is.
+func splitMultiPort(base string) (single, ports string) {
+	start := strings.Index(base, "://") + len("://")
+	end := len(base)
+	if i := strings.IndexAny(base[start:], "/?"); i >= 0 {
+		end = start + i
+	}
+	colon := strings.LastIndexByte(base[start:end], ':')
+	if colon < 0 {
+		return base, ""
+	}
+	colon += start
+	ports = base[colon+1 : end]
+	i := strings.IndexAny(ports, ",-")
+	if i <= 0 || strings.Trim(ports, "0123456789,-") != "" {
+		return base, ""
+	}
+	return base[:colon+1] + ports[:i] + base[end:], ports
 }

@@ -76,6 +76,7 @@ func parseWireGuard(raw string) (*WireGuardParams, error) {
 	// slash as a path, loses the key and the host, and the config looks
 	// malformed when it is merely written the common way. "@" is not in the
 	// base64 alphabet, so the first one is always the separator.
+	rest, name := SplitFragment(rest)
 	key := ""
 	if i := strings.Index(rest, "@"); i >= 0 {
 		key, rest = rest[:i], rest[i+1:]
@@ -85,7 +86,7 @@ func parseWireGuard(raw string) (*WireGuardParams, error) {
 	if err != nil {
 		return nil, fmt.Errorf("wireguard: %w", err)
 	}
-	p := &WireGuardParams{Raw: raw, Name: u.Fragment}
+	p := &WireGuardParams{Raw: raw, Name: name}
 	if key != "" {
 		if unescaped, err := url.QueryUnescape(key); err == nil {
 			key = unescaped
@@ -100,7 +101,7 @@ func parseWireGuard(raw string) (*WireGuardParams, error) {
 		p.Port = 51820 // the protocol's own default
 	}
 
-	q := u.Query()
+	q := parseQuery(u.RawQuery)
 	get := func(names ...string) string {
 		for _, n := range names {
 			if v := strings.TrimSpace(q.Get(n)); v != "" {
@@ -120,7 +121,8 @@ func parseWireGuard(raw string) (*WireGuardParams, error) {
 	if v := get("mtu"); v != "" {
 		p.MTU, _ = strconv.Atoi(v)
 	}
-	for _, r := range strings.Split(get("reserved"), ",") {
+	// "1,2,3", or the base64 of the three bytes, as WARP's own tools print it.
+	for _, r := range strings.Split(clashReserved(strings.ReplaceAll(get("reserved"), " ", "+")), ",") {
 		if r = strings.TrimSpace(r); r != "" {
 			if n, err := strconv.Atoi(r); err == nil {
 				p.Reserved = append(p.Reserved, n)
@@ -223,22 +225,16 @@ func (p *WireGuardParams) validate() error {
 	return nil
 }
 
-// wgKey repairs a base64 key that travelled through a query string.
-//
-// WireGuard keys are standard base64 and contain "+"; in a query string "+"
-// means a space, so a link whose emitter did not percent-encode arrives with
-// spaces where the key had plus signs. Both spellings are out there — the same
-// key, one of them silently unusable — and refusing the un-encoded form would
-// mean rejecting configurations that every other client imports. Only touched
-// when the value does not already decode, so a key containing a genuine space
-// (there is no such key) is not what this breaks.
+// wgKey is a base64 key in the one spelling the engine reads: the standard
+// alphabet, with its padding. Links carry three others — the URL alphabet, no
+// padding, and spaces where a "+" went through a query unescaped — and each is
+// the same key. Anything that is not a key is returned as it is, for validate
+// to refuse.
 func wgKey(v string) string {
 	v = strings.TrimSpace(v)
-	if v == "" || validWGKey(v) {
-		return v
-	}
-	if repaired := strings.ReplaceAll(v, " ", "+"); validWGKey(repaired) {
-		return repaired
+	s := strings.NewReplacer(" ", "+", "-", "+", "_", "/").Replace(strings.TrimRight(v, "="))
+	if b, err := base64.RawStdEncoding.DecodeString(s); err == nil && len(b) == 32 {
+		return base64.StdEncoding.EncodeToString(b)
 	}
 	return v
 }
@@ -250,10 +246,6 @@ func validWGKey(s string) bool {
 		return false
 	}
 	b, err := base64.StdEncoding.DecodeString(s)
-	if err != nil {
-		// Some emitters use the URL alphabet.
-		b, err = base64.URLEncoding.DecodeString(s)
-	}
 	return err == nil && len(b) == 32
 }
 
@@ -301,9 +293,5 @@ func serializeWireGuardForm(f ConfigForm) (string, error) {
 		b.WriteString("?")
 		b.WriteString(enc)
 	}
-	if f.Name != "" {
-		b.WriteString("#")
-		b.WriteString(url.QueryEscape(f.Name))
-	}
-	return b.String(), nil
+	return withName(b.String(), f.Name), nil
 }

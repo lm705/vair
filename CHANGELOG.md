@@ -15,6 +15,13 @@
 ### Исправлено
 - Ошибка sing-box `read http request: EOF` больше не появляется в логе работающего подключения.
 - Для конфигурации с `allowInsecure`, которая работает через xray, строка **Server certificate / Проверка сертификата** показывает **включена**: сертификат в этом случае проверяется.
+- Импорт ссылок: больше не отбрасываются ссылки Shadowsocks с `+` в base64, Hysteria2 с несколькими портами в адресе (`host:443,20000-30000`), Hysteria2 и TUIC с символом `%` в имени, Trojan с `?` в имени, vmess с полем неожиданного типа.
+- Пароли с `+`, `#`, `?` и `%` в ссылках Shadowsocks 2022, Trojan и SOCKS/HTTP читаются и сохраняются без искажений.
+- Имена с `#` и `+` («DE #1», «A+B») сохраняются целиком, в том числе после переименования.
+- Форма правки больше не теряет плагин Shadowsocks, если в ссылке он записан с `;`.
+- Ключи WireGuard в любом виде base64 и `reserved` в base64 из ссылок принимаются.
+- Конфигурации, которые отличаются только портами Hysteria, `headerType`, режимом gRPC/xhttp или seed mKCP, больше не считаются дубликатами.
+- Ссылка с портом вне 1–65535 или VLESS без UUID показывается в списке как ошибочная.
 #### Windows
 - Команды PowerShell, которые запускает Vair, работают и тогда, когда программа запущена из окна PowerShell 7. Раньше Windows PowerShell 5.1 пытался загрузить модули версии 7 и не находил команды из них.
 
@@ -29,6 +36,13 @@
 ### Fixed
 - The sing-box error `read http request: EOF` no longer shows up in the log of a working connection.
 - For a configuration with `allowInsecure` that runs on xray, the **Server certificate** row says **checked**: the certificate is checked in that case.
+- Importing links: Shadowsocks links with a `+` in their base64, Hysteria2 with several ports in the address (`host:443,20000-30000`), Hysteria2 and TUIC with a `%` in the name, Trojan with a `?` in the name and vmess with a field of an unexpected type are no longer rejected.
+- Passwords with `+`, `#`, `?` and `%` in Shadowsocks 2022, Trojan and SOCKS/HTTP links are read and saved as they are.
+- Names with `#` and `+` ("DE #1", "A+B") are kept whole, after a rename too.
+- The edit form no longer loses a Shadowsocks plugin written with `;` in the link.
+- WireGuard keys in any form of base64, and `reserved` in base64, are accepted in links.
+- Configurations that differ only in Hysteria's ports, `headerType`, the gRPC/xhttp mode or the mKCP seed are no longer taken for duplicates.
+- A link with a port outside 1–65535, or VLESS without a UUID, is shown in the list as broken.
 #### Windows
 - The PowerShell commands Vair runs also work when the program was started from a PowerShell 7 window. Windows PowerShell 5.1 used to try to load version 7's modules and did not find the commands in them.
 

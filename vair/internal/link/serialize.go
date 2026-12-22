@@ -114,23 +114,16 @@ type ConfigForm struct {
 	JSON string `json:"json,omitempty"`
 }
 
-// LinkQuery returns the query parameters of a share link, flattened. Written by
-// hand rather than with url.Parse because half of these links are not valid URLs
-// — an ss:// body is base64, a password can carry a "/" — and all that is wanted
-// is the part between "?" and "#".
+// LinkQuery returns the query parameters of a share link, flattened; nil when
+// it has none.
 func LinkQuery(raw string) map[string]string {
-	raw = strings.TrimSpace(raw)
-	if i := strings.Index(raw, "#"); i >= 0 {
-		raw = raw[:i]
+	base := NodeBody(strings.TrimSpace(raw))
+	_, rest, _ := strings.Cut(base, "://")
+	_, _, query, ok := splitAuthority(rest)
+	if !ok {
+		_, query, _ = strings.Cut(rest, "?")
 	}
-	i := strings.Index(raw, "?")
-	if i < 0 {
-		return nil
-	}
-	vals, err := url.ParseQuery(raw[i+1:])
-	if err != nil {
-		return nil
-	}
+	vals := parseQuery(query)
 	out := make(map[string]string, len(vals))
 	for k, v := range vals {
 		if len(v) > 0 && strings.TrimSpace(v[0]) != "" {
@@ -244,8 +237,8 @@ func serializeVless(f ConfigForm) (string, error) {
 		return "", err
 	}
 	applyExtra(q, f.Extra)
-	u := url.URL{Scheme: "vless", User: url.User(f.UUID), Host: HostPort(f.Address, f.Port), RawQuery: q.Encode(), Fragment: f.Name}
-	return u.String(), nil
+	u := url.URL{Scheme: "vless", User: url.User(f.UUID), Host: HostPort(f.Address, f.Port), RawQuery: q.Encode()}
+	return withName(u.String(), f.Name), nil
 }
 
 func serializeTrojan(f ConfigForm) (string, error) {
@@ -276,22 +269,16 @@ func serializeTrojan(f ConfigForm) (string, error) {
 		return "", err
 	}
 	applyExtra(q, f.Extra)
-	// The trojan parser hand-carves the URL (password taken literally up to the
-	// LAST '@', fragment taken raw), so we assemble it by hand to match.
 	var b strings.Builder
 	b.WriteString("trojan://")
-	b.WriteString(f.Password)
+	b.WriteString(url.User(f.Password).String())
 	b.WriteString("@")
 	b.WriteString(HostPort(f.Address, f.Port))
 	if enc := q.Encode(); enc != "" {
 		b.WriteString("?")
 		b.WriteString(enc)
 	}
-	if f.Name != "" {
-		b.WriteString("#")
-		b.WriteString(f.Name)
-	}
-	return b.String(), nil
+	return withName(b.String(), f.Name), nil
 }
 
 func serializeVmess(f ConfigForm) (string, error) {
@@ -370,11 +357,7 @@ func serializeSS(f ConfigForm) (string, error) {
 		b.WriteString("?")
 		b.WriteString(enc)
 	}
-	if f.Name != "" {
-		b.WriteString("#")
-		b.WriteString(url.QueryEscape(f.Name))
-	}
-	return b.String(), nil
+	return withName(b.String(), f.Name), nil
 }
 
 func serializeHysteria2(f ConfigForm) (string, error) {
@@ -394,8 +377,8 @@ func serializeHysteria2(f ConfigForm) (string, error) {
 		q.Set("insecure", "1")
 	}
 	applyExtra(q, f.Extra)
-	u := url.URL{Scheme: "hysteria2", User: url.User(f.Password), Host: HostPort(f.Address, f.Port), RawQuery: q.Encode(), Fragment: f.Name}
-	return u.String(), nil
+	u := url.URL{Scheme: "hysteria2", User: url.User(f.Password), Host: HostPort(f.Address, f.Port), RawQuery: q.Encode()}
+	return withName(u.String(), f.Name), nil
 }
 
 func serializeTuic(f ConfigForm) (string, error) {
@@ -411,8 +394,8 @@ func serializeTuic(f ConfigForm) (string, error) {
 		q.Set("allow_insecure", "1")
 	}
 	applyExtra(q, f.Extra)
-	u := url.URL{Scheme: "tuic", User: url.UserPassword(f.UUID, f.Password), Host: HostPort(f.Address, f.Port), RawQuery: q.Encode(), Fragment: f.Name}
-	return u.String(), nil
+	u := url.URL{Scheme: "tuic", User: url.UserPassword(f.UUID, f.Password), Host: HostPort(f.Address, f.Port), RawQuery: q.Encode()}
+	return withName(u.String(), f.Name), nil
 }
 
 // ConfigToForm maps a parsed Node back into the flat form (edit/view prefill).
@@ -433,9 +416,6 @@ func ConfigToForm(n *Node) ConfigForm {
 	f.SpiderX = q["spx"]
 	f.PinSHA256 = q["pinSHA256"]
 	f.UpMbps, f.DownMbps = q["up"], q["down"]
-	if f.PortHopping = q["mport"]; f.PortHopping == "" {
-		f.PortHopping = q["ports"]
-	}
 	f.SSPlugin = q["plugin"]
 	switch {
 	case n.Vless != nil:
@@ -487,7 +467,7 @@ func ConfigToForm(n *Node) ConfigForm {
 		p := n.Hysteria2
 		f.Protocol, f.Password = "hysteria2", p.Password
 		f.SNI, f.ALPN, f.AllowInsecure = p.SNI, p.ALPN, p.Insecure
-		f.ObfsType, f.ObfsPassword = p.ObfsType, p.ObfsPassword
+		f.ObfsType, f.ObfsPassword, f.PortHopping = p.ObfsType, p.ObfsPassword, p.Ports
 	case n.TUIC != nil:
 		p := n.TUIC
 		f.Protocol, f.UUID, f.Password = "tuic", p.UUID, p.Password

@@ -38,6 +38,9 @@ func parseVless(raw string) (*VlessParams, error) {
 	}
 	p := &VlessParams{Raw: raw}
 	p.UUID = u.User.Username()
+	if p.UUID == "" {
+		return nil, fmt.Errorf("empty uuid")
+	}
 	p.Host = u.Hostname()
 	if p.Host == "" {
 		return nil, fmt.Errorf("empty host")
@@ -51,7 +54,7 @@ func parseVless(raw string) (*VlessParams, error) {
 	if p.Name == "" {
 		p.Name = fmt.Sprintf("%s:%d", p.Host, p.Port)
 	}
-	q := u.Query()
+	q := parseQuery(u.RawQuery)
 	p.StreamParams = parseStreamQuery(q, "none")
 	p.Flow = q.Get("flow")
 	p.Encryption = strings.TrimSpace(q.Get("encryption"))

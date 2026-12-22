@@ -3,7 +3,6 @@ package link
 import (
 	"fmt"
 	"net"
-	"net/url"
 	"strconv"
 	"strings"
 )
@@ -123,22 +122,6 @@ func looseHostPort(s string) (host string, port int, ok bool) {
 	return h, p, true
 }
 
-// SplitFragment splits a node URL into the part before the '#name' fragment and
-// the decoded name. Strip the fragment BEFORE url.Parse so a malformed name
-// (e.g. a bad percent-escape like "%2v" some feeds produce) can't fail the parse.
-func SplitFragment(raw string) (base, name string) {
-	if i := strings.IndexByte(raw, '#'); i >= 0 {
-		base = raw[:i]
-		if dec, err := url.QueryUnescape(raw[i+1:]); err == nil {
-			name = dec
-		} else {
-			name = raw[i+1:]
-		}
-		return base, name
-	}
-	return raw, ""
-}
-
 // base64Prefix returns the leading run of base64 characters (standard + URL-safe
 // alphabets and padding). Used to drop trailing junk glued after a base64 body
 // (e.g. a vmess link with "[name]@channel" appended after the JSON blob).
@@ -187,6 +170,11 @@ func SplitConfigURLs(line string) []string {
 			if strings.HasPrefix(line[i:], s) {
 				if inQuery && len(starts) > 0 {
 					i += len(s) // a parameter value: skip it, do not cut here
+					matched = true
+					break
+				}
+				if len(starts) > 0 && isHTTPScheme(s) && !looksLikeHTTPProxyLink(firstWord(line[i:])) {
+					i += len(s) // a web address in a config's name, not a proxy
 					matched = true
 					break
 				}
@@ -248,6 +236,14 @@ func SplitConfigURLs(line string) []string {
 	return out
 }
 
+// firstWord is s up to its first whitespace.
+func firstWord(s string) string {
+	if i := strings.IndexAny(s, " \t\r\n"); i >= 0 {
+		return s[:i]
+	}
+	return s
+}
+
 // LooksLikeNodeURL reports whether the given (already trimmed) line starts
 // with any of the recognised proxy URL schemes.
 func LooksLikeNodeURL(line string) bool {
@@ -285,18 +281,30 @@ func SchemeProtocol(raw string) string {
 		return string(KindHysteria)
 	case strings.HasPrefix(raw, "wireguard://"), strings.HasPrefix(raw, "wg://"):
 		return string(KindWireGuard)
+	case strings.HasPrefix(raw, "socks://"), strings.HasPrefix(raw, "socks5://"):
+		return string(KindSOCKS)
+	case isHTTPScheme(raw):
+		return string(KindHTTP)
 	case strings.HasPrefix(raw, jsonScheme):
 		return string(KindJSON)
 	}
 	return ""
 }
 
-// ParseNode is the dispatcher: it picks the right per-protocol parser based
-// on the URL scheme and returns a unified *Node. Stage 0 only implements
-// VLESS; other schemes return a "not implemented" error. Later stages fill
-// in the other parsers.
+// ParseNode reads a link of any protocol Vair knows.
 func ParseNode(raw string) (*Node, error) {
-	raw = strings.TrimSpace(raw)
+	n, err := parseByScheme(strings.TrimSpace(raw))
+	if err != nil {
+		return nil, err
+	}
+	if n.Port < 1 || n.Port > 65535 {
+		return nil, fmt.Errorf("port %d is out of range", n.Port)
+	}
+	return n, nil
+}
+
+// parseByScheme picks the protocol's parser by the link's scheme.
+func parseByScheme(raw string) (*Node, error) {
 	switch {
 	case strings.HasPrefix(raw, jsonScheme):
 		return parseJSONNode(raw)
@@ -461,41 +469,6 @@ func ParseNode(raw string) (*Node, error) {
 		}, nil
 	}
 	return nil, fmt.Errorf("unsupported URL scheme")
-}
-
-// NodeBody returns the part of a node URL before the `#` fragment — i.e.
-// the connection details (uuid@host:port?params, base64 blob for vmess,
-// method:password@host:port for ss, …) without the human-readable name.
-// Two configs with identical bodies but different names are functionally
-// the same server/configuration, which is what dedup should compare on.
-//
-// Scheme-agnostic: works for vless/vmess/trojan/ss/hysteria2/tuic alike,
-// because the `#fragment` convention is preserved by every scheme Vair
-// supports.
-func NodeBody(raw string) string {
-	// Use the LAST `#` since query strings can technically contain a `#`
-	// when malformed, and we want everything up to the fragment marker.
-	if i := strings.LastIndex(raw, "#"); i >= 0 {
-		return raw[:i]
-	}
-	return raw
-}
-
-// SetNodeName replaces the URL fragment of a node URL with the given
-// (decoded) name, percent-encoding it as needed. Used by disambiguateNames
-// so that copying a row puts the disambiguated name on the clipboard
-// (otherwise "anycast - 3" reverts to plain "anycast" on paste).
-//
-// Scheme-agnostic, same caveats as NodeBody. Note: for vmess base64-JSON
-// URLs the appended `#name` is honoured by the display layer (which reads
-// node.Name), but the inner JSON "ps" field is not rewritten — that's fine
-// for Vair's use because we never read the inner "ps" after parsing.
-func SetNodeName(raw, name string) string {
-	encoded := url.PathEscape(name)
-	if i := strings.LastIndex(raw, "#"); i >= 0 {
-		return raw[:i+1] + encoded
-	}
-	return raw + "#" + encoded
 }
 
 // FirstNonEmpty is the first of vals that is not "".

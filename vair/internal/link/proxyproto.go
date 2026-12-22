@@ -62,7 +62,9 @@ func parseProxyLink(raw string) (*ProxyParams, error) {
 	if scheme == "" {
 		return nil, fmt.Errorf("not a proxy link")
 	}
-	body := raw[len(scheme):]
+	base, name := SplitFragment(raw)
+	p.Name = name
+	body := base[len(scheme):]
 	switch scheme {
 	case "https://":
 		p.Kind, p.TLS = KindHTTP, true
@@ -72,30 +74,19 @@ func parseProxyLink(raw string) (*ProxyParams, error) {
 		p.Kind = KindSOCKS
 	}
 
-	// #name last, so a "#" inside a password cannot be mistaken for it… which is
-	// why the fragment is taken from the END.
-	if i := strings.LastIndex(body, "#"); i >= 0 {
-		name, err := url.QueryUnescape(body[i+1:])
-		if err != nil {
-			name = body[i+1:]
+	userinfo, server, query, ok := splitAuthority(body)
+	if !ok {
+		body, query, _ = strings.Cut(body, "?")
+		server = body
+		if i := strings.LastIndex(body, "@"); i >= 0 {
+			userinfo, server = body[:i], body[i+1:]
 		}
-		p.Name = name
-		body = body[:i]
 	}
-	var query string
-	if i := strings.Index(body, "?"); i >= 0 {
-		query = body[i+1:]
-		body = body[:i]
-	}
-	// The LAST "@": a password may contain one, a hostname may not.
-	if i := strings.LastIndex(body, "@"); i >= 0 {
-		p.User, p.Password = splitProxyCreds(body[:i])
-		body = body[i+1:]
-	}
-	body = strings.TrimSuffix(body, "/")
-	host, portStr, err := net.SplitHostPort(body)
+	p.User, p.Password = splitProxyCreds(userinfo)
+	server = strings.TrimSuffix(server, "/")
+	host, portStr, err := net.SplitHostPort(server)
 	if err != nil {
-		return nil, fmt.Errorf("expected host:port, got %q", body)
+		return nil, fmt.Errorf("expected host:port, got %q", server)
 	}
 	port, err := strconv.Atoi(portStr)
 	if err != nil || port < 1 || port > 65535 {
@@ -106,31 +97,21 @@ func parseProxyLink(raw string) (*ProxyParams, error) {
 		return nil, fmt.Errorf("no host")
 	}
 
-	if q, err := url.ParseQuery(query); err == nil {
-		p.SNI = q.Get("sni")
-		if v := q.Get("security"); v == "tls" {
-			p.TLS = true
-		}
-		if v := q.Get("tls"); v == "1" || v == "true" {
-			p.TLS = true
-		}
-		if v := q.Get("allowInsecure"); v == "1" || v == "true" {
-			p.AllowInsecure = true
-		}
-	}
+	q := parseQuery(query)
+	p.SNI = q.Get("sni")
+	p.TLS = p.TLS || q.Get("security") == "tls" || truthyFlag(q.Get("tls"))
+	p.AllowInsecure = truthyFlag(q.Get("allowInsecure"))
 	return p, nil
 }
 
 // splitProxyCreds reads the userinfo, which arrives in two spellings: plain
-// "user:pass", or base64 of the same. Percent-decoded first, because a client
-// that DID escape its userinfo is also common.
+// "user:pass", percent-encoded or not, and base64 of the same. A "+" is a plus:
+// in this part of a link it never stands for a space.
 func splitProxyCreds(userinfo string) (user, pass string) {
-	if userinfo == "" {
-		return "", ""
+	if u, p, ok := strings.Cut(userinfo, ":"); ok {
+		return unescape(u, false), unescape(p, false)
 	}
-	if dec, err := url.QueryUnescape(userinfo); err == nil {
-		userinfo = dec
-	}
+	userinfo = unescape(userinfo, false) // the ":" itself may be escaped
 	if !strings.Contains(userinfo, ":") {
 		// No colon: either a lone username, or base64 hiding one.
 		if dec, err := base64.StdEncoding.DecodeString(padB64(userinfo)); err == nil && strings.Contains(string(dec), ":") {
@@ -139,8 +120,8 @@ func splitProxyCreds(userinfo string) (user, pass string) {
 			userinfo = string(dec)
 		}
 	}
-	u, p, _ := strings.Cut(userinfo, ":")
-	return u, p
+	user, pass, _ = strings.Cut(userinfo, ":")
+	return user, pass
 }
 
 // padB64 restores the padding standard base64 needs and share links often drop.
@@ -163,10 +144,10 @@ func serializeProxy(f ConfigForm) (string, error) {
 	if f.UUID != "" || f.Password != "" {
 		// UUID carries the username here: the form has one identity field per
 		// protocol and this one calls it a user name.
-		b.WriteString(url.QueryEscape(f.UUID))
 		if f.Password != "" {
-			b.WriteString(":")
-			b.WriteString(url.QueryEscape(f.Password))
+			b.WriteString(url.UserPassword(f.UUID, f.Password).String())
+		} else {
+			b.WriteString(url.User(f.UUID).String())
 		}
 		b.WriteString("@")
 	}
@@ -184,9 +165,5 @@ func serializeProxy(f ConfigForm) (string, error) {
 		b.WriteString("?")
 		b.WriteString(enc)
 	}
-	if f.Name != "" {
-		b.WriteString("#")
-		b.WriteString(url.QueryEscape(f.Name))
-	}
-	return b.String(), nil
+	return withName(b.String(), f.Name), nil
 }
