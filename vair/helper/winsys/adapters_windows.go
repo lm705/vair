@@ -168,7 +168,7 @@ func StopEngines(paths []string) {
 			left = 0
 		}
 		windows.WaitForSingleObject(h, uint32(left/time.Millisecond)) //nolint:errcheck
-		windows.CloseHandle(h)                                         //nolint:errcheck
+		windows.CloseHandle(h)                                        //nolint:errcheck
 	}
 }
 

@@ -74,9 +74,9 @@ type ConfigForm struct {
 	ECH             string `json:"ech,omitempty"`              // ech= — echConfigList
 	MLDSA65Verify   string `json:"mldsa65_verify,omitempty"`   // pqv= — REALITY's ML-DSA-65 key
 	VerifyCertName  string `json:"verify_cert_name,omitempty"` // vcn= — the name the certificate is checked against
-	PinSHA256     string `json:"pin_sha256,omitempty"` // hysteria2 certificate pin
-	UpMbps        string `json:"up_mbps,omitempty"`    // hysteria2 bandwidth hint
-	DownMbps      string `json:"down_mbps,omitempty"`  // hysteria2 bandwidth hint
+	PinSHA256       string `json:"pin_sha256,omitempty"`       // hysteria2 certificate pin
+	UpMbps          string `json:"up_mbps,omitempty"`          // hysteria2 bandwidth hint
+	DownMbps        string `json:"down_mbps,omitempty"`        // hysteria2 bandwidth hint
 	// PortHopping is hysteria2's "try these ports too" range ("443-450,8443"),
 	// spelled mport by most producers and ports by the rest.
 	PortHopping string `json:"port_hopping,omitempty"`

@@ -412,7 +412,7 @@ func cleanupLeftovers() error {
 		log.Printf("removing a kill-switch left by a previous run")
 		removeKillSwitch()
 	}
-	removeGuard()         // a guard over no tunnel guards nothing
+	removeGuard() // a guard over no tunnel guards nothing
 	// The DPI engine's queue rules, left by a helper that was killed: they
 	// fail open (bypass), but they still send traffic to a queue nobody reads.
 	// systemd ends a stray nfqws2 itself — it is in the service's cgroup.
