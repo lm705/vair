@@ -2,12 +2,11 @@
 
 **Русский** | [English](README_EN.md) | [فارسی](README_FA.md) | [中文](README_ZH.md)
 
-[![Download](https://img.shields.io/github/downloads/lm705/vair/total?label=Download&logo=github)](https://github.com/lm705/vair/releases)
-[![Release](https://img.shields.io/github/v/release/lm705/vair?label=Release)](https://github.com/lm705/vair/releases/latest)
-![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20Linux-blue)
-[![License](https://img.shields.io/github/license/lm705/vair)](LICENSE)
-[![Stars](https://img.shields.io/github/stars/lm705/vair?style=flat)](https://github.com/lm705/vair/stargazers)
-[![Telegram](https://img.shields.io/badge/Telegram-vair705-26A5E4?logo=telegram&logoColor=white)](https://t.me/vair705)
+<table>
+<tr><td><b>Скачать</b></td><td><a href="https://github.com/lm705/vair/releases/latest"><img src="https://img.shields.io/github/v/release/lm705/vair?label=Release" alt="Release"></a> <a href="https://github.com/lm705/vair/releases"><img src="https://img.shields.io/github/downloads/lm705/vair/total?label=Downloads&amp;logo=github" alt="Downloads"></a> <img src="https://img.shields.io/badge/Platform-Windows%20%7C%20Linux-blue" alt="Platform"></td></tr>
+<tr><td><b>Проект</b></td><td><a href="https://github.com/lm705/vair"><img src="https://img.shields.io/github/stars/lm705/vair?style=flat&amp;label=Stars" alt="Stars"></a> <a href="LICENSE"><img src="https://img.shields.io/github/license/lm705/vair?label=License" alt="License"></a></td></tr>
+<tr><td><b>Ссылки</b></td><td><a href="https://t.me/vair705"><img src="https://img.shields.io/badge/Telegram-vair705-26A5E4?logo=telegram&amp;logoColor=white" alt="Telegram"></a> <a href="https://codeberg.org/lm705/vair"><img src="https://img.shields.io/badge/Mirror-Codeberg-2185D0?logo=codeberg&amp;logoColor=white" alt="Codeberg"></a></td></tr>
+</table>
 
 Vair — VPN-клиент для Windows и Linux со встроенным [zapret](https://github.com/bol-van/zapret2) для обхода DPI.
 
@@ -58,7 +57,7 @@ Vair проверяет задержку, скорость и выходной I
 
 ## Скачать
 
-Все файлы — на странице [**Releases**](https://github.com/lm705/vair/releases/latest).
+Все файлы — на странице [**Releases**](https://github.com/lm705/vair/releases/latest). Если GitHub не открывается, последний выпуск есть и на зеркале — [**Codeberg**](https://codeberg.org/lm705/vair/releases/latest).
 
 | Файл | Система | Что это |
 |---|---|---|
@@ -76,7 +75,7 @@ sudo pacman -U ./vair-*-x86_64.pkg.tar.zst      # Arch
 
 **Требования.** Windows — WebView2 Runtime: в Windows 11 он встроен, а если его нет, установщик поставит его сам. Linux — x86_64, GTK 4.10+ и WebKitGTK 6.0 (Ubuntu 22.04 не подойдёт); обходу DPI нужен `nftables`, пакет рекомендует его к установке. Движки xray, sing-box и обхода DPI (winws2 с WinDivert на Windows, nfqws2 на Linux) входят в комплект.
 
-**Проверка файлов.** Файлы для Windows не подписаны сертификатом, поэтому при первом запуске Windows может показать «Система Windows защитила ваш компьютер» (Windows protected your PC): нажмите «Подробнее» → «Выполнить в любом случае». SHA-256 каждого файла показан на странице релиза. Обновление изнутри программы скачивает файл, только если подпись списка обновлений верна, и ставит его, только если совпал SHA-256.
+**Проверка файлов.** Файлы для Windows не подписаны сертификатом, поэтому при первом запуске Windows может показать «Система Windows защитила ваш компьютер» (Windows protected your PC): нажмите «Подробнее» → «Выполнить в любом случае». SHA-256 каждого файла показан на странице релиза на GitHub. Обновление изнутри программы скачивает файл, только если подпись списка обновлений верна, и ставит его, только если совпал SHA-256.
 
 Подробнее — [Установка и запуск](https://github.com/lm705/vair/wiki/Установка-и-запуск).
 

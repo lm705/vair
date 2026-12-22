@@ -2,12 +2,11 @@
 
 [Русский](README.md) | [English](README_EN.md) | [فارسی](README_FA.md) | **中文**
 
-[![Download](https://img.shields.io/github/downloads/lm705/vair/total?label=Download&logo=github)](https://github.com/lm705/vair/releases)
-[![Release](https://img.shields.io/github/v/release/lm705/vair?label=Release)](https://github.com/lm705/vair/releases/latest)
-![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20Linux-blue)
-[![License](https://img.shields.io/github/license/lm705/vair)](LICENSE)
-[![Stars](https://img.shields.io/github/stars/lm705/vair?style=flat)](https://github.com/lm705/vair/stargazers)
-[![Telegram](https://img.shields.io/badge/Telegram-vair705-26A5E4?logo=telegram&logoColor=white)](https://t.me/vair705)
+<table>
+<tr><td><b>下载</b></td><td><a href="https://github.com/lm705/vair/releases/latest"><img src="https://img.shields.io/github/v/release/lm705/vair?label=Release" alt="Release"></a> <a href="https://github.com/lm705/vair/releases"><img src="https://img.shields.io/github/downloads/lm705/vair/total?label=Downloads&amp;logo=github" alt="Downloads"></a> <img src="https://img.shields.io/badge/Platform-Windows%20%7C%20Linux-blue" alt="Platform"></td></tr>
+<tr><td><b>项目</b></td><td><a href="https://github.com/lm705/vair"><img src="https://img.shields.io/github/stars/lm705/vair?style=flat&amp;label=Stars" alt="Stars"></a> <a href="LICENSE"><img src="https://img.shields.io/github/license/lm705/vair?label=License" alt="License"></a></td></tr>
+<tr><td><b>链接</b></td><td><a href="https://t.me/vair705"><img src="https://img.shields.io/badge/Telegram-vair705-26A5E4?logo=telegram&amp;logoColor=white" alt="Telegram"></a> <a href="https://codeberg.org/lm705/vair"><img src="https://img.shields.io/badge/Mirror-Codeberg-2185D0?logo=codeberg&amp;logoColor=white" alt="Codeberg"></a></td></tr>
+</table>
 
 > ⚠️ 本翻译由 AI 生成，可能不够准确，请以[俄语版本](README.md)为准。
 
@@ -62,7 +61,7 @@ Vair 会检测配置的延迟、速度和出口 IP。您可以连接其中任意
 
 ## 下载
 
-所有文件都在 [**Releases**](https://github.com/lm705/vair/releases/latest) 页面。
+所有文件都在 [**Releases**](https://github.com/lm705/vair/releases/latest) 页面。如果无法打开 GitHub，镜像站 [**Codeberg**](https://codeberg.org/lm705/vair/releases/latest) 上也有最新版本。
 
 | 文件 | 系统 | 说明 |
 |---|---|---|
@@ -80,7 +79,7 @@ sudo pacman -U ./vair-*-x86_64.pkg.tar.zst      # Arch
 
 **系统要求。** Windows：需要 WebView2 Runtime，Windows 11 已内置；若缺失，安装程序会自动安装。Linux：x86_64、GTK 4.10+ 和 WebKitGTK 6.0（Ubuntu 22.04 不支持）；绕过 DPI 需要 `nftables`，软件包会推荐安装。xray、sing-box 和绕过 DPI 的引擎（Windows 上为 winws2 加 WinDivert，Linux 上为 nfqws2）随程序一起提供。
 
-**文件校验。** Windows 版文件没有证书签名，因此首次运行时 Windows 可能会显示“Windows protected your PC”：点击“More info”→“Run anyway”。每个文件的 SHA-256 显示在发布页面上。程序内更新只有在更新列表的签名有效时才会下载文件，并且只有在 SHA-256 一致时才会安装。
+**文件校验。** Windows 版文件没有证书签名，因此首次运行时 Windows 可能会显示“Windows protected your PC”：点击“More info”→“Run anyway”。每个文件的 SHA-256 显示在 GitHub 的发布页面上。程序内更新只有在更新列表的签名有效时才会下载文件，并且只有在 SHA-256 一致时才会安装。
 
 更多内容见[安装与启动](https://github.com/lm705/vair/wiki/Установка-и-запуск) *(俄语)*。
 

@@ -2,12 +2,11 @@
 
 [Русский](README.md) | **English** | [فارسی](README_FA.md) | [中文](README_ZH.md)
 
-[![Download](https://img.shields.io/github/downloads/lm705/vair/total?label=Download&logo=github)](https://github.com/lm705/vair/releases)
-[![Release](https://img.shields.io/github/v/release/lm705/vair?label=Release)](https://github.com/lm705/vair/releases/latest)
-![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20Linux-blue)
-[![License](https://img.shields.io/github/license/lm705/vair)](LICENSE)
-[![Stars](https://img.shields.io/github/stars/lm705/vair?style=flat)](https://github.com/lm705/vair/stargazers)
-[![Telegram](https://img.shields.io/badge/Telegram-vair705-26A5E4?logo=telegram&logoColor=white)](https://t.me/vair705)
+<table>
+<tr><td><b>Download</b></td><td><a href="https://github.com/lm705/vair/releases/latest"><img src="https://img.shields.io/github/v/release/lm705/vair?label=Release" alt="Release"></a> <a href="https://github.com/lm705/vair/releases"><img src="https://img.shields.io/github/downloads/lm705/vair/total?label=Downloads&amp;logo=github" alt="Downloads"></a> <img src="https://img.shields.io/badge/Platform-Windows%20%7C%20Linux-blue" alt="Platform"></td></tr>
+<tr><td><b>Project</b></td><td><a href="https://github.com/lm705/vair"><img src="https://img.shields.io/github/stars/lm705/vair?style=flat&amp;label=Stars" alt="Stars"></a> <a href="LICENSE"><img src="https://img.shields.io/github/license/lm705/vair?label=License" alt="License"></a></td></tr>
+<tr><td><b>Links</b></td><td><a href="https://t.me/vair705"><img src="https://img.shields.io/badge/Telegram-vair705-26A5E4?logo=telegram&amp;logoColor=white" alt="Telegram"></a> <a href="https://codeberg.org/lm705/vair"><img src="https://img.shields.io/badge/Mirror-Codeberg-2185D0?logo=codeberg&amp;logoColor=white" alt="Codeberg"></a></td></tr>
+</table>
 
 > ⚠️ This is an AI translation and may be inaccurate. The [Russian version](README.md) is the source of truth.
 
@@ -62,7 +61,7 @@ Configurations come from subscriptions, files and links. To get started, the **S
 
 ## Download
 
-All files are on the [**Releases**](https://github.com/lm705/vair/releases/latest) page.
+All files are on the [**Releases**](https://github.com/lm705/vair/releases/latest) page. If GitHub does not open, the latest release is on the mirror too: [**Codeberg**](https://codeberg.org/lm705/vair/releases/latest).
 
 | File | System | What it is |
 |---|---|---|
@@ -80,7 +79,7 @@ sudo pacman -U ./vair-*-x86_64.pkg.tar.zst      # Arch
 
 **Requirements.** Windows — the WebView2 Runtime: it is built into Windows 11, and the installer adds it when it is missing. Linux — x86_64, GTK 4.10+ and WebKitGTK 6.0 (Ubuntu 22.04 will not do); the DPI bypass needs `nftables`, which the package recommends. The xray, sing-box and DPI bypass engines (winws2 with WinDivert on Windows, nfqws2 on Linux) come with the program.
 
-**Checking the files.** The Windows files are not signed with a certificate, so on the first launch Windows may show “Windows protected your PC”: click “More info” → “Run anyway”. The SHA-256 of each file is shown on the release page. An update from inside the program downloads a file only if the signature of the update list is valid, and installs it only if the SHA-256 matches.
+**Checking the files.** The Windows files are not signed with a certificate, so on the first launch Windows may show “Windows protected your PC”: click “More info” → “Run anyway”. The SHA-256 of each file is shown on the release page on GitHub. An update from inside the program downloads a file only if the signature of the update list is valid, and installs it only if the SHA-256 matches.
 
 More in [Installation and launch](https://github.com/lm705/vair/wiki/Установка-и-запуск) *(in Russian)*.
 

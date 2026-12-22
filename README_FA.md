@@ -2,12 +2,11 @@
 
 [Русский](README.md) | [English](README_EN.md) | **فارسی** | [中文](README_ZH.md)
 
-[![Download](https://img.shields.io/github/downloads/lm705/vair/total?label=Download&logo=github)](https://github.com/lm705/vair/releases)
-[![Release](https://img.shields.io/github/v/release/lm705/vair?label=Release)](https://github.com/lm705/vair/releases/latest)
-![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20Linux-blue)
-[![License](https://img.shields.io/github/license/lm705/vair)](LICENSE)
-[![Stars](https://img.shields.io/github/stars/lm705/vair?style=flat)](https://github.com/lm705/vair/stargazers)
-[![Telegram](https://img.shields.io/badge/Telegram-vair705-26A5E4?logo=telegram&logoColor=white)](https://t.me/vair705)
+<table>
+<tr><td><b>دانلود</b></td><td><a href="https://github.com/lm705/vair/releases/latest"><img src="https://img.shields.io/github/v/release/lm705/vair?label=Release" alt="Release"></a> <a href="https://github.com/lm705/vair/releases"><img src="https://img.shields.io/github/downloads/lm705/vair/total?label=Downloads&amp;logo=github" alt="Downloads"></a> <img src="https://img.shields.io/badge/Platform-Windows%20%7C%20Linux-blue" alt="Platform"></td></tr>
+<tr><td><b>پروژه</b></td><td><a href="https://github.com/lm705/vair"><img src="https://img.shields.io/github/stars/lm705/vair?style=flat&amp;label=Stars" alt="Stars"></a> <a href="LICENSE"><img src="https://img.shields.io/github/license/lm705/vair?label=License" alt="License"></a></td></tr>
+<tr><td><b>پیوندها</b></td><td><a href="https://t.me/vair705"><img src="https://img.shields.io/badge/Telegram-vair705-26A5E4?logo=telegram&amp;logoColor=white" alt="Telegram"></a> <a href="https://codeberg.org/lm705/vair"><img src="https://img.shields.io/badge/Mirror-Codeberg-2185D0?logo=codeberg&amp;logoColor=white" alt="Codeberg"></a></td></tr>
+</table>
 
 > ⚠️ این ترجمه توسط هوش مصنوعی انجام شده و ممکن است نادقیق باشد. نسخهٔ [روسی](README.md) مرجع اصلی است.
 
@@ -62,7 +61,7 @@ Vair تأخیر، سرعت و IP خروجی پیکربندی‌ها را برر�
 
 ## دانلود
 
-همهٔ فایل‌ها در صفحهٔ [**Releases**](https://github.com/lm705/vair/releases/latest) هستند.
+همهٔ فایل‌ها در صفحهٔ [**Releases**](https://github.com/lm705/vair/releases/latest) هستند. اگر GitHub باز نمی‌شود، آخرین نسخه در سایت آینه هم هست: [**Codeberg**](https://codeberg.org/lm705/vair/releases/latest).
 
 | فایل | سیستم | توضیح |
 |---|---|---|
@@ -80,7 +79,7 @@ sudo pacman -U ./vair-*-x86_64.pkg.tar.zst      # Arch
 
 **پیش‌نیازها.** ویندوز — WebView2 Runtime: در ویندوز ۱۱ از پیش وجود دارد و اگر نباشد، نصب‌کننده آن را نصب می‌کند. لینوکس — x86_64، GTK 4.10+ و WebKitGTK 6.0 (Ubuntu 22.04 مناسب نیست)؛ عبور از DPI به `nftables` نیاز دارد که بسته نصب آن را توصیه می‌کند. موتورهای xray، sing-box و عبور از DPI (winws2 همراه WinDivert در Windows، و nfqws2 در Linux) همراه برنامه ارائه می‌شوند.
 
-**بررسی فایل‌ها.** فایل‌های ویندوز با گواهی امضا نشده‌اند، به همین دلیل ممکن است ویندوز در اولین اجرا پیام «Windows protected your PC» را نشان دهد: روی «More info» و سپس «Run anyway» کلیک کنید. SHA-256 هر فایل در صفحهٔ انتشار نمایش داده می‌شود. به‌روزرسانی از داخل برنامه فایل را فقط وقتی دانلود می‌کند که امضای فهرست به‌روزرسانی معتبر باشد، و فقط وقتی نصب می‌کند که SHA-256 آن مطابقت داشته باشد.
+**بررسی فایل‌ها.** فایل‌های ویندوز با گواهی امضا نشده‌اند، به همین دلیل ممکن است ویندوز در اولین اجرا پیام «Windows protected your PC» را نشان دهد: روی «More info» و سپس «Run anyway» کلیک کنید. SHA-256 هر فایل در صفحهٔ انتشار در GitHub نمایش داده می‌شود. به‌روزرسانی از داخل برنامه فایل را فقط وقتی دانلود می‌کند که امضای فهرست به‌روزرسانی معتبر باشد، و فقط وقتی نصب می‌کند که SHA-256 آن مطابقت داشته باشد.
 
 اطلاعات بیشتر در [نصب و اجرا](https://github.com/lm705/vair/wiki/Установка-и-запуск) *(به زبان روسی)*.
 
