@@ -196,3 +196,16 @@ func TestALevelWordIsAWordNotASubstring(t *testing.T) {
 		}
 	}
 }
+
+// "warning" is the engines' word for it, and the panel's filter and colours
+// know "warn": a line of Vair's own under the first was left out of "warn+".
+func TestWarningsHaveOneLevel(t *testing.T) {
+	l := logSetup(t, 10, 10)
+	l.add("vair", "warning", "one")
+	l.add("vair", "warn", "two")
+	for _, ln := range l.snapshot() {
+		if ln.Lvl != "warn" {
+			t.Errorf("%q is on level %q", ln.Msg, ln.Lvl)
+		}
+	}
+}

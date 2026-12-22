@@ -129,6 +129,9 @@ func (l *logStore) add(src, lvl, msg string) {
 	if msg == "" {
 		return
 	}
+	if lvl == "warning" {
+		lvl = "warn" // the engines' word for it; the panel's filter and colours know one
+	}
 	ln := logLine{T: time.Now().UnixMilli(), Lvl: lvl, Src: src, Msg: msg}
 	l.mu.Lock()
 	l.push(ln)
