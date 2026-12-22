@@ -125,7 +125,7 @@ func helperHeld() bool {
 	return h != nil && h.HoldsBlock()
 }
 
-// blockKeptRecently says a block was handed over less than BlockHandoverSec
+// keptRecently says a block was handed over less than BlockHandoverSec
 // ago — still standing in the helper, waiting for a successor.
 func keptRecently() bool {
 	keptBlock.Lock()

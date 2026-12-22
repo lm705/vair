@@ -20,6 +20,7 @@ type fakeService struct {
 	mu                  sync.Mutex
 	ops                 []string
 	persistent, session bool
+	refuse              bool // the next requests are turned down
 }
 
 func (f *fakeService) record(r *api.Request) string {
@@ -65,7 +66,9 @@ func (f *fakeService) serve(nc net.Conn) {
 		case api.OpPersistentBlock:
 			f.persistent = r.Enable
 		case api.OpSessionBlock:
-			f.session = r.Enable || r.KeepBlock
+			if !f.refuse {
+				f.session = r.Enable || r.KeepBlock
+			}
 		case api.OpKillSwitch:
 			if !r.KillSwitch {
 				f.session = false
@@ -73,6 +76,9 @@ func (f *fakeService) serve(nc net.Conn) {
 		}
 		resp := &api.Response{ID: r.ID, OK: true, Protocol: api.ProtocolVersion,
 			Block: &api.BlockState{Persistent: f.persistent, Known: true, Session: f.session}}
+		if f.refuse {
+			resp.OK, resp.Error = false, "refused"
+		}
 		f.mu.Unlock()
 		c.WriteResponse(resp) //nolint:errcheck
 	}
@@ -105,6 +111,30 @@ func withFakeService(t *testing.T) *fakeService {
 		killswitch.ForgetForTest()
 	})
 	return f
+}
+
+// A proxy session's block the service did not take down still stands: the
+// window goes on saying so, and the next release asks again.
+func TestAProxyBlockTheServiceKeptIsStillHeld(t *testing.T) {
+	f := withFakeService(t)
+	refuse := func(yes bool) {
+		f.mu.Lock()
+		f.refuse = yes
+		f.mu.Unlock()
+	}
+	if _, err := killswitch.EngageProxy(killswitch.Policy{}); err != nil {
+		t.Fatal(err)
+	}
+	refuse(true)
+	killswitch.ReleaseSession()
+	if !killswitch.SessionHeld() {
+		t.Error("the service refused to take the block down and it is no longer shown")
+	}
+	refuse(false)
+	killswitch.ReleaseSession()
+	if killswitch.SessionHeld() || f.session {
+		t.Error("the block was not taken down the second time")
+	}
 }
 
 // With the service installed, the persistent block is the service's to put up

@@ -98,7 +98,7 @@ func EngageProxy(p Policy) (bool, error) {
 	return true, nil
 }
 
-// engageSessionBlock puts the block for the session on iface up — iface ""
+// engageSession puts the block for the session on iface up — iface ""
 // for a proxy session, which has no tunnel — replacing the one standing, if
 // any, in a single step.
 func engageSession(iface string, p Policy) error {
@@ -153,7 +153,7 @@ func EngageStart(p Policy) (undo func()) {
 	return ReleaseSession
 }
 
-// replaceTunnelBlock puts a block built from o up and takes the standing one,
+// replaceSession puts a block built from o up and takes the standing one,
 // if any, down after it.
 func replaceSession(o wfp.BlockOptions) error {
 	closeFn, err := machine.Open(o)
@@ -179,13 +179,7 @@ func replaceSession(o wfp.BlockOptions) error {
 func ReleaseSession() {
 	if tunclient.Installed() {
 		helperRelease()
-		if svcProxyBlock.Swap(false) {
-			if h, err := tunclient.Control(); err == nil {
-				if err := h.SetSessionBlock(false, false, false); err != nil {
-					Logf("warn", "kill-switch (proxy): could not take the block down: %v", err)
-				}
-			}
-		}
+		endServiceProxyBlock(false)
 		return
 	}
 	session.Lock()
@@ -199,6 +193,28 @@ func ReleaseSession() {
 	}
 }
 
+// endServiceProxyBlock takes the proxy session's block down in the service, or
+// hands it to the next session, and reports whether the service did. A block it
+// refused to take down is still standing, and goes on being shown and released;
+// with no connection to the service there is none, since the block goes with
+// the connection that asked for it.
+func endServiceProxyBlock(handOver bool) bool {
+	if !svcProxyBlock.Load() {
+		return false
+	}
+	h, err := tunclient.Control()
+	if err != nil {
+		svcProxyBlock.Store(false)
+		return false
+	}
+	if err := h.SetSessionBlock(false, false, handOver); err != nil {
+		Logf("warn", "kill-switch (proxy): could not take the block down: %v", err)
+		return false
+	}
+	svcProxyBlock.Store(false)
+	return true
+}
+
 // HandOver keeps the block standing past the end of its session,
 // for the next one to take over, and takes it down if none has by the end of
 // the grace period. Every teardown renews the period, so a string of
@@ -207,12 +223,8 @@ func HandOver() {
 	if tunclient.Installed() {
 		// The tunnel's block was handed over by the stop itself
 		// (StopForHandover); the proxy's is the control connection's to hand.
-		if svcProxyBlock.Swap(false) {
-			if h, err := tunclient.Control(); err == nil {
-				if h.SetSessionBlock(false, false, true) == nil {
-					NoteKept()
-				}
-			}
+		if endServiceProxyBlock(true) {
+			NoteKept()
 		}
 		return
 	}
