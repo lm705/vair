@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { SettingsService } from '../../bindings/vair/internal/services'
 import { applyBackgroundLook, lookOf, setBackgroundPicture, validPicture } from '../background'
 import { t10 } from '../i18n'
@@ -74,35 +74,79 @@ export function useSettings(onApplied: (s: any) => void) {
     document.body.classList.toggle('no-hints', !!hide)
   }
 
+  // The settings with every change made in this window, the ones still on their
+  // way to the program included: the next change is made to these. Made to the
+  // ones last drawn, the second of two quick changes put the first one back.
+  const now = useRef<any>(null)
+  const keep = (s: any) => {
+    now.current = s
+    setStg(s)
+  }
+  const show = (s: any) => {
+    keep(s)
+    setLang(s?.language || 'en')
+    applyTheme(s?.theme)
+    applyHints(s?.hide_hints)
+    applyFonts(s)
+  }
+
+  // Changes are numbered, and only the answer to the last one is shown: that of
+  // the one before it would take it back. The same for what the program tells
+  // every window of a change (settings_update) while an answer is awaited; it is
+  // asked for again afterwards.
+  const sent = useRef(0)
+  const answered = useRef(0)
+  const missed = useRef(false)
+  const awaiting = () => answered.current < sent.current
+  const send = () => {
+    const n = ++sent.current
+    const done = () => {
+      answered.current = n
+      if (missed.current) load()
+      missed.current = false
+    }
+    SettingsService.Set(now.current).then(
+      (applied: any) => {
+        if (n !== sent.current) return
+        keep(applied)
+        onApplied(applied)
+        done()
+      },
+      () => {
+        // Not stored: show what is.
+        missed.current = true
+        if (n === sent.current) done()
+      },
+    )
+  }
+
   const load = useEvent(() =>
     SettingsService.Get().then((s: any) => {
-      setStg(s)
       if (STANDALONE_AUTO) document.body.classList.add('auto-standalone')
-      applyTheme(s?.theme)
-      applyHints(s?.hide_hints)
-      if (s?.language) setLang(s.language)
-      applyFonts(s)
+      if (!awaiting()) show(s)
       return s
     }),
   )
-  const refresh = useEvent(() => SettingsService.Get().then(setStg))
+  const refresh = useEvent(() =>
+    SettingsService.Get().then((s: any) => {
+      if (!awaiting()) keep(s)
+    }),
+  )
   const apply = useEvent((patch: Record<string, any>) => {
-    if (!stg) return
-    const merged = { ...stg, ...patch }
-    setStg(merged)
+    if (!now.current) return
+    keep({ ...now.current, ...patch })
     if ('theme' in patch) applyTheme(patch.theme)
     if ('language' in patch) setLang(patch.language || 'en')
     if ('modal_font_size' in patch)
       setFontVar('--modal-fs-base', patch.modal_font_size || 12)
     if ('app_font_size' in patch) setFontVar('--app-fs-base', patch.app_font_size || 13)
     if ('hide_hints' in patch) applyHints(patch.hide_hints)
-    SettingsService.Set(merged).then((applied: any) => {
-      setStg(applied)
-      onApplied(applied)
-    })
+    send()
   })
   // hold keeps a field that was written through a setter of its own.
-  const hold = useEvent((patch: Record<string, any>) => setStg((p: any) => (p ? { ...p, ...patch } : p)))
+  const hold = useEvent((patch: Record<string, any>) => {
+    if (now.current) keep({ ...now.current, ...patch })
+  })
 
   // Settings changed — possibly in ANOTHER window. The detached AUTO panel
   // is a second copy of this frontend and used to read the settings once,
@@ -112,11 +156,8 @@ export function useSettings(onApplied: (s: any) => void) {
   useWailsEvent('settings_update', (e: any) => {
     const s = e?.data?.payload
     if (!s) return
-    setStg(s)
-    setLang(s.language || 'en')
-    applyTheme(s.theme)
-    applyHints(s.hide_hints)
-    applyFonts(s)
+    if (awaiting()) missed.current = true
+    else show(s)
   })
 
   const tt: TT = useCallback((en: string) => t10(lang, en), [lang])

@@ -35,6 +35,7 @@
 - HTTPUpgrade с `?ed=` в пути и VMess с шифром, которого нет в sing-box, работают, когда конфигурацию запускает sing-box.
 - WireGuard: `keepalive` из ссылки и `persistent-keepalive` из Clash передаются движку.
 - После быстрой смены вкладки, фильтра или подключения больше не появляются счётчики, сведения о подписке, выделение, пинг и внешний IP, запрошенные до неё.
+- Две настройки, изменённые одна сразу за другой, сохраняются обе.
 #### Windows
 - Команды PowerShell, которые запускает Vair, работают и тогда, когда программа запущена из окна PowerShell 7. Раньше Windows PowerShell 5.1 пытался загрузить модули версии 7 и не находил команды из них.
 
@@ -69,6 +70,7 @@
 - HTTPUpgrade with `?ed=` in its path, and VMess with a cipher sing-box does not have, work when sing-box runs the configuration.
 - WireGuard: `keepalive` in a link and `persistent-keepalive` in a Clash entry reach the engine.
 - After a quick change of tab, filter or connection, the counters, the subscription line, the selection, the ping and the exit IP asked for before it no longer show up.
+- Two settings changed one right after the other are both kept.
 #### Windows
 - The PowerShell commands Vair runs also work when the program was started from a PowerShell 7 window. Windows PowerShell 5.1 used to try to load version 7's modules and did not find the commands in them.
 
