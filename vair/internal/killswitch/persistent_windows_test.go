@@ -2,7 +2,9 @@ package killswitch
 
 import (
 	"encoding/json"
+	"errors"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
@@ -214,5 +216,46 @@ func TestReleaseFromTheCommandLine(t *testing.T) {
 	machine.Available = func() bool { return false }
 	if code := ReleaseFromCommandLine(); code == 0 {
 		t.Error("an unelevated run reported success")
+	}
+}
+
+// With the service out of reach there is no telling whether the block stands,
+// and the removal is refused: that is not a release. It used to clear the chip
+// and report success to the uninstaller.
+func TestAReleaseThatCannotBeConfirmedIsNotOne(t *testing.T) {
+	newFakeMachine(t)
+	if err := Engage("vair-1", Policy{}); err != nil {
+		t.Fatal(err)
+	}
+	machine.Present = func() (bool, bool) { return false, false }
+	machine.Remove = func() error { return errors.New("the service is stopped") }
+	stray.Store(true)
+	t.Cleanup(func() { stray.Store(false) })
+	if code := ReleaseFromCommandLine(); code == 0 {
+		t.Error("the command line reported success")
+	}
+	ForceRelease()
+	if !Held() || !stray.Load() {
+		t.Errorf("record %v, chip %v: the window stopped saying that traffic is blocked", Held(), stray.Load())
+	}
+}
+
+// A block whose record could not be written is still shown, and still comes down.
+func TestABlockWithoutARecordIsStillShown(t *testing.T) {
+	f := newFakeMachine(t)
+	file := filepath.Join(t.TempDir(), "not-a-folder")
+	if err := os.WriteFile(file, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	defer osutil.SetAppRootForTest(osutil.SetAppRootForTest(file))
+	if err := Engage("vair-1", Policy{}); err != nil {
+		t.Fatal(err)
+	}
+	if Held() || !Standing() {
+		t.Errorf("record %v, standing %v", Held(), Standing())
+	}
+	Release()
+	if Standing() || f.present {
+		t.Errorf("after the release: standing %v, filters %v", Standing(), f.present)
 	}
 }

@@ -42,6 +42,7 @@
 - После разворачивания или сужения окна кнопка выбора колонок стоит ровно под фильтром по типу.
 - Когда открыты и программа, и веб-интерфейс, новая вкладка остаётся на экране. Раньше второе окно иногда переключало программу на Sources, в том числе при открытии веб-интерфейса.
 - Конфигурации, вставленные сразу после переключения вкладки, попадают в открытую вкладку, а не в прежнюю.
+- Если блокировку kill-switch снять не удалось, программа и удаление программы сообщают об этом. Раньше кнопка снятия блокировки могла исчезнуть, хотя блокировка оставалась.
 - Туннель не закрывается, если служба Vair один раз не ответила вовремя, например на сильно загруженном компьютере.
 - Проверка связи с прежним сервером больше не обрывает новое подключение, если вы успели переключиться во время проверки.
 - Если системный прокси включить не удалось, прежняя настройка возвращается целиком, а в журнале появляется ошибка. Раньше об этом ничего не сообщалось.
@@ -88,6 +89,7 @@
 - After the window is maximised or narrowed, the columns button lines up with the type filter above it.
 - With both the program and the web interface open, a new tab stays on screen. The second window sometimes moved the program to Sources, also when the web interface was opened.
 - Configurations pasted right after a switch of tabs go to the tab on screen, not to the one before it.
+- When the kill-switch block could not be lifted, the program and the uninstaller say so. Before, the button that lifts it could disappear while the block stayed.
 - The tunnel is no longer closed when the Vair service misses one answer, for example on a heavily loaded computer.
 - A check of the previous server no longer ends the new connection when you switched while it was running.
 - When the system proxy cannot be set, the previous setting is put back in full and the log says so. Before, nothing did.

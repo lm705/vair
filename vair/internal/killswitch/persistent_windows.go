@@ -115,8 +115,14 @@ func Engage(iface string, p Policy) error {
 	// Durable: this file is how the block gets taken down again. Written in
 	// place and cut short by a crash or a restart, it would leave a standing
 	// block beside a record nobody can read.
-	if data, err := json.MarshalIndent(st, "", "  "); err == nil {
-		_ = osutil.WriteFileDurable(recordPath(), data, 0o600)
+	data, err := json.MarshalIndent(st, "", "  ")
+	if err == nil {
+		err = osutil.WriteFileDurable(recordPath(), data, 0o600)
+	}
+	if err != nil {
+		// The block stands all the same, and the window has to say so.
+		stray.Store(true)
+		Logf("warning", "kill-switch: the record of the block could not be written (%v)", err)
 	}
 	writeReleaseScript()
 	switch {
@@ -174,6 +180,9 @@ func Release() {
 	}
 	_ = os.Remove(recordPath())
 	removeReleaseScript()
+	if !legacyStray.Load() {
+		stray.Store(false)
+	}
 	Logf("info", "kill-switch: block released")
 }
 
@@ -245,7 +254,8 @@ func ForceRelease() {
 		return
 	}
 	Release()
-	if standing, _ := standsNow(); !standing {
+	standing, known := standsNow()
+	if known && !standing {
 		// Nothing is blocking, so nothing may go on claiming otherwise: a flag
 		// left set here put "traffic blocked" on the bar over a machine that
 		// was plainly online.
@@ -253,8 +263,11 @@ func ForceRelease() {
 		legacyStray.Store(false)
 		return
 	}
-	// Still standing after a proper release: the marker was missing or wrong.
-	Logf("warning", "kill-switch: the block is still standing after the release — taking it down directly")
+	// Still standing after a proper release — the marker was missing or wrong —
+	// or there is no telling, which is not the same as gone.
+	if standing {
+		Logf("warning", "kill-switch: the block is still standing after the release — taking it down directly")
+	}
 	if err := openEverythingOfOurs(); err != nil {
 		Logf("error", "kill-switch: the block would not come down (%v) — run  %s", err, ReleaseHint())
 		return
@@ -419,7 +432,9 @@ func ReleaseFromCommandLine() int {
 		return 2
 	}
 	Release()
-	if standing, _ := standsNow(); standing {
+	// "Cannot tell" is not "gone": the uninstaller goes by this exit code, and a
+	// block left behind by it has no program to lift it.
+	if standing, known := standsNow(); standing || !known {
 		if err := openEverythingOfOurs(); err != nil {
 			fmt.Fprintln(os.Stderr, "Vair --release-block:", err)
 			return 1
