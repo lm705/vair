@@ -4243,10 +4243,12 @@ export default function App() {
               </button>
             </div>
           </div>
-        ) : total === 0 && tabTotal === 0 && (actTab?.all ?? 0) > 0 ? (
+        ) : total === 0 && tabTotal === 0 && (actTab?.all ?? 0) > 0 && actTab?.count === 0 ? (
           /* Everything is there and none of it is shown: the tab's exclude filter
-             (or "hide duplicates") keeps it out. It used to say "This tab is
-             empty" and offer to add configurations the tab already had. */
+             keeps it out. It used to say "This tab is empty" and offer to add
+             configurations the tab already had. Only when the tab itself counts
+             none in view: its counts arrive before the rows do, and the first
+             start said this for a moment about a list with no filter at all. */
           <div className="center-msg" id="msg-area">
             <p style={{ marginBottom: 12 }}>
               {tt('All configurations of this tab are hidden by its exclude filter')} ({actTab?.all})
@@ -4255,6 +4257,8 @@ export default function App() {
               {tt('Tab settings')}
             </button>
           </div>
+        ) : total === 0 && tabTotal === 0 && (actTab?.count ?? 0) > 0 ? (
+          null /* the rows are on their way */
         ) : total === 0 && tabTotal === 0 && activeTab === 'main' ? (
           /* SOURCES with nothing in it showed nothing at all — no message, no
              button. */
