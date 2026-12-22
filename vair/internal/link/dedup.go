@@ -177,7 +177,7 @@ func DedupKey(raw string) string {
 			strings.TrimSpace(p.Flow), strings.TrimSpace(p.PublicKey),
 			strings.ToLower(strings.TrimSpace(p.ShortID)), strings.TrimSpace(p.SpiderX),
 			boolKey(p.AllowInsecure)) + certCheckKey(p.PinnedCertSHA256, p.VerifyCertName) +
-			vlessEncryptionKey(p) + streamExtrasKey(&p.StreamParams, true)
+			vlessEncryptionKey(p) + streamExtrasKey(&p.StreamParams, true) + streamShapeKey(&p.StreamParams)
 
 	case n.Trojan != nil:
 		p := n.Trojan
@@ -190,7 +190,7 @@ func DedupKey(raw string) string {
 			strings.ToLower(strings.TrimSpace(p.Fingerprint)),
 			strings.TrimSpace(p.PublicKey), strings.ToLower(strings.TrimSpace(p.ShortID)),
 			strings.TrimSpace(p.SpiderX), boolKey(p.AllowInsecure)) + certCheckKey(p.PinnedCertSHA256, p.VerifyCertName) +
-			streamExtrasKey(&p.StreamParams, true)
+			streamExtrasKey(&p.StreamParams, true) + streamShapeKey(&p.StreamParams)
 
 	case n.Vmess != nil:
 		p := n.Vmess
@@ -210,7 +210,8 @@ func DedupKey(raw string) string {
 			strings.ToLower(strings.TrimSpace(p.SNI)), normALPN(p.ALPN),
 			strings.ToLower(strings.TrimSpace(p.Fingerprint))) +
 			vmessCertKey(p) + certCheckKey(p.PinnedCertSHA256, p.VerifyCertName) +
-			streamExtrasKey(&p.StreamParams, !strings.EqualFold(strings.TrimSpace(p.Authority), strings.TrimSpace(p.Host2)))
+			streamExtrasKey(&p.StreamParams, !strings.EqualFold(strings.TrimSpace(p.Authority), strings.TrimSpace(p.Host2))) +
+			vmessShapeKey(p)
 
 	case n.SS != nil:
 		p := n.SS
@@ -225,13 +226,14 @@ func DedupKey(raw string) string {
 		return f("hysteria2", host, port, p.Password,
 			strings.ToLower(strings.TrimSpace(p.SNI)), normALPN(p.ALPN),
 			strings.ToLower(strings.TrimSpace(p.ObfsType)), p.ObfsPassword,
-			strings.TrimSpace(p.PinSHA256), boolKey(p.Insecure))
+			strings.TrimSpace(p.PinSHA256), boolKey(p.Insecure)) + hopKey(p.Ports)
 
 	case n.Hysteria != nil:
 		p := n.Hysteria
 		return f("hysteria", host, port, p.Auth,
 			strings.ToLower(strings.TrimSpace(p.SNI)), normALPN(p.ALPN), p.Obfs,
-			strings.ToLower(p.Protocol), fmt.Sprint(p.UpMbps), fmt.Sprint(p.DownMbps), boolKey(p.Insecure))
+			strings.ToLower(p.Protocol), fmt.Sprint(p.UpMbps), fmt.Sprint(p.DownMbps), boolKey(p.Insecure)) +
+			hopKey(p.Ports)
 
 	case n.AnyTLS != nil:
 		p := n.AnyTLS
@@ -303,4 +305,52 @@ func streamExtrasKey(sp *StreamParams, withAuthority bool) string {
 		add("auth", strings.ToLower(sp.Authority))
 	}
 	return b.String()
+}
+
+// streamShapeKey is the rest of what a transport is told: the tcp and mKCP
+// disguise (headerType=), the gRPC and xhttp mode, the mKCP seed. Two links
+// that differ in one of them reach the server differently, and only one of the
+// two may work. Appended when it is not what the transport does by default.
+func streamShapeKey(sp *StreamParams) string {
+	var b strings.Builder
+	add := func(k, v, def string) {
+		if v = strings.TrimSpace(v); v != "" && v != "none" && v != def {
+			b.WriteString("\x00" + k + "=" + v)
+		}
+	}
+	switch sp.TransportName() {
+	case "tcp":
+		add("hdr", strings.ToLower(sp.HeaderType), "")
+	case "kcp":
+		add("hdr", strings.ToLower(sp.HeaderType), "")
+		add("seed", sp.Seed, "")
+	case "grpc":
+		add("mode", strings.ToLower(sp.Mode), "gun")
+	case "xhttp":
+		add("mode", strings.ToLower(sp.Mode), "auto")
+	}
+	return b.String()
+}
+
+// vmessShapeKey is streamShapeKey for a vmess link, whose key has always had
+// its "type" and "path": the mode and the seed only when they are not those two
+// read again, as they are in every link of the JSON form.
+func vmessShapeKey(p *VmessParams) string {
+	sp := p.StreamParams
+	if strings.EqualFold(sp.Mode, sp.HeaderType) {
+		sp.Mode = ""
+	}
+	if sp.Seed == sp.Path {
+		sp.Seed = ""
+	}
+	sp.HeaderType = ""
+	return streamShapeKey(&sp)
+}
+
+// hopKey is a port-hopping list as part of the identity, when there is one.
+func hopKey(ports string) string {
+	if ports = strings.ReplaceAll(ports, " ", ""); ports == "" {
+		return ""
+	}
+	return "\x00hop=" + ports
 }

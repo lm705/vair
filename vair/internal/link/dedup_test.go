@@ -155,3 +155,32 @@ func TestDeleteDuplicatesOfUsesTheDedupIdentity(t *testing.T) {
 		t.Error("a different SNI is the same server to dedupKey")
 	}
 }
+
+// Links that reach a server differently are not duplicates of each other;
+// a default written out is not a difference.
+func TestDedupKeySeesTheTransport(t *testing.T) {
+	const vless = "vless://" + uuid + "@example.com:443?security=tls&"
+	differ := [][2]string{
+		{vless + "type=tcp&headerType=http", vless + "type=tcp"},
+		{vless + "type=grpc&mode=multi", vless + "type=grpc"},
+		{vless + "type=xhttp&mode=packet-up", vless + "type=xhttp"},
+		{vless + "type=kcp&seed=a", vless + "type=kcp&seed=b"},
+		{"hysteria2://pw@example.com:443?mport=20000-30000", "hysteria2://pw@example.com:443"},
+		{"hysteria://example.com:443?auth=a&mport=20000-30000", "hysteria://example.com:443?auth=a"},
+	}
+	for _, p := range differ {
+		if DedupKey(p[0]) == DedupKey(p[1]) {
+			t.Errorf("one server: %s and %s", p[0], p[1])
+		}
+	}
+	same := [][2]string{
+		{vless + "type=tcp&headerType=none", vless + "type=raw"},
+		{vless + "type=grpc&mode=gun", vless + "type=grpc"},
+		{vless + "type=xhttp&mode=auto", vless + "type=xhttp"},
+	}
+	for _, p := range same {
+		if DedupKey(p[0]) != DedupKey(p[1]) {
+			t.Errorf("two servers: %s and %s", p[0], p[1])
+		}
+	}
+}

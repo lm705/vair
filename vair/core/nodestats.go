@@ -398,6 +398,15 @@ func migrateNodeStats(db *sql.DB) {
 	db.Exec(`ALTER TABLE node_stats ADD COLUMN speed_recent_at TEXT NOT NULL DEFAULT ''`) //nolint:errcheck
 }
 
+// copyNodeStatSQL gives the first hash the history of the second, unless it has
+// one of its own.
+const copyNodeStatSQL = `INSERT OR IGNORE INTO node_stats
+	(body_hash, ping_avg, ping_var, ok_rate, samples, updated_at, recent,
+	 speed_avg, speed_var, speed_seen, speed_at, recent_at, speed_recent, speed_recent_at)
+	SELECT ?, ping_avg, ping_var, ok_rate, samples, updated_at, recent,
+	 speed_avg, speed_var, speed_seen, speed_at, recent_at, speed_recent, speed_recent_at
+	FROM node_stats WHERE body_hash = ?`
+
 // unixMinutes is the clock these windows keep. Nothing here is answered to the
 // second, and a minute keeps the stored differences to one or two characters.
 func unixMinutes(t time.Time) int32 { return int32(t.Unix() / 60) }

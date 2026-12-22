@@ -335,13 +335,19 @@ func migrateBodyHash(db *sql.DB) (migrated bool) {
 //	3 — 3.0.0:   + VLESS Encryption, xhttp extra=, fm=, ech=, pqv=, gRPC
 //	             authority=, vmess insecure/pcs/vcn; security=false read as
 //	             none. Only links carrying one of them get another key.
-const dedupKeyVersion = 3
+//	4 — 3.2.0:   + port hopping, headerType=, the gRPC/xhttp mode, the mKCP
+//	             seed; parameters with a ";" or a bad escape are read.
+const dedupKeyVersion = 4
 
 // migrateDedupKeys recomputes body_hash for every row when the DB was written
 // with an older dedup algorithm, then records the new version in the DB's
 // user_version. Chunked by id like migrateBodyHash so a huge table doesn't build
 // one giant transaction, and idempotent: an interrupted run simply resumes
 // (user_version is only written after a full pass).
+//
+// The measurement history is kept by the same hash (nodestats.go), so a server
+// that gets another one takes a copy of its history along. A copy, because two
+// links that used to be one server may now be two.
 func migrateDedupKeys(db *sql.DB) {
 	var ver int
 	if err := db.QueryRow(`PRAGMA user_version`).Scan(&ver); err != nil {
@@ -354,20 +360,21 @@ func migrateDedupKeys(db *sql.DB) {
 	if err := db.QueryRow(`SELECT COUNT(*) FROM configs`).Scan(&n); err == nil && n > 0 {
 		fmt.Fprintf(os.Stderr, "config store: recomputing dedup keys for %d configs (one-time)…\n", n)
 	}
+	migrateNodeStats(db) // the copy below names every column
 	type row struct {
-		id  int64
-		raw string
+		id, hash int64
+		raw      string
 	}
 	var lastID int64
 	for {
-		rows, err := db.Query(`SELECT id, raw FROM configs WHERE id > ? ORDER BY id LIMIT 5000`, lastID)
+		rows, err := db.Query(`SELECT id, body_hash, raw FROM configs WHERE id > ? ORDER BY id LIMIT 5000`, lastID)
 		if err != nil {
 			return
 		}
 		batch := make([]row, 0, 5000)
 		for rows.Next() {
 			var r row
-			if rows.Scan(&r.id, &r.raw) == nil {
+			if rows.Scan(&r.id, &r.hash, &r.raw) == nil {
 				batch = append(batch, r)
 			}
 		}
@@ -384,15 +391,25 @@ func migrateDedupKeys(db *sql.DB) {
 			tx.Rollback() //nolint:errcheck
 			return
 		}
+		history, err := tx.Prepare(copyNodeStatSQL)
+		if err != nil {
+			tx.Rollback() //nolint:errcheck
+			return
+		}
 		for _, r := range batch {
 			h := hashBody(r.raw)
 			if h == 0 {
 				h = 1 // 0 stays reserved as "unset" (see migrateBodyHash)
 			}
-			st.Exec(h, r.id) //nolint:errcheck
 			lastID = r.id
+			if h == r.hash {
+				continue
+			}
+			st.Exec(h, r.id)        //nolint:errcheck
+			history.Exec(h, r.hash) //nolint:errcheck
 		}
 		st.Close()
+		history.Close()
 		tx.Commit() //nolint:errcheck
 	}
 	db.Exec(fmt.Sprintf(`PRAGMA user_version = %d`, dedupKeyVersion)) //nolint:errcheck

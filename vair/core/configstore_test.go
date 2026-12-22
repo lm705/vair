@@ -150,3 +150,43 @@ func TestConfigStore(t *testing.T) {
 	}
 	t.Log("OK: schema, replace, count, ordered load, raw set, batched flush, incremental delete")
 }
+
+// A new version of the identity gives some servers another hash; what was
+// measured about them goes along, and stays with the ones that keep theirs.
+func TestDedupMigrationKeepsTheHistory(t *testing.T) {
+	os.MkdirAll(tabsDir(), 0755)
+	db, err := sql.Open("sqlite", "file:"+filepath.ToSlash(filepath.Join(t.TempDir(), "old.db")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if _, err := db.Exec(configSchema); err != nil {
+		t.Fatal(err)
+	}
+	const (
+		plain = "hysteria2://pw@example.com:443#a"
+		hops  = "hysteria2://pw@example.com:443?mport=20000-30000#b"
+	)
+	old := hashBody(plain) // what both had while the hopping was not looked at
+	for i, raw := range []string{plain, hops} {
+		if _, err := db.Exec(`INSERT INTO configs (tab_id, idx, raw, body_hash) VALUES ('t', ?, ?, ?)`, i, raw, old); err != nil {
+			t.Fatal(err)
+		}
+	}
+	db.Exec(`INSERT INTO node_stats (body_hash, ping_avg, samples) VALUES (?, 42, 7)`, old)
+	db.Exec(`PRAGMA user_version = 3`)
+
+	migrateDedupKeys(db)
+
+	for _, raw := range []string{plain, hops} {
+		var avg float64
+		if err := db.QueryRow(`SELECT s.ping_avg FROM configs c JOIN node_stats s ON s.body_hash = c.body_hash WHERE c.raw = ?`, raw).Scan(&avg); err != nil || avg != 42 {
+			t.Errorf("%s: history %v (%v)", raw, avg, err)
+		}
+	}
+	var hash int64
+	db.QueryRow(`SELECT body_hash FROM configs WHERE raw = ?`, hops).Scan(&hash)
+	if hash == old || hash != hashBody(hops) {
+		t.Errorf("the hash was not recomputed: %d", hash)
+	}
+}
