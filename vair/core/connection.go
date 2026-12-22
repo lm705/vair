@@ -932,8 +932,7 @@ func startTUNConnectionOnTab(entry *ConfigEntry, connTab string) {
 // nil): the xray child then runs a chain config (entry → … → exit) instead of a
 // single outbound. The sing-box TUN front-end and the entry-host carve-out are
 // identical — only the xray outbound topology differs — so the rest of the path
-// is unchanged. n is the ENTRY node (used for the host carve-out / QUIC block /
-// ConnState representative); for a single node it's the only node.
+// is unchanged. n is the ENTRY node (used for the ConnState representative); for a single node it's the only node.
 func startTUNConnectionHybrid(cm *connManager, entry *ConfigEntry, n *link.Node, connTab, tunIface string, chainNodes []*link.Node, chainLabels, chainRaws []string) {
 
 	isChain := len(chainNodes) > 1
@@ -1025,10 +1024,7 @@ func startTUNConnectionHybrid(cm *connManager, entry *ConfigEntry, n *link.Node,
 		return
 	}
 	// 2. Build sing-box TUN config routing through xray proxy (via counter).
-	// VLESS with an XTLS flow (xtls-rprx-vision) can't carry QUIC/UDP-443 —
-	// block it so browsers fall back to TCP instead of failing on HTTPS sites.
-	blockQUIC := n.Vless != nil && strings.TrimSpace(n.Vless.Flow) != ""
-	cfg := hybridTUNConfig(session, tunIface, n.Host, counterSocksPort, blockQUIC)
+	cfg := hybridTUNConfig(session, hops, tunIface, counterSocksPort)
 
 	// Everything above is unprivileged and stays ours on both platforms: the
 	// xray child, the byte counter, the forwarder. Only the sing-box front-end

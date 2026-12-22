@@ -206,7 +206,7 @@ func TestLeakProtectionHoldsDNSInWithoutTheKillSwitch(t *testing.T) {
 		appSettings.DNSLeakProtection, appSettings.KillSwitch = c.protect, c.ks
 		settingsMu.Unlock()
 		for name, cfg := range map[string]map[string]interface{}{
-			"hybrid": buildHybridTUNConfig("vair-test", "203.0.113.139", 10818, false),
+			"hybrid": buildHybridTUNConfig("vair-test", "203.0.113.139", 10818),
 			"pure":   buildSingboxTUNConfig(hy2, "vair-test"),
 		} {
 			if got := strict(cfg); got != c.protect {

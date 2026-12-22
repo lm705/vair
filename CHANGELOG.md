@@ -29,6 +29,7 @@
 - Веб-интерфейс после обрыва связи (телефон уснул, сменилась сеть) переподключается и показывает текущее состояние, а не то, что было до обрыва.
 - Ссылка с портом вне 1–65535 или VLESS без UUID показывается в списке как ошибочная.
 - Новая ссылка в **Свои правила — через VPN (по ссылке)** в режиме **Только заблокированное в РФ** действует с первого подключения к серверу Hysteria2, TUIC или WireGuard, а не со второго.
+- В режиме TUN HTTP/3 (QUIC) работает через VLESS с `flow=xtls-rprx-vision-udp443`, а сайты в цепочке, последний сервер которой использует `xtls-rprx-vision`, открываются без задержки: раньше решение принималось по первому серверу цепочки.
 #### Windows
 - Команды PowerShell, которые запускает Vair, работают и тогда, когда программа запущена из окна PowerShell 7. Раньше Windows PowerShell 5.1 пытался загрузить модули версии 7 и не находил команды из них.
 
@@ -57,6 +58,7 @@
 - After a lost connection (the phone slept, the network changed) the web interface reconnects and shows the current state rather than the one from before.
 - A link with a port outside 1–65535, or VLESS without a UUID, is shown in the list as broken.
 - A new link in **Custom rules — through VPN (URL)** in the **Only blocked-in-Russia resources** mode takes effect from the first connection to a Hysteria2, TUIC or WireGuard server, not from the second.
+- In TUN mode HTTP/3 (QUIC) works through VLESS with `flow=xtls-rprx-vision-udp443`, and sites open without a delay through a chain whose last server uses `xtls-rprx-vision`: the chain's first server used to decide.
 #### Windows
 - The PowerShell commands Vair runs also work when the program was started from a PowerShell 7 window. Windows PowerShell 5.1 used to try to load version 7's modules and did not find the commands in them.
 

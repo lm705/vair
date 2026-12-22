@@ -3,6 +3,7 @@ package enginecfg
 import (
 	"fmt"
 	"net"
+	"strings"
 
 	"vair/internal/link"
 )
@@ -192,10 +193,14 @@ func (s *Session) SingboxTUN(nodes []*link.Node, iface string) map[string]interf
 	return cfg
 }
 
-// HybridTUN builds the tunnel in front of an xray child (XrayBehindTUN), which
-// listens for it on xraySOCKSPort: sing-box owns the interface and routes, xray
-// speaks the protocol. serverIP is the address xray dials.
-func (s *Session) HybridTUN(iface, serverIP string, xraySOCKSPort int, blockQUIC bool) map[string]interface{} {
+// HybridTUN builds the tunnel in front of an xray child (XrayBehindTUN) that
+// carries nodes and listens for the tunnel on xraySOCKSPort: sing-box owns the
+// interface and routes, xray speaks the protocol.
+func (s *Session) HybridTUN(nodes []*link.Node, iface string, xraySOCKSPort int) map[string]interface{} {
+	if len(nodes) == 0 {
+		return nil
+	}
+	serverIP := nodes[0].Host // what xray dials from this machine
 	// Routing rules are shared with the pure-sing-box path; build them via
 	// the common helper. They carry the carve-out for Vair's own engines — the
 	// xray child dialling the real server here, and whichever engine a running
@@ -223,15 +228,14 @@ func (s *Session) HybridTUN(iface, serverIP string, xraySOCKSPort int, blockQUIC
 		}, rules...)
 	}
 
-	// Block QUIC (UDP/443) when the node uses an XTLS flow (xtls-rprx-vision).
-	// XTLS-Vision rejects UDP/443 ("XTLS rejected UDP/443 traffic"), so in TUN
-	// mode a browser's HTTP/3 (QUIC) requests die and the site fails to load —
-	// even though it works in proxy mode (where the browser only speaks TCP to
-	// the HTTP proxy). Rejecting UDP/443 makes the browser fall back to TCP /
-	// HTTP-2, which the tunnel handles fine. Appended after the bypass rules so
-	// direct-routed QUIC (e.g. RU sites) is unaffected; only proxy-bound QUIC is
-	// rejected.
-	if blockQUIC {
+	// Refuse QUIC (UDP/443) when the way out does not carry it. xray drops such
+	// a packet without a word to the program, so in TUN mode a browser's HTTP/3
+	// requests die and the site fails to load — even though it works in proxy
+	// mode, where the browser only speaks TCP to the HTTP proxy. An answer makes
+	// it fall back to TCP / HTTP-2, which the tunnel handles fine. Appended after
+	// the bypass rules so direct-routed QUIC (e.g. RU sites) is unaffected; only
+	// proxy-bound QUIC is rejected.
+	if refusesQUIC(nodes) {
 		rules = append(rules, map[string]interface{}{
 			"network": "udp", "port": 443, "action": "reject",
 		})
@@ -250,6 +254,41 @@ func (s *Session) HybridTUN(iface, serverIP string, xraySOCKSPort int, blockQUIC
 		map[string]interface{}{"type": "direct", "tag": "direct"},
 	}
 	return cfg
+}
+
+// refusesQUIC reports whether the way out of nodes does not carry UDP to port
+// 443: VLESS with the xtls-rprx-vision flow, where xray answers "XTLS rejected
+// UDP/443 traffic". It is the last server that is handed the programs' traffic;
+// the ones before it only carry its connection. The xtls-rprx-vision-udp443 flow
+// is the same one without that refusal, and is written by people who want QUIC
+// to go through.
+func refusesQUIC(nodes []*link.Node) bool {
+	n := nodes[len(nodes)-1]
+	flow := ""
+	switch {
+	case n.Vless != nil:
+		flow = n.Vless.Flow
+	case n.JSON != nil && n.JSON.Protocol == "vless":
+		flow = jsonVlessFlow(n.JSON.Outbound)
+	}
+	return strings.TrimSpace(flow) == "xtls-rprx-vision"
+}
+
+// jsonVlessFlow is the flow of a VLESS outbound written for xray, in the
+// settings themselves or under "vnext".
+func jsonVlessFlow(ob map[string]interface{}) string {
+	set, _ := ob["settings"].(map[string]interface{})
+	if f := link.JSONStr(set["flow"]); f != "" {
+		return f
+	}
+	at := func(v interface{}) map[string]interface{} {
+		if l, _ := v.([]interface{}); len(l) > 0 {
+			m, _ := l[0].(map[string]interface{})
+			return m
+		}
+		return nil
+	}
+	return link.JSONStr(at(at(set["vnext"])["users"])["flow"])
 }
 
 // singboxTunnel is what the two tunnels share: all of the configuration but the

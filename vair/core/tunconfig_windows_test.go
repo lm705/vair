@@ -39,7 +39,7 @@ func TestGeneratedTUNConfigPassesTheWindowsHelperValidator(t *testing.T) {
 		cfg  map[string]interface{}
 	}{
 		{"pure sing-box", buildSingboxTUNConfig(hy2, tunIfaceName())},
-		{"hybrid with xray", buildHybridTUNConfig(tunIfaceName(), "203.0.113.139", 10818, false)},
+		{"hybrid with xray", buildHybridTUNConfig(tunIfaceName(), "203.0.113.139", 10818)},
 	}
 	if chain := buildSingboxChainTUNConfig([]*link.Node{hy2, hy2b}, tunIfaceName()); chain != nil {
 		cases = append(cases, struct {

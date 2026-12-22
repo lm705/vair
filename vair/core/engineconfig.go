@@ -150,9 +150,11 @@ func singboxTUNConfig(s *enginecfg.Session, nodes []*link.Node, iface string) ma
 	return cfg
 }
 
-func hybridTUNConfig(s *enginecfg.Session, iface, serverIP string, xraySOCKSPort int, blockQUIC bool) map[string]interface{} {
-	cfg := s.HybridTUN(iface, serverIP, xraySOCKSPort, blockQUIC)
-	adaptTUNConfig(cfg)
+func hybridTUNConfig(s *enginecfg.Session, nodes []*link.Node, iface string, xraySOCKSPort int) map[string]interface{} {
+	cfg := s.HybridTUN(nodes, iface, xraySOCKSPort)
+	if cfg != nil {
+		adaptTUNConfig(cfg)
+	}
 	return cfg
 }
 

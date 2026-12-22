@@ -57,8 +57,8 @@ func buildSingboxChainTUNConfig(ns []*link.Node, iface string) map[string]interf
 	return singboxTUNConfig(tunSession(), ns, iface)
 }
 
-func buildHybridTUNConfig(iface, serverIP string, xraySOCKSPort int, blockQUIC bool) map[string]interface{} {
-	return hybridTUNConfig(tunSession(), iface, serverIP, xraySOCKSPort, blockQUIC)
+func buildHybridTUNConfig(iface, serverIP string, xraySOCKSPort int) map[string]interface{} {
+	return hybridTUNConfig(tunSession(), []*link.Node{{Host: serverIP}}, iface, xraySOCKSPort)
 }
 
 // singboxRoute is the "route" of a proxy session or of a tunnel.

@@ -37,7 +37,7 @@ func TestDumpHybridTUNConfigs(t *testing.T) {
 	// exactly as the connect path arranges: it hands the same pair to both.
 	proxyAuthUser, proxyAuthPass = "vmtest", "vmtest"
 	xray := tunSession().XrayBehindTUN([]*link.Node{n}, 10809, 10808)
-	sb := buildHybridTUNConfig("vair-test", n.Host, 10808, false)
+	sb := buildHybridTUNConfig("vair-test", n.Host, 10808)
 	for name, cfg := range map[string]interface{}{"xray.json": xray, "singbox.json": sb} {
 		b, err := json.MarshalIndent(cfg, "", "  ")
 		if err != nil {
