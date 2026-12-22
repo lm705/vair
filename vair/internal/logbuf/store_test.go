@@ -3,6 +3,7 @@ package logbuf
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -222,5 +223,77 @@ func TestLogLinesAreNumbered(t *testing.T) {
 	}
 	if n := len(l.important); n == 0 || l.important[n-1].N != 3 {
 		t.Errorf("important lines: %+v, want 3 last", l.important)
+	}
+}
+
+// The setting promises about 10 MiB at most. A previous file that cannot be
+// replaced must not end that: the log starts over in place.
+func TestRotationKeepsTheLimitWhenThePreviousFileStays(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "vair.log")
+	// A directory that is not empty cannot be removed or renamed over, like a
+	// file another program holds open on Windows.
+	if err := os.MkdirAll(filepath.Join(path+".1", "x"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	l := newStore(t, 50, 20)
+	if !l.StartFile(path) {
+		t.Fatal("the file was not opened")
+	}
+	pushLine(l, "warn", "vair", "before")
+	l.mu.Lock()
+	l.fBytes = fileMax
+	l.mu.Unlock()
+	pushLine(l, "warn", "vair", "trips the rotation")
+	pushLine(l, "warn", "vair", "after")
+	l.StopFile()
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(b), "before") || !strings.Contains(string(b), "after") {
+		t.Errorf("file = %q, want it started over", b)
+	}
+}
+
+// Off and on again within one tick of the flusher must leave one of it running.
+func TestTurningTheFileOffEndsItsTicker(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "vair.log")
+	l := newStore(t, 50, 20)
+	before := runtime.NumGoroutine()
+	for i := 0; i < 20; i++ {
+		l.StartFile(path)
+		l.StopFile()
+	}
+	for end := time.Now().Add(time.Second); runtime.NumGoroutine() > before && time.Now().Before(end); {
+		time.Sleep(5 * time.Millisecond)
+	}
+	if n := runtime.NumGoroutine(); n > before {
+		t.Errorf("%d goroutines left behind", n-before)
+	}
+}
+
+// The file is a record of the hosts visited: nobody else's to read, and gone
+// with its previous one when it is removed.
+func TestTheFileIsPrivateAndRemovable(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "vair.log")
+	for _, p := range []string{path, path + ".1"} {
+		if err := os.WriteFile(p, []byte("old\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	l := newStore(t, 50, 20)
+	l.StartFile(path)
+	if st, err := os.Stat(path); err != nil || runtime.GOOS != "windows" && st.Mode().Perm() != 0o600 {
+		t.Errorf("stat = %v, %v, want mode 0600", st, err)
+	}
+	l.RemoveFile(path)
+	for _, p := range []string{path, path + ".1"} {
+		if _, err := os.Stat(p); !os.IsNotExist(err) {
+			t.Errorf("%s is still there: %v", filepath.Base(p), err)
+		}
+	}
+	pushLine(l, "warn", "vair", "after")
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Error("a line after the removal brought the file back")
 	}
 }

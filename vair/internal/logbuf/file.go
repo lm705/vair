@@ -39,7 +39,9 @@ func (l *Store) writeFileLocked(ln Line) {
 }
 
 // rotateLocked keeps ONE previous file (vair.log.1), so the sink costs at most
-// ~10 MiB on disk regardless of how long it runs.
+// ~10 MiB on disk regardless of how long it runs. That limit is a promise, the
+// previous file is not: when it cannot be set aside (on Windows, another program
+// has one of the two open) the log starts over in place.
 func (l *Store) rotateLocked() {
 	if l.file == nil {
 		return
@@ -47,19 +49,23 @@ func (l *Store) rotateLocked() {
 	l.fw.Flush()   //nolint:errcheck
 	l.file.Close() //nolint:errcheck
 	l.fw, l.file = nil, nil
-	os.Remove(l.fPath + ".1")        //nolint:errcheck
-	os.Rename(l.fPath, l.fPath+".1") //nolint:errcheck
+	os.Remove(l.fPath + ".1") //nolint:errcheck
+	if os.Rename(l.fPath, l.fPath+".1") != nil {
+		os.Truncate(l.fPath, 0) //nolint:errcheck
+	}
 	l.openFileLocked(l.fPath)
 }
 
 // openFileLocked starts (or restarts) the sink. Caller holds l.mu.
 func (l *Store) openFileLocked(path string) {
-	f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644)
+	l.fPath = path
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
 	if err != nil {
 		return
 	}
+	os.Chmod(path, 0o600) //nolint:errcheck // one made by an earlier version was readable by everyone
 	st, _ := f.Stat()
-	l.file, l.fw, l.fPath = f, bufio.NewWriterSize(f, 32<<10), path
+	l.file, l.fw = f, bufio.NewWriterSize(f, 32<<10)
 	if st != nil {
 		l.fBytes = st.Size()
 	}
@@ -77,7 +83,9 @@ func (l *Store) StartFile(path string) bool {
 	if l.fw == nil {
 		return false
 	}
-	go l.flushTicker()
+	l.endTickerLocked()
+	l.stop = make(chan struct{})
+	go l.flushTicker(l.stop)
 	return true
 }
 
@@ -85,12 +93,20 @@ func (l *Store) StartFile(path string) bool {
 func (l *Store) StopFile() {
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	l.endTickerLocked()
 	if l.fw == nil {
 		return
 	}
 	l.fw.Flush()   //nolint:errcheck
 	l.file.Close() //nolint:errcheck
 	l.fw, l.file = nil, nil
+}
+
+// RemoveFile stops writing and deletes the file at path with its previous one.
+func (l *Store) RemoveFile(path string) {
+	l.StopFile()
+	os.Remove(path)        //nolint:errcheck
+	os.Remove(path + ".1") //nolint:errcheck
 }
 
 // FlushFile puts the last seconds on disk, for a reader of the file.
@@ -102,18 +118,33 @@ func (l *Store) FlushFile() {
 	}
 }
 
-// flushTicker pushes the buffer to disk periodically; it exits once the sink
-// is turned off (fw == nil), so a toggle never leaves a goroutine behind.
-func (l *Store) flushTicker() {
+func (l *Store) endTickerLocked() {
+	if l.stop != nil {
+		close(l.stop)
+		l.stop = nil
+	}
+}
+
+// flushTicker pushes the buffer to disk periodically until stop is closed. A
+// full disk or a file that could not be reopened after a rotation costs the
+// lines of that moment, not the rest of the log.
+func (l *Store) flushTicker(stop chan struct{}) {
 	t := time.NewTicker(fileFlush)
 	defer t.Stop()
-	for range t.C {
-		l.mu.Lock()
-		if l.fw == nil {
-			l.mu.Unlock()
+	for {
+		select {
+		case <-stop:
 			return
+		case <-t.C:
 		}
-		l.fw.Flush() //nolint:errcheck
+		l.mu.Lock()
+		switch {
+		case l.stop != stop: // turned off while this waited for the lock
+		case l.fw == nil:
+			l.openFileLocked(l.fPath)
+		case l.fw.Flush() != nil:
+			l.fw.Reset(l.file)
+		}
 		l.mu.Unlock()
 	}
 }

@@ -54,6 +54,7 @@ type Store struct {
 	file   *os.File
 	fw     *bufio.Writer
 	fBytes int64
+	stop   chan struct{} // ends the ticker of the file being written
 	fPath  string
 }
 
