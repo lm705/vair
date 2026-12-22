@@ -263,6 +263,9 @@ func Emit(event string, data any) {
 
 // ── SSE hub ────────────────────────────────────────────────────────────────
 
+// streamPingEvery is the longest an event stream stays silent.
+var streamPingEvery = 10 * time.Second
+
 type sseHub struct {
 	mu      sync.Mutex
 	clients map[chan []byte]struct{}
@@ -328,7 +331,9 @@ func (h *sseHub) serve(w http.ResponseWriter, r *http.Request) {
 	fmt.Fprint(w, "retry: 2000\n: connected\n\n")
 	flusher.Flush()
 
-	ping := time.NewTicker(25 * time.Second)
+	// An event of its own, not a comment: the page has to see it to know that
+	// the stream is alive (remote.ts, STREAM_SILENT_MS).
+	ping := time.NewTicker(streamPingEvery)
 	defer ping.Stop()
 	for {
 		select {
@@ -341,7 +346,7 @@ func (h *sseHub) serve(w http.ResponseWriter, r *http.Request) {
 			w.Write([]byte("\n\n"))
 			flusher.Flush()
 		case <-ping.C:
-			fmt.Fprint(w, ": ping\n\n")
+			fmt.Fprint(w, "event: ping\ndata: 1\n\n")
 			flusher.Flush()
 		case <-r.Context().Done():
 			return

@@ -17,22 +17,61 @@ import { SettingsService } from '../bindings/vair/internal/services'
 
 export const IS_REMOTE = (window as any).__VAIR_REMOTE__ === true
 
+// REMOTE_RESYNC is raised in the page once events flow again after a gap: what
+// happened in between was sent to nobody, so the window asks for it (App).
+export const REMOTE_RESYNC = 'remote_resync'
+
+// The server says something at least every 10 s (sseHub.serve). A stream silent
+// for longer than this is dead, whatever the browser believes: when a phone
+// sleeps or changes networks nobody tells its end that the connection is gone.
+const STREAM_SILENT_MS = 25_000
+
 // startRemoteEvents pipes Server-Sent Events from /wails/events into the Wails
 // runtime, so every existing Events.On(...) listener fires just as it does in the
 // desktop app. The page was loaded with ?key=<token>, which set an auth cookie;
 // the EventSource is same-origin so it carries that cookie automatically.
+//
+// EventSource reconnects by itself after an error, but not after silence, and
+// either way the events of the gap are lost: the page went on showing a
+// connection that had ended, until something else happened to change.
 export function startRemoteEvents() {
   if (!IS_REMOTE) return
-  const es = new EventSource('/wails/events')
-  es.onmessage = (e) => {
-    try {
-      const ev = JSON.parse(e.data)
-      ;(window as any)._wails?.dispatchWailsEvent?.(ev)
-    } catch {
-      /* ignore malformed frame */
+  const dispatch = (ev: any) => (window as any)._wails?.dispatchWailsEvent?.(ev)
+  let es: EventSource | null = null
+  let heard = Date.now()
+  let hadStream = false
+  const open = () => {
+    es?.close()
+    heard = Date.now()
+    es = new EventSource('/wails/events')
+    es.onopen = () => {
+      heard = Date.now()
+      if (hadStream) dispatch({ name: REMOTE_RESYNC, data: null })
+      hadStream = true
     }
+    es.onmessage = (e) => {
+      heard = Date.now()
+      try {
+        dispatch(JSON.parse(e.data))
+      } catch {
+        /* ignore malformed frame */
+      }
+    }
+    es.addEventListener('ping', () => {
+      heard = Date.now()
+    })
   }
-  // EventSource reconnects automatically on transient network errors.
+  open()
+  const check = () => {
+    if (Date.now() - heard > STREAM_SILENT_MS) open()
+  }
+  setInterval(check, 5000)
+  // Timers stop in a page nobody looks at; coming back to it is the moment its
+  // contents matter.
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) check()
+  })
+  window.addEventListener('online', open)
 }
 
 // openLink opens a web address where the person is: in the browser they are

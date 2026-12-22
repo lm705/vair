@@ -7,7 +7,7 @@ import { flushSync } from 'react-dom'
 import Check from './Check'
 import { Events, Window } from '@wailsio/runtime'
 import { useVirtualizer } from '@tanstack/react-virtual'
-import { IS_REMOTE, openLink } from './remote'
+import { IS_REMOTE, REMOTE_RESYNC, openLink } from './remote'
 import {
   ConfigService,
   ConnService,
@@ -2180,6 +2180,9 @@ export default function App() {
     setDockTab('logs')
     logHeld.current = []
     setLogHeldN(0)
+    loadLogs()
+  }
+  const loadLogs = () => {
     LogService.Get().then((ls) => setLogLines(tagLines(ls ?? [])))
     LogService.GetImportant().then((ls) => setImpLines(tagLines(ls ?? [])))
   }
@@ -2251,35 +2254,41 @@ export default function App() {
 
   // ── mount: initial state + events ─────────────────────────────────
   useEffect(() => {
-    ConnService.State().then(setConn)
-    ConnService.LastKey().then(setLastKey)
-    ConnService.AppInfo().then(setAppInfo)
-    AutoService.Enabled().then(setAuto)
-    refreshDpi()
-    DPIService.PickStatus().then(setDpiPick).catch(() => {})
-    DPIService.VPNPickStatus().then(setDpiVPNPick).catch(() => {})
-    SettingsService.Version().then(setVersion)
-    SettingsService.Get().then((s: any) => {
-      setStg(s)
-      if (STANDALONE_AUTO) document.body.classList.add('auto-standalone')
-      applyTheme(s?.theme)
-      applyHints(s?.hide_hints)
-      if (s?.language) setLang(s.language)
-      // The pill the user last chose, falling back to the mode of the last
-      // session for anyone upgrading into this.
-      const startMode = s?.selected_mode || s?.last_connected_mode
-      if (startMode === 'tun') setSelectedMode('tun')
-      setFontVar('--modal-fs-base', s?.modal_font_size || 12)
-      setFontVar('--app-fs-base', s?.app_font_size || 13)
-    })
-    refreshTabs()
-    TabService.Active().then(setActiveTab)
+    const loadState = () => {
+      ConnService.State().then(setConn)
+      ConnService.LastKey().then(setLastKey)
+      ConnService.AppInfo().then(setAppInfo)
+      AutoService.Enabled().then(setAuto)
+      refreshDpi()
+      DPIService.PickStatus().then(setDpiPick).catch(() => {})
+      DPIService.VPNPickStatus().then(setDpiVPNPick).catch(() => {})
+      SettingsService.Version().then(setVersion)
+      SettingsService.Get().then((s: any) => {
+        setStg(s)
+        if (STANDALONE_AUTO) document.body.classList.add('auto-standalone')
+        applyTheme(s?.theme)
+        applyHints(s?.hide_hints)
+        if (s?.language) setLang(s.language)
+        // The pill the user last chose, falling back to the mode of the last
+        // session for anyone upgrading into this.
+        const startMode = s?.selected_mode || s?.last_connected_mode
+        if (startMode === 'tun') setSelectedMode('tun')
+        setFontVar('--modal-fs-base', s?.modal_font_size || 12)
+        setFontVar('--app-fs-base', s?.app_font_size || 13)
+      })
+      refreshTabs()
+      TabService.Active().then(setActiveTab)
+    }
+    loadState()
     // vair:// link the app was LAUNCHED with (pull-based — no startup race).
     if (!STANDALONE_AUTO)
       SettingsService.TakePendingDeepLink().then((dl) => {
         if (dl && pasteworthy(dl)) setLinkPending(dl)
       })
 
+    // A web page opened, or back after a gap, in the middle of a test of a whole
+    // tab never saw it start; the next progress says that it runs.
+    const joinsMidway = (p: any) => IS_REMOTE && p?.done < p?.total
     const offs = [
       Events.On('conn_update', (e: any) => {
         const cs = e?.data?.payload
@@ -2364,6 +2373,19 @@ export default function App() {
         applyHints(s.hide_hints)
         setFontVar('--modal-fs-base', s.modal_font_size || 12)
         setFontVar('--app-fs-base', s.app_font_size || 13)
+      }),
+      // The web page lost its events for a while (remote.ts): ask again for
+      // everything they would have told. A test still running says so with its
+      // next progress event.
+      Events.On(REMOTE_RESYNC, () => {
+        loadState()
+        setLoading(null)
+        setPingRunning(false)
+        setExitRunning(false)
+        setSpeedRunning(false)
+        setBarPct(0)
+        setReloadKey((k) => k + 1)
+        if (logsOpenRef.current) loadLogs()
       }),
       Events.On('active_tab', (e: any) => {
         const id = e?.data?.payload
@@ -2520,6 +2542,10 @@ export default function App() {
       }),
       Events.On('bulk_ping_progress', (e: any) => {
         const p = e?.data?.payload
+        if (joinsMidway(p)) {
+          bulkTabRef.current = e?.data?.tab || ''
+          setPingRunning(true)
+        }
         if (p?.total > 0 && e?.data?.tab === activeTabRef.current) {
           setBarPct(Math.round((p.done / p.total) * 100))
           scheduleStatsRefresh()
@@ -2538,6 +2564,10 @@ export default function App() {
       }),
       Events.On('bulk_exit_progress', (e: any) => {
         const p = e?.data?.payload
+        if (joinsMidway(p)) {
+          bulkTabRef.current = e?.data?.tab || ''
+          setExitRunning(true)
+        }
         if (p?.total > 0 && e?.data?.tab === activeTabRef.current) setBarPct(Math.round((p.done / p.total) * 100))
       }),
       Events.On('bulk_exit_done', () => {
@@ -2552,6 +2582,10 @@ export default function App() {
       }),
       Events.On('bulk_speed_progress', (e: any) => {
         const p = e?.data?.payload
+        if (joinsMidway(p)) {
+          bulkTabRef.current = e?.data?.tab || ''
+          setSpeedRunning(true)
+        }
         if (p?.total > 0 && e?.data?.tab === activeTabRef.current) {
           setBarPct(Math.round((p.done / p.total) * 100))
           scheduleStatsRefresh()
