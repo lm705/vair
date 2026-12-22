@@ -31,6 +31,7 @@
 - При первом запуске на миг не появляется сообщение, что конфигурации скрыты фильтром исключений.
 - Веб-интерфейс после обрыва связи (телефон уснул, сменилась сеть) переподключается и показывает текущее состояние, а не то, что было до обрыва.
 - Имя VPN-сервера больше не запрашивается открытым DNS у серверов Bootstrap DNS из списка и у своего сервера, который уже отвечал по DNS over HTTPS: раньше для этого хватало одного неудачного запроса.
+- Сервер, у имени которого есть только адрес IPv6, больше не считается несуществующим.
 - Ссылка с портом вне 1–65535 или VLESS без UUID показывается в списке как ошибочная.
 - Новая ссылка в **Свои правила — через VPN (по ссылке)** в режиме **Только заблокированное в РФ** действует с первого подключения к серверу Hysteria2, TUIC или WireGuard, а не со второго.
 - В режиме TUN HTTP/3 (QUIC) работает через VLESS с `flow=xtls-rprx-vision-udp443`, а сайты в цепочке, последний сервер которой использует `xtls-rprx-vision`, открываются без задержки: раньше решение принималось по первому серверу цепочки.
@@ -163,6 +164,7 @@
 - The first start no longer says for a moment that the exclude filter hides every configuration.
 - After a lost connection (the phone slept, the network changed) the web interface reconnects and shows the current state rather than the one from before.
 - The VPN server's name is no longer asked in plain DNS at the Bootstrap DNS servers from the list, or at your own server once it has answered over DNS over HTTPS; one failed request used to be enough for that.
+- A server whose name has only an IPv6 address is no longer reported as not existing.
 - A link with a port outside 1–65535, or VLESS without a UUID, is shown in the list as broken.
 - A new link in **Custom rules — through VPN (URL)** in the **Only blocked-in-Russia resources** mode takes effect from the first connection to a Hysteria2, TUIC or WireGuard server, not from the second.
 - In TUN mode HTTP/3 (QUIC) works through VLESS with `flow=xtls-rprx-vision-udp443`, and sites open without a delay through a chain whose last server uses `xtls-rprx-vision`: the chain's first server used to decide.

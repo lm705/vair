@@ -274,3 +274,60 @@ func TestPlainDNSOnlyWhereHTTPSNeverWorked(t *testing.T) {
 		t.Errorf("asked in plain DNS after HTTPS had worked: %v", ips)
 	}
 }
+
+// A server whose name has only an IPv6 address is found, over HTTPS and in
+// plain DNS; its name used to be "no such host".
+func TestAServerWithOnlyIPv6IsFound(t *testing.T) {
+	forgetServerIPs(t)
+	want := net.ParseIP("2001:db8::7")
+	answer := func(q []byte) []byte { // a DNS answer: AAAA only
+		end := 12
+		for q[end] != 0 {
+			end += int(q[end]) + 1
+		}
+		end += 5
+		ans := append([]byte(nil), q[:end]...)
+		copy(ans[2:], []byte{0x81, 0x80, 0, 1, 0, 0, 0, 0, 0, 0})
+		if q[end-3] == netprobe.TypeAAAA {
+			ans[7] = 1
+			ans = append(ans, 0xc0, 0x0c, 0, netprobe.TypeAAAA, 0, 1, 0, 0, 0, 60, 0, 16)
+			ans = append(ans, want...)
+		}
+		return ans
+	}
+	doh := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		q, _ := io.ReadAll(r.Body)
+		w.Write(answer(q))
+	}))
+	defer doh.Close()
+	oldURL, oldClient := bootstrapDoHURL, bootstrapDoHClient
+	t.Cleanup(func() { bootstrapDoHURL, bootstrapDoHClient = oldURL, oldClient })
+	bootstrapDoHURL = func(string) string { return doh.URL }
+	bootstrapDoHClient = doh.Client()
+	if ips, err := lookupBootstrap(context.Background(), "9.9.9.9", "v6.example.test"); err != nil || len(ips) != 1 || !ips[0].Equal(want) {
+		t.Errorf("over HTTPS: %v %v", ips, err)
+	}
+
+	pc, err := net.ListenPacket("udp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pc.Close()
+	go func() {
+		buf := make([]byte, 1500)
+		for {
+			n, addr, err := pc.ReadFrom(buf)
+			if err != nil {
+				return
+			}
+			_, _ = pc.WriteTo(answer(buf[:n]), addr)
+		}
+	}()
+	r := &net.Resolver{PreferGo: true, Dial: func(ctx context.Context, network, _ string) (net.Conn, error) {
+		var d net.Dialer
+		return d.DialContext(ctx, network, pc.LocalAddr().String())
+	}}
+	if ips, err := lookupIP(context.Background(), r, "v6.example.test"); err != nil || len(ips) != 1 || !ips[0].Equal(want) {
+		t.Errorf("in plain DNS: %v %v", ips, err)
+	}
+}

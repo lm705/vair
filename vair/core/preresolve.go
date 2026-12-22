@@ -16,8 +16,8 @@ import (
 
 // Resolving a server's name before the engine starts.
 
-// preResolveHost replaces the server's name in a node with an IPv4 address,
-// and keeps the name as the SNI, so that TLS still asks for the right server
+// preResolveHost replaces the server's name in a node with an address, and
+// keeps the name as the SNI, so that TLS still asks for the right server
 // and checks its certificate against the name.
 //
 // Done here, and not by the engine: it is one lookup whose resolver Vair
@@ -173,7 +173,7 @@ func keepHostHeader(sp *link.StreamParams, server string) {
 
 // resolveHostIntoSNI is the protocol-agnostic core of preResolveHost: takes
 // pointers to a host and an SNI field, replaces the host in-place with an
-// IPv4 literal, and preserves the original hostname in SNI (only if SNI was
+// address, and preserves the original hostname in SNI (only if SNI was
 // previously empty) so TLS still validates against the right cert.
 func resolveHostIntoSNI(host, sni *string) error {
 	if host == nil || *host == "" {
@@ -282,7 +282,7 @@ func lookupServerIPUncached(ctx context.Context, host string) ([]net.IP, error) 
 	strict := appSettings.BootstrapStrict
 	settingsMu.RUnlock()
 	if !strict && !time.Now().After(bootstrapUnreachableUntil.Load().(time.Time)) {
-		return serverResolver.LookupIP(ctx, "ip4", host)
+		return lookupIP(ctx, serverResolver, host)
 	}
 	server := bootstrapDNSIP()
 	bctx, cancel := context.WithTimeout(ctx, 2500*time.Millisecond)
@@ -303,7 +303,7 @@ func lookupServerIPUncached(ctx context.Context, host string) ([]net.IP, error) 
 	}
 	bootstrapUnreachableUntil.Store(time.Now().Add(time.Minute))
 	vlog("warning", "resolve %s: the bootstrap DNS %s did not answer (%v) — asking the system resolver", host, server, err)
-	return serverResolver.LookupIP(ctx, "ip4", host)
+	return lookupIP(ctx, serverResolver, host)
 }
 
 var bootstrapUnreachableUntil atomic.Value // time.Time

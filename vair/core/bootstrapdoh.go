@@ -10,7 +10,6 @@ import (
 	"net/http"
 	"sync"
 	"time"
-
 	"vair/internal/netprobe"
 )
 
@@ -93,9 +92,9 @@ func noteSpeaksDoH(server string) {
 // plain DNS only at a server that has never answered that way.
 func lookupBootstrap(ctx context.Context, server, host string) ([]net.IP, error) {
 	if speaksDoH(server) {
-		ips, err := dohLookupA(ctx, server, host)
+		ips, err := dohLookup(ctx, server, host)
 		if err != nil && !errors.Is(err, netprobe.ErrNoSuchHost) && ctx.Err() == nil {
-			ips, err = dohLookupA(ctx, server, host) // a connection cut short gets one more try
+			ips, err = dohLookup(ctx, server, host) // a connection cut short gets one more try
 		}
 		if err != nil && !errors.Is(err, netprobe.ErrNoSuchHost) {
 			return nil, fmt.Errorf("DNS over HTTPS at %s: %w", server, err)
@@ -107,7 +106,7 @@ func lookupBootstrap(ctx context.Context, server, host string) ([]net.IP, error)
 	dohState.Unlock()
 	if !tried || time.Since(failed) > dohRetryAfter {
 		tctx, cancel := context.WithTimeout(ctx, dohFirstTry)
-		ips, err := dohLookupA(tctx, server, host)
+		ips, err := dohLookup(tctx, server, host)
 		cancel()
 		if err == nil || errors.Is(err, netprobe.ErrNoSuchHost) {
 			// "No such name" is an answer too, and it came over HTTPS.
@@ -119,12 +118,35 @@ func lookupBootstrap(ctx context.Context, server, host string) ([]net.IP, error)
 		dohState.Unlock()
 		vlog("warning", "bootstrap DNS %s does not answer DNS over HTTPS (%v) — the VPN server's name is asked for in plain DNS, which anyone on the path can read", server, err)
 	}
-	return bootstrapResolver(server).LookupIP(ctx, "ip4", host)
+	return lookupIP(ctx, bootstrapResolver(server), host)
 }
 
-// dohLookupA asks server for host's IPv4 addresses with an RFC 8484 POST.
-func dohLookupA(ctx context.Context, server, host string) ([]net.IP, error) {
-	q, err := netprobe.QueryA(host)
+// lookupIP asks r for host's addresses: IPv4, and IPv6 for a name that has only
+// that. IPv4 first, because it works on every network the program meets.
+func lookupIP(ctx context.Context, r *net.Resolver, host string) ([]net.IP, error) {
+	ips, err := r.LookupIP(ctx, "ip4", host)
+	if netprobe.NoSuchHost(err) {
+		if v6, err6 := r.LookupIP(ctx, "ip6", host); err6 == nil && len(v6) > 0 {
+			return v6, nil
+		}
+	}
+	return ips, err
+}
+
+// dohLookup is lookupIP over HTTPS.
+func dohLookup(ctx context.Context, server, host string) ([]net.IP, error) {
+	for _, typ := range []uint16{netprobe.TypeA, netprobe.TypeAAAA} {
+		if ips, err := dohAsk(ctx, server, host, typ); err != nil || len(ips) > 0 {
+			return ips, err
+		}
+	}
+	return nil, netprobe.ErrNoSuchHost
+}
+
+// dohAsk asks server for host's records of one type with an RFC 8484 POST. No
+// addresses and no error: the name exists and has none of that type.
+func dohAsk(ctx context.Context, server, host string, typ uint16) ([]net.IP, error) {
+	q, err := netprobe.Query(host, typ)
 	if err != nil {
 		return nil, err
 	}
@@ -146,5 +168,5 @@ func dohLookupA(ctx context.Context, server, host string) ([]net.IP, error) {
 	if err != nil {
 		return nil, err
 	}
-	return netprobe.AnswersA(body)
+	return netprobe.Answers(body, typ)
 }

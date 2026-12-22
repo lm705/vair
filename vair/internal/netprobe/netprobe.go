@@ -1,5 +1,5 @@
 // Package netprobe is one question to the network and what became of it: an HTTP
-// request followed step by step, and a DNS query for an IPv4 address with its
+// request followed step by step, and a DNS query for an address with its
 // answer read. Whoever asks sends it by the path of their choosing.
 package netprobe
 
@@ -189,9 +189,15 @@ func Short(s string) string {
 	return s
 }
 
-// QueryA is a DNS question for host's A records, recursion desired, id 0
-// (RFC 8484 recommends 0 for cacheability).
-func QueryA(host string) ([]byte, error) {
+// The record types asked for.
+const (
+	TypeA    = 1
+	TypeAAAA = 28
+)
+
+// Query is a DNS question for host's records of a type, recursion desired,
+// id 0 (RFC 8484 recommends 0 for cacheability).
+func Query(host string, typ uint16) ([]byte, error) {
 	host = strings.TrimSuffix(host, ".")
 	q := []byte{0, 0, 0x01, 0x00, 0, 1, 0, 0, 0, 0, 0, 0}
 	for _, label := range strings.Split(host, ".") {
@@ -201,11 +207,24 @@ func QueryA(host string) ([]byte, error) {
 		q = append(q, byte(len(label)))
 		q = append(q, label...)
 	}
-	return append(q, 0, 0, 1, 0, 1), nil
+	return append(q, 0, byte(typ>>8), byte(typ), 0, 1), nil
 }
 
-// AnswersA reads the A records out of a DNS response.
-func AnswersA(m []byte) ([]net.IP, error) {
+var errShortDNS = errors.New("truncated DNS answer")
+
+// ErrNoSuchHost is a server's answer that the name has no address — NXDOMAIN,
+// or a name with neither an A nor an AAAA record. An answer, not a failure to get one:
+// asking another resolver would only hand the name to one more party.
+var ErrNoSuchHost = errors.New("no such host")
+
+// NoSuchHost reports whether err is that answer, from DoH or plain DNS.
+func NoSuchHost(err error) bool {
+	var de *net.DNSError
+	return errors.Is(err, ErrNoSuchHost) || (errors.As(err, &de) && de.IsNotFound)
+}
+
+// Answers reads the addresses of one type out of a DNS response.
+func Answers(m []byte, want uint16) ([]net.IP, error) {
 	if len(m) < 12 {
 		return nil, errShortDNS
 	}
@@ -254,26 +273,22 @@ func AnswersA(m []byte) ([]net.IP, error) {
 		if off+rdlen > len(m) {
 			return nil, errShortDNS
 		}
-		if typ == 1 && rdlen == 4 {
-			ips = append(ips, net.IPv4(m[off], m[off+1], m[off+2], m[off+3]))
+		if typ == want && (typ == TypeA && rdlen == net.IPv4len || typ == TypeAAAA && rdlen == net.IPv6len) {
+			ips = append(ips, append(net.IP(nil), m[off:off+rdlen]...))
 		}
 		off += rdlen
-	}
-	if len(ips) == 0 {
-		return nil, ErrNoSuchHost
 	}
 	return ips, nil
 }
 
-var errShortDNS = errors.New("truncated DNS answer")
+// QueryA and AnswersA are the two for callers that want IPv4 alone; no
+// address is ErrNoSuchHost there.
+func QueryA(host string) ([]byte, error) { return Query(host, TypeA) }
 
-// ErrNoSuchHost is a server's answer that the name has no IPv4 address —
-// NXDOMAIN, or a name with no A record. An answer, not a failure to get one:
-// asking another resolver would only hand the name to one more party.
-var ErrNoSuchHost = errors.New("no such host")
-
-// NoSuchHost reports whether err is that answer, from DoH or plain DNS.
-func NoSuchHost(err error) bool {
-	var de *net.DNSError
-	return errors.Is(err, ErrNoSuchHost) || (errors.As(err, &de) && de.IsNotFound)
+func AnswersA(m []byte) ([]net.IP, error) {
+	ips, err := Answers(m, TypeA)
+	if err == nil && len(ips) == 0 {
+		return nil, ErrNoSuchHost
+	}
+	return ips, err
 }
