@@ -12,16 +12,18 @@ import type { Connection } from './useConnection'
 import type { Dpi } from './useDpi'
 
 // The time a session has been up. The program says it with every change of the
-// connection; between two of them it is counted here.
+// connection; between two of them it is read off the clock. Counting the ticks
+// fell behind: a window in the background gets one a minute.
 function useUptime(conn: any): number {
   const [up, setUp] = useState(0)
-  const running = conn?.status === 'connected'
-  useEffect(() => setUp(conn?.uptime_sec || 0), [conn])
   useEffect(() => {
-    if (!running) return
-    const tick = setInterval(() => setUp((s) => s + 1), 1000)
+    const said = conn?.uptime_sec || 0
+    setUp(said)
+    if (conn?.status !== 'connected') return
+    const from = Date.now()
+    const tick = setInterval(() => setUp(said + Math.floor((Date.now() - from) / 1000)), 1000)
     return () => clearInterval(tick)
-  }, [running])
+  }, [conn])
   return up
 }
 
