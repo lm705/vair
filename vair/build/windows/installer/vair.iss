@@ -1,4 +1,4 @@
-; Vair installer (Inno Setup 6+). Built by `wails3 task windows:package`, which
+; Vair installer (Inno Setup 7+). Built by `wails3 task windows:package`, which
 ; passes the version and the paths in; see build/windows/Taskfile.yml.
 ;
 ; What this installs, and why it looks the way it does:
@@ -39,6 +39,12 @@
 ; the Run key itself either: it asks the program to, so the program's own switch
 ; keeps telling the truth. And at UNINSTALL time the program is asked to undo all
 ; of it, and to close itself first — see CurUninstallStepChanged.
+
+; The [Code] section uses Inno Setup 7's support functions; Inno Setup 6 would
+; stop on the first of them with "Invalid number of parameters".
+#if Ver < EncodeVer(7, 0, 0)
+  #error Inno Setup 7 or newer is required to compile this script
+#endif
 
 #ifndef AppVersion
   #define AppVersion "0.0.0"

@@ -150,7 +150,7 @@ tasks:
       # Windows nothing has an execute bit for -x to find.
       - sh: 'test -f "{{.ISCC_PATH}}"'
         msg: |
-          The Inno Setup compiler (ISCC.exe) was not found. Install Inno Setup 6 or
+          The Inno Setup compiler (ISCC.exe) was not found. Install Inno Setup 7 or
           newer, or point ISCC at it:
             wails3 task windows:package ISCC="C:/path/to/ISCC.exe"
       - sh: 'for f in sing-box.exe xray.exe winws2.exe cygwin1.dll WinDivert.dll WinDivert64.sys; do test -f "{{.ROOT_DIR}}/bin/$f" || exit 1; done'
@@ -166,16 +166,15 @@ tasks:
       # should have to know to build a release.
       - '"{{.ISCC_PATH}}" /DAppVersion={{.VERSION}} vair.iss'
     vars:
-      # ISCC=<path> when given, else ISCC.exe on PATH, else the folders Inno
-      # Setup installs to (per user or for all users). The precondition above
+      # ISCC=<path> when given, else the folders Inno Setup 7 installs to (per
+      # user or for all users), else ISCC.exe on PATH. The folders go first: an
+      # Inno Setup 6 left on PATH cannot compile vair.iss. The precondition above
       # names it when none of them has it.
       ISCC_PATH:
         sh: |
           if [ -n "{{.ISCC}}" ]; then echo "{{.ISCC}}"; exit 0; fi
-          for p in "$(command -v ISCC 2>/dev/null)" \
-              "$LOCALAPPDATA/Programs/InnoSetup7/ISCC.exe" "$LOCALAPPDATA/Programs/Inno Setup 7/ISCC.exe" \
-              "$LOCALAPPDATA/Programs/Inno Setup 6/ISCC.exe" "C:/Program Files/Inno Setup 7/ISCC.exe" \
-              "C:/Program Files (x86)/Inno Setup 6/ISCC.exe"; do
+          for p in "$LOCALAPPDATA/Programs/InnoSetup7/ISCC.exe" "$LOCALAPPDATA/Programs/Inno Setup 7/ISCC.exe" \
+              "C:/Program Files/Inno Setup 7/ISCC.exe" "$(command -v ISCC 2>/dev/null)"; do
             if [ -n "$p" ] && [ -f "$p" ]; then echo "$p"; exit 0; fi
           done
           echo ISCC.exe

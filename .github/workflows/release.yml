@@ -60,10 +60,28 @@ jobs:
         # Without PSModulePath: the runner's PowerShell 7 puts its own modules
         # there, which Windows PowerShell 5.1 cannot load.
         run: env -u PSModulePath powershell -NoProfile -ExecutionPolicy Bypass -File scripts/download-engines.ps1
+      - name: Inno Setup 7 (pinned, SHA-256 checked)
+        # The runner image has Inno Setup 6, which cannot compile vair.iss.
+        shell: pwsh
+        env:
+          IS_URL: https://github.com/jrsoftware/issrc/releases/download/is-7_1_1/innosetup-7.1.1-x64.exe
+          IS_SHA256: 8a5a6711c3766a6e5fb74f280ba0e3551e719ce94538d901fdbd1f8f9920b3f0
+        run: |
+          $ProgressPreference = 'SilentlyContinue'
+          $exe = Join-Path $env:RUNNER_TEMP 'innosetup.exe'
+          Invoke-WebRequest -Uri $env:IS_URL -OutFile $exe
+          $got = (Get-FileHash -Algorithm SHA256 -Path $exe).Hash.ToLowerInvariant()
+          if ($got -ne $env:IS_SHA256) { throw "Inno Setup installer: SHA-256 $got, want $env:IS_SHA256" }
+          $dir = Join-Path $env:RUNNER_TEMP 'innosetup7'
+          $p = Start-Process -FilePath $exe -Wait -PassThru -ArgumentList `
+            '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/SP-', '/CURRENTUSER', "/DIR=$dir"
+          if ($p.ExitCode -ne 0) { throw "Inno Setup installer exited with $($p.ExitCode)" }
+          if (-not (Test-Path "$dir\ISCC.exe")) { throw "ISCC.exe not found in $dir" }
+          "ISCC=$($dir.Replace('\', '/'))/ISCC.exe" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
       - run: npm ci
         working-directory: vair/frontend
       - name: Setup program
-        run: wails3 task windows:package
+        run: wails3 task windows:package ISCC="$ISCC"
       # Last: both builds write bin/Vair.exe, and the portable one is the one
       # that is published.
       - name: Portable Vair.exe
