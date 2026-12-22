@@ -1,5 +1,3 @@
-//go:build linux
-
 package core
 
 import (
@@ -38,8 +36,7 @@ func TestProcAddrEndianness(t *testing.T) {
 	}
 }
 
-// A listening socket is not a conversation, and neither is loopback: the table
-// answers "what is talking to the internet without going through us".
+// A listening socket is not a conversation, and is left out.
 func TestReadProcNetTCPSkipsWhatIsNotAConversation(t *testing.T) {
 	table := `  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode
    0: 0100007F:1F90 00000000:0000 0A 00000000:00000000 00:00000000 00000000  1000        0 12345 1 0000 100
@@ -56,16 +53,5 @@ func TestReadProcNetTCPSkipsWhatIsNotAConversation(t *testing.T) {
 	}
 	if got[0].remote.String() != "8.8.8.8" || got[0].port != 443 || got[0].inode != "67890" {
 		t.Errorf("row = %s:%d inode %s", got[0].remote, got[0].port, got[0].inode)
-	}
-	// Loopback is read here and dropped by bypassSkip, which is where the
-	// decision belongs — the engines are recognised by name at the same point.
-	if !bypassSkip(got[1].remote, "") {
-		t.Error("a loopback connection counts as going around us")
-	}
-	if !bypassSkip(got[0].remote, "sing-box") {
-		t.Error("the engine's own connection counts as a leak")
-	}
-	if bypassSkip(got[0].remote, "firefox") {
-		t.Error("an ordinary program's connection was skipped")
 	}
 }

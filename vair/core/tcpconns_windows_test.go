@@ -1,18 +1,18 @@
-//go:build windows
-
 package core
 
 import (
 	"net"
 	"os"
+	"path/filepath"
 	"strconv"
+	"strings"
 	"testing"
 )
 
 // Both tables are read, and read right: a connection over IPv6 loopback is
 // found with its address, its port and this process as its owner. The layout
 // of the IPv6 row is the thing being checked — a field out of place reads as a
-// wrong port or a wrong pid, not as an error.
+// wrong port or a wrong program, not as an error.
 func TestTheMachineTableHasIPv6Too(t *testing.T) {
 	ln, err := net.Listen("tcp6", "[::1]:0")
 	if err != nil {
@@ -33,13 +33,13 @@ func TestTheMachineTableHasIPv6Too(t *testing.T) {
 	_, ps, _ := net.SplitHostPort(ln.Addr().String())
 	port, _ := strconv.Atoi(ps)
 
-	for _, r := range machineTCP() {
-		if r.remote.Equal(net.IPv6loopback) && r.port == port {
-			if r.pid != uint32(os.Getpid()) {
-				t.Errorf("pid = %d, want this process (%d)", r.pid, os.Getpid())
+	for _, c := range tcpConns() {
+		if c.Remote.Equal(net.IPv6loopback) && c.Port == port {
+			if want := filepath.Base(os.Args[0]); !strings.EqualFold(c.Program, want) {
+				t.Errorf("program = %q, want this one (%q)", c.Program, want)
 			}
-			if r.state != 5 {
-				t.Errorf("state = %d, want established", r.state)
+			if c.State != "established" {
+				t.Errorf("state = %q, want established", c.State)
 			}
 			return
 		}

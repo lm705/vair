@@ -83,7 +83,9 @@ func tcpPortOwners() map[uint16]string {
 	return out
 }
 
-// readComm is the process's own name, which is what a person recognises.
+// readComm is the program's own name. /proc/<pid>/comm is the short name the
+// kernel keeps; cmdline would give the full path, and for a list of who is
+// talking, "firefox" reads better than "/usr/lib/firefox/firefox".
 func readComm(pid string) string {
 	b, err := os.ReadFile(filepath.Join("/proc", pid, "comm"))
 	if err != nil {
