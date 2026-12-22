@@ -175,12 +175,17 @@ func TestTheServerNameGoesToBootstrapWithoutLeakProtection(t *testing.T) {
 
 // forgetServerIPs empties the one-minute cache of server addresses, before the
 // test and after it: these tests ask for the same name of resolvers that answer
-// differently, and a cached answer would stand in for the one being tested.
+// differently, and a cached answer would stand in for the one being tested. The
+// same goes for what is remembered of 127.0.0.1 answering DNS over HTTPS: every
+// test here has a server of its own at that address.
 func forgetServerIPs(t *testing.T) {
 	clear := func() {
 		serverIPCache.Lock()
 		serverIPCache.m = map[string]serverIPs{}
 		serverIPCache.Unlock()
+		dohState.Lock()
+		delete(dohState.works, "127.0.0.1")
+		dohState.Unlock()
 	}
 	clear()
 	t.Cleanup(clear)
