@@ -137,7 +137,7 @@ func TestStopEnginesTakesOnlyTheProcessFromOurPath(t *testing.T) {
 	bDone := make(chan struct{})
 	go func() { a.Wait(); close(aDone) }() //nolint:errcheck
 	go func() { b.Wait(); close(bDone) }() //nolint:errcheck
-	time.Sleep(300 * time.Millisecond) // both up and running
+	time.Sleep(300 * time.Millisecond)     // both up and running
 
 	StopEngines([]string{"", ours})
 

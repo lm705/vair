@@ -146,7 +146,7 @@ func TestFallbackTickDoesNotWaitOnItself(t *testing.T) {
 	done := make(chan struct{})
 	go func() {
 		now := time.Now()
-		dpiFallbackTick(now)                    // a new run: starts over
+		dpiFallbackTick(now)                     // a new run: starts over
 		dpiFallbackTick(now.Add(dpiFBFirst * 2)) // due: a round
 		close(done)
 	}()

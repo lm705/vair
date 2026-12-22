@@ -35,8 +35,8 @@ func TestFirewallRulesCycleOnThisMachine(t *testing.T) {
 	}
 	t.Cleanup(func() {
 		PS("Remove-NetFirewallRule -DisplayName '" + PSQuote(EngineRule) + "','" + PSQuote(SingTunRule(singbox)) + "' -ErrorAction SilentlyContinue") //nolint:errcheck
-		exec.Command("netsh", "advfirewall", "firewall", "delete", "rule", "name="+RemoteRule).Run()               //nolint:errcheck
-		exec.Command("netsh", "advfirewall", "firewall", "delete", "rule", "name="+LANProxyRule).Run()             //nolint:errcheck
+		exec.Command("netsh", "advfirewall", "firewall", "delete", "rule", "name="+RemoteRule).Run()                                                  //nolint:errcheck
+		exec.Command("netsh", "advfirewall", "firewall", "delete", "rule", "name="+LANProxyRule).Run()                                                //nolint:errcheck
 	})
 
 	// sing-box registers its own rule when the tunnel comes up; ours replaces it.
