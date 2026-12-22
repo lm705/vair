@@ -1,0 +1,9 @@
+# Engines, geo data and everything the build writes: scripts/download-engines.*
+# fill vair/bin/, `wails3 task` writes the rest.
+vair/bin/
+vair/.task/
+vair/frontend/dist/
+vair/frontend/node_modules/
+vair/bundle/out/
+*.syso
+*.log

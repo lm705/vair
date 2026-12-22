@@ -1,0 +1,65 @@
+# Changelog
+
+**Русский.** Изменения в каждой версии Vair. Раздел **Unreleased** — то, что уже есть в ветке `dev` и войдёт в следующую версию. Описание релиза на GitHub берётся из раздела версии. Версии до 3.1.0 описаны на странице [Releases](https://github.com/lm705/vair/releases).
+
+**English.** The changes in each Vair version. **Unreleased** lists what is already on the `dev` branch and goes into the next version. A release's notes on GitHub are its section here. Versions before 3.1.0 are described on the [Releases](https://github.com/lm705/vair/releases) page.
+
+## [Unreleased]
+
+## [3.1.0] - 2026-12-21
+
+### Добавлено
+- Обход DPI для серверов QUIC (Hysteria, Hysteria2, TUIC) и WireGuard, в том числе WARP: **Bypass for QUIC servers / Обход для QUIC-серверов** и **Bypass for WireGuard servers / Обход для WireGuard-серверов** на вкладке **VPN servers / VPN-серверы** панели обхода DPI. Оба по умолчанию выключены. У каждой группы свои стратегии и своя кнопка **Find a strategy by ping / Подобрать стратегию по пингу**.
+- Отчёт для диагностики: **Settings → System → Save diagnostics… / Настройки → Система → Сохранить диагностику…**. Сохраняет на рабочий стол zip-файл с настройками, состоянием подключения и сети и концом лога. Адреса серверов и сайтов заменены метками, пароли и ключи в него не попадают, файл никуда не отправляется.
+- Кнопка **save diagnostics / сохранить диагностику** рядом с причиной неудачного подключения.
+- **Auto-refresh of candidate tabs (minutes) / Автообновление вкладок-кандидатов (минуты)** в панели AUTO: интервал и переключатель для каждой вкладки из **Candidate tabs / Вкладки-кандидаты**. Это та же настройка, что **Auto-refresh / Автообновление** в настройках вкладки, изменение видно в обоих местах.
+
+### Изменено
+- Движки обновлены: sing-box 1.14.10, zapret2 1.0.9 (winws2 и nfqws2).
+- Если в режиме TUN трафик не идёт через туннель, строка подключения называет причину. Если сервер при этом отвечает, AUTO не считает его нерабочим. ([#7](https://github.com/lm705/vair/issues/7))
+#### Windows
+- Проверка туннеля ждёт до 25 секунд, пока трафик пойдёт в туннель.
+- Программа ставится в выбранную папку, а служба, движки и деинсталлятор — всегда в Program Files\Vair. Установщик показывает это под полем выбора папки и на странице **Ready to Install / Всё готово к установке**.
+- При обновлении установщик удаляет службу и движки из прежней папки, а при смене папки программы — и прежнюю копию программы.
+- Служба переносит правила брандмауэра и **Persistent kill-switch / Постоянный kill-switch** на новые пути.
+
+### Исправлено
+#### Windows
+- Служба удаляет скрытые адаптеры vair-<номер>, оставшиеся после сеансов TUN: при запуске и после каждого отключения. Удаление Vair убирает все.
+- Обновление при подключённом VPN проходит до конца: установщик сам завершает программу и движки, если они не закрылись по запросу.
+
+### Безопасность
+- С **TUN Kill-switch / TUN: Kill-switch** соединения, открытые до подключения, останавливаются, как только начинается подключение, и не уходят мимо туннеля.
+#### Windows
+- Служба не запускает программы из папки, которую может изменить кто-то кроме администраторов. TUN и обход DPI тогда не включаются, причина называет папку.
+- Деинсталлятор запускает Vair.exe из папки программы, только если совпала контрольная сумма.
+- Портативная копия с правами администратора на компьютере без службы распаковывает движки в C:\ProgramData\Vair\portable\bin.
+
+---
+
+### Added
+- DPI bypass for QUIC (Hysteria, Hysteria2, TUIC) and WireGuard servers, WARP included: **Bypass for QUIC servers** and **Bypass for WireGuard servers** on the **VPN servers** tab of the DPI bypass panel. Both are off by default. Each group has its own strategies and its own **Find a strategy by ping** button.
+- Diagnostics report: **Settings → System → Save diagnostics…**. Saves a zip file on the desktop with the settings, the state of the connection and the network, and the end of the log. Addresses of servers and sites are replaced with tokens, passwords and keys are left out, and the file is not sent anywhere.
+- A **save diagnostics** button next to the reason of a failed connection.
+- **Auto-refresh of candidate tabs (minutes)** in the AUTO panel: an interval and a switch for each tab in **Candidate tabs**. It is the same setting as **Auto-refresh** in the tab's settings, and a change shows in both places.
+
+### Changed
+- Engines updated: sing-box 1.14.10, zapret2 1.0.9 (winws2 and nfqws2).
+- When traffic does not go through the tunnel in TUN mode, the connection bar names the cause. If the server answers, AUTO does not count it as down. ([#7](https://github.com/lm705/vair/issues/7))
+#### Windows
+- The tunnel check waits up to 25 seconds for traffic to go into the tunnel.
+- The program goes to the folder you choose, and the service, the engines and the uninstaller always to Program Files\Vair. The setup shows this under the folder field and on the **Ready to Install** page.
+- An update removes the service and the engines from the old folder, and the old copy of the program when its folder changed.
+- The service moves the firewall rules and **Persistent kill-switch** to the new paths.
+
+### Fixed
+#### Windows
+- The service removes the hidden vair-<number> adapters left after TUN sessions: when it starts and after every disconnect. Uninstalling Vair removes them all.
+- An update with the VPN connected goes through: the setup ends the program and the engines itself if they do not close when asked.
+
+### Security
+- With **TUN Kill-switch**, connections opened before connecting stop as soon as the connection starts and do not go around the tunnel.
+#### Windows
+- The service runs no program from a folder that anyone but administrators can change. TUN and the DPI bypass then do not start, and the reason names the folder.
+- The uninstaller runs Vair.exe from the program's folder only if its checksum matches.
+- A portable copy run as administrator on a computer without the service unpacks the engines to C:\ProgramData\Vair\portable\bin.

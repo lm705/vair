@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Вопросы — в Telegram / Questions — on Telegram
+    url: https://t.me/vair705chat
+    about: Как настроить и как пользоваться / How to set things up and use them
+  - name: Уязвимость / Vulnerability
+    url: https://github.com/lm705/vair/security/advisories/new
+    about: Сообщите закрыто, не в Issues / Report it privately, not in issues
