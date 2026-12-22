@@ -1,4 +1,4 @@
-package core
+package leakcheck
 
 import (
 	"net/netip"

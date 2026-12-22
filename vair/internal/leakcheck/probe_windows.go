@@ -1,4 +1,4 @@
-package core
+package leakcheck
 
 import (
 	"context"
@@ -21,7 +21,7 @@ import (
 	"vair/internal/osutil"
 )
 
-// leakProbe sends the probes and reads the answer.
+// Probe sends the probes and reads the answer.
 //
 // From ping.exe, and that is the point rather than a convenience: this program
 // and its engines are allowed out by the block on purpose, so a probe of ours
@@ -33,56 +33,56 @@ import (
 // ping.exe's exit status is read, never its text, which is in the system's
 // language: 0 means something answered, and an answer — a reply, or "time
 // exceeded" from a router on the way — means the packet left the machine.
-func leakProbe(c leakClaim) leakCheckResult {
-	srcs, err := physicalSources()
+func Probe(c Claim) Result {
+	srcs, err := PhysicalSources()
 	// An adapter that is reconnecting (Wi-Fi roaming, a cable, a virtual NIC
 	// being reconfigured) has no gateway for a moment; a moment later it does.
 	for try := 0; err != nil && try < 2; try++ {
 		time.Sleep(time.Second)
-		srcs, err = physicalSources()
+		srcs, err = PhysicalSources()
 	}
 	if err != nil {
-		return leakCheckResult{verdict: leakCannot, detail: err.Error()}
+		return Result{Verdict: Cannot, Detail: err.Error()}
 	}
-	if c.traffic {
+	if c.Traffic {
 		ping := filepath.Join(os.Getenv("SystemRoot"), "System32", "PING.EXE")
 		for _, s := range srcs {
 			for ttl := 1; ttl <= 3; ttl++ {
-				args := []string{"-n", "1", "-w", "1500", "-i", strconv.Itoa(ttl), "-S", s.addr.String()}
-				if s.addr.Is6() {
+				args := []string{"-n", "1", "-w", "1500", "-i", strconv.Itoa(ttl), "-S", s.Addr.String()}
+				if s.Addr.Is6() {
 					args = append([]string{"-6"}, args...)
 				}
-				args = append(args, leakProbeTargets[s.addr.Is6()])
+				args = append(args, probeTargets[s.Addr.Is6()])
 				if osutil.RunHidden(ping, args...).Run() == nil {
-					return leakCheckResult{verdict: leakFound,
-						detail: fmt.Sprintf("a probe sent from %s (%s) around the tunnel was answered", s.adapter, s.addr)}
+					return Result{Verdict: Found,
+						Detail: fmt.Sprintf("a probe sent from %s (%s) around the tunnel was answered", s.Adapter, s.Addr)}
 				}
 			}
 		}
 	}
 	asked, err := dnsLeakProbe(srcs)
 	if err != nil {
-		return leakCheckResult{verdict: leakCannot, detail: "the DNS probe: " + err.Error()}
+		return Result{Verdict: Cannot, Detail: "the DNS probe: " + err.Error()}
 	}
 	for _, a := range asked {
 		if a.answered {
-			return leakCheckResult{verdict: leakFound, note: leakFoundDNS,
-				detail: fmt.Sprintf("a DNS query sent from %s (%s) to %s around the tunnel was answered", a.src.adapter, a.src.addr, a.resolver)}
+			return Result{Verdict: Found, Note: FoundDNS,
+				Detail: fmt.Sprintf("a DNS query sent from %s (%s) to %s around the tunnel was answered", a.src.Adapter, a.src.Addr, a.resolver)}
 		}
 	}
 	var from, to []string
 	for _, s := range srcs {
-		from = append(from, fmt.Sprintf("%s (%s)", s.adapter, s.addr))
+		from = append(from, fmt.Sprintf("%s (%s)", s.Adapter, s.Addr))
 	}
 	for _, a := range asked {
 		to = append(to, a.resolver.String())
 	}
-	r := leakCheckResult{verdict: leakPassed,
-		detail: "DNS queries to " + strings.Join(to, ", ") + " sent around the tunnel from " + strings.Join(from, ", ") + " got no answer"}
-	if c.traffic {
-		r.detail = "probes and " + r.detail
+	r := Result{Verdict: Passed,
+		Detail: "DNS queries to " + strings.Join(to, ", ") + " sent around the tunnel from " + strings.Join(from, ", ") + " got no answer"}
+	if c.Traffic {
+		r.Detail = "probes and " + r.Detail
 	} else {
-		r.note = leakPassedDNS
+		r.Note = PassedDNS
 	}
 	return r
 }
@@ -90,7 +90,7 @@ func leakProbe(c leakClaim) leakCheckResult {
 // dnsLeakAsk is one question the DNS probe put: from where, to whom, and
 // whether anyone answered.
 type dnsLeakAsk struct {
-	src      leakSource
+	src      Source
 	resolver netip.Addr
 	answered bool
 }
@@ -101,21 +101,21 @@ type dnsLeakAsk struct {
 // adapter's resolver at once. From powershell.exe, for the reason the other
 // probe uses ping.exe: a program no filter lets out on purpose. The query is
 // for a name anyone can answer, so silence means the question did not leave.
-func dnsLeakProbe(srcs []leakSource) ([]dnsLeakAsk, error) {
+func dnsLeakProbe(srcs []Source) ([]dnsLeakAsk, error) {
 	ps := filepath.Join(os.Getenv("SystemRoot"), "System32", "WindowsPowerShell", "v1.0", "powershell.exe")
 	query := base64.StdEncoding.EncodeToString(dnsProbeQuery())
 	var out []dnsLeakAsk
 	setupFailed := 0
 	for _, s := range srcs {
-		targets := []netip.Addr{netip.MustParseAddr(leakProbeTargets[s.addr.Is6()])}
-		for _, d := range s.dns {
-			if d.Is6() == s.addr.Is6() && !slices.Contains(targets, d) {
+		targets := []netip.Addr{netip.MustParseAddr(probeTargets[s.Addr.Is6()])}
+		for _, d := range s.DNS {
+			if d.Is6() == s.Addr.Is6() && !slices.Contains(targets, d) {
 				targets = append(targets, d)
 			}
 		}
 		for _, t := range targets {
 			ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-			cmd := exec.CommandContext(ctx, ps, winsys.PSArgs(dnsProbeScript(s.addr, t, query))...)
+			cmd := exec.CommandContext(ctx, ps, winsys.PSArgs(dnsProbeScript(s.Addr, t, query))...)
 			cmd.Env = winsys.PSEnv()
 			osutil.PrepareProc(cmd)
 			err := cmd.Run()
@@ -156,18 +156,19 @@ func dnsProbeScript(src, resolver netip.Addr, queryB64 string) string {
 		"try{[void]$u.Receive([ref]$ep);exit 0}catch{exit 1}"
 }
 
-type leakSource struct {
-	adapter string
-	addr    netip.Addr
-	// dns is the resolvers this adapter was given — where Windows sends its
+// Source is one address a leak would leave from.
+type Source struct {
+	Adapter string
+	Addr    netip.Addr
+	// DNS is the resolvers this adapter was given — where Windows sends its
 	// parallel lookups.
-	dns []netip.Addr
+	DNS []netip.Addr
 }
 
-// physicalSources finds the addresses a leak would leave from: every adapter
+// PhysicalSources finds the addresses a leak would leave from: every adapter
 // that is up, has a gateway, and is not this program's tunnel — one IPv4 and,
 // where there is one, one global IPv6 address each.
-func physicalSources() ([]leakSource, error) {
+func PhysicalSources() ([]Source, error) {
 	size := uint32(15 * 1024)
 	var buf []byte
 	for attempt := 0; attempt < 3; attempt++ {
@@ -183,7 +184,7 @@ func physicalSources() ([]leakSource, error) {
 		}
 		break
 	}
-	var out []leakSource
+	var out []Source
 	for a := (*windows.IpAdapterAddresses)(unsafe.Pointer(&buf[0])); a != nil; a = a.Next {
 		name := windows.UTF16PtrToString(a.FriendlyName)
 		if a.OperStatus != windows.IfOperStatusUp || a.FirstGatewayAddress == nil ||
@@ -205,10 +206,10 @@ func physicalSources() ([]leakSource, error) {
 			ip = ip.Unmap()
 			switch {
 			case ip.Is4() && !got4 && !ip.IsLinkLocalUnicast():
-				out = append(out, leakSource{name, ip, dns})
+				out = append(out, Source{name, ip, dns})
 				got4 = true
 			case ip.Is6() && !got6 && ip.IsGlobalUnicast() && !isULA(ip):
-				out = append(out, leakSource{name, ip, dns})
+				out = append(out, Source{name, ip, dns})
 				got6 = true
 			}
 		}

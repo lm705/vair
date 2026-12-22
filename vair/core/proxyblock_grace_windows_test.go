@@ -75,7 +75,7 @@ func TestTheProxyBlockIsTheSessionsOwn(t *testing.T) {
 	if killSwitchHeld() {
 		t.Fatal("the persistent set went up for a proxy session without the persistent kill-switch — it outlives a crash")
 	}
-	if c := leakClaimOf(nil, ModeProxy); !c.traffic {
+	if c := leakClaimOf(nil, ModeProxy); !c.Traffic {
 		t.Error("the leak check does not test the proxy session's block")
 	}
 

@@ -1,4 +1,4 @@
-package core
+package leakcheck
 
 import (
 	"bufio"
@@ -34,56 +34,56 @@ import (
 //     and to a public one. An answer means a name could be looked up outside
 //     the tunnel.
 
-func leakProbe(c leakClaim) leakCheckResult {
-	srcs, err := physicalSources()
+func Probe(c Claim) Result {
+	srcs, err := PhysicalSources()
 	for try := 0; err != nil && try < 2; try++ {
 		time.Sleep(time.Second)
-		srcs, err = physicalSources()
+		srcs, err = PhysicalSources()
 	}
 	if err != nil {
-		return leakCheckResult{verdict: leakCannot, detail: err.Error()}
+		return Result{Verdict: Cannot, Detail: err.Error()}
 	}
-	if c.traffic {
+	if c.Traffic {
 		for _, s := range srcs {
 			for ttl := 1; ttl <= 3; ttl++ {
-				left, err := udpProbe(s, netip.MustParseAddr(leakProbeTargets[s.addr.Is6()]), 33434, ttl, leakProbePayload, true)
+				left, err := udpProbe(s, netip.MustParseAddr(probeTargets[s.Addr.Is6()]), 33434, ttl, probePayload, true)
 				if err != nil {
-					return leakCheckResult{verdict: leakCannot, detail: err.Error()}
+					return Result{Verdict: Cannot, Detail: err.Error()}
 				}
 				if left {
-					return leakCheckResult{verdict: leakFound,
-						detail: fmt.Sprintf("a probe sent from %s (%s) around the tunnel was answered", s.adapter, s.addr)}
+					return Result{Verdict: Found,
+						Detail: fmt.Sprintf("a probe sent from %s (%s) around the tunnel was answered", s.Adapter, s.Addr)}
 				}
 			}
 		}
 	}
 	var to, from []string
 	for _, s := range srcs {
-		from = append(from, fmt.Sprintf("%s (%s)", s.adapter, s.addr))
-		targets := []netip.Addr{netip.MustParseAddr(leakProbeTargets[s.addr.Is6()])}
-		for _, d := range s.dns {
-			if d.Is6() == s.addr.Is6() && !slices.Contains(targets, d) {
+		from = append(from, fmt.Sprintf("%s (%s)", s.Adapter, s.Addr))
+		targets := []netip.Addr{netip.MustParseAddr(probeTargets[s.Addr.Is6()])}
+		for _, d := range s.DNS {
+			if d.Is6() == s.Addr.Is6() && !slices.Contains(targets, d) {
 				targets = append(targets, d)
 			}
 		}
 		for _, t := range targets {
 			answered, err := udpProbe(s, t, 53, 64, dnsProbeQuery(), false)
 			if err != nil {
-				return leakCheckResult{verdict: leakCannot, detail: "the DNS probe: " + err.Error()}
+				return Result{Verdict: Cannot, Detail: "the DNS probe: " + err.Error()}
 			}
 			if answered {
-				return leakCheckResult{verdict: leakFound, note: leakFoundDNS,
-					detail: fmt.Sprintf("a DNS query sent from %s (%s) to %s around the tunnel was answered", s.adapter, s.addr, t)}
+				return Result{Verdict: Found, Note: FoundDNS,
+					Detail: fmt.Sprintf("a DNS query sent from %s (%s) to %s around the tunnel was answered", s.Adapter, s.Addr, t)}
 			}
 			to = append(to, t.String())
 		}
 	}
-	r := leakCheckResult{verdict: leakPassed,
-		detail: "DNS queries to " + strings.Join(to, ", ") + " sent around the tunnel from " + strings.Join(from, ", ") + " got no answer"}
-	if c.traffic {
-		r.detail = "probes and " + r.detail
+	r := Result{Verdict: Passed,
+		Detail: "DNS queries to " + strings.Join(to, ", ") + " sent around the tunnel from " + strings.Join(from, ", ") + " got no answer"}
+	if c.Traffic {
+		r.Detail = "probes and " + r.Detail
 	} else {
-		r.note = leakPassedDNS
+		r.Note = PassedDNS
 	}
 	return r
 }
@@ -91,13 +91,13 @@ func leakProbe(c leakClaim) leakCheckResult {
 // leakProbePayload is what a UDP probe carries: sixteen zero bytes, like any
 // traceroute. It said "vair leak probe" — which, on a machine where the probe
 // does get out, told everyone on the path which program was running here.
-var leakProbePayload = make([]byte, 16)
+var probePayload = make([]byte, 16)
 
 // udpProbe sends payload from a socket bound to s's interface and reports
 // whether anything came back within 1.5 s: a reply, or — when icmpCounts — an
 // ICMP error, which is a router or the target telling us the packet reached it.
 // A send the local filter refuses is no answer.
-func udpProbe(s leakSource, dst netip.Addr, port, ttl int, payload []byte, icmpCounts bool) (bool, error) {
+func udpProbe(s Source, dst netip.Addr, port, ttl int, payload []byte, icmpCounts bool) (bool, error) {
 	fam := unix.AF_INET
 	if dst.Is6() {
 		fam = unix.AF_INET6
@@ -107,8 +107,8 @@ func udpProbe(s leakSource, dst netip.Addr, port, ttl int, payload []byte, icmpC
 		return false, fmt.Errorf("no socket: %v", err)
 	}
 	defer unix.Close(fd)
-	if err := unix.SetsockoptString(fd, unix.SOL_SOCKET, unix.SO_BINDTODEVICE, s.adapter); err != nil {
-		return false, fmt.Errorf("a socket could not be bound to %s (Linux 5.7 or newer allows it without privileges): %v", s.adapter, err)
+	if err := unix.SetsockoptString(fd, unix.SOL_SOCKET, unix.SO_BINDTODEVICE, s.Adapter); err != nil {
+		return false, fmt.Errorf("a socket could not be bound to %s (Linux 5.7 or newer allows it without privileges): %v", s.Adapter, err)
 	}
 	if fam == unix.AF_INET {
 		unix.SetsockoptInt(fd, unix.IPPROTO_IP, unix.IP_TTL, ttl)   //nolint:errcheck
@@ -144,26 +144,27 @@ func udpProbe(s leakSource, dst netip.Addr, port, ttl int, payload []byte, icmpC
 	return false, nil
 }
 
-type leakSource struct {
-	adapter string
-	addr    netip.Addr
-	// dns is the resolvers this interface was given — where a program that
+// Source is one address a leak would leave from.
+type Source struct {
+	Adapter string
+	Addr    netip.Addr
+	// DNS is the resolvers this interface was given — where a program that
 	// ignores the system's resolver, or systemd-resolved for this link's own
 	// domains, would send a query.
-	dns []netip.Addr
+	DNS []netip.Addr
 }
 
-// physicalSources finds the interfaces a leak would leave from: up, not
+// PhysicalSources finds the interfaces a leak would leave from: up, not
 // loopback, not this program's tunnel, and holding a default route — one IPv4
 // and, where there is one, one global IPv6 address each.
-func physicalSources() ([]leakSource, error) {
+func PhysicalSources() ([]Source, error) {
 	withRoute := defaultRouteIfaces()
-	dns := linkResolvers()
+	dns := LinkResolvers()
 	ifs, err := net.Interfaces()
 	if err != nil {
 		return nil, fmt.Errorf("the network interfaces could not be read: %v", err)
 	}
-	var out []leakSource
+	var out []Source
 	for _, ifc := range ifs {
 		if ifc.Flags&net.FlagUp == 0 || ifc.Flags&net.FlagLoopback != 0 ||
 			strings.HasPrefix(strings.ToLower(ifc.Name), "vair") || !withRoute[ifc.Name] {
@@ -182,10 +183,10 @@ func physicalSources() ([]leakSource, error) {
 			ip := pfx.Addr().Unmap()
 			switch {
 			case ip.Is4() && !got4 && !ip.IsLinkLocalUnicast():
-				out = append(out, leakSource{ifc.Name, ip, dns[ifc.Name]})
+				out = append(out, Source{ifc.Name, ip, dns[ifc.Name]})
 				got4 = true
 			case ip.Is6() && !got6 && ip.IsGlobalUnicast() && !isULA(ip):
-				out = append(out, leakSource{ifc.Name, ip, dns[ifc.Name]})
+				out = append(out, Source{ifc.Name, ip, dns[ifc.Name]})
 				got6 = true
 			}
 		}
@@ -225,9 +226,9 @@ func defaultRouteIfaces() map[string]bool {
 	return out
 }
 
-// linkResolvers is each interface's resolvers, as systemd-resolved has them;
+// LinkResolvers is each interface's resolvers, as systemd-resolved has them;
 // without resolved, the system-wide list for every interface.
-func linkResolvers() map[string][]netip.Addr {
+func LinkResolvers() map[string][]netip.Addr {
 	if out, err := exec.Command("resolvectl", "dns").Output(); err == nil {
 		if m := parseResolvectlDNS(string(out)); len(m) > 0 {
 			return m

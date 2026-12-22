@@ -12,6 +12,8 @@ import (
 	"strings"
 
 	"vair/internal/enginecfg"
+
+	"vair/internal/leakcheck"
 )
 
 // vair.txt: what Vair holds at the moment the report is made. The log says
@@ -74,13 +76,13 @@ func reportState() string {
 
 	b.WriteString("\nLeak check (the last one)\n")
 	lr := lastLeakResult()
-	line("  verdict", lr.verdict)
+	line("  verdict", lr.Verdict)
 	// A "not run yet" carries the time it was reset at, a connect's start:
 	// printed under "at" it read as the time of a check that never ran.
-	if !lr.at.IsZero() && lr.verdict != leakNotRun {
-		line("  at", lr.at.Format("2006-01-02 15:04:05"))
+	if !lr.At.IsZero() && lr.Verdict != leakcheck.NotRun {
+		line("  at", lr.At.Format("2006-01-02 15:04:05"))
 	}
-	line("  detail", lr.detail)
+	line("  detail", lr.Detail)
 
 	b.WriteString("\nEngines on disk\n")
 	b.WriteString(reportEngines())

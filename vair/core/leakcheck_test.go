@@ -1,6 +1,9 @@
 package core
 
-import "testing"
+import (
+	"testing"
+	"vair/internal/leakcheck"
+)
 
 // The check runs where something claims to hold traffic in, and nowhere else:
 // a proxy session without its kill-switch never promised to stop other
@@ -38,7 +41,7 @@ func TestTheLeakCheckRunsWhereSomethingClaimsToHoldTraffic(t *testing.T) {
 	settingsMu.Lock()
 	appSettings.DNSLeakProtection = true
 	settingsMu.Unlock()
-	if c := leakClaimOf(nil, ModeTUN); !c.dns || c.traffic {
+	if c := leakClaimOf(nil, ModeTUN); !c.DNS || c.Traffic {
 		t.Errorf("TUN with leak protection and no kill-switch claims %+v, want DNS only", c)
 	}
 	set(false)
@@ -53,7 +56,7 @@ func TestTheLeakCheckRunsWhereSomethingClaimsToHoldTraffic(t *testing.T) {
 func TestTheSessionPanelShowsTheRunningSessionsVerdict(t *testing.T) {
 	leakState.Lock()
 	prev := leakState.last
-	leakState.last = leakCheckResult{}
+	leakState.last = leakcheck.Result{}
 	leakState.Unlock()
 	defer func() {
 		leakState.Lock()
@@ -61,11 +64,11 @@ func TestTheSessionPanelShowsTheRunningSessionsVerdict(t *testing.T) {
 		leakState.Unlock()
 	}()
 
-	if got := leakRowIfLive(true).Value; got != leakNotRun {
-		t.Errorf("before any check: %q, want %q", got, leakNotRun)
+	if got := leakRowIfLive(true).Value; got != leakcheck.NotRun {
+		t.Errorf("before any check: %q, want %q", got, leakcheck.NotRun)
 	}
-	setLeakResult(leakCheckResult{verdict: leakPassed})
-	if got := leakRowIfLive(true).Value; got != leakPassed {
+	setLeakResult(leakcheck.Result{Verdict: leakcheck.Passed})
+	if got := leakRowIfLive(true).Value; got != leakcheck.Passed {
 		t.Errorf("after a check: %q", got)
 	}
 	if got := leakRowIfLive(false).Value; got != "not connected" {
@@ -85,7 +88,7 @@ func TestTheLeakCheckSaysWhyItDoesNotApply(t *testing.T) {
 		settingsMu.Lock()
 		appSettings = prev
 		settingsMu.Unlock()
-		setLeakResult(leakCheckResult{})
+		setLeakResult(leakcheck.Result{})
 	}()
 	if blockStanding() {
 		t.Skip("a block is standing on this machine; the check would apply")
@@ -93,13 +96,13 @@ func TestTheLeakCheckSaysWhyItDoesNotApply(t *testing.T) {
 	for mode, want := range map[ConnMode]string{ModeTUN: leakWhyTUN, ModeProxy: leakWhyProxy} {
 		runLeakCheckAfterConnect(state.conn, nil, mode)
 		row := leakRowIfLive(true)
-		if row.Value != leakNotApply || row.Note != want {
-			t.Errorf("%s: %q / %q, want %q / %q", mode, row.Value, row.Note, leakNotApply, want)
+		if row.Value != leakcheck.NotApply || row.Note != want {
+			t.Errorf("%s: %q / %q, want %q / %q", mode, row.Value, row.Note, leakcheck.NotApply, want)
 		}
 	}
 	// Every other verdict has its own line too.
-	for _, v := range []string{leakNotRun, leakPassed, leakFound, leakCannot, leakNoProbe} {
-		if leakNote(leakCheckResult{verdict: v}) == "" {
+	for _, v := range []string{leakcheck.NotRun, leakcheck.Passed, leakcheck.Found, leakcheck.Cannot, leakcheck.NoProbe} {
+		if leakcheck.NoteOf(leakcheck.Result{Verdict: v}) == "" {
 			t.Errorf("verdict %q has no note for the panel", v)
 		}
 	}
@@ -119,13 +122,13 @@ func TestASupersededLeakCheckDropsItsAnswer(t *testing.T) {
 	}()
 	first := newLeakRun()
 	second := newLeakRun()
-	if !setLeakResultOf(second, leakCheckResult{verdict: leakNotApply}) {
+	if !setLeakResultOf(second, leakcheck.Result{Verdict: leakcheck.NotApply}) {
 		t.Fatal("the latest check could not record its answer")
 	}
-	if setLeakResultOf(first, leakCheckResult{verdict: leakPassed}) {
+	if setLeakResultOf(first, leakcheck.Result{Verdict: leakcheck.Passed}) {
 		t.Error("a superseded check recorded its answer")
 	}
-	if got := lastLeakResult().verdict; got != leakNotApply {
-		t.Errorf("verdict %q, want the latest check's %q", got, leakNotApply)
+	if got := lastLeakResult().Verdict; got != leakcheck.NotApply {
+		t.Errorf("verdict %q, want the latest check's %q", got, leakcheck.NotApply)
 	}
 }

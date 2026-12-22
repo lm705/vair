@@ -5,6 +5,8 @@ import (
 	"errors"
 	"net"
 	"strings"
+
+	"vair/internal/leakcheck"
 )
 
 // directPathDialer dials from the first physical adapter's IPv4 address: bound
@@ -12,17 +14,17 @@ import (
 // (the leak check relies on the same), and the kill-switch's block lets this
 // program out on purpose.
 func directPathDialer() (func(ctx context.Context, network, addr string) (net.Conn, error), []string, error) {
-	srcs, err := physicalSources()
+	srcs, err := leakcheck.PhysicalSources()
 	if err != nil {
 		return nil, nil, err
 	}
 	for _, s := range srcs {
-		if !s.addr.Is4() {
+		if !s.Addr.Is4() {
 			continue
 		}
-		ip := net.IP(s.addr.AsSlice())
+		ip := net.IP(s.Addr.AsSlice())
 		var dns []string
-		for _, d := range s.dns {
+		for _, d := range s.DNS {
 			if d.Is4() {
 				dns = append(dns, d.String())
 			}

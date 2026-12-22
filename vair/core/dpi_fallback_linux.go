@@ -7,6 +7,8 @@ import (
 	"syscall"
 
 	"golang.org/x/sys/unix"
+
+	"vair/internal/leakcheck"
 )
 
 // directPathDialer dials from a socket bound to the first physical interface
@@ -15,17 +17,17 @@ import (
 // not by the tunnel's routes. While the kill-switch's block stands the app is
 // held in like any program, and the check does not run (dpiFallbackActive).
 func directPathDialer() (func(ctx context.Context, network, addr string) (net.Conn, error), []string, error) {
-	srcs, err := physicalSources()
+	srcs, err := leakcheck.PhysicalSources()
 	if err != nil {
 		return nil, nil, err
 	}
 	for _, s := range srcs {
-		if !s.addr.Is4() {
+		if !s.Addr.Is4() {
 			continue
 		}
-		dev := s.adapter
+		dev := s.Adapter
 		var dns []string
-		for _, d := range s.dns {
+		for _, d := range s.DNS {
 			if d.Is4() {
 				dns = append(dns, d.String())
 			}

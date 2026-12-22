@@ -26,6 +26,8 @@ import (
 	"vair/internal/sysproxy"
 
 	"vair/internal/tunclient"
+
+	"vair/internal/leakcheck"
 )
 
 // ─────────────────────────── xray lifecycle (testing) ────────────
@@ -1958,7 +1960,7 @@ func verifyCarriesTraffic(cm *connManager, cmd *exec.Cmd, entry *ConfigEntry, co
 	// the last session's — "does not apply" from a proxy session over a TUN one —
 	// until this session's check came in. A new run, so that a check of the
 	// last session still probing cannot write over it either.
-	setLeakResultOf(newLeakRun(), leakCheckResult{verdict: leakNotRun})
+	setLeakResultOf(newLeakRun(), leakcheck.Result{Verdict: leakcheck.NotRun})
 	cause := causeUnknown
 	// TUN: no question to the tunnel before the system sends anything into it
 	// (tunroute.go). A route that ends up somewhere else fails the session

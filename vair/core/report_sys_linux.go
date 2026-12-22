@@ -14,6 +14,8 @@ import (
 	"vair/internal/osutil"
 
 	"vair/internal/sysproxy"
+
+	"vair/internal/leakcheck"
 )
 
 // network.txt and system.txt on Linux: the same questions as on Windows,
@@ -34,7 +36,7 @@ func reportNetwork() string {
 	b.WriteString("\nPolicy rules, IPv6\n")
 	b.WriteString(indent(reportCmd("ip", "-6", "rule", "show"), "  "))
 	b.WriteString("\nDNS servers by adapter\n")
-	res := linkResolvers()
+	res := leakcheck.LinkResolvers()
 	var links []string
 	for l := range res {
 		links = append(links, l)
