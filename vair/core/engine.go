@@ -88,6 +88,7 @@ func buildHybridTUNConfig(ifaceName, serverIP string, xrayHTTPPort, xraySocksPor
 	//     follow the kill-switch for that reason alone.
 	//   - KillSwitch: everything else. Vair's own block, put up with the
 	//     session (tunnelblock_windows.go); it needs leakProtect on.
+	refreshRoutingLists("singbox")
 	leakProtect := dnsLeakProtectionEnabled()
 	useFakeIP := fakeIPEnabled()
 

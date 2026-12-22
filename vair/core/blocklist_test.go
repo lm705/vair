@@ -1,9 +1,15 @@
 package core
 
 import (
+	"net/http"
+	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
+
+	"vair/internal/link"
 )
 
 func TestBlocklistURLsMigrationAndMerge(t *testing.T) {
@@ -66,5 +72,71 @@ func TestBlocklistURLsMigrationAndMerge(t *testing.T) {
 	// Distinct URLs must map to distinct cache files.
 	if customBlocklistPathFor("http://a/x.txt") == customBlocklistPathFor("http://b/y.txt") {
 		t.Fatal("distinct URLs collided on the same cache file")
+	}
+}
+
+// The first connection with a new "through VPN" list has to have the list in
+// its routing: the list is fetched before the rules are written, not after.
+func TestTheFirstConnectionHasTheURLList(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Write([]byte("listed.example\n")) //nolint:errcheck
+	}))
+	defer srv.Close()
+	settingsMu.Lock()
+	saved := appSettings
+	settingsMu.Unlock()
+	savedBin, savedRS := binDir, ruleSetDir
+	t.Cleanup(func() {
+		settingsMu.Lock()
+		appSettings = saved
+		settingsMu.Unlock()
+		binDir, ruleSetDir = savedBin, savedRS
+	})
+	hy2, err := link.ParseNode("hy2://pw@192.0.2.1:443?sni=a.com")
+	if err != nil {
+		t.Fatal(err)
+	}
+	vless, err := link.ParseNode("vless://" + e26UUID + "@192.0.2.1:443?security=tls&sni=a.com")
+	if err != nil {
+		t.Fatal(err)
+	}
+	builds := map[string]func() map[string]interface{}{
+		"sing-box proxy": func() map[string]interface{} {
+			return buildSingboxProxyConfig(hy2, 1, 2)["route"].(map[string]interface{})
+		},
+		"sing-box TUN": func() map[string]interface{} {
+			return buildSingboxTUNConfig(hy2, "vair0")["route"].(map[string]interface{})
+		},
+		"sing-box proxy chain": func() map[string]interface{} {
+			return buildSingboxChainProxyConfig([]*link.Node{vless, hy2}, 1, 2)["route"].(map[string]interface{})
+		},
+		"xray proxy": func() map[string]interface{} {
+			return buildXrayConfigForNode(vless, 1, 2, "", "", "", "")["routing"].(map[string]interface{})
+		},
+	}
+	for _, mode := range []string{"only_blocked", "only_blocked_cn", "only_selected", "bypass_countries"} {
+		for name, route := range builds {
+			t.Run(mode+"/"+name, func(t *testing.T) {
+				dir := t.TempDir()
+				binDir, ruleSetDir = dir, ""
+				// The mode's own lists are here and fresh: only the URL is new.
+				for _, defs := range [][]ruRuleSetDef{ruBlockedRuleSetDefs, cnBlockedListDefs, countryRuleSetDefs("ru")} {
+					for _, d := range defs {
+						if err := os.WriteFile(filepath.Join(dir, d.file), []byte("x"), 0o644); err != nil {
+							t.Fatal(err)
+						}
+					}
+				}
+				settingsMu.Lock()
+				appSettings.RoutingMode = mode
+				appSettings.BypassCountries = []string{"ru"}
+				appSettings.BlocklistURLs = []string{srv.URL + "/" + mode + "/" + strings.ReplaceAll(name, " ", "-")}
+				appSettings.BlocklistURLsDisabled = false
+				settingsMu.Unlock()
+				if blob := flatten(route()); !strings.Contains(blob, "listed.example") {
+					t.Errorf("the list is not in the first configuration's routing: %s", blob)
+				}
+			})
+		}
 	}
 }

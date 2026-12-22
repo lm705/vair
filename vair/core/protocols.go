@@ -275,6 +275,7 @@ var countryGeositeXray = map[string]string{
 // hybrid TUN) sessions. Snapshots the settings under lock so we don't race
 // against settings mutations mid-build.
 func xrayRoutingForProxy() map[string]interface{} {
+	refreshRoutingLists("xray")
 	mode := routingMode()
 
 	// User rules first, at a fixed priority: block → direct → proxy. Applied in
@@ -337,8 +338,6 @@ func xrayRoutingForProxy() map[string]interface{} {
 	switch mode {
 	case "only_blocked":
 		// Default direct; only blocked-in-RU resources go through the VPN.
-		refreshBlockedRuleSets()
-		refreshCustomBlocklists(blocklistURLs())
 		// Mode's OWN proxy domains (the user's ProxyDomains are already emitted
 		// above). checkIPHost() forces "check IP" through the tunnel exit.
 		extra := append(customBlocklistDomains(), checkIPHost())
@@ -351,8 +350,6 @@ func xrayRoutingForProxy() map[string]interface{} {
 	case "only_blocked_cn":
 		// Default direct; only resources blocked in China (the community GFW list)
 		// go through the VPN.
-		refreshCnBlockedList()
-		refreshCustomBlocklists(blocklistURLs())
 		extra := append(gfwDomains(), customBlocklistDomains()...)
 		extra = append(extra, checkIPHost())
 		rules = append(rules, xrayRules(classifyRules(extra), "proxy")...)
@@ -362,7 +359,6 @@ func xrayRoutingForProxy() map[string]interface{} {
 	case "only_selected":
 		// Whitelist mode: only the user's own lists ride the VPN (already emitted
 		// above); everything else goes direct.
-		refreshCustomBlocklists(blocklistURLs())
 		extra := append(customBlocklistDomains(), checkIPHost())
 		rules = append(rules, xrayRules(classifyRules(extra), "proxy")...)
 		rules = append(rules,
@@ -372,7 +368,6 @@ func xrayRoutingForProxy() map[string]interface{} {
 		// The "through VPN (URL)" lists first, like the typed through-VPN list
 		// above them: a site on one stays in the tunnel even in a bypassed
 		// country's zone. They used to be shown in this mode and not applied.
-		refreshCustomBlocklists(blocklistURLs())
 		rules = append(rules, xrayRules(classifyRules(customBlocklistDomains()), "proxy")...)
 		// Everything through the VPN except the selected countries' sites. Three
 		// matchers per country: its TLD zone (domain:<cc> — the same trick
@@ -711,6 +706,7 @@ func buildSingboxChainProxyConfig(nodes []*link.Node, httpPort, socksPort int) m
 	if outs == nil {
 		return nil
 	}
+	refreshRoutingLists("singbox")
 	route := map[string]interface{}{
 		"auto_detect_interface":   true,
 		"default_domain_resolver": "dns-local",
@@ -1217,20 +1213,16 @@ func singboxRoutingRulesFor(tun, dpiDirect bool) []interface{} {
 	case "only_blocked_cn":
 		// Default direct (route.final); blocked-in-China (GFW) → proxy. Domains
 		// come from the plain-text list — no rule-sets.
-		refreshCnBlockedList()
-		refreshCustomBlocklists(blocklistURLs())
 		rules = append(rules, singboxRules(classifyRules(customBlocklistDomains()), "proxy", false)...)
 		addSuffix(append(gfwDomains(), checkIPHost()), "proxy")
 	case "only_selected":
 		// Whitelist mode: only the user's own lists → proxy (already emitted
 		// above); everything else falls through to route.final = "direct".
-		refreshCustomBlocklists(blocklistURLs())
 		rules = append(rules, singboxRules(classifyRules(customBlocklistDomains()), "proxy", false)...)
 		addSuffix([]string{checkIPHost()}, "proxy")
 	case "bypass_countries":
 		// The "through VPN (URL)" lists first, as in xray: a site on one stays
 		// in the tunnel even in a bypassed country's zone.
-		refreshCustomBlocklists(blocklistURLs())
 		rules = append(rules, singboxRules(classifyRules(customBlocklistDomains()), "proxy", false)...)
 		// Each selected country's TLD zone goes direct (the same trick
 		// category-ru uses via tld-ru; for KZ, which has no geosite set, this IS
@@ -1281,11 +1273,10 @@ func singboxRoutingRulesFor(tun, dpiDirect bool) []interface{} {
 //
 // The sets are referenced as LOCAL files (under binDir) rather than remote URLs:
 // the remote form downloaded from raw.githubusercontent.com at start, which is
-// blocked in Russia and made sing-box abort with a FATAL. refreshCountryRuleSets
+// blocked in Russia and made sing-box abort with a FATAL. refreshRoutingLists
 // still tries to pull the freshest copy from upstream (best-effort, throttled);
 // the embedded baselines are the fallback, so the local files are always present.
 func singboxCountryRuleSets(ccs []string) []interface{} {
-	refreshCountryRuleSets(ccs)
 	var out []interface{}
 	for _, cc := range ccs {
 		for _, name := range []string{"geosite-" + cc, "geoip-" + cc} {
@@ -1309,11 +1300,8 @@ func singboxCountryRuleSets(ccs []string) []interface{} {
 
 // singboxBlockedRuleSet returns the route.rule_set definitions for the RU-blocked
 // sets (only_blocked mode), as local srs files with the same best-effort upstream
-// refresh + embedded fallback as singboxRuRuleSet. Also kicks the custom blocklist
-// refresh so its domains are fresh when singboxRoutingRules reads them.
+// refresh + embedded fallback as the country sets.
 func singboxBlockedRuleSet() []interface{} {
-	refreshBlockedRuleSets()
-	refreshCustomBlocklists(blocklistURLs())
 	var out []interface{}
 	for _, tag := range []string{"geosite-ru-blocked", "geoip-ru-blocked"} {
 		// A set whose file is not there is left out, exactly as the country sets
@@ -2084,6 +2072,7 @@ func buildSingboxProxyConfig(n *link.Node, httpPort, socksPort int) map[string]i
 	if out == nil && ep == nil {
 		return nil
 	}
+	refreshRoutingLists("singbox")
 
 	route := map[string]interface{}{
 		"auto_detect_interface":   true,
@@ -2128,6 +2117,7 @@ func buildSingboxTUNConfig(n *link.Node, ifaceName string) map[string]interface{
 	if out == nil && ep == nil {
 		return nil
 	}
+	refreshRoutingLists("singbox")
 	leakProtect := dnsLeakProtectionEnabled()
 	useFakeIP := fakeIPEnabled()
 
