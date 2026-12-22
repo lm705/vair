@@ -54,7 +54,7 @@ export function endReasonText(r: string, tt: (s: string) => string): string {
     'the tunnel interface is gone': tt('the tunnel interface is gone'),
     'the tunnel engine stopped unexpectedly': tt('the tunnel engine stopped unexpectedly'),
     'came up but carried no traffic': tt('came up but carried no traffic'),
-    // Came up and carried nothing (core noTrafficMessageWith), the last two
+    // Came up and carried nothing (core noTrafficMessageWith), the last three
     // with what the check found out.
     'the proxy started but no traffic goes through it': tt('the proxy started but no traffic goes through it'),
     'the tunnel started but no traffic goes through it': tt('the tunnel started but no traffic goes through it'),
@@ -66,6 +66,9 @@ export function endReasonText(r: string, tt: (s: string) => string): string {
     ),
     "the server answers, but programs' traffic does not get through the tunnel — an antivirus, a firewall, a DNS filter or another VPN on this computer may be in the way": tt(
       "the server answers, but programs' traffic does not get through the tunnel — an antivirus, a firewall, a DNS filter or another VPN on this computer may be in the way",
+    ),
+    "the server's certificate is not the one in the link (SHA-256) — it was replaced on the server, or someone on the way intercepts the connection": tt(
+      "the server's certificate is not the one in the link (SHA-256) — it was replaced on the server, or someone on the way intercepts the connection",
     ),
     'the server stopped responding': tt('the server stopped responding'),
     'the server stopped responding — connection closed': tt('the server stopped responding — connection closed'),

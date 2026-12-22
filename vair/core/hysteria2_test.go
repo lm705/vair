@@ -1,6 +1,8 @@
 package core
 
 import (
+	"context"
+	"errors"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -146,9 +148,12 @@ func TestHysteria2ThroughTheEngines(t *testing.T) {
 				t.Fatalf("refused: %s", r)
 			}
 			before := hits.Load()
-			err := withEngine(n, 6*time.Second, func(_ int, tr *http.Transport) error { _, e := measurePing(tr, nil); return e })
+			err := withEngine(context.Background(), n, 6*time.Second, func(ctx context.Context, tr *http.Transport) error { _, e := measurePing(ctx, tr); return e })
 			if reached := hits.Load() > before; (err == nil && reached) != c.works {
 				t.Fatalf("err %v, the target reached: %v; want it to work: %v", err, reached, c.works)
+			}
+			if other := strings.HasPrefix(c.name, "another certificate"); errors.Is(err, errOtherCertificate) != other || serverHasOtherCertificate(context.Background(), c.raw) != other {
+				t.Errorf("err %v — another certificate: %v", err, other)
 			}
 		})
 	}

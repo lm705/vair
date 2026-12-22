@@ -60,6 +60,7 @@ func TestTheNoTrafficMessageNamesTheCause(t *testing.T) {
 		{causeUnknown, "the tunnel started but no traffic goes through it"},
 		{causeRoutedElsewhere, "the tunnel started, but Windows sends traffic past it — another VPN or a network program holds the routes"},
 		{causeThisComputer, "the server answers, but programs' traffic does not get through the tunnel — an antivirus, a firewall, a DNS filter or another VPN on this computer may be in the way"},
+		{causeOtherCertificate, "the server's certificate is not the one in the link (SHA-256) — it was replaced on the server, or someone on the way intercepts the connection"},
 	} {
 		if got := noTrafficMessageWith(ModeTUN, false, false, tc.cause); got != tc.head {
 			t.Errorf("cause %d: %q, want %q", tc.cause, got, tc.head)

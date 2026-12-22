@@ -13,6 +13,7 @@
 ### Изменено
 - Движки обновлены: xray 26.12.22, sing-box 1.14.11.
 - После выключения **Save logs to a file / Сохранять логи в файл** файл журнала удаляется: в нём записаны адреса посещённых сайтов.
+- Если сертификат сервера не совпадает с закреплённым в ссылке, пинг и подключение называют эту причину вместо «трафик не идёт».
 - Строка **Server certificate / Проверка сертификата** на вкладке **session** называет способ проверки: **включена**, **выключена (allowInsecure)**, **по закреплённому SHA-256**, **по имени из ссылки**, **по ключу REALITY**.
 
 ### Исправлено
@@ -150,6 +151,7 @@
 ### Changed
 - Engines updated: xray 26.12.22, sing-box 1.14.11.
 - Turning **Save logs to a file** off deletes the log file: it holds the addresses of the sites that were visited.
+- When the server's certificate is not the one pinned in the link, the ping and the connection say so instead of "no traffic".
 - In Russian, the **Server certificate** row on the **session** tab names how the certificate is checked: «Проверка сертификата: включена» rather than «Сертификат сервера: проверяется».
 
 ### Fixed

@@ -96,6 +96,12 @@ func (t testEngine) run(ctx context.Context, n *link.Node, ttl time.Duration, us
 	// start: …") on stdout, sing-box on stderr.
 	out := newEngineOutput()
 	var sink io.Writer = out
+	// With a certificate pin, in full as well: a refused certificate is told
+	// from a dead server by xray's own line about it.
+	pinned := t.name == "xray" && link.CertPinOf(n) != ""
+	if pinned {
+		cfg["log"] = t.traced
+	}
 	if logTestsEnabled() {
 		// In full whatever the log level of the settings, and into the log
 		// panel too: why a test failed is in the engine's own lines.
@@ -154,5 +160,12 @@ func (t testEngine) run(ctx context.Context, n *link.Node, ttl time.Duration, us
 	}
 	tr := makeSharedTransport(port, "", "")
 	defer tr.CloseIdleConnections()
-	return use(life, tr)
+	err = use(life, tr)
+	if pinned && ctx.Err() == nil {
+		time.Sleep(50 * time.Millisecond) // the line may still be in the pipe
+		if refusedByPin(out.String()) {
+			return errOtherCertificate
+		}
+	}
+	return err
 }

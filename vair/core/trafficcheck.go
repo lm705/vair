@@ -119,8 +119,15 @@ func verifyCarriesTraffic(ctx context.Context, cm *connManager, session uint64, 
 			warn = "tunnel came up but carries no traffic, and the server does not answer through xray either — the server or the way to it is at fault"
 		}
 	}
+	cm.mu.Lock()
+	isChain, raw := len(cm.state.Chain) > 1, cm.state.ConnRaw
+	cm.mu.Unlock()
+	if cause == causeUnknown && serverHasOtherCertificate(ctx, raw) {
+		cause = causeOtherCertificate
+		warn = "no traffic: the server presents another certificate than the one pinned in the link"
+	}
 	blocked := PersistentKillSwitchHeld()
-	if blocked || cause != causeUnknown {
+	if blocked || cause != causeUnknown && cause != causeOtherCertificate {
 		// Do not let AUTO charge this to the server. With our own block standing,
 		// a probe that gets nowhere proves nothing about the far end — the packet
 		// may never have left this machine, and the allow list, not the config,
@@ -132,9 +139,6 @@ func verifyCarriesTraffic(ctx context.Context, cm *connManager, session uint64, 
 	}
 	// The message counts the session's own block too (trafficHeldNow); the
 	// charge above stays with the persistent set, which can stop the probe.
-	cm.mu.Lock()
-	isChain := len(cm.state.Chain) > 1
-	cm.mu.Unlock()
 	msg := noTrafficMessageWith(mode, trafficHeldNow(), isChain, cause)
 	vlog("warning", "%s", warn)
 	noteSessionEndReason("came up but carried no traffic")
@@ -196,6 +200,10 @@ const (
 	// the tunnel gets nothing: the fault is between the programs on this
 	// computer and the tunnel, not at the far end (serverAnswersAround).
 	causeThisComputer
+	// The server answers with another certificate than the one pinned in the
+	// link (serverHasOtherCertificate): it was replaced on the server, or
+	// somebody on the way answers in its place.
+	causeOtherCertificate
 )
 
 // noTrafficMessageWith is noTrafficMessageFor with what the check found out.
@@ -214,6 +222,8 @@ func noTrafficMessageWith(mode ConnMode, blocked, chain bool, cause noTrafficCau
 		what = "the tunnel started, but Windows sends traffic past it — another VPN or a network program holds the routes"
 	case causeThisComputer:
 		what = "the server answers, but programs' traffic does not get through the tunnel — an antivirus, a firewall, a DNS filter or another VPN on this computer may be in the way"
+	case causeOtherCertificate:
+		what = "the server's certificate is not the one in the link (SHA-256) — it was replaced on the server, or someone on the way intercepts the connection"
 	}
 	return what + heldNote(blocked)
 }

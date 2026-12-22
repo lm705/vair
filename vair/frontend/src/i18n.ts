@@ -177,6 +177,8 @@ export const RU: Record<string, string> = {
       "туннель запущен, но Windows направляет трафик мимо него — маршруты заняты другим VPN или сетевой программой",
     "the server answers, but programs' traffic does not get through the tunnel — an antivirus, a firewall, a DNS filter or another VPN on this computer may be in the way":
       "сервер отвечает, но трафик программ не проходит через туннель — возможно, мешает антивирус, фаервол, DNS-фильтр или другой VPN на этом компьютере",
+    "the server's certificate is not the one in the link (SHA-256) — it was replaced on the server, or someone on the way intercepts the connection":
+      "сертификат сервера не совпадает с указанным в ссылке (SHA-256) — его заменили на сервере, или соединение кто-то перехватывает",
     "traffic stays blocked for 20 s (kill-switch), then the normal connection returns": "трафик остаётся заблокированным 20 с (kill-switch), затем вернётся обычное подключение",
     "traffic stays blocked (kill-switch); disconnect to release it": "трафик остаётся заблокированным (kill-switch); отключитесь, чтобы снять блокировку",
     "could not resolve the server name": "не удалось получить адрес сервера",

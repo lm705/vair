@@ -1,9 +1,13 @@
 package core
 
 import (
+	"context"
+	"errors"
+	"net/http"
 	"regexp"
 	"strings"
 	"sync"
+	"time"
 
 	"vair/internal/link"
 	"vair/internal/logbuf"
@@ -95,6 +99,34 @@ func noteCertCheckOnXray(n *link.Node) {
 		vlog("warning", "%s asks for no certificate check (allowInsecure), which xray no longer allows, and its transport runs only on xray — the server's certificate is checked; a self-signed server needs its certificate's SHA-256 in the link (pcs=)", n.Name)
 	}
 }
+
+// errOtherCertificate is why a test of a pinned configuration failed when the
+// server answered with a certificate that is not the pinned one.
+var errOtherCertificate = errors.New("the server's certificate is not the one in the link (SHA-256)")
+
+// refusedByPin reports whether xray's output says that. The line is an info
+// one, so whoever needs it runs xray at that level.
+func refusedByPin(out string) bool {
+	return strings.Contains(out, "unrecognized (against pinnedPeerCertSha256)")
+}
+
+// serverHasOtherCertificate asks the server of a pinned configuration once more,
+// in a test of its own, whether the pin is what stands in the way: the session's
+// xray does not say so at the level it runs at. False for one without a pin.
+func serverHasOtherCertificate(ctx context.Context, raw string) bool {
+	n, err := link.ParseNode(raw)
+	if err != nil || link.CertPinOf(n) == "" {
+		return false
+	}
+	return errors.Is(withEngine(ctx, n, pinQuestionTTL, func(ctx context.Context, tr *http.Transport) error {
+		_, err := measurePing(ctx, tr)
+		return err
+	}), errOtherCertificate)
+}
+
+// pinQuestionTTL bounds that test: a refused certificate is known within a
+// round trip or two.
+const pinQuestionTTL = 6 * time.Second
 
 // engineErrorText is the error line for an engine that stopped before it was
 // ready, from what it printed (engineFailure picks the line that says why).
