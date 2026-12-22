@@ -1,6 +1,7 @@
 package enginecfg
 
 import (
+	"strings"
 	"testing"
 	"vair/internal/link"
 )
@@ -56,5 +57,35 @@ func TestChainRefusesWhatNoSingleEngineCarries(t *testing.T) {
 	_, reason := ChainEngine([]*link.Node{wg})
 	if reason == "" {
 		t.Error("a one-hop chain was accepted")
+	}
+}
+
+// The port the two halves meet on takes the per-launch login on both sides,
+// whatever the user set for their own proxy, and it is the only one the first
+// half opens.
+func TestTheHalvesOfAChainMeetBehindALogin(t *testing.T) {
+	type m = map[string]interface{}
+	for _, raws := range [][]string{{rawHy2, rawVless}, {rawVless, rawHy2}} {
+		segs, why := SplitChain([]*link.Node{mustNode(t, raws[0]), mustNode(t, raws[1])})
+		if why != "" {
+			t.Fatal(why)
+		}
+		s := &Session{Hop: Login{"hop", "secret"}, SOCKSLogin: Login{"mine", "own"}}
+		up, down := s.ChainUpstream(segs[0], 20000), s.ChainDownstream(segs[1], 20001, 20002, 20000)
+		in, _ := up["inbounds"].([]interface{})
+		if len(in) != 1 {
+			t.Fatalf("%s: the first half listens on %s", segs[0].Engine, e26ToJSON(in))
+		}
+		var far m
+		for _, o := range down["outbounds"].([]interface{}) {
+			if ob := o.(m); ob["tag"] == upstreamTag {
+				far = ob
+			}
+		}
+		for side, text := range map[string]string{"the first half": e26ToJSON(in), "the second half": e26ToJSON(far)} {
+			if !strings.Contains(text, `"hop"`) || !strings.Contains(text, `"secret"`) || strings.Contains(text, "mine") {
+				t.Errorf("%s first: %s has the wrong login: %s", segs[0].Engine, side, text)
+			}
+		}
 	}
 }

@@ -138,6 +138,8 @@
 - **TUN Direct DNS** и **TUN Remote DNS**: порт в адресе (`192.168.1.5:5353`, `https://адрес:8443/…`), IPv6-адреса и `tls://адрес:853` работают. Раньше порт терялся, а IPv6-адрес обрезался.
 - **TUN Direct DNS** с адресом вида `https://IP/dns-query` спрашивает сервер через DoH. Раньше запросы на этот адрес уходили обычным DNS.
 - Поля своего адреса **Bootstrap DNS**, **TUN Direct DNS** и **TUN Remote DNS** сообщают, если адрес не подходит. Раньше вместо него молча использовался сервер по умолчанию.
+- Цепочка, которой нужны оба движка, работает и с авторизацией на локальном прокси. Цепочка с Hysteria2 или TUIC после сервера xray работает, когда имя сертификата (SNI) не ведёт на этот сервер.
+- Внутренний порт, через который соединяются два движка в цепочке, закрыт логином, который создаётся при каждом запуске: другие программы на компьютере не могут им пользоваться.
 #### Windows
 - Настройки сохраняются и тогда, когда их файл на мгновение занят другой программой — антивирусом или резервным копированием.
 - Команды PowerShell, которые запускает Vair, работают и тогда, когда программа запущена из окна PowerShell 7. Раньше Windows PowerShell 5.1 пытался загрузить модули версии 7 и не находил команды из них.
@@ -279,6 +281,8 @@
 - **TUN Direct DNS** and **TUN Remote DNS**: a port in the address (`192.168.1.5:5353`, `https://address:8443/…`), IPv6 addresses and `tls://address:853` work. The port used to be lost and an IPv6 address cut short.
 - **TUN Direct DNS** with an address such as `https://IP/dns-query` asks the server over DoH. The queries used to go to that address in plain DNS.
 - The own-address fields of **Bootstrap DNS**, **TUN Direct DNS** and **TUN Remote DNS** say when an address cannot be used. The default server used to take its place in silence.
+- A chain that needs both engines works with a login on the local proxy as well. A chain with Hysteria2 or TUIC after an xray server works when the certificate name (SNI) does not lead to that server.
+- The internal port two engines meet on in a chain is behind a login made at every start: other programs on the computer cannot use it.
 #### Windows
 - Settings are saved even when another program — an antivirus or a backup — holds their file for a moment.
 - The PowerShell commands Vair runs also work when the program was started from a PowerShell 7 window. Windows PowerShell 5.1 used to try to load version 7's modules and did not find the commands in them.

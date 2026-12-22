@@ -80,52 +80,50 @@ func SplitChain(nodes []*link.Node) ([]ChainSegment, string) {
 
 // ChainUpstream builds the config for the FIRST half of a split chain: its hops,
 // chained, with nothing but a local SOCKS server in front. The downstream half
-// dials through that port.
+// dials through that port, with the login of the hop between the engines: the
+// user's own is for the proxy programs use, and without one the port would carry
+// whatever any program on the machine sends it.
+//
+// Everything the half is handed goes through its hops. The user's routing —
+// private and LAN addresses direct, the bypassed countries direct, their own
+// direct and block rules, and in the "only blocked" and "only selected" modes
+// direct for everything else — belongs to the half the programs talk to. Its
+// only client is that other half, and the only thing it sends is the connection
+// to the next hop's server; under those rules that connection went out directly,
+// past the entry hop. A chain shown as "A → B" connected to B from the user's own
+// address, or did not connect at all.
 func (s *Session) ChainUpstream(seg ChainSegment, socksPort int) map[string]interface{} {
 	switch seg.Engine {
 	case "xray":
-		open := *s
-		open.HTTPLogin, open.SOCKSLogin = Login{}, Login{}
-		return carryOnlyTheNextHop(open.Xray(seg.Nodes, 0, socksPort), seg.Engine)
-	case "singbox":
-		cfg := s.SingboxProxy(seg.Nodes, 0, socksPort)
-		return carryOnlyTheNextHop(withoutIdleInbound(cfg, "http-in"), seg.Engine)
-	}
-	return nil
-}
-
-// carryOnlyTheNextHop replaces the upstream half's routing with one rule:
-// everything it is handed goes through its hops.
-//
-// The half is built by the same functions as a whole proxy session, and those
-// carry the user's routing — private and LAN addresses direct, the bypassed
-// countries direct, their own direct and block rules, and in the "only blocked"
-// and "only selected" modes direct for everything else. Its only client is the
-// other half, and the only thing that half sends it is the connection to the
-// next hop's server; under those rules that connection went out directly,
-// past the entry hop. A chain shown as "A → B" connected to B from the
-// user's own address, or did not connect at all. The user's routing belongs to
-// the half the programs talk to, and stays there.
-func carryOnlyTheNextHop(cfg map[string]interface{}, engine string) map[string]interface{} {
-	if cfg == nil {
-		return nil
-	}
-	switch engine {
-	case "xray":
+		cfg := withoutIdleInbound(s.xrayConfig(seg.Nodes, 0, socksPort, s.Hop, s.Hop), "http")
+		if cfg == nil {
+			return nil
+		}
+		// The connection goes to the address it was given. Sniffing would send
+		// it to the name in its handshake instead, and that name is often not
+		// the server's: the next hop's REALITY borrows a site's, and a
+		// Hysteria2 server may show any at all.
+		for _, in := range cfg["inbounds"].([]interface{}) {
+			delete(in.(map[string]interface{}), "sniffing")
+		}
 		cfg["routing"] = map[string]interface{}{
 			"domainStrategy": "AsIs",
 			"rules": []interface{}{
 				map[string]interface{}{"type": "field", "inboundTag": []interface{}{"socks"}, "outboundTag": "proxy"},
 			},
 		}
+		s.applyXrayDNS(cfg)
+		return cfg
 	case "singbox":
-		old, _ := cfg["route"].(map[string]interface{})
-		route := map[string]interface{}{
-			"auto_detect_interface": true,
-			"final":                 "proxy",
+		own := *s
+		own.HTTPLogin, own.SOCKSLogin = s.Hop, s.Hop
+		cfg := withoutIdleInbound(own.SingboxProxy(seg.Nodes, 0, socksPort), "http-in")
+		if cfg == nil {
+			return nil
 		}
-		if r, ok := old["default_domain_resolver"]; ok {
-			route["default_domain_resolver"] = r
+		route := map[string]interface{}{"auto_detect_interface": true, "final": "proxy"}
+		if old, _ := cfg["route"].(map[string]interface{}); old["default_domain_resolver"] != nil {
+			route["default_domain_resolver"] = old["default_domain_resolver"]
 		}
 		// The half resolves nothing but its own servers' names, through the
 		// default resolver; the per-site DNS rules, and the rule-sets they name,
@@ -134,8 +132,9 @@ func carryOnlyTheNextHop(cfg map[string]interface{}, engine string) map[string]i
 			delete(dns, "rules")
 		}
 		cfg["route"] = route
+		return cfg
 	}
-	return cfg
+	return nil
 }
 
 // withoutIdleInbound drops an inbound this half has no use for. The upstream
@@ -164,11 +163,11 @@ func (s *Session) ChainDownstream(seg ChainSegment, httpPort, socksPort, upstrea
 	switch seg.Engine {
 	case "xray":
 		if cfg := s.Xray(seg.Nodes, httpPort, socksPort); cfg != nil {
-			return withXrayUpstream(cfg, seg, upstreamPort)
+			return withXrayUpstream(cfg, seg, upstreamPort, s.Hop)
 		}
 	case "singbox":
 		if cfg := s.SingboxProxy(seg.Nodes, httpPort, socksPort); cfg != nil {
-			return withSingboxUpstream(cfg, seg, upstreamPort)
+			return withSingboxUpstream(cfg, seg, upstreamPort, s.Hop)
 		}
 	}
 	return nil
@@ -181,7 +180,7 @@ const upstreamTag = "upstream"
 //
 // The entry hop is the one with no dialerProxy of its own — in a single-hop
 // segment that is the only outbound ("proxy"), in a longer one it is "hop0".
-func withXrayUpstream(cfg map[string]interface{}, seg ChainSegment, upstreamPort int) map[string]interface{} {
+func withXrayUpstream(cfg map[string]interface{}, seg ChainSegment, upstreamPort int, hop Login) map[string]interface{} {
 	outs, _ := cfg["outbounds"].([]interface{})
 	entryTag := "proxy"
 	if len(seg.Nodes) > 1 {
@@ -212,13 +211,14 @@ func withXrayUpstream(cfg map[string]interface{}, seg ChainSegment, upstreamPort
 	cfg["outbounds"] = append(outs, map[string]interface{}{
 		"tag":      upstreamTag,
 		"protocol": "socks",
-		"settings": map[string]interface{}{"address": "127.0.0.1", "port": upstreamPort},
+		"settings": map[string]interface{}{"address": "127.0.0.1", "port": upstreamPort,
+			"user": hop.User, "pass": hop.Pass},
 	})
 	return cfg
 }
 
 // withSingboxUpstream is the same for sing-box, where the link is "detour".
-func withSingboxUpstream(cfg map[string]interface{}, seg ChainSegment, upstreamPort int) map[string]interface{} {
+func withSingboxUpstream(cfg map[string]interface{}, seg ChainSegment, upstreamPort int, hop Login) map[string]interface{} {
 	entryTag := "proxy"
 	if len(seg.Nodes) > 1 {
 		entryTag = "hop0"
@@ -244,6 +244,7 @@ func withSingboxUpstream(cfg map[string]interface{}, seg ChainSegment, upstreamP
 	cfg["outbounds"] = append(outs, map[string]interface{}{
 		"type": "socks", "tag": upstreamTag,
 		"server": "127.0.0.1", "server_port": upstreamPort,
+		"username": hop.User, "password": hop.Pass,
 	})
 	return cfg
 }
