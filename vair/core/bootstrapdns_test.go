@@ -183,10 +183,18 @@ func forgetServerIPs(t *testing.T) {
 		serverIPCache.Lock()
 		serverIPCache.m = map[string]serverIPs{}
 		serverIPCache.Unlock()
-		dohState.Lock()
-		delete(dohState.works, "127.0.0.1")
-		dohState.Unlock()
+		forgetDoH()
 	}
 	clear()
 	t.Cleanup(clear)
+}
+
+// forgetDoH makes 127.0.0.1 a server nothing is known about.
+func forgetDoH() {
+	dohState.Lock()
+	delete(dohState.failed, "127.0.0.1")
+	dohState.Unlock()
+	settingsMu.Lock()
+	appSettings.BootstrapDoHSeen = ""
+	settingsMu.Unlock()
 }

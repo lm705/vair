@@ -58,18 +58,14 @@ func TestTheBootstrapLookupIsEncrypted(t *testing.T) {
 	oldURL, oldClient, oldPort := bootstrapDoHURL, bootstrapDoHClient, bootstrapDNSPort
 	t.Cleanup(func() {
 		bootstrapDoHURL, bootstrapDoHClient, bootstrapDNSPort = oldURL, oldClient, oldPort
-		dohState.Lock()
-		delete(dohState.works, "127.0.0.1")
-		dohState.Unlock()
+		forgetDoH()
 	})
 	bootstrapDoHURL = func(string) string { return doh.URL + "/dns-query" }
 	c := doh.Client()
 	c.Timeout = 2 * time.Second
 	bootstrapDoHClient = c
 	bootstrapDNSPort = port
-	dohState.Lock()
-	delete(dohState.works, "127.0.0.1")
-	dohState.Unlock()
+	forgetDoH()
 
 	ips, err := lookupBootstrap(context.Background(), "127.0.0.1", "vpn.example.test")
 	if err != nil || len(ips) != 1 || ips[0].String() != "198.51.100.7" {
@@ -100,9 +96,7 @@ func TestATestResolvesTheServerItself(t *testing.T) {
 		settingsMu.Lock()
 		appSettings.BootstrapStrict, appSettings.BootstrapDNS = oldStrict, oldBoot
 		settingsMu.Unlock()
-		dohState.Lock()
-		delete(dohState.works, "127.0.0.1")
-		dohState.Unlock()
+		forgetDoH()
 	})
 	// Nothing answers: no DoH server, and plain DNS on a port nobody listens on.
 	bootstrapDoHURL = func(string) string { return "https://127.0.0.1:1/dns-query" }
@@ -144,9 +138,7 @@ func TestServerAddressesAreCachedBriefly(t *testing.T) {
 		settingsMu.Lock()
 		appSettings.BootstrapStrict, appSettings.BootstrapDNS = oldStrict, oldBoot
 		settingsMu.Unlock()
-		dohState.Lock()
-		delete(dohState.works, "127.0.0.1")
-		dohState.Unlock()
+		forgetDoH()
 	})
 	bootstrapDoHURL = func(string) string { return doh.URL + "/dns-query" }
 	c := doh.Client()
@@ -204,9 +196,7 @@ func TestANameThatDoesNotExistIsNotAskedElsewhere(t *testing.T) {
 		appSettings.BootstrapStrict, appSettings.BootstrapDNS = oldStrict, oldBoot
 		settingsMu.Unlock()
 		bootstrapUnreachableUntil.Store(time.Time{})
-		dohState.Lock()
-		delete(dohState.works, "127.0.0.1")
-		dohState.Unlock()
+		forgetDoH()
 	})
 	bootstrapDoHURL = func(string) string { return doh.URL + "/dns-query" }
 	c := doh.Client()
@@ -214,9 +204,7 @@ func TestANameThatDoesNotExistIsNotAskedElsewhere(t *testing.T) {
 	bootstrapDoHClient = c
 	bootstrapDNSPort = port
 	bootstrapUnreachableUntil.Store(time.Time{})
-	dohState.Lock()
-	delete(dohState.works, "127.0.0.1")
-	dohState.Unlock()
+	forgetDoH()
 
 	_, err = lookupServerIP(context.Background(), "no-such-server.example.test")
 	if !netprobe.NoSuchHost(err) {
@@ -229,10 +217,60 @@ func TestANameThatDoesNotExistIsNotAskedElsewhere(t *testing.T) {
 	if n := plain.Load(); n != 0 {
 		t.Fatalf("the name was asked again in plain DNS (%d queries)", n)
 	}
-	dohState.Lock()
-	works := dohState.works["127.0.0.1"]
-	dohState.Unlock()
-	if !works {
+	if !speaksDoH("127.0.0.1") {
 		t.Fatal("the server that answered over DoH was marked as not speaking it")
+	}
+}
+
+// A server known to speak DNS over HTTPS is never asked in plain DNS, from the
+// very first lookup on; one of the user's own is, while HTTPS has never worked
+// there, and is tried over HTTPS again later. The first failure used to settle
+// it for the rest of the run, for every server.
+func TestPlainDNSOnlyWhereHTTPSNeverWorked(t *testing.T) {
+	forgetServerIPs(t)
+	const known = "9.9.9.9"
+	oldURL, oldPort := bootstrapDoHURL, bootstrapDNSPort
+	t.Cleanup(func() { bootstrapDoHURL, bootstrapDNSPort = oldURL, oldPort })
+	var tried atomic.Int32
+	bootstrapDoHURL = func(string) string { tried.Add(1); return "https://127.0.0.1:1/dns-query" }
+	port, stop := fakeDNS(t, [4]byte{203, 0, 113, 9})
+	defer stop()
+	bootstrapDNSPort = port
+
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	for i := 0; i < 2; i++ {
+		if ips, err := lookupBootstrap(ctx, known, "vpn.example.test"); err == nil || !strings.Contains(err.Error(), "DNS over HTTPS") {
+			t.Fatalf("lookup %d at %s: %v %v", i, known, ips, err)
+		}
+	}
+	if n := tried.Load(); n != 4 {
+		t.Errorf("DNS over HTTPS tried %d times in two lookups, want 4", n)
+	}
+
+	// The user's own server: plain DNS after HTTPS failed, and no waiting on
+	// HTTPS at the next lookup.
+	tried.Store(0)
+	for i := 0; i < 2; i++ {
+		if ips, err := lookupBootstrap(ctx, "127.0.0.1", "vpn.example.test"); err != nil || len(ips) != 1 {
+			t.Fatalf("lookup %d at the user's server: %v %v", i, ips, err)
+		}
+	}
+	if n := tried.Load(); n != 1 {
+		t.Errorf("DNS over HTTPS tried %d times, want once", n)
+	}
+	dohState.Lock()
+	dohState.failed["127.0.0.1"] = time.Now().Add(-dohRetryAfter - time.Second)
+	dohState.Unlock()
+	_, _ = lookupBootstrap(ctx, "127.0.0.1", "vpn.example.test")
+	if n := tried.Load(); n != 2 {
+		t.Errorf("DNS over HTTPS was not tried again after %v", dohRetryAfter)
+	}
+
+	// Once it has answered over HTTPS, that is remembered with the settings and
+	// holds after a restart, when nothing else is known.
+	noteSpeaksDoH("127.0.0.1")
+	if ips, err := lookupBootstrap(ctx, "127.0.0.1", "vpn.example.test"); err == nil {
+		t.Errorf("asked in plain DNS after HTTPS had worked: %v", ips)
 	}
 }

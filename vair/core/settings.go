@@ -378,6 +378,9 @@ type AppSettings struct {
 	// DNS server overrides. Empty falls back to the built-in default
 	// for the slot (see dnsServerOr* helpers).
 	BootstrapDNS string `json:"bootstrap_dns,omitempty"`
+	// BootstrapDoHSeen is a bootstrap server of the user's own that has answered
+	// DNS over HTTPS: it is not asked in plain DNS again (bootstrapdoh.go).
+	BootstrapDoHSeen string `json:"bootstrap_doh_seen,omitempty"`
 	// BootstrapStrict forbids the fallback to the system resolver when the
 	// bootstrap server does not answer: the connection fails instead, and the
 	// VPN server's name never reaches the provider's resolver.
