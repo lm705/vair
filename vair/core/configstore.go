@@ -7,6 +7,7 @@ import (
 	"hash/fnv"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -109,6 +110,13 @@ func hashBody(raw string) int64 {
 	h := fnv.New64a()
 	h.Write([]byte(link.DedupKey(raw)))
 	return int64(h.Sum64())
+}
+
+// nodeKey is hashBody for the window: two configurations with one key are the
+// same server, whatever they are called and however their links are written. A
+// string, because JavaScript does not hold 64 bits in a number.
+func nodeKey(raw string) string {
+	return strconv.FormatUint(uint64(hashBody(raw)), 36)
 }
 
 // openConfigStore opens (creating if needed) the config DB and applies the schema.

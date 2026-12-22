@@ -5,9 +5,30 @@ export const NOTHING_TO_PASTE = 'The clipboard has no configs or subscription li
 function containsNodeURL(text: string): boolean {
   if (!text) return false
   // socks5 before socks so the alternation cannot match the shorter one first.
-  // http(s) is absent on purpose: a pasted subscription link is a source, not a
-  // node, and subURLsIn below is what handles those.
+  // http(s) is not here: it is a subscription far more often than a proxy, and
+  // isProxyLink tells which.
   return /(vair-json|vless|vmess|trojan|ss|hysteria2|hysteria|hy2|tuic|anytls|wireguard|wg|socks5|socks):\/\//i.test(text)
+}
+
+// isProxyLink reports whether an http(s) link is an HTTP proxy rather than a
+// subscription: a host and a port with no path, and either a login or a port
+// the web is not served on. The rule is the importer's own (internal/link
+// looksLikeHTTPProxyLink) and has to stay it: what is taken for a proxy here is
+// handed to the importer as a configuration.
+function isProxyLink(link: string): boolean {
+  const m = /^https?:\/\/([^/?#]+)\/?(?:\?([^#]*))?(?:#.*)?$/i.exec(link)
+  if (!m) return false
+  if ((m[2] || '').split('&').some((kv) => kv && !/^(security|sni|allowInsecure|tls)(=|$)/.test(kv))) return false
+  const at = m[1].lastIndexOf('@')
+  const port = /^(?:\[[^\]]+\]|[^:]+):(\d{1,5})$/.exec(m[1].slice(at + 1))
+  if (!port || +port[1] < 1 || +port[1] > 65535) return false
+  return at > 0 || (port[1] !== '80' && port[1] !== '443')
+}
+
+// allProxyLinks: a list of HTTP proxies, one to a line, is configurations.
+function allProxyLinks(text: string): boolean {
+  const lines = sourceLines(text)
+  return lines.length > 0 && lines.every((l) => isProxyLink(l.split(/\s+/)[0]))
 }
 
 // subURLsIn returns every http(s) link in the text, one per line — so pasting a
@@ -22,7 +43,7 @@ function containsNodeURL(text: string): boolean {
 // yields neither sources nor configs does nothing at all.
 export function subURLsIn(text: string): string[] {
   const lines = sourceLines(text)
-  if (lines.length === 0) return []
+  if (lines.length === 0 || allProxyLinks(text)) return []
   const urls: string[] = []
   for (const l of lines) {
     const link = l.split(/\s+/)[0]
@@ -47,7 +68,7 @@ export function subURLsHadExtra(text: string): boolean {
 
 export function pasteworthy(text: string): boolean {
   if (!text) return false
-  if (containsNodeURL(text)) return true
+  if (containsNodeURL(text) || allProxyLinks(text)) return true
   if (subURLsIn(text).length > 0) return true
   // A JSON configuration: an outbound, a whole xray / sing-box config, or an
   // array of them. The backend decides what in it is a server.

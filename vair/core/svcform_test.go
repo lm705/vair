@@ -234,3 +234,26 @@ func TestEditingAConfigKeepsIt(t *testing.T) {
 		}
 	}
 }
+
+// The window finds the connected row by its key: the same server under another
+// name, or with its link written another way, is that row on every tab.
+func TestNodeKeyIsTheServer(t *testing.T) {
+	const a = "vless://" + uuid + "@example.com:443?type=ws&path=%2Fp&security=tls#one"
+	const b = "vless://" + uuid + "@example.com:443?security=tls&path=/p&type=ws#two"
+	const c = "vless://" + uuid + "@example.com:8443?type=ws&path=%2Fp&security=tls#one"
+	if nodeKey(a) != nodeKey(b) {
+		t.Error("one server has two keys")
+	}
+	if nodeKey(a) == nodeKey(c) {
+		t.Error("two servers have one key")
+	}
+	cm := newConnManager()
+	cm.state.ConnRaw, cm.state.ChainRaws = a, []string{a, c}
+	s := cm.snap()
+	if s.ConnKey != nodeKey(b) || len(s.ChainKeys) != 2 || s.ChainKeys[1] != nodeKey(c) {
+		t.Errorf("the connection's keys: %q %q", s.ConnKey, s.ChainKeys)
+	}
+	if len(cm.state.ChainKeys) != 0 {
+		t.Error("the keys were written into the state itself")
+	}
+}

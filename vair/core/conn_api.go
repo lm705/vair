@@ -94,6 +94,18 @@ func ConnSnapshot() ConnState {
 	return state.conn.snap()
 }
 
+// LastConnectedKey is the key of the row the "last" badge goes to (Row.Key):
+// the configuration that last carried traffic. Empty before the first one.
+func LastConnectedKey() string {
+	settingsMu.RLock()
+	raw := appSettings.LastConnectedRaw
+	settingsMu.RUnlock()
+	if raw == "" {
+		return ""
+	}
+	return nodeKey(raw)
+}
+
 // Shutdown tears down any active connection (clearing the system proxy /
 // killing the engine) and reaps stray engine processes. The shell MUST call this
 // on real quit, or a proxy-mode session would leave the system proxy pointing at

@@ -123,7 +123,8 @@ func recoverOrphanTabs() {
 // the Ф0 ConfigService so the existing virtual table renders it unchanged).
 type Row struct {
 	Index     int     `json:"index"`
-	Raw       string  `json:"raw"` // full config URL (copy / connected-row match / "last" badge)
+	Raw       string  `json:"raw"` // full config URL
+	Key       string  `json:"key"` // which server it is (nodeKey): the connected row, the "last" badge
 	Name      string  `json:"name"`
 	Host      string  `json:"host"`
 	Port      int     `json:"port"`
@@ -217,7 +218,7 @@ func Window(tabID, sort, filter string, proto []string, offset, limit int) ([]Ro
 	for i, e := range entries {
 		_, fav := favSet[link.NodeBody(e.Raw)]
 		rows[i] = Row{
-			Index: e.Index, Raw: e.Raw, Name: e.Name, Host: e.Host, Port: e.Port,
+			Index: e.Index, Raw: e.Raw, Key: nodeKey(e.Raw), Name: e.Name, Host: e.Host, Port: e.Port,
 			Net: link.ShownNetwork(e.Network), Sec: e.Security, Proto: e.Protocol,
 			Ping: int(e.Delay), Speed: e.SpeedMBps, SpeedLive: e.SpeedLive,
 			PingSt: string(e.PingStatus), SpeedSt: string(e.SpeedStatus),

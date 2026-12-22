@@ -129,7 +129,7 @@ VPN-клиент для Windows и Linux на **Wails v3** (Go) и **React 19 + 
 | Файл | Назначение |
 |---|---|
 | `src/App.tsx` | Главное окно: шапка, панель инструментов, вкладки, таблица, строка подключения, логи, меню, всплывающие сообщения, вставка и импорт ссылок |
-| `src/paste.ts`, `rawkey.ts`, `routing.ts`, `tablefilter.ts`, `format.ts`, `logline.ts`, `pointer.ts`, `webkit.ts` | Функции главного окна без состояния: разбор вставки, сравнение конфигураций, режимы маршрутизации, подсказка фильтра, запись чисел и времени |
+| `src/paste.ts`, `routing.ts`, `tablefilter.ts`, `format.ts`, `logline.ts`, `pointer.ts`, `webkit.ts` | Функции главного окна без состояния: разбор вставки, режимы маршрутизации, подсказка фильтра, запись чисел и времени |
 | `src/FloatingMenu.tsx`, `BlockedChip.tsx` | Всплывающее меню у курсора и красная кнопка снятия блокировки |
 | `src/DataTable.tsx`, `tablecols.ts`, `ColumnsMenu.tsx` | Виртуальная таблица (TanStack Virtual) и её колонки |
 | `src/SettingsModal.tsx` | Настройки (применяются сразу) |

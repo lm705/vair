@@ -21,6 +21,8 @@
 - Форма правки больше не теряет плагин Shadowsocks, если в ссылке он записан с `;`.
 - Ключи WireGuard в любом виде base64 и `reserved` в base64 из ссылок принимаются.
 - Конфигурации, которые отличаются только портами Hysteria, `headerType`, режимом gRPC/xhttp или seed mKCP, больше не считаются дубликатами.
+- Список HTTP-прокси вида `http://user:pass@host:port` из буфера обмена добавляется как конфигурации, а не как подписки.
+- Подключённый сервер подсвечивается на всех вкладках, где он есть, даже если его ссылка записана иначе или имя vmess отличается.
 - Ссылка с портом вне 1–65535 или VLESS без UUID показывается в списке как ошибочная.
 #### Windows
 - Команды PowerShell, которые запускает Vair, работают и тогда, когда программа запущена из окна PowerShell 7. Раньше Windows PowerShell 5.1 пытался загрузить модули версии 7 и не находил команды из них.
@@ -42,6 +44,8 @@
 - The edit form no longer loses a Shadowsocks plugin written with `;` in the link.
 - WireGuard keys in any form of base64, and `reserved` in base64, are accepted in links.
 - Configurations that differ only in Hysteria's ports, `headerType`, the gRPC/xhttp mode or the mKCP seed are no longer taken for duplicates.
+- HTTP proxies pasted as `http://user:pass@host:port` are added as configurations, not as subscriptions.
+- The connected server is lit on every tab that has it, also when its link is written differently or its vmess name differs.
 - A link with a port outside 1–65535, or VLESS without a UUID, is shown in the list as broken.
 #### Windows
 - The PowerShell commands Vair runs also work when the program was started from a PowerShell 7 window. Windows PowerShell 5.1 used to try to load version 7's modules and did not find the commands in them.

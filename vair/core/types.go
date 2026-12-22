@@ -86,9 +86,13 @@ type ConnState struct {
 	EntryIndex int        `json:"entry_index"`
 	EntryName  string     `json:"entry_name"`
 	ConnTab    string     `json:"conn_tab"`
-	ConnRaw    string     `json:"conn_raw,omitempty"` // raw vless:// URL for matching after reload
-	HTTPPort   int        `json:"http_port,omitempty"`
-	SOCKSPort  int        `json:"socks_port,omitempty"`
+	ConnRaw    string     `json:"conn_raw,omitempty"` // the link it was made from
+	// ConnKey and ChainKeys are ConnRaw and ChainRaws as the rows' own keys
+	// (Row.Key): how the window finds the connected row, in any tab. Derived.
+	ConnKey   string   `json:"conn_key,omitempty"`
+	ChainKeys []string `json:"chain_keys,omitempty"`
+	HTTPPort  int      `json:"http_port,omitempty"`
+	SOCKSPort int      `json:"socks_port,omitempty"`
 	// SrcFetchPort is the engine's dedicated source-fetch inbound (proxy mode):
 	// subscription refreshes connect here and are pinned to the proxy outbound,
 	// so they always go through the tunnel regardless of the routing mode.
@@ -195,6 +199,12 @@ func (cm *connManager) snap() ConnState {
 	s := cm.state
 	if s.Status == ConnConnected && !s.StartedAt.IsZero() {
 		s.UptimeSec = int64(time.Since(s.StartedAt).Seconds())
+	}
+	if s.ConnRaw != "" {
+		s.ConnKey = nodeKey(s.ConnRaw)
+	}
+	for _, raw := range s.ChainRaws {
+		s.ChainKeys = append(s.ChainKeys, nodeKey(raw))
 	}
 	// Filled here rather than at connect time so it stays true after the live
 	// toggle in settings flips it either way (ReapplySystemProxy).

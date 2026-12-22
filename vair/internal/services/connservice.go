@@ -42,6 +42,9 @@ func (c *ConnService) State() core.ConnState {
 	return core.ConnSnapshot()
 }
 
+// LastKey is the key of the row the "last" badge goes to.
+func (c *ConnService) LastKey() string { return core.LastConnectedKey() }
+
 // CheckExit fetches the public exit IP/geo through the live tunnel (the
 // conn-bar "check IP" chip). Synchronous, ~8s cap.
 func (c *ConnService) CheckExit() core.ExitInfo {

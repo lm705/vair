@@ -52,7 +52,6 @@ import { fmtBytes, fmtSpeed, fmtUptime, protoLabel, shortReason, stabTitle } fro
 import { fmtLogTime, isImp } from './logline'
 import { NOTHING_TO_PASTE, pasteworthy, subURLsHadExtra, subURLsIn } from './paste'
 import { useCoarsePointer } from './pointer'
-import { rawKey } from './rawkey'
 import { ROUTE_CHIP, routeOf } from './routing'
 import { FILTER_HELP, FILTER_TITLE, PROTOS } from './tablefilter'
 import { isWebKitGTK } from './webkit'
@@ -148,7 +147,7 @@ export default function App() {
   const [connPing, setConnPing] = useState<any>(null) // {st, delay} for the cping chip
   const [exit, setExit] = useState<any>(null) // {cls, label, title} for the cexit chip
   const [selectedMode, setSelectedMode] = useState<'proxy' | 'tun'>('proxy')
-  const [lastRaw, setLastRaw] = useState('') // most recently connected raw → "last" badge
+  const [lastKey, setLastKey] = useState('') // the row that last connected → "last" badge
   const [auto, setAuto] = useState(false)
   // The DPI-bypass engine's state behind the header `dpi` control: running, the
   // preset it runs, and a conflicting tool if one blocks it (see DPIService).
@@ -1515,9 +1514,8 @@ export default function App() {
   const connLit = (r: Row): boolean => {
     const cs = conn
     if (!cs || (cs.status !== 'connected' && cs.status !== 'connecting')) return false
-    const chainRaws: string[] = cs.chain_raws || []
-    if (chainRaws.length && r.raw && chainRaws.some((h) => rawKey(h) === rawKey(r.raw))) return true
-    if (cs.conn_raw) return rawKey(cs.conn_raw) === rawKey(r.raw)
+    if (cs.chain_keys?.includes(r.key)) return true
+    if (cs.conn_key) return cs.conn_key === r.key
     return cs.conn_tab === activeTab && cs.entry_index === r.index
   }
   const findRowByIndex = (idx: number): Row | null => {
@@ -2254,6 +2252,7 @@ export default function App() {
   // ── mount: initial state + events ─────────────────────────────────
   useEffect(() => {
     ConnService.State().then(setConn)
+    ConnService.LastKey().then(setLastKey)
     ConnService.AppInfo().then(setAppInfo)
     AutoService.Enabled().then(setAuto)
     refreshDpi()
@@ -2266,7 +2265,6 @@ export default function App() {
       applyTheme(s?.theme)
       applyHints(s?.hide_hints)
       if (s?.language) setLang(s.language)
-      if (s?.last_connected_raw) setLastRaw(s.last_connected_raw)
       // The pill the user last chose, falling back to the mode of the last
       // session for anyone upgrading into this.
       const startMode = s?.selected_mode || s?.last_connected_mode
@@ -2294,8 +2292,8 @@ export default function App() {
           // alone, it landed on a configuration whose check then failed, and
           // jumped back to the real one when the window was next opened.
           if (!cs.checking) {
-            if (cs.chain_raws?.length) setLastRaw(cs.chain_raws[cs.chain_raws.length - 1])
-            else if (cs.conn_raw) setLastRaw(cs.conn_raw)
+            if (cs.chain_keys?.length) setLastKey(cs.chain_keys[cs.chain_keys.length - 1])
+            else if (cs.conn_key) setLastKey(cs.conn_key)
           }
           // reset the exit chip when the connection identity changes
           const idNow =
@@ -3368,7 +3366,7 @@ export default function App() {
     // its index may belong to a different configuration now. The refetch
     // replaces it within a round trip.
     const stale = (r as any)._seq !== undefined && (r as any)._seq !== viewSeqRef.current
-    const isLast = !!(r.raw && lastRaw && rawKey(r.raw) === rawKey(lastRaw))
+    const isLast = !!lastKey && r.key === lastKey
     const hostport = (r.host || '') + (r.port ? ':' + r.port : '')
     const cls =
       (selected.has(r.index) ? 'selected ' : '') +
