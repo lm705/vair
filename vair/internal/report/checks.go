@@ -1,4 +1,4 @@
-package core
+package report
 
 import (
 	"context"
@@ -14,6 +14,7 @@ import (
 	"sync"
 	"time"
 
+	"vair/internal/enginecfg"
 	"vair/internal/netprobe"
 )
 
@@ -42,23 +43,16 @@ var reportDNSServers = []string{"1.1.1.1", "8.8.8.8", "77.88.8.8"}
 // over IPv4 and over IPv6.
 var reportTCPTargets = []string{"1.1.1.1:443", "8.8.8.8:443", "[2606:4700:4700::1111]:443", "[2001:4860:4860::8888]:443"}
 
-func reportChecks() string {
-	cs := state.conn.snap()
-	checkURL := tunnelCheckURL()
-	if cs.Status == ConnConnected {
-		checkURL = liveCheckURL(state.conn)
-	}
-	state.conn.mu.Lock()
-	hop := state.conn.hopHTTPPort
-	state.conn.mu.Unlock()
+func reportChecks(now Snapshot) string {
+	c, checkURL := now.Connection, now.CheckURL
 
 	var b strings.Builder
-	fmt.Fprintf(&b, "Checked at %s, the connection %s", time.Now().Format("2006-01-02 15:04:05 -0700"), cs.Status)
-	if cs.Status == ConnConnected {
-		fmt.Fprintf(&b, " (%s)", cs.Mode)
+	fmt.Fprintf(&b, "Checked at %s, the connection %s", time.Now().Format("2006-01-02 15:04:05 -0700"), c.Status)
+	if c.up() {
+		fmt.Fprintf(&b, " (%s)", c.Mode)
 	}
 	b.WriteString(". Each check has at most " + fmt.Sprint(reportCheckLimit.Seconds()) + " s.\n")
-	if cs.Status == ConnConnected && cs.Mode == ModeTUN {
+	if c.tun() {
 		// Without this line the next two sections read as the network's own:
 		// in TUN mode the engine takes UDP 53 to any server and answers it
 		// itself, and the connections go through the tunnel.
@@ -73,7 +67,7 @@ func reportChecks() string {
 		{"Name lookups through the system's resolver", func() string { return reportLookups(checkURL) }},
 		{"DNS straight to public servers (UDP 53, past the system's resolver)", reportDNSDirect},
 		{"Connections without a name (TCP 443)", reportTCP},
-		{"The check address " + checkURL, func() string { return reportCheckPaths(checkURL, cs, hop) }},
+		{"The check address " + checkURL, func() string { return reportCheckPaths(checkURL, c.tun(), now.Paths) }},
 	}
 	out := make([]string, len(parts))
 	var wg sync.WaitGroup
@@ -134,6 +128,11 @@ func reportLookups(checkURL string) string {
 	return strings.Join(lines, "")
 }
 
+// reportFakeIP: an address of sing-box's own (FakeIP), not the site's.
+func reportFakeIP(a netip.Addr) bool {
+	return netip.MustParsePrefix("198.18.0.0/15").Contains(a) || netip.MustParsePrefix(enginecfg.IPv6FakeRange).Contains(a)
+}
+
 // describeAddrs counts addresses by kind; a FakeIP is shown, since it is
 // sing-box's own and says who answered.
 func describeAddrs(addrs []netip.Addr) string {
@@ -141,7 +140,7 @@ func describeAddrs(addrs []netip.Addr) string {
 	var fake []string
 	for _, a := range addrs {
 		a = a.Unmap()
-		if fakeIPv4.Contains(a) || fakeIPv6.Contains(a) {
+		if reportFakeIP(a) {
 			fake = append(fake, a.String())
 			continue
 		}
@@ -277,7 +276,7 @@ func reportTCP() string {
 // the system's own (in TUN, the tunnel), Vair's local proxy, and the hybrid
 // session's xray, around the tunnel. Each says how far it got, step by step,
 // and the first answer's Date says how far the clock is off.
-func reportCheckPaths(checkURL string, cs ConnState, hop int) string {
+func reportCheckPaths(checkURL string, tun bool, others []Path) string {
 	type path struct {
 		name string
 		tr   *http.Transport
@@ -285,16 +284,12 @@ func reportCheckPaths(checkURL string, cs ConnState, hop int) string {
 	}
 	direct := &http.Transport{Proxy: nil, DialContext: (&net.Dialer{Timeout: reportCheckLimit}).DialContext, TLSHandshakeTimeout: reportCheckLimit}
 	name := "the system's path"
-	if cs.Status == ConnConnected && cs.Mode == ModeTUN {
+	if tun {
 		name = "the system's path (the tunnel)"
 	}
 	paths := []path{{name, direct, false}}
-	if cs.Status == ConnConnected && cs.HTTPPort > 0 {
-		u, p := proxyHttpCreds()
-		paths = append(paths, path{fmt.Sprintf("Vair's local proxy (port %d)", cs.HTTPPort), makeSharedTransport(cs.HTTPPort, u, p), true})
-	}
-	if cs.Status == ConnConnected && hop > 0 {
-		paths = append(paths, path{"xray, around the tunnel", makeSharedTransport(hop, proxyAuthUser, proxyAuthPass), true})
+	for _, p := range others {
+		paths = append(paths, path{p.Name, p.Transport, true})
 	}
 	lines := make([]string, len(paths))
 	dates := make([]string, len(paths))

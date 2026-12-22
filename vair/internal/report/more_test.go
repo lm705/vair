@@ -1,4 +1,4 @@
-package core
+package report
 
 import (
 	"encoding/json"

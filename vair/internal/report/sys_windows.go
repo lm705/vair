@@ -1,4 +1,4 @@
-package core
+package report
 
 import (
 	"errors"
@@ -27,7 +27,7 @@ import (
 // snapshot — and never by starting PowerShell.
 
 // reportSystem is system.txt.
-func reportSystem() string {
+func reportSystem(now Snapshot) string {
 	var b strings.Builder
 	b.WriteString(reportIPv6State())
 	b.WriteString("\n")
@@ -37,7 +37,7 @@ func reportSystem() string {
 	b.WriteString("\n")
 	b.WriteString(reportFirewall())
 	b.WriteString("\n")
-	b.WriteString(reportRunningPrograms())
+	b.WriteString(reportRunningPrograms(now.Engines))
 	b.WriteString("\n")
 	b.WriteString(reportNetworkServices())
 	return b.String()
@@ -368,7 +368,7 @@ func blockAllow(block bool) string {
 // reportRunningPrograms names the known network programs that are running now
 // (reportPrograms), with where they run from. Nothing else from the process
 // list leaves the machine.
-func reportRunningPrograms() string {
+func reportRunningPrograms(bins []string) string {
 	var b strings.Builder
 	b.WriteString("Other network programs running now\n")
 	snap, err := windows.CreateToolhelp32Snapshot(windows.TH32CS_SNAPPROCESS, 0)
@@ -377,7 +377,7 @@ func reportRunningPrograms() string {
 		return b.String()
 	}
 	defer windows.CloseHandle(snap)
-	own := reportOwnDirs()
+	own := reportOwnDirs(bins)
 	type hit struct{ prog, kind, path string }
 	seen := map[string]bool{}
 	var hits []hit

@@ -151,6 +151,14 @@ func installedBySetupHere() bool {
 	return installedBySetup(filepath.Dir(exe))
 }
 
+// copyKind is how this copy came to be here, in a word for a report.
+func copyKind() string {
+	if installedBySetupHere() {
+		return "installed"
+	}
+	return "portable"
+}
+
 // helperServiceState is the service as the settings show it: "running" or
 // "stopped" when it is registered; "missing" when this copy was installed by
 // the setup program, which installs the service, and it is not there — a

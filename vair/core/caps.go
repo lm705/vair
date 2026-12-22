@@ -66,7 +66,7 @@ type Capabilities struct {
 	QRScreen       bool `json:"qr_screen"`
 	OpenFolder     bool `json:"open_folder"`
 
-	// TesterReport — a test build, with the testers' report button (report.go).
+	// TesterReport — a test build, with the testers' report button (testbuild_on.go).
 	TesterReport bool `json:"tester_report,omitempty"`
 
 	// KillSwitch — the "no traffic outside the tunnel" guarantee can be

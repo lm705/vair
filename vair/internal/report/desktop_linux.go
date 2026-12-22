@@ -1,4 +1,4 @@
-package core
+package report
 
 import (
 	"bufio"
@@ -9,12 +9,13 @@ import (
 
 	"vair/helper/api"
 
+	"vair/internal/osutil"
 	"vair/internal/tunclient"
 )
 
-// reportDir is the desktop as xdg-user-dir names it, else ~/Desktop when it
+// Dir is the desktop as xdg-user-dir names it, else ~/Desktop when it
 // exists, else the home folder.
-func reportDir() string {
+func Dir() string {
 	if out, err := exec.Command("xdg-user-dir", "DESKTOP").Output(); err == nil {
 		if d := strings.TrimSpace(string(out)); d != "" {
 			if st, err := os.Stat(d); err == nil && st.IsDir() {
@@ -24,7 +25,7 @@ func reportDir() string {
 	}
 	h, err := os.UserHomeDir()
 	if err != nil {
-		return DataDir()
+		return osutil.DataDir()
 	}
 	if st, err := os.Stat(filepath.Join(h, "Desktop")); err == nil && st.IsDir() {
 		return filepath.Join(h, "Desktop")
@@ -46,22 +47,6 @@ func reportOS() string {
 		}
 	}
 	return "Linux"
-}
-
-// reportBuild says how this copy runs.
-func reportBuild() string {
-	if testerBuild {
-		return "package, test build"
-	}
-	return "package"
-}
-
-// reportHelperState: installed or not.
-func reportHelperState() string {
-	if tunclient.Installed() {
-		return "installed"
-	}
-	return "absent"
 }
 
 // reportServiceAbsent says why there is no helper to ask, "" if there is one.

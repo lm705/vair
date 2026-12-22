@@ -1,4 +1,4 @@
-package core
+package report
 
 import (
 	"archive/zip"
@@ -13,28 +13,9 @@ import (
 	"time"
 
 	"vair/helper/api"
+	"vair/internal/leakcheck"
+	"vair/internal/logbuf"
 )
-
-// Credentials never reach a report; ordinary settings do.
-func TestReportSettingsHideCredentials(t *testing.T) {
-	withProxySettings(t, func(s *AppSettings) {
-		s.RemoteToken, s.SocksUser, s.SocksPass, s.HttpPass = "tok-123", "alice", "pw-1", "pw-2"
-		s.TLSFingerprint = "chrome"
-		s.BypassCountries = []string{"ru"}
-	})
-	got := redactedSettings()
-	for _, k := range []string{"remote_token", "socks_user", "socks_pass", "http_pass"} {
-		if got[k] != "‹hidden›" {
-			t.Errorf("%s = %v in a report, want it hidden", k, got[k])
-		}
-	}
-	if bc, ok := got["bypass_countries"].([]any); !ok || len(bc) != 1 {
-		t.Errorf("bypass_countries = %v, want it as it is (\"bypass\" is not \"pass\")", got["bypass_countries"])
-	}
-	if got["tls_fingerprint"] != "chrome" {
-		t.Errorf("tls_fingerprint = %v, want it as it is", got["tls_fingerprint"])
-	}
-}
 
 // Public addresses become tokens, the same token each time; the machine's own
 // (private, the tunnel's, loopback) and the log's timestamps stay as they are.
@@ -113,7 +94,7 @@ func TestReportMasksOtherAccounts(t *testing.T) {
 
 // A hosts file is counted; only an entry that names a host Vair uses is shown.
 func TestReportHostsLines(t *testing.T) {
-	out := reportHostsLines("# comment\n127.0.0.1 localhost\n0.0.0.0 tracker.example # ads\n0.0.0.0 www.gstatic.com\n\n")
+	out := reportHostsLines("# comment\n127.0.0.1 localhost\n0.0.0.0 tracker.example # ads\n0.0.0.0 www.gstatic.com\n\n", "https://www.gstatic.com/generate_204")
 	if !strings.Contains(out, "3 entries") {
 		t.Errorf("want 3 entries counted: %q", out)
 	}
@@ -142,8 +123,8 @@ func TestReportWhereAnUnreadableEngine(t *testing.T) {
 // The collectors run on this machine and say something — read-only, all of
 // them. -v shows what a report of this machine would hold (unmasked).
 func TestReportCollectorsRun(t *testing.T) {
-	for name, f := range map[string]func() string{"vair.txt": reportState, "system.txt": reportSystem, "network.txt": reportNetwork} {
-		out := f()
+	for name, f := range map[string]func(Snapshot) string{"vair.txt": reportState, "system.txt": reportSystem, "network.txt": reportNetwork} {
+		out := f(sampleSnapshot())
 		if strings.TrimSpace(out) == "" && name != "system.txt" {
 			t.Errorf("%s is empty", name)
 		}
@@ -173,20 +154,30 @@ func TestReportMasksNetworkIDs(t *testing.T) {
 	}
 }
 
+// sampleSnapshot is a program with a session up.
+func sampleSnapshot() Snapshot {
+	return Snapshot{
+		Version: "9.9.9", Build: "portable", Helper: "running", CheckURL: "https://www.gstatic.com/generate_204",
+		Settings:   map[string]any{"socks_pass": "pw-1", "theme": "dark"},
+		LogLines:   []logbuf.Line{{T: 1, Lvl: "info", Src: "xray", Msg: "dial vpn.example.net:443"}},
+		Connection: Connection{Status: "connected", Mode: "tun", Name: "test", Error: "vpn.example.net does not answer"},
+		Leak:       leakcheck.Result{Verdict: leakcheck.NotRun},
+		DPI:        map[string]any{"sets": "1"}, Servers: []string{"vpn.example.net"},
+	}
+}
+
 // The whole report, written as the button writes it: every file is there, and
 // the user's home folder appears in none of them under its real name.
 func TestReportWritesTheZip(t *testing.T) {
-	dir := t.TempDir()
-	old, oldSvc, oldChecks := reportDirFn, reportServiceFn, reportChecksFn
-	reportDirFn = func() string { return dir }
-	reportChecksFn = func() string { return "Checked at …\n" }
+	oldSvc, oldChecks := reportServiceFn, reportChecksFn
+	reportChecksFn = func(Snapshot) string { return "Checked at …\n" }
 	reportServiceFn = func() (*api.Diagnostics, string) {
 		return &api.Diagnostics{Log: []string{"starting (protocol 8)"}, LogLeftOut: 2,
 			WFP: &api.WFPInventory{Sublayers: []api.WFPSublayer{{Name: "Vair kill-switch", Weight: 0xffff, Filters: 3, BlocksOut: 2}}}}, ""
 	}
-	t.Cleanup(func() { reportDirFn, reportServiceFn, reportChecksFn = old, oldSvc, oldChecks })
+	t.Cleanup(func() { reportServiceFn, reportChecksFn = oldSvc, oldChecks })
 
-	path, err := TesterReport(TesterReportInput{Note: "the tunnel starts and carries nothing", WithLog: true, Checks: true})
+	path, err := Write(t.TempDir(), Input{Note: "the tunnel starts and carries nothing", WithLog: true, Checks: true}, sampleSnapshot)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -205,6 +196,14 @@ func TestReportWritesTheZip(t *testing.T) {
 		}
 		b, _ := io.ReadAll(rc)
 		rc.Close()
+		for _, gone := range []string{"vpn.example.net", "pw-1"} {
+			if strings.Contains(string(b), gone) {
+				t.Errorf("%s holds %s", f.Name, gone)
+			}
+		}
+		if f.Name == "vair.log" && !strings.Contains(string(b), "dial ‹server-1›:443") {
+			t.Errorf("the log of this launch is not in it: %s", b)
+		}
 		if home != "" && strings.Contains(strings.ToLower(string(b)), strings.ToLower(home)) {
 			t.Errorf("%s names the home folder %s", f.Name, home)
 		}

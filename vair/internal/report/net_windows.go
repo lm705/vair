@@ -1,4 +1,4 @@
-package core
+package report
 
 import (
 	"fmt"
@@ -24,7 +24,7 @@ import (
 // report made while an antivirus is watching should not need.
 
 // reportNetwork is network.txt.
-func reportNetwork() string {
+func reportNetwork(now Snapshot) string {
 	var b strings.Builder
 	ads, err := reportAdapters()
 	if err != nil {
@@ -37,11 +37,11 @@ func reportNetwork() string {
 	b.WriteString("\n")
 	b.WriteString(reportRoutes(ads))
 	b.WriteString("\n")
-	b.WriteString(reportSystemProxy())
+	b.WriteString(reportSystemProxy(now.Connection))
 	b.WriteString("\n")
 	b.WriteString(reportNRPT())
 	b.WriteString("\n")
-	b.WriteString(reportHostsFile())
+	b.WriteString(reportHostsFile(now.CheckURL))
 	b.WriteString(reportWindowsDNS())
 	b.WriteString(reportBrowserDNS())
 	return b.String()
@@ -257,7 +257,7 @@ func reportRoutes(ads []reportAdapter) string {
 		}
 	}
 	b.WriteString("\nWhere Windows sends an internet address now\n")
-	fmt.Fprintf(&b, "  IPv4: %s\n", reportBestInterface(&windows.SockaddrInet4{Addr: tunRouteProbe}))
+	fmt.Fprintf(&b, "  IPv4: %s\n", reportBestInterface(&windows.SockaddrInet4{Addr: [4]byte{203, 0, 113, 1}}))
 	fmt.Fprintf(&b, "  IPv6: %s\n", reportBestInterface(&windows.SockaddrInet6{Addr: [16]byte{0x20, 0x01, 0x0d, 0xb8, 15: 1}}))
 	return b.String()
 }
@@ -291,7 +291,7 @@ func rawSockaddrAddr(sa *windows.RawSockaddrInet) netip.Addr {
 // reportSystemProxy is the proxy Windows hands to the programs that ask it
 // (WinINET, the user's) — switched on by Vair in proxy mode, and left behind by
 // other clients often enough to matter.
-func reportSystemProxy() string {
+func reportSystemProxy(c Connection) string {
 	var b strings.Builder
 	b.WriteString("System proxy (this user's)\n")
 	k, err := registry.OpenKey(registry.CURRENT_USER, `Software\Microsoft\Windows\CurrentVersion\Internet Settings`, registry.QUERY_VALUE)
@@ -306,8 +306,7 @@ func reportSystemProxy() string {
 	fmt.Fprintf(&b, "  %-14s %s\n", "switched on", yesNo(on != 0))
 	if server != "" {
 		owner := ""
-		cs := state.conn.snap()
-		if cs.SystemProxy && cs.HTTPPort > 0 && strings.HasSuffix(server, fmt.Sprintf(":%d", cs.HTTPPort)) {
+		if c.SystemProxy && c.HTTPPort > 0 && strings.HasSuffix(server, fmt.Sprintf(":%d", c.HTTPPort)) {
 			owner = " (Vair's, this session)"
 		}
 		fmt.Fprintf(&b, "  %-14s %s%s\n", "server", server, owner)
@@ -367,7 +366,7 @@ func reportNRPT() string {
 // reportHostsFile says how many entries the hosts file has, and shows only
 // those that name one of the hosts Vair itself uses — a line there can break
 // its checks or updates. The other entries are the user's business.
-func reportHostsFile() string {
+func reportHostsFile(checkURL string) string {
 	var b strings.Builder
 	b.WriteString("hosts file\n")
 	dir := os.Getenv("SystemRoot")
@@ -379,6 +378,6 @@ func reportHostsFile() string {
 		fmt.Fprintf(&b, "  (could not be read: %v)\n", err)
 		return b.String()
 	}
-	b.WriteString(reportHostsLines(string(data)))
+	b.WriteString(reportHostsLines(string(data), checkURL))
 	return b.String()
 }

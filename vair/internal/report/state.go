@@ -1,4 +1,4 @@
-package core
+package report
 
 import (
 	"crypto/sha256"
@@ -10,8 +10,6 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
-
-	"vair/internal/enginecfg"
 
 	"vair/internal/leakcheck"
 )
@@ -31,7 +29,7 @@ const (
 )
 
 // reportState is vair.txt.
-func reportState() string {
+func reportState(now Snapshot) string {
 	var b strings.Builder
 	line := func(k, v string) {
 		if v == "" {
@@ -40,42 +38,39 @@ func reportState() string {
 		fmt.Fprintf(&b, "%-20s %s\n", k+":", v)
 	}
 
-	cs := state.conn.snap()
+	c := now.Connection
 	b.WriteString("Connection\n")
-	line("  status", string(cs.Status))
-	if cs.Status != "" && cs.Status != "idle" {
-		line("  mode", string(cs.Mode))
-		line("  configuration", cs.EntryName)
-		if len(cs.Chain) > 0 {
-			line("  chain", strings.Join(cs.Chain, " → "))
+	line("  status", c.Status)
+	if c.Status != "" && c.Status != "idle" {
+		line("  mode", c.Mode)
+		line("  configuration", c.Name)
+		if len(c.Chain) > 0 {
+			line("  chain", strings.Join(c.Chain, " → "))
 		}
-		line("  tunnel adapter", cs.TUNIface)
-		line("  system proxy", yesNo(cs.SystemProxy))
-		if !cs.StartedAt.IsZero() {
-			line("  started", cs.StartedAt.Format("2006-01-02 15:04:05"))
+		line("  tunnel adapter", c.Adapter)
+		line("  system proxy", yesNo(c.SystemProxy))
+		if !c.Started.IsZero() {
+			line("  started", c.Started.Format("2006-01-02 15:04:05"))
 		}
-		if cs.NoAnswer {
+		if c.Silent {
 			line("  server", "not answering")
 		}
 	}
-	line("  error", cs.ErrMsg)
+	line("  error", c.Error)
 
 	b.WriteString("\nBlocks\n")
-	settingsMu.RLock()
-	tunKS, proxyKS := tunKillSwitchOf(appSettings), appSettings.ProxyKillSwitch
-	settingsMu.RUnlock()
 	// The setting, then the block a run left standing with no tunnel — the
 	// tunnel's own block is in system.txt, with the filtering platform.
 	on := map[bool]string{true: "on", false: "off"}
-	line("  kill-switch", "TUN "+on[tunKS]+", proxy "+on[proxyKS])
-	line("  held, no tunnel", yesNo(cs.Blocked))
-	line("  persistent block", yesNo(PersistentKillSwitchHeld()))
-	if r := BlockGapReason(); r != "" {
-		line("  gap", r)
+	line("  kill-switch", "TUN "+on[now.KillSwitchTUN]+", proxy "+on[now.KillSwitchProxy])
+	line("  held, no tunnel", yesNo(c.Blocked))
+	line("  persistent block", yesNo(now.PersistentBlock))
+	if now.BlockGap != "" {
+		line("  gap", now.BlockGap)
 	}
 
 	b.WriteString("\nLeak check (the last one)\n")
-	lr := lastLeakResult()
+	lr := now.Leak
 	line("  verdict", lr.Verdict)
 	// A "not run yet" carries the time it was reset at, a connect's start:
 	// printed under "at" it read as the time of a check that never ran.
@@ -85,7 +80,7 @@ func reportState() string {
 	line("  detail", lr.Detail)
 
 	b.WriteString("\nEngines on disk\n")
-	b.WriteString(reportEngines())
+	b.WriteString(reportEngines(now.Engines))
 	return b.String()
 }
 
@@ -93,10 +88,10 @@ func reportState() string {
 // size, time and SHA-256 — against the release's checksums, that says whether
 // an engine is the one Vair shipped, an old copy left by an earlier version,
 // or a file something else put there.
-func reportEngines() string {
+func reportEngines(bins []string) string {
 	var dirs []string
 	seen := map[string]bool{}
-	for _, d := range reportOwnDirs() {
+	for _, d := range reportOwnDirs(bins) {
 		k := strings.ToLower(filepath.Clean(d))
 		if seen[k] {
 			continue
@@ -171,10 +166,10 @@ func yesNo(v bool) string {
 // reportHostsLines reads a hosts file: how many entries it has, and the ones
 // that name a host Vair itself uses (reportOwnHosts, the tunnel check's) —
 // those are shown, the rest are counted only.
-func reportHostsLines(data string) string {
+func reportHostsLines(data, checkURL string) string {
 	own := reportKeptHosts()
-	if h, _ := enginecfg.CheckTarget(tunnelCheckURL()); h != "" {
-		own[strings.ToLower(h)] = true
+	if h := urlHostAny(checkURL); h != "" {
+		own[h] = true
 	}
 	var b strings.Builder
 	n := 0

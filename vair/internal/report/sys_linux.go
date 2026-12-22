@@ -1,4 +1,4 @@
-package core
+package report
 
 import (
 	"bufio"
@@ -25,7 +25,7 @@ import (
 // programs running.
 
 // reportNetwork is network.txt.
-func reportNetwork() string {
+func reportNetwork(now Snapshot) string {
 	var b strings.Builder
 	b.WriteString("Adapters\n")
 	b.WriteString(indent(reportInterfaces(), "  "))
@@ -54,7 +54,7 @@ func reportNetwork() string {
 	b.WriteString(reportLinuxProxy())
 	b.WriteString("\nhosts file\n")
 	if data, err := os.ReadFile("/etc/hosts"); err == nil {
-		b.WriteString(reportHostsLines(string(data)))
+		b.WriteString(reportHostsLines(string(data), now.CheckURL))
 	} else {
 		fmt.Fprintf(&b, "  (could not be read: %v)\n", err)
 	}
@@ -66,7 +66,7 @@ func reportNetwork() string {
 func reportEvents() string { return "" }
 
 // reportSystem is system.txt.
-func reportSystem() string {
+func reportSystem(now Snapshot) string {
 	var b strings.Builder
 	line := func(k, v string) {
 		if v == "" {
@@ -86,7 +86,7 @@ func reportSystem() string {
 	line("IPv4 forwarding", readTrim("/proc/sys/net/ipv4/ip_forward"))
 	line("reverse-path filter (all)", readTrim("/proc/sys/net/ipv4/conf/all/rp_filter"))
 	b.WriteString("\nOther network programs running now\n")
-	b.WriteString(reportLinuxPrograms())
+	b.WriteString(reportLinuxPrograms(now.Engines))
 	return b.String()
 }
 
@@ -205,12 +205,12 @@ func reportLinuxProxy() string {
 
 // reportLinuxPrograms names the known network programs among the running
 // processes (reportPrograms), by /proc's comm and, where it can be read, exe.
-func reportLinuxPrograms() string {
+func reportLinuxPrograms(bins []string) string {
 	ents, err := os.ReadDir("/proc")
 	if err != nil {
 		return "  (the process list could not be read: " + err.Error() + ")\n"
 	}
-	own := reportOwnDirs()
+	own := reportOwnDirs(bins)
 	seen := map[string]bool{}
 	var lines []string
 	for _, e := range ents {

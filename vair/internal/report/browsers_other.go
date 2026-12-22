@@ -1,6 +1,6 @@
 //go:build !windows
 
-package core
+package report
 
 // reportBrowserPolicies: the policies are read from the registry on Windows
 // only.

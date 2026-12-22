@@ -1,4 +1,4 @@
-package core
+package report
 
 import (
 	"path/filepath"
@@ -132,10 +132,9 @@ func reportOwnProcess(path string, ownDirs []string) bool {
 }
 
 // reportOwnDirs are the folders Vair's own programs run from.
-func reportOwnDirs() []string {
+func reportOwnDirs(bins []string) []string {
 	var out []string
-	xray, singbox := engineBins()
-	for _, p := range []string{xray, singbox} {
+	for _, p := range bins {
 		if p != "" {
 			out = append(out, filepath.Dir(p))
 		}

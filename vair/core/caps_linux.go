@@ -126,6 +126,17 @@ func installKind() string {
 	return "none"
 }
 
+// copyKind is how this copy came to be here, in a word for a report.
+func copyKind() string { return "package" }
+
+// helperServiceState: installed or not.
+func helperServiceState() string {
+	if tunclient.Installed() {
+		return "installed"
+	}
+	return "absent"
+}
+
 // tunUnavailableReason distinguishes "this platform has no TUN" from "the
 // helper that provides it is not installed" — the second is fixable by the
 // user, in one click, and telling them so is the entire point.

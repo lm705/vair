@@ -189,8 +189,8 @@ func (s *SettingsService) OpenDataFolder() {
 	shell.OpenPath(core.DataDir())
 }
 
-// TesterReport saves a testers' report (a test build only) and returns its
-// path; see core.TesterReport for what it holds.
+// TesterReport saves a diagnostics report and returns its path; see
+// internal/report for what it holds.
 func (s *SettingsService) TesterReport(in core.TesterReportInput) (string, error) {
 	return core.TesterReport(in)
 }

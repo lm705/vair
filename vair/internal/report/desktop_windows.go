@@ -1,4 +1,4 @@
-package core
+package report
 
 import (
 	"fmt"
@@ -11,19 +11,20 @@ import (
 	"vair/helper/api"
 	"vair/helper/wfp"
 
+	"vair/internal/osutil"
 	"vair/internal/tunclient"
 )
 
-// reportDir is the desktop — where the shell puts it, OneDrive or not — or the
+// Dir is the desktop — where the shell puts it, OneDrive or not — or the
 // home folder.
-func reportDir() string {
+func Dir() string {
 	if d, err := windows.KnownFolderPath(windows.FOLDERID_Desktop, 0); err == nil && d != "" {
 		return d
 	}
 	if h, err := os.UserHomeDir(); err == nil {
 		return filepath.Join(h, "Desktop")
 	}
-	return DataDir()
+	return osutil.DataDir()
 }
 
 // reportOS names the Windows: edition, version and build.
@@ -39,21 +40,6 @@ func reportOS() string {
 	ubr, _, _ := k.GetIntegerValue("UBR")
 	return fmt.Sprintf("%s %s, build %s.%d", name, disp, build, ubr)
 }
-
-// reportBuild says how this copy runs.
-func reportBuild() string {
-	kind := "portable"
-	if installedBySetupHere() {
-		kind = "installed"
-	}
-	if testerBuild {
-		kind += ", test build"
-	}
-	return kind
-}
-
-// reportHelperState is the service as the settings show it.
-func reportHelperState() string { return helperServiceState() }
 
 // reportServiceAbsent says why there is no service to ask, "" if there is one.
 func reportServiceAbsent() string {

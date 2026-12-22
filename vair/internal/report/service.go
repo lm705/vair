@@ -1,6 +1,6 @@
 //go:build windows || linux
 
-package core
+package report
 
 import (
 	"fmt"
