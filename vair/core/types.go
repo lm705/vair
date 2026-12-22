@@ -14,6 +14,8 @@ import (
 	"time"
 
 	"vair/internal/osutil"
+
+	"vair/internal/killswitch"
 )
 
 // ─────────────────────────── types ───────────────────────────────
@@ -213,7 +215,7 @@ func (cm *connManager) snap() ConnState {
 	s.SystemProxy = s.Status == ConnConnected && s.Mode == ModeProxy && SystemProxyActive()
 	// Derived for the same reason: a marker on disk, read cheaply, rather than
 	// a flag that could be left behind by the run that set it.
-	s.Blocked = blockStanding()
+	s.Blocked = killswitch.Standing()
 	// The facts of the session that is up. While another is connecting they are
 	// the last session's.
 	if cm.startedWith != nil && s.Status != ConnConnecting {

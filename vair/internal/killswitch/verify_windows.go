@@ -1,6 +1,6 @@
 //go:build windows
 
-package core
+package killswitch
 
 import (
 	"fmt"
@@ -26,7 +26,7 @@ import (
 // blockGapReason names what is wrong with a block that is supposedly standing,
 // or returns "" when it is real. Written for a person: it ends up under the
 // setting that asked for it and in the session panel.
-func blockGapReason(active []string, profiles map[string]fwProfile) string {
+func gapReason(active []string, profiles map[string]winsys.Profile) string {
 	if len(active) == 0 {
 		return "" // no network to judge: nothing to warn about
 	}
@@ -45,7 +45,7 @@ func blockGapReason(active []string, profiles map[string]fwProfile) string {
 	return ""
 }
 
-// verifyBlockStanding reads the firewall back and returns what is wrong with
+// Gap reads the firewall back and returns what is wrong with
 // the block, or "" when there is nothing wrong. An unreadable firewall is not
 // an accusation: it answers "".
 //
@@ -54,15 +54,15 @@ func blockGapReason(active []string, profiles map[string]fwProfile) string {
 // anything about it: the filters apply whether the firewall is on or off, on
 // every network, which is exactly what the profile checks below used to catch
 // the absence of.
-func verifyBlockStanding() string {
-	if st, had := readKillSwitchState(); had && st.legacy() {
+func Gap() string {
+	if st, had := readRecord(); had && st.legacy() {
 		active, profiles, err := winsys.FirewallState()
 		if err != nil {
 			return ""
 		}
-		return blockGapReason(active, profiles)
+		return gapReason(active, profiles)
 	}
-	present, known := wfpBlockPresent()
+	present, known := machine.Present()
 	if !known || present {
 		return ""
 	}

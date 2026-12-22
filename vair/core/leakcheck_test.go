@@ -2,6 +2,8 @@ package core
 
 import (
 	"testing"
+
+	"vair/internal/killswitch"
 	"vair/internal/leakcheck"
 )
 
@@ -17,7 +19,7 @@ func TestTheLeakCheckRunsWhereSomethingClaimsToHoldTraffic(t *testing.T) {
 		settingsMu.Lock()
 		appSettings = prev
 		settingsMu.Unlock()
-		blockStandingNoMarker.Store(false)
+		killswitch.SetStrayForTest(false)
 	}()
 
 	set := func(ks bool) {
@@ -45,7 +47,7 @@ func TestTheLeakCheckRunsWhereSomethingClaimsToHoldTraffic(t *testing.T) {
 		t.Errorf("TUN with leak protection and no kill-switch claims %+v, want DNS only", c)
 	}
 	set(false)
-	blockStandingNoMarker.Store(true) // a block of ours is standing
+	killswitch.SetStrayForTest(true) // a block of ours is standing
 	if !leakCheckApplies(ModeProxy) || !leakCheckApplies(ModeTUN) {
 		t.Error("with our block standing every mode claims to hold traffic in")
 	}
@@ -90,7 +92,7 @@ func TestTheLeakCheckSaysWhyItDoesNotApply(t *testing.T) {
 		settingsMu.Unlock()
 		setLeakResult(leakcheck.Result{})
 	}()
-	if blockStanding() {
+	if killswitch.Standing() {
 		t.Skip("a block is standing on this machine; the check would apply")
 	}
 	for mode, want := range map[ConnMode]string{ModeTUN: leakWhyTUN, ModeProxy: leakWhyProxy} {

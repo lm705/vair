@@ -7,6 +7,8 @@ import (
 	"time"
 
 	"vair/internal/link"
+
+	"vair/internal/killswitch"
 )
 
 // Bringing a connection back after the program was closed.
@@ -98,7 +100,7 @@ func restoreLastSession() {
 		// otherwise be in. Said out loud either way — on the connection bar and
 		// in a notification — because a restore that silently does nothing
 		// reads as the setting not working.
-		held := killSwitchHeld()
+		held := killswitch.Held()
 		setConnError(state.conn, &ConfigEntry{Name: lost}, restoreLostMessage(len(chain) > 1, held))
 		if held {
 			desktopNotify("Vair", notifyRestoreFailed())
@@ -186,7 +188,7 @@ func restoreLoop(entries []*ConfigEntry, tabID string, mode ConnMode, gen int64)
 	if mode == ModeTUN && tunPreconditionError() != "" {
 		restoreOnce(entries, tabID, mode, gen)
 		vlog("error", "the connection could not be restored: TUN mode needs administrator rights, and this copy of Vair was started without them")
-		if killSwitchHeld() {
+		if killswitch.Held() {
 			desktopNotify("Vair", notifyRestoreFailed())
 		} else {
 			desktopNotify("Vair", notifyRestoreNotConnected())
@@ -231,7 +233,7 @@ func restoreLoop(entries []*ConfigEntry, tabID string, mode ConnMode, gen int64)
 	// the machine is without a network, which is the point — the alternative
 	// is a machine on the open network with its real address. Both halves are
 	// said out loud; the reason itself is on the connection bar.
-	if killSwitchHeld() {
+	if killswitch.Held() {
 		vlog("error", "the connection could not be restored — the traffic block stays; release it from the connection bar, or connect something else")
 		desktopNotify("Vair", notifyRestoreFailed())
 		return

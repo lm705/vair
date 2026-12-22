@@ -15,6 +15,8 @@ import (
 	"time"
 
 	"vair/helper/api"
+
+	"vair/internal/killswitch"
 )
 
 // The preset picker (3.0.0). Which preset gets through depends on the network —
@@ -174,7 +176,7 @@ func dpiPickAllowed() error {
 	if active && cs.Mode == ModeTUN {
 		return errors.New("disconnect the tun session for the check: some of its requests would go into the tunnel and the result would be wrong (in proxy mode it can run)")
 	}
-	if blockStanding() {
+	if killswitch.Standing() {
 		return errors.New("a kill-switch block is standing: the check's requests would be stopped by it")
 	}
 	return nil

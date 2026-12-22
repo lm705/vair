@@ -4,46 +4,50 @@ import (
 	"testing"
 	"time"
 
+	"vair/helper/wfp"
+
 	"vair/internal/enginecfg"
+
+	"vair/internal/killswitch"
 )
 
 // The block lives exactly as long as the session: up when the tunnel comes up
 // with the kill-switch on, down when it goes, and never two of them with a gap
 // between.
 func TestTheTunnelBlockLivesAsLongAsTheSession(t *testing.T) {
-	stubWFP(t) // ksBlockOptions: "vair-N" → tunnel N
+	stubWFP(t)
 	settingsMu.Lock()
 	prev := appSettings
 	appSettings.KillSwitch, appSettings.DNSLeakProtection, appSettings.IPv6Mode = true, true, enginecfg.IPv6Direct
 	settingsMu.Unlock()
-	oo := wfpOpenTunnelBlock
 	t.Cleanup(func() {
-		releaseTunnelBlock()
-		wfpOpenTunnelBlock = oo
+		killswitch.ReleaseSession()
 		settingsMu.Lock()
 		appSettings = prev
 		settingsMu.Unlock()
 	})
 
-	var opened []blockOptions
+	var opened []wfp.BlockOptions
 	closed := map[int]int{}
-	wfpOpenTunnelBlock = func(o blockOptions) (func(), error) {
-		n := len(opened)
-		opened = append(opened, o)
-		return func() { closed[n]++ }, nil
-	}
+	killswitch.ChangeMachineForTest(func(m *killswitch.Machine) {
+		m.Open = func(o wfp.BlockOptions) (func(), error) {
+			n := len(opened)
+			opened = append(opened, o)
+			return func() { closed[n]++ }, nil
+		}
+	})
 
 	engageTunnelBlock("vair-7")
-	if len(opened) != 1 || opened[0].Tunnel != 7 || !opened[0].V6Around || !tunnelBlockHeld() {
+	if len(opened) != 1 || opened[0].Tunnel != 7 || !opened[0].V6Around || !killswitch.SessionHeld() {
 		t.Fatalf("not put up for the tunnel: %+v", opened)
 	}
 	engageTunnelBlock("vair-9")
 	if len(opened) != 2 || closed[0] != 1 || closed[1] != 0 {
 		t.Fatalf("a second block did not replace the first cleanly: opened %d, closed %v", len(opened), closed)
 	}
-	releaseTunnelBlock()
-	releaseTunnelBlock()
-	if closed[1] != 1 || tunnelBlockHeld() {
+	killswitch.ReleaseSession()
+	killswitch.ReleaseSession()
+	if closed[1] != 1 || killswitch.SessionHeld() {
 		t.Fatalf("the teardown did not take it down exactly once: %v", closed)
 	}
 
@@ -51,13 +55,13 @@ func TestTheTunnelBlockLivesAsLongAsTheSession(t *testing.T) {
 	// lets only the old tunnel through, so it goes at once instead of starving
 	// the new one for its grace period.
 	engageTunnelBlock("vair-10")
-	handOverTunnelBlock()
+	killswitch.HandOver()
 	settingsMu.Lock()
 	appSettings.KillSwitch = false
 	settingsMu.Unlock()
 	engageTunnelBlock("vair-11")
-	if len(opened) != 3 || tunnelBlockHeld() || closed[2] != 1 {
-		t.Errorf("with the kill-switch off: opened %d, held %v, closed %v", len(opened), tunnelBlockHeld(), closed)
+	if len(opened) != 3 || killswitch.SessionHeld() || closed[2] != 1 {
+		t.Errorf("with the kill-switch off: opened %d, held %v, closed %v", len(opened), killswitch.SessionHeld(), closed)
 	}
 }
 
@@ -71,10 +75,8 @@ func TestASwitchHandsTheBlockToTheNextTunnel(t *testing.T) {
 	prev := appSettings
 	appSettings.KillSwitch, appSettings.DNSLeakProtection = true, true
 	settingsMu.Unlock()
-	oo, oa := wfpOpenTunnelBlock, tunnelAfter
 	t.Cleanup(func() {
-		releaseTunnelBlock()
-		wfpOpenTunnelBlock, tunnelAfter = oo, oa
+		killswitch.ReleaseSession()
 		settingsMu.Lock()
 		appSettings = prev
 		settingsMu.Unlock()
@@ -82,22 +84,26 @@ func TestASwitchHandsTheBlockToTheNextTunnel(t *testing.T) {
 
 	closed := map[int]int{}
 	n := 0
-	wfpOpenTunnelBlock = func(o blockOptions) (func(), error) {
-		i := n
-		n++
-		return func() { closed[i]++ }, nil
-	}
+	killswitch.ChangeMachineForTest(func(m *killswitch.Machine) {
+		m.Open = func(o wfp.BlockOptions) (func(), error) {
+			i := n
+			n++
+			return func() { closed[i]++ }, nil
+		}
+	})
 	var fire func()
 	stopped := 0
-	tunnelAfter = func(d time.Duration, f func()) interface{ Stop() bool } {
-		fire = f
-		return stopFunc(func() bool { stopped++; return true })
-	}
+	killswitch.ChangeMachineForTest(func(m *killswitch.Machine) {
+		m.After = func(d time.Duration, f func()) interface{ Stop() bool } {
+			fire = f
+			return stopFunc(func() bool { stopped++; return true })
+		}
+	})
 
 	// A switch: the first session ends, the next comes up and takes over.
 	engageTunnelBlock("vair-1")
-	handOverTunnelBlock()
-	if closed[0] != 0 || !tunnelBlockHeld() {
+	killswitch.HandOver()
+	if closed[0] != 0 || !killswitch.SessionHeld() {
 		t.Fatal("the teardown of a switch dropped the block — the window between two engines is open again")
 	}
 	staleFire := fire
@@ -106,23 +112,23 @@ func TestASwitchHandsTheBlockToTheNextTunnel(t *testing.T) {
 		t.Fatalf("the next tunnel did not take the block over: closed %v, timers stopped %d", closed, stopped)
 	}
 	staleFire() // the old session's timer, had it fired anyway
-	if closed[1] != 0 || !tunnelBlockHeld() {
+	if closed[1] != 0 || !killswitch.SessionHeld() {
 		t.Fatal("a stale grace timer took down the block of the session that replaced it")
 	}
 
 	// A switch that leads nowhere: the grace period ends it.
-	handOverTunnelBlock()
+	killswitch.HandOver()
 	fire()
-	if closed[1] != 1 || tunnelBlockHeld() {
+	if closed[1] != 1 || killswitch.SessionHeld() {
 		t.Fatal("the block outlived its grace period with no tunnel to hold traffic in")
 	}
 
 	// The user's disconnect: at once, and the pending timer with it.
 	engageTunnelBlock("vair-3")
-	handOverTunnelBlock()
+	killswitch.HandOver()
 	before := stopped
-	releaseTunnelBlock()
-	if closed[2] != 1 || tunnelBlockHeld() || stopped == before {
+	killswitch.ReleaseSession()
+	if closed[2] != 1 || killswitch.SessionHeld() || stopped == before {
 		t.Fatal("a disconnect did not take the block down at once")
 	}
 }
@@ -137,59 +143,61 @@ func TestTheBlockGoesUpBeforeTheEngine(t *testing.T) {
 	prev := appSettings
 	appSettings.KillSwitch, appSettings.DNSLeakProtection, appSettings.IPv6Mode = true, true, enginecfg.IPv6Direct
 	settingsMu.Unlock()
-	oo, oa := wfpOpenTunnelBlock, tunnelAfter
 	t.Cleanup(func() {
-		releaseTunnelBlock()
-		wfpOpenTunnelBlock, tunnelAfter = oo, oa
+		killswitch.ReleaseSession()
 		settingsMu.Lock()
 		appSettings = prev
 		settingsMu.Unlock()
 	})
-	var opened []blockOptions
+	var opened []wfp.BlockOptions
 	closed := map[int]int{}
-	wfpOpenTunnelBlock = func(o blockOptions) (func(), error) {
-		i := len(opened)
-		opened = append(opened, o)
-		return func() { closed[i]++ }, nil
-	}
+	killswitch.ChangeMachineForTest(func(m *killswitch.Machine) {
+		m.Open = func(o wfp.BlockOptions) (func(), error) {
+			i := len(opened)
+			opened = append(opened, o)
+			return func() { closed[i]++ }, nil
+		}
+	})
 	var fire func()
-	tunnelAfter = func(d time.Duration, f func()) interface{ Stop() bool } {
-		fire = f
-		return stopFunc(func() bool { return true })
-	}
+	killswitch.ChangeMachineForTest(func(m *killswitch.Machine) {
+		m.After = func(d time.Duration, f func()) interface{ Stop() bool } {
+			fire = f
+			return stopFunc(func() bool { return true })
+		}
+	})
 
 	// A start that succeeds: the block first, then the tunnel's in its place.
 	engageStartBlock()
-	if len(opened) != 1 || opened[0].Tunnel != 0 || !opened[0].V6Around || !tunnelBlockHeld() {
+	if len(opened) != 1 || opened[0].Tunnel != 0 || !opened[0].V6Around || !killswitch.SessionHeld() {
 		t.Fatalf("no block before the engine: %+v", opened)
 	}
 	engageTunnelBlock("vair-5")
 	if len(opened) != 2 || opened[1].Tunnel != 5 || closed[0] != 1 || closed[1] != 0 {
 		t.Fatalf("the tunnel's block did not replace it: opened %+v, closed %v", opened, closed)
 	}
-	releaseTunnelBlock()
+	killswitch.ReleaseSession()
 
 	// A first start that fails: its own block comes down.
 	undo := engageStartBlock()
 	undo()
-	if closed[2] != 1 || tunnelBlockHeld() {
+	if closed[2] != 1 || killswitch.SessionHeld() {
 		t.Fatalf("a failed first start left its block: closed %v", closed)
 	}
 
 	// A start that fails after a switch: the block stands for the grace again.
 	engageTunnelBlock("vair-6")
-	handOverTunnelBlock()
+	killswitch.HandOver()
 	fire = nil
 	undo = engageStartBlock()
-	if closed[3] != 1 || !tunnelBlockHeld() {
+	if closed[3] != 1 || !killswitch.SessionHeld() {
 		t.Fatalf("the block before the engine did not take over the handed-over one: closed %v", closed)
 	}
 	undo()
-	if !tunnelBlockHeld() || fire == nil {
+	if !killswitch.SessionHeld() || fire == nil {
 		t.Fatal("a failed start after a switch did not hand the block over again")
 	}
 	fire()
-	if closed[4] != 1 || tunnelBlockHeld() {
+	if closed[4] != 1 || killswitch.SessionHeld() {
 		t.Fatal("the grace did not take the block down")
 	}
 
@@ -199,7 +207,7 @@ func TestTheBlockGoesUpBeforeTheEngine(t *testing.T) {
 	settingsMu.Unlock()
 	n := len(opened)
 	engageStartBlock()()
-	if len(opened) != n || tunnelBlockHeld() {
+	if len(opened) != n || killswitch.SessionHeld() {
 		t.Error("a block went up with the kill-switch off")
 	}
 }

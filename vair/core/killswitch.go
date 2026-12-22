@@ -1,9 +1,65 @@
 package core
 
 import (
+	"os"
 	"sync"
-	"sync/atomic"
+
+	"vair/internal/tunclient"
+
+	"vair/internal/killswitch"
 )
+
+func init() {
+	killswitch.Logf = vlog
+	killswitch.Changed = announceBlockState
+	killswitch.LiveTunnel = liveHelper
+	killswitch.Unattended = unattendedExit.Load
+}
+
+// liveHelper is the helper connection of the session that is up, if any.
+func liveHelper() *tunclient.Client {
+	state.conn.mu.Lock()
+	defer state.conn.mu.Unlock()
+	h, _ := state.conn.tunRemote.(*tunclient.Client)
+	return h
+}
+
+// currentBlockPolicy gathers what the blocks need from this machine and the
+// settings.
+func currentBlockPolicy() killswitch.Policy {
+	p := killswitch.Policy{LAN: allowLANTraffic(), V6Around: helperIPv6Around()}
+	exe, _ := os.Executable()
+	state.mu.RLock()
+	xrayBin, singboxBin := state.xrayBin, state.singboxBin
+	state.mu.RUnlock()
+	for _, a := range []string{xrayBin, singboxBin, exe} {
+		if a != "" {
+			p.Apps = append(p.Apps, a)
+		}
+	}
+	return p
+}
+
+// engageTunnelBlock puts the kill-switch's block up for the TUN session that has
+// just come up on iface. With the switch off, a block handed over by the session
+// before is not this one's to keep — and it lets through only the tunnel it was
+// put up for, so for its grace period the new tunnel carried nothing and failed
+// its check.
+func engageTunnelBlock(iface string) {
+	if !killSwitchEnabled() {
+		killswitch.ReleaseSession()
+		return
+	}
+	killswitch.EngageTunnel(iface, currentBlockPolicy())
+}
+
+// engageStartBlock puts it up before the local engine of a TUN session starts.
+func engageStartBlock() (undo func()) {
+	if !killSwitchEnabled() {
+		return func() {}
+	}
+	return killswitch.EngageStart(currentBlockPolicy())
+}
 
 // engagePersistentKillSwitch installs the firewall-level block when the user
 // asked for one, and says why it could not when it could not.
@@ -15,7 +71,7 @@ func engagePersistentKillSwitch(iface string) {
 	if !persistentKillSwitchEnabled() {
 		return
 	}
-	if err := engageKillSwitch(iface); err != nil {
+	if err := killswitch.Engage(iface, currentBlockPolicy()); err != nil {
 		setBlockGap(err.Error())
 		vlog("warning", "kill-switch: %v", err)
 		return
@@ -46,7 +102,7 @@ func setBlockGap(reason string) {
 // anything. On a machine where that profile is off, every command succeeded and
 // nothing was protected — a switch that said on, a program that said nothing.
 func noteBlockGap() {
-	reason := verifyBlockStanding()
+	reason := killswitch.Gap()
 	setBlockGap(reason)
 	if reason != "" {
 		vlog("error", "kill-switch: the block is not in force — %s", reason)
@@ -70,7 +126,7 @@ func BlockGapReason() string {
 //
 // Without the persistent kill-switch it is the session's own block, in a
 // dynamic WFP session like the tunnel's: it holds through a switch to another
-// server, lets go tunnelHandoverGrace after a session that is not taken over,
+// server, lets go twenty seconds after a session that is not taken over,
 // and goes with this process. It used to be the persistent set with a timer of
 // its own, and a timer dies with the program: after a crash the machine stayed
 // offline until Vair was started again — after a restart too, the set being
@@ -81,7 +137,7 @@ func engageProxyKillSwitch() {
 		return
 	}
 	if !persistentKillSwitchEnabled() {
-		if handled, err := engageProxySessionBlock(); handled {
+		if handled, err := killswitch.EngageProxy(currentBlockPolicy()); handled {
 			if err != nil {
 				setBlockGap(err.Error())
 				vlog("warning", "kill-switch (proxy): %v", err)
@@ -92,7 +148,7 @@ func engageProxyKillSwitch() {
 			return
 		}
 	}
-	if err := engageKillSwitch(""); err != nil {
+	if err := killswitch.Engage("", currentBlockPolicy()); err != nil {
 		setBlockGap(err.Error())
 		vlog("warning", "kill-switch (proxy): %v", err)
 		return
@@ -103,19 +159,19 @@ func engageProxyKillSwitch() {
 
 // blockWillLapse reports whether the block holding traffic now will come down
 // by itself: the session's own block, handed over by a session that ended, which
-// waits tunnelHandoverGrace for the next one and no longer. The messages that
+// waits twenty seconds for the next one and no longer. The messages that
 // tell the user traffic is blocked say so — "disconnect to release it" is wrong
 // advice for a block that is about to go anyway.
 func blockWillLapse() bool {
-	return !persistentKillSwitchEnabled() && !blockStanding() && tunnelBlockHeld()
+	return !persistentKillSwitchEnabled() && !killswitch.Standing() && killswitch.SessionHeld()
 }
 
 // trafficHeldNow is whether anything holds traffic in at this moment: the
 // persistent set, or the session's own block, which outlives a lost session by
-// tunnelHandoverGrace. The messages about a lost connection read it; they read
+// twenty seconds. The messages about a lost connection read it; they read
 // the persistent set alone and said "connection closed" while the session's
 // block still held everything for twenty seconds.
-func trafficHeldNow() bool { return blockStanding() || tunnelBlockHeld() }
+func trafficHeldNow() bool { return killswitch.Standing() || killswitch.SessionHeld() }
 
 // releasePersistentKillSwitch lifts the block. Called where the user has said
 // they are done — an explicit disconnect or a clean exit — and NOT when a
@@ -124,9 +180,9 @@ func releasePersistentKillSwitch() {
 	// Was there anything to release, or has anyone asked for one? If not, do not
 	// go asking the firewall — an ordinary disconnect must not spawn PowerShell
 	// for a block nobody ever engaged.
-	interested := blockStanding() || persistentKillSwitchEnabled() || proxyKillSwitchEnabled()
-	was := blockStanding()
-	releaseKillSwitch()
+	interested := killswitch.Standing() || persistentKillSwitchEnabled() || proxyKillSwitchEnabled()
+	was := killswitch.Standing()
+	killswitch.Release()
 	// And if it is somehow still standing — a marker that went missing, a
 	// restore that was refused — open the firewall anyway. Someone asking for
 	// their network back is not asking us to be careful.
@@ -138,14 +194,14 @@ func releasePersistentKillSwitch() {
 	// release that had worked it still read the firewall back through
 	// PowerShell, seconds Windows does not give a program that is being closed
 	// with the session.
-	if interested && (killSwitchHeld() || blockStandingNoMarker.Load() || ourFiltersPresent()) {
-		forceReleaseBlock()
+	if interested && (killswitch.Standing() || killswitch.FiltersPresent()) {
+		killswitch.ForceRelease()
 	}
 	// Said out loud, because it is the one moment where the protection someone
 	// switched on ends, and it ends because they pressed disconnect. Without
 	// this the log showed a tunnel going down and nothing about the block that
 	// went with it.
-	if was && !blockStanding() {
+	if was && !killswitch.Standing() {
 		vlog("info", "kill-switch: the block came down with the disconnect — this machine is back on its ordinary connection")
 	}
 	if was {
@@ -165,7 +221,7 @@ func blockWantedFor(mode ConnMode) bool {
 	}
 	// Where the proxy kill-switch is the session's own block, this set is not
 	// what it asks for.
-	return mode == ModeProxy && proxyKillSwitchEnabled() && !proxyBlockIsSessions
+	return mode == ModeProxy && proxyKillSwitchEnabled() && !killswitch.ProxyBlockIsSessions
 }
 
 // dropBlockNobodyWants takes down a block the session now starting does not
@@ -177,11 +233,11 @@ func blockWantedFor(mode ConnMode) bool {
 // up where there was none — so the new tunnel carried nothing for any program
 // but this one, and the session failed as "no traffic", blaming the server.
 func dropBlockNobodyWants(mode ConnMode) {
-	if !killSwitchHeld() || blockWantedFor(mode) {
+	if !killswitch.Held() || blockWantedFor(mode) {
 		return
 	}
-	releaseKillSwitch()
-	if !killSwitchHeld() {
+	killswitch.Release()
+	if !killswitch.Held() {
 		vlog("info", "kill-switch: the block the previous session left is down — this %s session does not ask for one", mode)
 	}
 	announceBlockState()
@@ -238,7 +294,7 @@ func applyKillSwitchesToLiveSession(old, now AppSettings) {
 		case tunKillSwitchOf(now) && !tunKillSwitchOf(old):
 			engageTunnelBlock(st.TUNIface)
 		case !tunKillSwitchOf(now) && tunKillSwitchOf(old):
-			releaseTunnelBlock()
+			killswitch.ReleaseSession()
 			vlog("info", "kill-switch: turned off — traffic outside the tunnel is no longer blocked for this session")
 		}
 		if persistentOf(now) && !persistentOf(old) {
@@ -259,17 +315,17 @@ func releaseBlockNoLongerWanted(old, now AppSettings) {
 	}
 	// The proxy kill-switch turned off in a proxy session: its block is the
 	// session's own (engageProxyKillSwitch), not the persistent set.
-	if old.ProxyKillSwitch && !now.ProxyKillSwitch && tunnelBlockHeld() {
+	if old.ProxyKillSwitch && !now.ProxyKillSwitch && killswitch.SessionHeld() {
 		state.conn.mu.Lock()
 		mode := state.conn.state.Mode
 		state.conn.mu.Unlock()
 		if mode == ModeProxy {
-			releaseTunnelBlock()
+			killswitch.ReleaseSession()
 			vlog("info", "kill-switch (proxy): turned off — traffic outside the proxy is no longer blocked")
 			announceBlockState()
 		}
 	}
-	if !blockStanding() {
+	if !killswitch.Standing() {
 		return
 	}
 	// Which session the block serves: the one running, or, with none running,
@@ -278,7 +334,12 @@ func releaseBlockNoLongerWanted(old, now AppSettings) {
 	mode, status := state.conn.state.Mode, state.conn.state.Status
 	state.conn.mu.Unlock()
 	if status != ConnConnected && status != ConnConnecting {
-		mode, _ = heldBlockMode()
+		mode = ""
+		if tunnel, known := killswitch.HeldForTunnel(); known && tunnel {
+			mode = ModeTUN
+		} else if known {
+			mode = ModeProxy
+		}
 	}
 	if blockWantedFor(mode) {
 		return
@@ -286,7 +347,7 @@ func releaseBlockNoLongerWanted(old, now AppSettings) {
 	// A proxy session whose kill-switch is still on, the persistent one just
 	// turned off: its block becomes the session's own first, then the
 	// persistent set comes down — no moment with neither.
-	if status == ConnConnected && mode == ModeProxy && now.ProxyKillSwitch && proxyBlockIsSessions {
+	if status == ConnConnected && mode == ModeProxy && now.ProxyKillSwitch && killswitch.ProxyBlockIsSessions {
 		engageProxyKillSwitch()
 	}
 	releasePersistentKillSwitch()
@@ -296,7 +357,7 @@ func releaseBlockNoLongerWanted(old, now AppSettings) {
 // back on its network, whatever the marker says. Also clears the "there was a
 // session" flag, since pressing it is a decision to be disconnected.
 func ForceReleaseBlock() {
-	forceReleaseBlock()
+	killswitch.ForceRelease()
 	markSessionActive(false)
 	announceBlockState()
 }
@@ -322,21 +383,7 @@ func ReleasePersistentKillSwitch() { releasePersistentKillSwitch() }
 // PersistentKillSwitchHeld reports whether traffic is currently blocked at the
 // firewall, so the interface can say so rather than leaving someone to wonder
 // why nothing loads.
-func PersistentKillSwitchHeld() bool { return blockStanding() }
-
-// blockStandingNoMarker is the case the marker cannot describe: the firewall is
-// blocking and the file that knows how to undo it is gone. Older builds deleted
-// it on a failed restore, which left the machine shut with nothing on screen to
-// press — the red chip is drawn from the marker, and there was no marker.
-//
-// Set by a reading of the actual firewall, never by guesswork, and only where
-// the block can be attributed to us (see noteStrayBlockAtStart).
-var blockStandingNoMarker atomic.Bool
-
-// blockStanding answers "is traffic blocked right now" for everything that has
-// to draw or decide from it — the chip, the session panel, the message on a
-// tunnel that carries nothing.
-func blockStanding() bool { return killSwitchHeld() || blockStandingNoMarker.Load() }
+func PersistentKillSwitchHeld() bool { return killswitch.Standing() }
 
 // keepBlockAtStart decides what to do with a block found standing at startup.
 //
@@ -347,30 +394,37 @@ func blockStanding() bool { return killSwitchHeld() || blockStandingNoMarker.Loa
 // It comes down when the user says so: the red chip on the connection bar,
 // disconnecting, or turning the setting off.
 func keepBlockAtStart() {
-	if !killSwitchHeld() {
+	if !killswitch.Held() {
 		// No marker — which is not the same as no block. Look at the firewall
 		// itself, off this goroutine, for the machine that was left shut by a
 		// build that threw its marker away.
-		go noteStrayBlockAtStart()
+		go killswitch.FindStray(persistentKillSwitchEnabled())
 		return
 	}
 	if persistentKillSwitchEnabled() {
 		// Said differently without administrator rights, because "or connect"
 		// is not available there either — TUN needs the same rights — and the
 		// button is about to ask Windows for them rather than fail.
-		if blocksAvailable() {
+		if killswitch.Available() {
 			vlog("warning", "kill-switch: traffic is still blocked from the last run — release it from the connection bar, or connect")
 		} else {
-			vlog("warning", "kill-switch: traffic is still blocked from the last run — press the red button on the connection bar and allow the Windows prompt, or run  %s", releaseHint())
+			vlog("warning", "kill-switch: traffic is still blocked from the last run — press the red button on the connection bar and allow the Windows prompt, or run  %s", killswitch.ReleaseHint())
 		}
 		announceBlockState()
 		// And then check what is actually true, off this goroutine: the marker
 		// is a record of what we did, not a reading of the firewall, and a
 		// restart can have moved one without the other.
-		go checkBlockAfterRestart()
+		go func() {
+			// Said once, unless the session is being restored anyway: the tunnel
+			// is on its way back and a warning about a state that lasts three
+			// seconds is noise.
+			if killswitch.Reconcile() && !restoreWanted() {
+				desktopNotify("Vair", notifyBlockedAfterStart())
+			}
+		}()
 		return
 	}
-	releaseStaleKillSwitch()
+	killswitch.ReleaseStale()
 	announceBlockState()
 }
 
@@ -385,7 +439,7 @@ func keepBlockAtStart() {
 // settings screen prints for a machine with no Vair on it at all.
 func releaseBlockOnExit() {
 	if persistentKillSwitchEnabled() {
-		if killSwitchHeld() {
+		if killswitch.Held() {
 			vlog("warning", "kill-switch: traffic stays blocked after this exit, as asked — start Vair again, or release it from the firewall")
 		}
 		return

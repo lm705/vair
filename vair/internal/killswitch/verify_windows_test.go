@@ -1,8 +1,13 @@
 //go:build windows
 
-package core
+package killswitch
 
-import "testing"
+import (
+	"strings"
+	"testing"
+
+	"vair/helper/winsys"
+)
 
 // A block that is installed is not the same as traffic that is blocked. This is
 // the case that made the setting a lie on a real machine: every command
@@ -47,26 +52,13 @@ func TestABlockThatIsNotInForceIsCalledOut(t *testing.T) {
 		},
 	}
 	for _, c := range cases {
-		active, profiles := parseFirewallState(c.out)
-		got := blockGapReason(active, profiles)
+		active, profiles := winsys.ParseFirewallState(c.out)
+		got := gapReason(active, profiles)
 		if c.want == "" && got != "" {
 			t.Errorf("%s: reported %q, want nothing", c.name, got)
 		}
-		if c.want != "" && !contains(got, c.want) {
+		if c.want != "" && !strings.Contains(got, c.want) {
 			t.Errorf("%s: reported %q, want it to mention %q", c.name, got, c.want)
 		}
 	}
-}
-
-func contains(s, sub string) bool {
-	return len(s) >= len(sub) && (len(sub) == 0 || indexOf(s, sub) >= 0)
-}
-
-func indexOf(s, sub string) int {
-	for i := 0; i+len(sub) <= len(s); i++ {
-		if s[i:i+len(sub)] == sub {
-			return i
-		}
-	}
-	return -1
 }

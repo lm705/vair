@@ -28,6 +28,8 @@ import (
 	"vair/internal/tunclient"
 
 	"vair/internal/leakcheck"
+
+	"vair/internal/killswitch"
 )
 
 // ─────────────────────────── xray lifecycle (testing) ────────────
@@ -672,8 +674,8 @@ func finalizeProxyConnection(cm *connManager, entry *ConfigEntry, name, connTab 
 	// When that switch is on its block is the session's own too, and the
 	// engage below replaces the one standing in a single step: releasing it
 	// here first left a moment with neither.
-	if !proxyKillSwitchEnabled() || persistentKillSwitchEnabled() || !proxyBlockIsSessions {
-		releaseTunnelBlock()
+	if !proxyKillSwitchEnabled() || persistentKillSwitchEnabled() || !killswitch.ProxyBlockIsSessions {
+		killswitch.ReleaseSession()
 	}
 	state.broadcast(SSEEvent{Type: "conn_update", Payload: cm.snap()})
 	// Before the question, not after — see the TUN path. A failed check tears the
@@ -1405,7 +1407,7 @@ func stopConnection() {
 	defer state.conn.actionMu.Unlock()
 	stopConnectionLocked(state.conn, false, true)
 	// The user said disconnect: nothing is coming next to hand the block to.
-	releaseTunnelBlock()
+	killswitch.ReleaseSession()
 	state.broadcast(SSEEvent{Type: "conn_update", Payload: state.conn.snap()})
 	// A verbose connection can churn a lot of transient heap (log lines, JSON
 	// batches). Go won't hand that back to the OS for ~5 min on its own, which
@@ -1497,14 +1499,14 @@ func stopConnectionLocked(cm *connManager, keepProxy, sweepGhosts bool) {
 	// a problem instead of leaving us to guess.
 	if tunRemote != nil {
 		// With its block kept for the next tunnel, as the Windows block is
-		// (handOverTunnelBlock below): most teardowns are a switch. A
+		// (killswitch.HandOver below): most teardowns are a switch. A
 		// disconnect takes it down right after — stopConnection.
 		stop := tunRemote.Stop
 		if h, ok := tunRemote.(*tunclient.Client); ok {
 			stop = func() error {
 				kept, err := h.StopForHandover()
 				if kept {
-					noteBlockKept()
+					killswitch.NoteKept()
 				}
 				return err
 			}
@@ -1542,9 +1544,9 @@ func stopConnectionLocked(cm *connManager, keepProxy, sweepGhosts bool) {
 	// old engine dying and the new one up, the machine had no tunnel and no
 	// block, so for those seconds everything went out with its own address. A
 	// new TUN session takes the block over; nothing coming back within the
-	// grace period takes it down (see handOverTunnelBlock). The user's own
+	// grace period takes it down (see killswitch.HandOver). The user's own
 	// disconnect takes it down at once — stopConnection.
-	handOverTunnelBlock()
+	killswitch.HandOver()
 
 	// Cleanup temp files
 	if mainTmpCfg != "" {

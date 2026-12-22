@@ -1,4 +1,4 @@
-package core
+package killswitch
 
 import (
 	"fmt"
@@ -40,95 +40,77 @@ import (
 // service, held by the control connection.
 var svcProxyBlock atomic.Bool
 
-var tunnelBlock struct {
+var session struct {
 	sync.Mutex
 	close func() // closes the session that holds the filters; nil when none
 	gen   uint64 // bumped whenever close changes hands, so a stale timer knows
 	grace interface{ Stop() bool }
 }
 
-// tunnelHandoverGrace is how long a block handed over by a teardown waits for
+// handoverGrace is how long a block handed over by a teardown waits for
 // the next TUN session. A switch — the engine killed, the next one started,
 // the tunnel checked — takes a few seconds; an AUTO sweep renews it at every
 // candidate. Long enough for both, short enough that a switch which leads
 // nowhere does not leave the machine offline for more than a moment past it.
-const tunnelHandoverGrace = 20 * time.Second
+const handoverGrace = 20 * time.Second
 
-// tunnelAfter is time.AfterFunc, behind a variable for the tests.
-var tunnelAfter = func(d time.Duration, f func()) interface{ Stop() bool } { return time.AfterFunc(d, f) }
-
-// wfpOpenTunnelBlock puts the filters up in a session of their own and returns
-// what takes them down (wfp.OpenSession). Behind a variable for the tests.
-var wfpOpenTunnelBlock = wfp.OpenSession
-
-// engageTunnelBlock puts the block up for the TUN session that has just come
-// up on iface. Never fatal, like the persistent block: a tunnel without it is
-// the tunnel strict_route alone gave — and the log and the leak check both say
-// what it lacks.
-func engageTunnelBlock(iface string) {
+// EngageTunnel puts the block up for the TUN session that has just come up on
+// iface. Never fatal, like the persistent block: a tunnel without it is the
+// tunnel strict_route alone gave — and the log and the leak check both say what
+// it lacks.
+func EngageTunnel(iface string, p Policy) {
 	if tunclient.Installed() {
-		if !killSwitchEnabled() {
-			releaseTunnelBlock()
-			return
-		}
-		helperEngageTunnelBlock()
+		helperEngage(p)
 		return
 	}
-	if !killSwitchEnabled() {
-		// A block handed over by the session before is not this one's to keep —
-		// and it lets through only the tunnel it was put up for, so for its
-		// grace period the new tunnel carried nothing and failed its check.
-		releaseTunnelBlock()
+	if err := engageSession(iface, p); err != nil {
+		Logf("error", "kill-switch: the tunnel's block could not be put up — %v. Programs that bind to the physical adapter can go around the tunnel", err)
 		return
 	}
-	if err := engageSessionBlock(iface); err != nil {
-		vlog("error", "kill-switch: the tunnel's block could not be put up — %v. Programs that bind to the physical adapter can go around the tunnel", err)
-		return
-	}
-	vlog("info", "kill-switch: nothing leaves outside the tunnel while it is up — filters of our own, gone with the tunnel")
+	Logf("info", "kill-switch: nothing leaves outside the tunnel while it is up — filters of our own, gone with the tunnel")
 }
 
-// proxyBlockIsSessions: the proxy kill-switch's block is a session block here
-// (engageProxySessionBlock), not the persistent set.
-const proxyBlockIsSessions = true
+// ProxyBlockIsSessions: the proxy kill-switch's block is a session block here
+// (EngageProxy), not the persistent set.
+const ProxyBlockIsSessions = true
 
-// engageProxySessionBlock puts the proxy kill-switch's block up as the
+// EngageProxy puts the proxy kill-switch's block up as the
 // session's own: the tunnel's policy with no tunnel to let through — the engine
 // and this program, loopback (the proxy itself), DHCP and, unless blocked, the
 // local network. Handed over and let go exactly like the tunnel's.
-func engageProxySessionBlock() (bool, error) {
+func EngageProxy(p Policy) (bool, error) {
 	if tunclient.Installed() {
 		h, err := tunclient.Control()
 		if err == nil {
-			err = h.SetSessionBlock(true, allowLANTraffic(), false)
+			err = h.SetSessionBlock(true, p.LAN, false)
 		}
 		if err != nil {
 			return true, fmt.Errorf("the block could not be put up — %w", err)
 		}
 		svcProxyBlock.Store(true)
-		vlog("info", "kill-switch (proxy): nothing leaves outside the proxy while the session is up — held by the Vair helper service")
+		Logf("info", "kill-switch (proxy): nothing leaves outside the proxy while the session is up — held by the Vair helper service")
 		return true, nil
 	}
-	if err := engageSessionBlock(""); err != nil {
+	if err := engageSession("", p); err != nil {
 		return true, fmt.Errorf("the block could not be put up — %w", err)
 	}
-	vlog("info", "kill-switch (proxy): nothing leaves outside the proxy while the session is up — filters of our own, gone with the session")
+	Logf("info", "kill-switch (proxy): nothing leaves outside the proxy while the session is up — filters of our own, gone with the session")
 	return true, nil
 }
 
 // engageSessionBlock puts the block for the session on iface up — iface ""
 // for a proxy session, which has no tunnel — replacing the one standing, if
 // any, in a single step.
-func engageSessionBlock(iface string) error {
-	o, err := ksBlockOptions(iface)
+func engageSession(iface string, p Policy) error {
+	o, err := blockOptions(iface, p)
 	if err != nil {
 		return err
 	}
-	o.V6Around = iface != "" && !ipv6InTunnel()
-	return replaceTunnelBlock(o)
+	o.V6Around = iface != "" && p.V6Around
+	return replaceSession(o)
 }
 
-// engageStartBlock puts the kill-switch's block up before the local engine of
+// EngageStart puts the kill-switch's block up before the local engine of
 // a TUN session starts (the service does the same for its engine: see the
 // helper's startTUN).
 //
@@ -147,43 +129,43 @@ func engageSessionBlock(iface string) error {
 // It returns what undoes it if the start fails before the tunnel's block takes
 // over: a block that stood before this start (a switch) is handed over again,
 // as the teardown left it; one this start put up comes down, as there was none.
-func engageStartBlock() (undo func()) {
-	if tunclient.Installed() || !killSwitchEnabled() {
+func EngageStart(p Policy) (undo func()) {
+	if tunclient.Installed() {
 		return func() {}
 	}
-	tunnelBlock.Lock()
-	had := tunnelBlock.close != nil
-	tunnelBlock.Unlock()
-	o, err := ksBlockOptions("")
+	session.Lock()
+	had := session.close != nil
+	session.Unlock()
+	o, err := blockOptions("", p)
 	if err == nil {
-		o.V6Around = !ipv6InTunnel()
-		err = replaceTunnelBlock(o)
+		o.V6Around = p.V6Around
+		err = replaceSession(o)
 	}
 	if err != nil {
-		vlog("warn", "kill-switch: the block could not be put up before the engine starts — %v. It goes up with the tunnel", err)
+		Logf("warn", "kill-switch: the block could not be put up before the engine starts — %v. It goes up with the tunnel", err)
 	}
 	if had {
-		return handOverTunnelBlock
+		return HandOver
 	}
 	if err != nil {
 		return func() {}
 	}
-	return releaseTunnelBlock
+	return ReleaseSession
 }
 
 // replaceTunnelBlock puts a block built from o up and takes the standing one,
 // if any, down after it.
-func replaceTunnelBlock(o blockOptions) error {
-	closeFn, err := wfpOpenTunnelBlock(o)
+func replaceSession(o wfp.BlockOptions) error {
+	closeFn, err := machine.Open(o)
 	if err != nil {
 		return err
 	}
-	tunnelBlock.Lock()
-	prev := tunnelBlock.close
-	tunnelBlock.close = closeFn
-	tunnelBlock.gen++
+	session.Lock()
+	prev := session.close
+	session.close = closeFn
+	session.gen++
 	stopTunnelGraceLocked()
-	tunnelBlock.Unlock()
+	session.Unlock()
 	// Only now the old one, if a session somehow left it: two blocks for a
 	// moment is traffic stopped, a gap between them is not.
 	if prev != nil {
@@ -192,84 +174,84 @@ func replaceTunnelBlock(o blockOptions) error {
 	return nil
 }
 
-// releaseTunnelBlock takes it down now: the user's disconnect, or a session
+// ReleaseSession takes it down now: the user's disconnect, or a session
 // that is not a tunnel taking over.
-func releaseTunnelBlock() {
+func ReleaseSession() {
 	if tunclient.Installed() {
-		helperReleaseTunnelBlock()
+		helperRelease()
 		if svcProxyBlock.Swap(false) {
 			if h, err := tunclient.Control(); err == nil {
 				if err := h.SetSessionBlock(false, false, false); err != nil {
-					vlog("warn", "kill-switch (proxy): could not take the block down: %v", err)
+					Logf("warn", "kill-switch (proxy): could not take the block down: %v", err)
 				}
 			}
 		}
 		return
 	}
-	tunnelBlock.Lock()
-	c := tunnelBlock.close
-	tunnelBlock.close = nil
-	tunnelBlock.gen++
+	session.Lock()
+	c := session.close
+	session.close = nil
+	session.gen++
 	stopTunnelGraceLocked()
-	tunnelBlock.Unlock()
+	session.Unlock()
 	if c != nil {
 		c()
 	}
 }
 
-// handOverTunnelBlock keeps the block standing past the end of its session,
+// HandOver keeps the block standing past the end of its session,
 // for the next one to take over, and takes it down if none has by the end of
 // the grace period. Every teardown renews the period, so a string of
 // candidates keeps it up for as long as they keep coming.
-func handOverTunnelBlock() {
+func HandOver() {
 	if tunclient.Installed() {
 		// The tunnel's block was handed over by the stop itself
 		// (StopForHandover); the proxy's is the control connection's to hand.
 		if svcProxyBlock.Swap(false) {
 			if h, err := tunclient.Control(); err == nil {
 				if h.SetSessionBlock(false, false, true) == nil {
-					noteBlockKept()
+					NoteKept()
 				}
 			}
 		}
 		return
 	}
-	tunnelBlock.Lock()
-	defer tunnelBlock.Unlock()
-	if tunnelBlock.close == nil {
+	session.Lock()
+	defer session.Unlock()
+	if session.close == nil {
 		return
 	}
 	stopTunnelGraceLocked()
-	gen := tunnelBlock.gen
-	tunnelBlock.grace = tunnelAfter(tunnelHandoverGrace, func() {
-		tunnelBlock.Lock()
-		if tunnelBlock.gen != gen || tunnelBlock.close == nil {
-			tunnelBlock.Unlock()
+	gen := session.gen
+	session.grace = machine.After(handoverGrace, func() {
+		session.Lock()
+		if session.gen != gen || session.close == nil {
+			session.Unlock()
 			return
 		}
-		c := tunnelBlock.close
-		tunnelBlock.close = nil
-		tunnelBlock.gen++
-		tunnelBlock.grace = nil
-		tunnelBlock.Unlock()
+		c := session.close
+		session.close = nil
+		session.gen++
+		session.grace = nil
+		session.Unlock()
 		c()
-		vlog("info", "kill-switch: no tunnel came back within %s — the tunnel's block is down, this machine is on its ordinary connection", tunnelHandoverGrace)
+		Logf("info", "kill-switch: no tunnel came back within %s — the tunnel's block is down, this machine is on its ordinary connection", handoverGrace)
 	})
 }
 
 func stopTunnelGraceLocked() {
-	if tunnelBlock.grace != nil {
-		tunnelBlock.grace.Stop()
-		tunnelBlock.grace = nil
+	if session.grace != nil {
+		session.grace.Stop()
+		session.grace = nil
 	}
 }
 
-// tunnelBlockHeld reports whether the tunnel's block is standing.
-func tunnelBlockHeld() bool {
+// SessionHeld reports whether the tunnel's block is standing.
+func SessionHeld() bool {
 	if tunclient.Installed() {
-		return helperTunnelBlockHeld() || svcProxyBlock.Load() || blockKeptRecently()
+		return helperHeld() || svcProxyBlock.Load() || keptRecently()
 	}
-	tunnelBlock.Lock()
-	defer tunnelBlock.Unlock()
-	return tunnelBlock.close != nil
+	session.Lock()
+	defer session.Unlock()
+	return session.close != nil
 }

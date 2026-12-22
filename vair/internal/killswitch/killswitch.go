@@ -1,0 +1,134 @@
+// Package killswitch puts up and takes down the blocks that hold traffic in: the
+// persistent one, which outlives the program, and a session's own, which goes
+// with it. On Windows both are filters of the Windows Filtering Platform, put up
+// by the helper service or by this program as administrator; on Linux the
+// session's is the helper's nftables table and there is no persistent one.
+//
+// When to block is core's decision, from the settings and the connection.
+package killswitch
+
+import (
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"vair/helper/api"
+	"vair/internal/tunclient"
+)
+
+// What the package tells the program and asks it; core sets these before
+// anything is blocked.
+var (
+	// Logf receives what there is to say about the blocks.
+	Logf = func(level, format string, args ...interface{}) {}
+	// Changed is told that a block went up or came down on the package's own
+	// account, not in a call the program made.
+	Changed = func() {}
+	// LiveTunnel is the helper connection of the session that is up, if any.
+	LiveTunnel = func() *tunclient.Client { return nil }
+	// Unattended says nobody is there to answer a prompt: Windows is ending the
+	// session.
+	Unattended = func() bool { return false }
+)
+
+// Policy is what the program lets past its blocks.
+type Policy struct {
+	// Apps are the programs let out on their own: the engines, and this one.
+	// The helper service goes by its own installation instead.
+	Apps []string
+	// LAN lets the local network through.
+	LAN bool
+	// V6Around leaves IPv6 outside a session's block, for "IPv6 around the
+	// tunnel". The block that stays after the tunnel has nothing to say
+	// "around" of and ignores it.
+	V6Around bool
+}
+
+// stray is the case the marker cannot describe: the firewall is
+// blocking and the file that knows how to undo it is gone. Older builds deleted
+// it on a failed restore, which left the machine shut with nothing on screen to
+// press — the red chip is drawn from the marker, and there was no marker.
+//
+// Set by a reading of the actual firewall, never by guesswork, and only where
+// the block can be attributed to us (see FindStray).
+var stray atomic.Bool
+
+// SetStrayForTest says a block stands with no record of it.
+func SetStrayForTest(yes bool) { stray.Store(yes) }
+
+// Standing answers "is traffic blocked right now" for everything that has
+// to draw or decide from it — the chip, the session panel, the message on a
+// tunnel that carries nothing.
+func Standing() bool { return Held() || stray.Load() }
+
+// The tunnel's block when the helper runs the tunnel: the Linux helper's
+// nftables table, the Windows service's WFP filters — asked for over the
+// connection that owns the tunnel. The block follows the setting at once, and a
+// teardown hands it to the next tunnel instead of taking it down
+// (tunclient.StopForHandover).
+
+// keptBlock notes a block the last teardown left for its successor, so a
+// disconnect knows there is one to end — the helper would take it down by
+// itself after BlockHandoverSec, but a user who pressed Disconnect is not a
+// successor, and waiting leaves their machine offline for that long.
+var keptBlock struct {
+	sync.Mutex
+	at time.Time
+}
+
+func NoteKept() {
+	keptBlock.Lock()
+	keptBlock.at = time.Now()
+	keptBlock.Unlock()
+}
+
+func helperEngage(p Policy) {
+	h := LiveTunnel()
+	if h == nil || h.HoldsBlock() {
+		return
+	}
+	if err := h.SetKillSwitch(true, p.LAN, p.V6Around); err != nil {
+		Logf("error", "kill-switch: could not put the block up for this session: %v", err)
+		return
+	}
+	Logf("info", "kill-switch: on for this session — nothing leaves outside the tunnel")
+}
+
+func helperRelease() {
+	if h := LiveTunnel(); h != nil {
+		if h.HoldsBlock() {
+			if err := h.SetKillSwitch(false, false, false); err != nil {
+				Logf("warn", "kill-switch: could not take the block down: %v", err)
+			}
+		}
+		return
+	}
+	keptBlock.Lock()
+	kept := !keptBlock.at.IsZero() && time.Since(keptBlock.at) < time.Duration(api.BlockHandoverSec)*time.Second
+	keptBlock.at = time.Time{}
+	keptBlock.Unlock()
+	if !kept {
+		return
+	}
+	h, done, err := tunclient.ForKeptBlock()
+	if err != nil {
+		return // the helper takes it down itself when the grace runs out
+	}
+	defer done()
+	if err := h.SetKillSwitch(false, false, false); err != nil {
+		Logf("warn", "kill-switch: could not take down the block kept for the next tunnel: %v", err)
+	}
+}
+
+func helperHeld() bool {
+	h := LiveTunnel()
+	return h != nil && h.HoldsBlock()
+}
+
+// blockKeptRecently says a block was handed over less than BlockHandoverSec
+// ago — still standing in the helper, waiting for a successor.
+func keptRecently() bool {
+	keptBlock.Lock()
+	defer keptBlock.Unlock()
+	return !keptBlock.at.IsZero() && time.Since(keptBlock.at) < time.Duration(api.BlockHandoverSec)*time.Second
+}

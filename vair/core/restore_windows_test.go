@@ -1,11 +1,13 @@
 package core
 
 import (
-	"encoding/json"
 	"os"
+	"path/filepath"
 	"testing"
 
 	"vair/internal/osutil"
+
+	"vair/internal/killswitch"
 )
 
 // The persistent block is Windows-only, and so is this half of
@@ -34,11 +36,10 @@ func TestAStandingBlockAndTheStart(t *testing.T) {
 	oldRoot := osutil.SetAppRootForTest(dir)
 	t.Cleanup(func() { osutil.SetAppRootForTest(oldRoot) })
 	// A block from the last run, written the way the release path reads it.
-	data, _ := json.Marshal(killSwitchState{Previous: map[string]string{"Public": "Allow"}})
-	if err := os.WriteFile(killSwitchMarker(), data, 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(osutil.DataDir(), "killswitch.json"), []byte(`{"previous":{"Public":"Allow"}}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if !killSwitchHeld() {
+	if !killswitch.Held() {
 		t.Fatal("the marker was written and not seen")
 	}
 	if restoreWanted() {

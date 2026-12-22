@@ -11,6 +11,7 @@ import (
 
 	"vair/core"
 	"vair/internal/engines"
+	"vair/internal/killswitch"
 	"vair/internal/remote"
 	"vair/internal/services"
 	"vair/internal/shell"
@@ -49,7 +50,7 @@ func main() {
 	// there. Before the single-instance check, like
 	// the uninstaller's flag, because it is meant to run beside a running copy.
 	if shell.HasReleaseBlockFlag(os.Args) {
-		os.Exit(core.ReleaseBlockFromCommandLine())
+		os.Exit(killswitch.ReleaseFromCommandLine())
 	}
 	// And this one when the installer's "start with Windows" box was ticked: the
 	// program records its own setting rather than the installer writing the

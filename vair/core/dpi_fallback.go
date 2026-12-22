@@ -17,6 +17,8 @@ import (
 	"time"
 
 	"vair/internal/enginecfg"
+
+	"vair/internal/killswitch"
 )
 
 // The fallback to the VPN. While a VPN is connected and the bypass for sites
@@ -247,7 +249,7 @@ func dpiFallbackActive(on bool, run dpiRun) (note string, ok bool) {
 	if state.conn.snap().Status != ConnConnected {
 		return "", false
 	}
-	if runtime.GOOS == "linux" && blockStanding() {
+	if runtime.GOOS == "linux" && killswitch.Standing() {
 		return dpiFBNoteBlock, false
 	}
 	return "", true

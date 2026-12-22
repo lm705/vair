@@ -6,6 +6,8 @@ import (
 	"time"
 
 	"vair/internal/leakcheck"
+
+	"vair/internal/killswitch"
 )
 
 // When the leak check runs and what its answer means for the session that is up;
@@ -32,10 +34,10 @@ const (
 // the session's own — a change reaches the next connection, not this one —
 // while the kill-switch and a standing block act on the running session at once.
 func leakClaimOf(cm *connManager, mode ConnMode) leakcheck.Claim {
-	if blockStanding() {
+	if killswitch.Standing() {
 		return leakcheck.Claim{Traffic: true, DNS: true}
 	}
-	if tunnelBlockHeld() {
+	if killswitch.SessionHeld() {
 		// The session's own block: the proxy kill-switch's, or the TUN one —
 		// which goes up the moment the switch allows it, also in a session
 		// started without leak protection. That session said "Kill-switch: on,

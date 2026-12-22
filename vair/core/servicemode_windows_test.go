@@ -5,11 +5,13 @@ import (
 	"strings"
 	"sync"
 	"testing"
-	"time"
 
 	"vair/helper/api"
 
+	"vair/internal/osutil"
 	"vair/internal/tunclient"
+
+	"vair/internal/killswitch"
 )
 
 // fakeService stands in for the Windows helper service on the far end of a
@@ -100,10 +102,7 @@ func withFakeService(t *testing.T) *fakeService {
 		tunclient.SetControlForTest(nil)
 		h.Close()
 		b.Close()
-		svcProxyBlock.Store(false)
-		keptBlock.Lock()
-		keptBlock.at = time.Time{}
-		keptBlock.Unlock()
+		killswitch.ForgetForTest()
 	})
 	return f
 }
@@ -113,19 +112,28 @@ func withFakeService(t *testing.T) *fakeService {
 // may pass; the service builds the rest from its own installation.
 func TestThePersistentBlockGoesThroughTheService(t *testing.T) {
 	f := withFakeService(t)
-	if err := wfpInstallBlock(blockOptions{LAN: true, Apps: []string{`C:\elsewhere\evil.exe`}}); err != nil {
+	settingsMu.Lock()
+	prev := appSettings
+	appSettings.BlockLAN = false
+	settingsMu.Unlock()
+	old := osutil.SetAppRootForTest(t.TempDir())
+	t.Cleanup(func() {
+		settingsMu.Lock()
+		appSettings = prev
+		settingsMu.Unlock()
+		osutil.SetAppRootForTest(old)
+	})
+	if err := killswitch.Engage("", currentBlockPolicy()); err != nil {
 		t.Fatal(err)
 	}
-	if present, known := wfpBlockPresent(); !present || !known {
-		t.Errorf("present=%v known=%v after the service put it up", present, known)
+	if gap := killswitch.Gap(); gap != "" || !killswitch.FiltersPresent() {
+		t.Errorf("not in place after the service put it up: %q", gap)
 	}
-	if err := wfpRemoveBlock(); err != nil {
-		t.Fatal(err)
-	}
+	killswitch.Release()
 	if got := strings.Join(f.took(), " "); got != "persistent_block:on:lan persistent_block:off" {
 		t.Errorf("the service was asked %q", got)
 	}
-	if !ksPrivileged() {
+	if !killswitch.Available() {
 		t.Error("with the service the blocks are available without administrator rights")
 	}
 	if !tunAvailable() {
@@ -143,17 +151,17 @@ func TestTheProxyBlockGoesThroughTheService(t *testing.T) {
 	settingsMu.Unlock()
 	t.Cleanup(func() { settingsMu.Lock(); appSettings = prev; settingsMu.Unlock() })
 
-	if handled, err := engageProxySessionBlock(); !handled || err != nil {
+	if handled, err := killswitch.EngageProxy(currentBlockPolicy()); !handled || err != nil {
 		t.Fatalf("handled=%v err=%v", handled, err)
 	}
-	if !tunnelBlockHeld() {
+	if !killswitch.SessionHeld() {
 		t.Error("the block is not reported as held")
 	}
-	handOverTunnelBlock()
-	if !tunnelBlockHeld() {
+	killswitch.HandOver()
+	if !killswitch.SessionHeld() {
 		t.Error("a handed-over block is still standing for its grace")
 	}
-	releaseTunnelBlock()
+	killswitch.ReleaseSession()
 	got := strings.Join(f.took(), " ")
 	if got != "session_block:on:lan session_block:off:keep kill_switch:off" {
 		t.Errorf("the service was asked %q", got)
@@ -170,17 +178,5 @@ func TestFirewallRulesGoThroughTheService(t *testing.T) {
 	got := strings.Join(f.took(), " ")
 	if got != "firewall:19876,0,0 firewall:19876,10819,10818 firewall:0,10819,10818" {
 		t.Errorf("the service was asked %q", got)
-	}
-}
-
-// A 2.6.0 firewall block is the service's to release with the persistent set:
-// the app does not touch the profiles itself (it has no rights to).
-func TestTheAppLeavesFirewallProfilesToTheService(t *testing.T) {
-	withFakeService(t)
-	if err := setOutboundAction("Allow"); err != nil {
-		t.Errorf("setOutboundAction: %v", err)
-	}
-	if err := setOutboundActionFor("Public", "Allow"); err != nil {
-		t.Errorf("setOutboundActionFor: %v", err)
 	}
 }

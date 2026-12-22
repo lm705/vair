@@ -14,6 +14,8 @@ import (
 	"time"
 
 	"vair/helper/api"
+
+	"vair/internal/killswitch"
 )
 
 func probes(ok ...bool) []DPIPickProbe {
@@ -172,7 +174,7 @@ func TestDPIPickAllowed(t *testing.T) {
 	cm.mu.Lock()
 	cm.state = ConnState{Status: ConnConnected, Mode: ModeProxy}
 	cm.mu.Unlock()
-	if err := dpiPickAllowed(); err != nil && !blockStanding() {
+	if err := dpiPickAllowed(); err != nil && !killswitch.Standing() {
 		t.Errorf("a check was refused during a proxy session: %v", err)
 	}
 }

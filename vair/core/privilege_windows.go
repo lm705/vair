@@ -84,7 +84,7 @@ func ensureService() string {
 	}
 	esc := func(s string) string { return strings.ReplaceAll(s, "'", "''") }
 	script := "$p = Start-Process -FilePath '" + esc(helper) + "' -ArgumentList '-repair' -Verb RunAs -WindowStyle Hidden -Wait -PassThru; exit $p.ExitCode"
-	if _, err := psOutputFor(script, 5*time.Minute); err != nil {
+	if _, err := winsys.PSFor(script, 5*time.Minute); err != nil {
 		return "the Vair helper service could not be repaired: " + err.Error()
 	}
 	tunclient.ForgetState()

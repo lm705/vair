@@ -9,6 +9,8 @@ import (
 	"vair/internal/link"
 
 	"vair/internal/enginecfg"
+
+	"vair/internal/killswitch"
 )
 
 // What this session is actually made of.
@@ -462,10 +464,10 @@ func engineName(cmd *exec.Cmd) string {
 // the state, so it is named as a state.
 func blockRow() SessionFactRow {
 	const label = "Firewall block right now"
-	if !blockStanding() {
+	if !killswitch.Standing() {
 		// The tunnel's own block, when it is the only one: everything is
 		// stopped except what goes through the tunnel.
-		if tunnelBlockHeld() {
+		if killswitch.SessionHeld() {
 			state.conn.mu.Lock()
 			mode := state.conn.state.Mode
 			state.conn.mu.Unlock()
