@@ -209,3 +209,24 @@ func TestWarningsHaveOneLevel(t *testing.T) {
 		}
 	}
 }
+
+// A window joins the buffer it asked for with the lines sent live by their
+// numbers, so a line has the same one in the buffer, among the important lines
+// and in the batch, and a cleared log does not start counting again.
+func TestLogLinesAreNumbered(t *testing.T) {
+	l := &logStore{cap: 100, importantCap: 10}
+	l.add("xray", "info", "one")
+	l.add("vair", "info", "two")
+	l.clear()
+	l.add("xray", "error", "three")
+	l.add("xray", "info", "four")
+	if len(l.lines) != 2 || l.lines[0].N != 3 || l.lines[1].N != 4 {
+		t.Fatalf("lines after a clear: %+v, want numbers 3 and 4", l.lines)
+	}
+	if len(l.pending) != 2 || l.pending[0].N != 3 {
+		t.Errorf("live batch: %+v, want it to start at 3", l.pending)
+	}
+	if n := len(l.important); n == 0 || l.important[n-1].N != 3 {
+		t.Errorf("important lines: %+v, want 3 last", l.important)
+	}
+}

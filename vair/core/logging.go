@@ -25,6 +25,7 @@ import (
 // blocking the broadcast path. The buffer is session-only (not persisted).
 
 type logLine struct {
+	N   int64  `json:"n"`   // counts up from 1; a window joins the buffer and the live lines by it
 	T   int64  `json:"t"`   // unix millis
 	Lvl string `json:"lvl"` // error | warn | info | raw
 	Src string `json:"src"` // xray | singbox | vair
@@ -35,6 +36,7 @@ type logStore struct {
 	mu      sync.Mutex
 	lines   []logLine // ring buffer for the /api/logs snapshot
 	pending []logLine // lines added since the last SSE flush
+	n       int64     // number of the last line
 	cap     int
 	// Token-bucket rate limit for high-volume core output (see gate). A
 	// verbose TUN connection can emit tens of thousands of "creating
@@ -96,6 +98,8 @@ func stripANSI(s string) string {
 // push appends a line to both the ring buffer and the pending SSE batch.
 // Caller must hold l.mu.
 func (l *logStore) push(ln logLine) {
+	l.n++
+	ln.N = l.n
 	l.lines = append(l.lines, ln)
 	if len(l.lines) > 2*l.cap {
 		// Amortised trim: let the slice grow to 2× cap, then drop the oldest

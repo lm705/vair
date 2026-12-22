@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { LogService } from '../../bindings/vair/internal/services'
 import { copyText } from '../clipboard'
-import { fmtLogTime, isImp } from '../logline'
+import { fmtLogTime, isImp, joinLog } from '../logline'
 import { REMOTE_RESYNC } from '../remote'
 import { useEvent, useWailsEvent } from './useEvent'
 
@@ -31,24 +31,21 @@ export function useLogs(open: boolean) {
   const held = useRef<any[]>([])
   const [heldN, setHeldN] = useState(0)
   const [copied, setCopied] = useState(false)
-  // A monotonic id per line, so React can tell the rows apart. With an index
-  // for a key every row's text changes when the window scrolls, and the whole
-  // list is rewritten several times a second under a flood.
-  const seq = useRef(0)
-  const tag = (ls: any[]) => ls.map((l) => ({ ...l, _id: seq.current++ }))
 
   const append = (batch: any[]) => {
-    setLines((prev) => [...prev, ...batch].slice(-MAX_LINES))
-    const imp = batch.filter(isImp)
-    if (imp.length) setImpLines((prev) => [...prev, ...imp].slice(-MAX_IMPORTANT))
+    setLines((prev) => joinLog(prev, batch, MAX_LINES))
+    setImpLines((prev) => joinLog(prev, batch.filter(isImp), MAX_IMPORTANT))
   }
   const dropHeld = () => {
     held.current = []
     setHeldN(0)
   }
   const load = useEvent(() => {
-    LogService.Get().then((ls) => setLines(tag(ls ?? [])))
-    LogService.GetImportant().then((ls) => setImpLines(tag(ls ?? [])))
+    // Lines that come while the answer is on its way go after it.
+    setLines([])
+    setImpLines([])
+    LogService.Get().then((ls) => setLines((come) => joinLog(ls ?? [], come, MAX_LINES)))
+    LogService.GetImportant().then((ls) => setImpLines((come) => joinLog(ls ?? [], come, MAX_IMPORTANT)))
   })
   useEffect(() => {
     if (!open) return
@@ -59,9 +56,8 @@ export function useLogs(open: boolean) {
     if (open) load()
   })
   useWailsEvent('log', (e: any) => {
-    const raw = e?.data?.payload
-    if (!open || !Array.isArray(raw)) return
-    const batch = tag(raw)
+    const batch = e?.data?.payload
+    if (!open || !Array.isArray(batch)) return
     if (auto) {
       append(batch)
       return

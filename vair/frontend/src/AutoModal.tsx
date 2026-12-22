@@ -15,7 +15,7 @@ import type { HintOpt } from './hints'
 import { IS_REMOTE } from './remote'
 import Select from './Select'
 import HistoryModal from './HistoryModal'
-import { fmtLogTime } from './logline'
+import { fmtLogTime, isImp, joinLog } from './logline'
 import { endReasonText } from './reasons'
 import CloseX from './closex'
 import Group from './setgroup'
@@ -342,11 +342,14 @@ export default function AutoModal({
   useEffect(() => {
     logsOpenRef.current = logsOpen
     if (logsOpen) {
-      LogService.Get().then((ls) => setLogLines(ls ?? []))
+      // Lines that come while the answer is on its way go after it.
+      setLogLines([])
+      setImpLines([])
+      LogService.Get().then((ls) => setLogLines((come) => joinLog(ls ?? [], come, 2000)))
       // The important lines live in their own, much smaller ring on the backend
       // too: the main buffer is capped, so an engine flood can push a warning
       // out of it within seconds while this one still has it minutes later.
-      LogService.GetImportant().then((ls) => setImpLines(ls ?? []))
+      LogService.GetImportant().then((ls) => setImpLines((come) => joinLog(ls ?? [], come, 2000)))
     }
   }, [logsOpen])
   useEffect(() => {
@@ -354,9 +357,8 @@ export default function AutoModal({
       if (!logsOpenRef.current) return
       const batch = e?.data?.payload
       if (!Array.isArray(batch)) return
-      setLogLines((prev) => [...prev, ...batch].slice(-2000))
-      const imp = batch.filter((l: any) => l.lvl !== 'info' || l.src === 'vair' || l.src === 'test')
-      if (imp.length) setImpLines((prev) => [...prev, ...imp].slice(-2000))
+      setLogLines((prev) => joinLog(prev, batch, 2000))
+      setImpLines((prev) => joinLog(prev, batch.filter(isImp), 2000))
     })
     return () => {
       if (typeof off === 'function') off()
@@ -939,6 +941,7 @@ export default function AutoModal({
                 onClick={() => {
                   LogService.Clear()
                   setLogLines([])
+                  setImpLines([])
                 }}
               >
                 {tt('clear')}
@@ -946,8 +949,8 @@ export default function AutoModal({
             </div>
           </div>
           <div className="log-view" id="auto-log-view" ref={logViewRef}>
-            {logBase().filter(logPass).map((l, i) => (
-              <span key={i} className={'log-line lvl-' + (l.lvl || 'raw')}>
+            {logBase().filter(logPass).map((l) => (
+              <span key={l.n} className={'log-line lvl-' + (l.lvl || 'raw')}>
                 <span className="lt">{fmtLogTime(l.t)}</span>
                 <span className={'ls src-' + (l.src || '')}>{l.src === 'singbox' ? 'sing-box' : l.src}</span>
                 {l.msg}

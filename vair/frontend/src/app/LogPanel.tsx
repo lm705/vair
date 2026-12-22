@@ -86,7 +86,7 @@ export default function LogPanel({ logs, onClose, style, tt }: { logs: Logs; onC
       </div>
       <div className="log-view" id="log-view" ref={viewRef}>
         {logs.shown.map((l) => (
-          <Line key={l._id} l={l} />
+          <Line key={l.n} l={l} />
         ))}
         {logs.base.length === 0 && <span className="log-empty">— no log lines yet —</span>}
       </div>

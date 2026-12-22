@@ -3,6 +3,7 @@ package core
 // LogLine is one log entry sent to the frontend (exported DTO over the unexported
 // internal logLine).
 type LogLine struct {
+	N   int64  `json:"n"`   // counts up from 1 and is never given twice
 	T   int64  `json:"t"`   // unix millis
 	Lvl string `json:"lvl"` // error | warn | info | raw
 	Src string `json:"src"` // xray | singbox | vair

@@ -41,6 +41,7 @@
 - После разворачивания или сужения окна кнопка выбора колонок стоит ровно под фильтром по типу.
 - Когда открыты и программа, и веб-интерфейс, новая вкладка остаётся на экране. Раньше второе окно иногда переключало программу на Sources, в том числе при открытии веб-интерфейса.
 - Конфигурации, вставленные сразу после переключения вкладки, попадают в открытую вкладку, а не в прежнюю.
+- Строки, которые приходят в момент открытия журнала, не теряются и не показываются дважды.
 #### Windows
 - Команды PowerShell, которые запускает Vair, работают и тогда, когда программа запущена из окна PowerShell 7. Раньше Windows PowerShell 5.1 пытался загрузить модули версии 7 и не находил команды из них.
 
@@ -81,6 +82,7 @@
 - After the window is maximised or narrowed, the columns button lines up with the type filter above it.
 - With both the program and the web interface open, a new tab stays on screen. The second window sometimes moved the program to Sources, also when the web interface was opened.
 - Configurations pasted right after a switch of tabs go to the tab on screen, not to the one before it.
+- Log lines that come while the log is being opened are neither lost nor shown twice.
 #### Windows
 - The PowerShell commands Vair runs also work when the program was started from a PowerShell 7 window. Windows PowerShell 5.1 used to try to load version 7's modules and did not find the commands in them.
 
