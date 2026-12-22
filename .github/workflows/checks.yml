@@ -106,5 +106,7 @@ jobs:
         working-directory: vair/frontend
       - run: npx tsc --noEmit
         working-directory: vair/frontend
+      - run: npm test
+        working-directory: vair/frontend
       # Every visible string has its Russian translation in i18n.ts.
       - run: python scripts/i18n/check.py
