@@ -6,6 +6,8 @@ import (
 	"time"
 
 	"vair/internal/link"
+
+	"vair/internal/sysproxy"
 )
 
 // PreloadSettings loads just settings.json (fast) so the shell can size the
@@ -22,7 +24,7 @@ func PreloadSettings() {
 // May run AFTER the window is shown — it announces the loaded state at the end
 // so an already-mounted frontend picks it up.
 func Init() {
-	clearStaleProxy() // crash recovery: drop a system proxy left set by a dirty exit
+	sysproxy.ClearStale() // crash recovery: drop a system proxy left set by a dirty exit
 	migrateDataLayout()
 	// The same idea one step further: a firewall block left standing by a crash
 	// means a machine with no way out, and the marker on disk is the only thing

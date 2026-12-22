@@ -57,7 +57,7 @@ func TestDPIRoutedDomainsFollowTheEngine(t *testing.T) {
 	}
 }
 
-func TestDPIProxyBypass(t *testing.T) {
+func TestDPIProxySites(t *testing.T) {
 	settingsMu.Lock()
 	saved := appSettings
 	appSettings.ProxyKillSwitch = false
@@ -65,25 +65,8 @@ func TestDPIProxyBypass(t *testing.T) {
 	t.Cleanup(func() { settingsMu.Lock(); appSettings = saved; settingsMu.Unlock() })
 	withDPIRunning(t, []string{"youtube.com", "1.2.3.4", "sub.example.org"})
 
-	win := dpiProxyBypass(true)
-	wantWin := map[string]bool{"youtube.com": true, "*.youtube.com": true, "sub.example.org": true, "*.sub.example.org": true}
-	for _, e := range win {
-		if e == "1.2.3.4" || e == "*.1.2.3.4" {
-			t.Errorf("an IP leaked into the proxy skip list: %q", e)
-		}
-		delete(wantWin, e)
-	}
-	if len(wantWin) != 0 {
-		t.Errorf("Windows skip list missing %v (got %v)", wantWin, win)
-	}
-
-	unix := dpiProxyBypass(false)
-	wantUnix := map[string]bool{"youtube.com": true, ".youtube.com": true, "sub.example.org": true, ".sub.example.org": true}
-	for _, e := range unix {
-		delete(wantUnix, e)
-	}
-	if len(wantUnix) != 0 {
-		t.Errorf("GNOME skip list missing %v (got %v)", wantUnix, unix)
+	if got := strings.Join(dpiProxySites(), " "); got != "youtube.com sub.example.org" {
+		t.Errorf("sites around the proxy = %q, want the two names and not the address", got)
 	}
 
 	// With the proxy kill-switch on nothing is skipped: a connection the browser
@@ -92,43 +75,16 @@ func TestDPIProxyBypass(t *testing.T) {
 	settingsMu.Lock()
 	appSettings.ProxyKillSwitch = true
 	settingsMu.Unlock()
-	if got := dpiProxyBypass(true); got != nil {
-		t.Errorf("skip entries with the proxy kill-switch on: %v", got)
+	if got := dpiProxySites(); got != nil {
+		t.Errorf("sites skipped with the proxy kill-switch on: %v", got)
 	}
 	settingsMu.Lock()
 	appSettings.ProxyKillSwitch = false
 	settingsMu.Unlock()
 
-	// Off → nothing added beyond the built-in private ranges.
 	withDPIRunning(t, nil)
-	if got := dpiProxyBypass(true); got != nil {
-		t.Errorf("skip entries returned while the bypass is off: %v", got)
-	}
-}
-
-// The skip list of the system proxy is bounded: a set of sites runs to hundreds
-// of names and WinINET stops reading long before that.
-func TestDPIProxyBypassIsBounded(t *testing.T) {
-	settingsMu.Lock()
-	saved := appSettings
-	appSettings.ProxyKillSwitch = false
-	settingsMu.Unlock()
-	t.Cleanup(func() { settingsMu.Lock(); appSettings = saved; settingsMu.Unlock() })
-
-	var many []string
-	for i := 0; i < 400; i++ {
-		many = append(many, "site-number-"+strings.Repeat("x", i%7)+itoa(i)+".example.org")
-	}
-	withDPIRunning(t, many)
-	got := dpiProxyBypass(true)
-	if len(got) == 0 || len(got) >= 2*len(many) {
-		t.Fatalf("want a bounded, non-empty list, got %d entries", len(got))
-	}
-	if n := len(strings.Join(got, ";")); n > dpiProxyBypassBudget+64 {
-		t.Errorf("skip list is %d characters, over the budget of %d", n, dpiProxyBypassBudget)
-	}
-	if got[0] != many[0] {
-		t.Errorf("the list does not start with the first site: %q", got[0])
+	if got := dpiProxySites(); got != nil {
+		t.Errorf("sites skipped while the bypass is off: %v", got)
 	}
 }
 

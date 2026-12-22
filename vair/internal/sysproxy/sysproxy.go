@@ -1,40 +1,39 @@
-package core
-
-import (
-	"encoding/json"
-	"fmt"
-	"os"
-
-	"vair/internal/enginecfg"
-
-	"vair/internal/osutil"
-)
-
-// ─────────────────────────── system proxy ────────────────────────
+// Package sysproxy points the system's proxy setting at Vair's local listener and
+// puts back what was there. When to do either is core's decision.
 //
 // Pointing the OS at our local listener is one idea with two very different
 // implementations. Windows has a single registry switch that nearly everything
 // honours. Linux has no such switch at all: GNOME and KDE each keep their own
 // setting, they reach GIO apps and browsers set to "use system settings", and
 // command-line tools read the environment instead. So the operation lives
-// behind a backend interface, and Capabilities.SystemProxyBackend tells the UI
-// which one is driving — the difference in reach is something users must be
-// told, not something to paper over.
+// behind a backend interface, and core's Capabilities.SystemProxyBackend tells
+// the UI which one is driving — the difference in reach is something users must
+// be told, not something to paper over.
+package sysproxy
 
-// sysProxyBackend applies and reverts the OS-level proxy setting.
-type sysProxyBackend interface {
+import (
+	"encoding/json"
+	"fmt"
+	"os"
+
+	"vair/internal/osutil"
+)
+
+// backend applies and reverts the OS-level proxy setting.
+type backend interface {
 	// name identifies the backend for Capabilities / the UI: "wininet",
 	// "gsettings", "kde" or "none".
 	name() string
 	// available reports whether this machine can actually be driven.
 	available() bool
 	// set points the OS at host:port and returns a snapshot of the settings it
-	// overwrote. Each backend renders proxyBypass in its own syntax.
-	set(host string, port int) (proxySnapshot, error)
+	// overwrote. Each backend renders proxyBypass and the sites that go around
+	// the proxy in its own syntax.
+	set(host string, port int, sites []string) (snapshot, error)
 	// revert puts back what set found. The snapshot may be empty (an older lock
 	// file, or a backend with nothing to remember), which must mean "turn the
 	// proxy off" rather than "do nothing".
-	revert(snap proxySnapshot) error
+	revert(snap snapshot) error
 	// pointsAt answers whether the OS proxy currently points at host:port. It is
 	// asked rather than "read me the settings" so each backend can compare in
 	// its own terms — the same address is spelled differently in the registry,
@@ -46,7 +45,7 @@ type sysProxyBackend interface {
 	pointsAt(host string, port int) (bool, error)
 }
 
-// proxySnapshot is opaque backend-specific state: whatever revert needs to put
+// snapshot is opaque backend-specific state: whatever revert needs to put
 // the machine back exactly as it was.
 //
 // It exists because the obvious implementation is wrong in a way users notice
@@ -54,7 +53,7 @@ type sysProxyBackend interface {
 // user may have had before Vair ever ran — a corporate proxy, a PAC URL — and
 // they have no reason to connect its loss to a VPN client they disconnected. So
 // every backend records what it overwrote and puts that back.
-type proxySnapshot map[string]string
+type snapshot map[string]string
 
 // proxyBypass is what must never go through the proxy. Each rule carries both
 // renderings on one line rather than being translated at runtime, because the
@@ -89,118 +88,101 @@ type bypassRule struct {
 }
 
 //lint:ignore U1000 the Windows backend uses this; the Linux one uses bypassUnix
-func bypassWin() []string {
+func bypassWin(sites []string) []string {
 	out := make([]string, 0, len(proxyBypass)+16)
 	for _, r := range proxyBypass {
 		out = append(out, r.win...)
 	}
-	return append(out, dpiProxyBypass(true)...)
+	return append(out, siteBypass(sites, true)...)
 }
 
 //lint:ignore U1000 the Linux backends use this; Windows uses bypassWin
-func bypassUnix() []string {
+func bypassUnix(sites []string) []string {
 	out := make([]string, 0, len(proxyBypass))
 	for _, r := range proxyBypass {
 		if r.unix != "" {
 			out = append(out, r.unix)
 		}
 	}
-	return append(out, dpiProxyBypass(false)...)
+	return append(out, siteBypass(sites, false)...)
 }
 
-// dpiProxyBypass is the DPI-bypass domains, formatted for the system proxy's
-// skip list. In proxy mode the browser otherwise speaks only to the local
-// proxy, where winws2 never sees its packets; skipping the proxy for these
-// names lets the browser connect itself, on the interface winws2 watches. Each
-// name is added twice — the host and its subdomains — in each backend's own
-// form (WinINET "example.com"/"*.example.com", GNOME "example.com"/".example.com").
-// Empty when the bypass is off.
+// siteBypass is the sites that go around the proxy, formatted for the skip list:
+// each name twice — the host and its subdomains — in each backend's own form
+// (WinINET "example.com"/"*.example.com", GNOME "example.com"/".example.com").
 //
-// With the proxy kill-switch on, a connection the browser makes itself is
-// blocked, so nothing is skipped: the names stay with the local proxy, whose
-// engine sends them out directly (the bypass rule of
-// enginecfg's xrayRouting and singboxRules) — its process is the one the block lets out, and the
-// bypass engine sees those packets just the same.
-//
-// The list is also bounded. WinINET stops reading ProxyOverride somewhere past
-// two thousand characters, and the sets a bypass covers run to hundreds of
-// names; what does not fit takes the same route as above, through the proxy and
-// out directly, so nothing is lost by leaving it off the list.
-func dpiProxyBypass(win bool) []string {
-	if proxyKillSwitchEnabled() {
-		return nil
-	}
+// The list is bounded. WinINET stops reading ProxyOverride somewhere past two
+// thousand characters, and the sets a DPI bypass covers run to hundreds of
+// names. The caller must be able to live without the ones that do not fit.
+func siteBypass(sites []string, win bool) []string {
 	var out []string
-	budget := dpiProxyBypassBudget
-	for _, d := range effectiveDPIDomains() {
-		m, err := enginecfg.ParseRule(d)
-		if err != nil || m.Key != "domain_suffix" {
-			continue // only plain host names belong in a proxy skip list
-		}
-		sub := "." + m.Value
+	budget := siteBypassBudget
+	for _, d := range sites {
+		sub := "." + d
 		if win {
-			sub = "*." + m.Value
+			sub = "*." + d
 		}
-		if budget -= len(m.Value) + len(sub) + 2; budget < 0 {
+		if budget -= len(d) + len(sub) + 2; budget < 0 {
 			break
 		}
-		out = append(out, m.Value, sub)
+		out = append(out, d, sub)
 	}
 	return out
 }
 
-// dpiProxyBypassBudget is how many characters of the system proxy's skip list
-// the bypass sites may take.
-const dpiProxyBypassBudget = 1500
+// siteBypassBudget is how many characters of the skip list the sites may take.
+const siteBypassBudget = 1500
 
-// proxyLockPath marks that WE currently have the system proxy enabled. Written
+// lockPath marks that WE currently have the system proxy enabled. Written
 // when we set it, removed when we unset it. If it survives to the next startup
 // the app was killed or the machine went down without a clean disconnect — see
-// clearStaleProxy.
-func proxyLockPath() string { return osutil.RuntimePath("proxy.active") }
+// ClearStale.
+func lockPath() string { return osutil.RuntimePath("proxy.active") }
 
-// proxyLock is the content of that file. It carries the snapshot because the
+// lock is the content of that file. It carries the snapshot because the
 // case it exists for — a crash — is exactly the case where the snapshot is no
 // longer in memory. The next launch reads it and restores the user's settings
 // instead of leaving them on whatever Vair last wrote.
-type proxyLock struct {
-	Backend  string        `json:"backend"`
-	Addr     string        `json:"addr"`
-	Snapshot proxySnapshot `json:"snapshot,omitempty"`
+type lock struct {
+	Backend  string   `json:"backend"`
+	Addr     string   `json:"addr"`
+	Snapshot snapshot `json:"snapshot,omitempty"`
 }
 
-func readProxyLock() (proxyLock, bool) {
-	data, err := os.ReadFile(proxyLockPath())
+func readLock() (lock, bool) {
+	data, err := os.ReadFile(lockPath())
 	if err != nil {
-		return proxyLock{}, false
+		return lock{}, false
 	}
-	var l proxyLock
+	var l lock
 	// A 2.2.0-or-earlier lock file is the bare "127.0.0.1:8080" string, not
 	// JSON. It has no snapshot, so reverting from it can only mean "off" — the
 	// same behaviour that version had. Recognising it still matters: it means we
 	// clean up after an upgrade instead of leaving the machine pointed at a
 	// listener that no longer exists.
 	if json.Unmarshal(data, &l) != nil {
-		return proxyLock{Addr: string(data)}, true
+		return lock{Addr: string(data)}, true
 	}
 	return l, true
 }
 
-// appliedProxyPort is the local port the system proxy currently points at, or 0
+// applied is the local port the system proxy currently points at, or 0
 // when we haven't set it. Skipping a redundant re-apply is what makes switching
 // between configs on the same port feel instant: on Windows it avoids three
 // registry writes plus a settings-changed broadcast to every top-level window.
 //
 // Only touched from the connect/disconnect paths, which are serialised by
-// cm.actionMu (plus clearStaleProxy at startup, before any connection), so it
+// cm.actionMu (plus ClearStale at startup, before any connection), so it
 // needs no lock of its own.
-var appliedProxyPort int
+var applied int
 
-func setSystemProxy(port int) error {
-	if appliedProxyPort == port {
+// Set points the system proxy at our listener on port; sites go around
+// it.
+func Set(port int, sites []string) error {
+	if applied == port {
 		return nil // already pointed here
 	}
-	b := sysProxy()
+	b := current()
 	if !b.available() {
 		return fmt.Errorf("system proxy: no supported backend on this desktop")
 	}
@@ -208,8 +190,8 @@ func setSystemProxy(port int) error {
 	// b.set is about to read as "the current settings" is OUR OWN configuration,
 	// not the user's. Keep the first snapshot: it is the only one that describes
 	// the machine as we found it.
-	prev, hadPrev := readProxyLock()
-	snap, err := b.set("127.0.0.1", port)
+	prev, hadPrev := readLock()
+	snap, err := b.set("127.0.0.1", port, sites)
 	if err != nil {
 		return err
 	}
@@ -219,7 +201,7 @@ func setSystemProxy(port int) error {
 	// Record that the proxy is ours and active, so a dirty shutdown can be
 	// detected and recovered from on the next launch.
 	os.MkdirAll(osutil.AppDir(), 0o755) //nolint:errcheck
-	if data, err := json.Marshal(proxyLock{
+	if data, err := json.Marshal(lock{
 		Backend:  b.name(),
 		Addr:     fmt.Sprintf("127.0.0.1:%d", port),
 		Snapshot: snap,
@@ -228,37 +210,37 @@ func setSystemProxy(port int) error {
 		// user had before ours, and a start after a crash reads it to put that
 		// proxy back. A torn copy would leave the machine pointing at a
 		// listener that no longer exists.
-		osutil.WriteFileDurable(proxyLockPath(), data, 0o600) //nolint:errcheck
+		osutil.WriteFileDurable(lockPath(), data, 0o600) //nolint:errcheck
 	}
-	appliedProxyPort = port
+	applied = port
 	return nil
 }
 
-// reapplySystemProxy writes our address back into the OS setting after somebody
+// Reapply writes our address back into the OS setting after somebody
 // else overwrote it.
 //
-// Deliberately not setSystemProxy: that one snapshots what it finds so the
+// Deliberately not Set: that one snapshots what it finds so the
 // user's settings can be restored later, and what it would find here is the
 // hijacker's value. The original snapshot — the machine as we first found it —
 // stays in the lock file untouched, which is the whole point.
-func reapplySystemProxy(port int) error {
-	b := sysProxy()
+func Reapply(port int, sites []string) error {
+	b := current()
 	if !b.available() {
 		return nil
 	}
-	_, err := b.set("127.0.0.1", port)
+	_, err := b.set("127.0.0.1", port, sites)
 	return err
 }
 
-// unsetSystemProxy undoes only a proxy WE set — this session, or a stale one
+// Unset undoes only a proxy WE set — this session, or a stale one
 // from a dirty shutdown, which the lock file records. In non-system-proxy mode
 // we never touched the OS setting, and clearing it would clobber the user's own.
-func unsetSystemProxy() {
-	lock, had := readProxyLock()
-	if appliedProxyPort == 0 && !had {
+func Unset() {
+	lock, had := readLock()
+	if applied == 0 && !had {
 		return
 	}
-	b := sysProxy()
+	b := current()
 	// A lock written by a different backend is not ours to undo: the user has
 	// switched desktop session since (GNOME to KDE, say), and applying a GNOME
 	// snapshot through kwriteconfig would write nonsense. Drop the stale file
@@ -266,35 +248,32 @@ func unsetSystemProxy() {
 	if lock.Backend == "" || lock.Backend == b.name() {
 		b.revert(lock.Snapshot) //nolint:errcheck
 	}
-	os.Remove(proxyLockPath()) //nolint:errcheck
-	appliedProxyPort = 0
+	os.Remove(lockPath()) //nolint:errcheck
+	applied = 0
 }
 
-// SystemProxyActive reports whether the OS proxy currently points at us. The UI
-// reads it to label a live connection honestly: "system proxy" only when the
-// system really was pointed here, and a plain local proxy when it wasn't —
-// because the user turned it off, or because this desktop has no backend.
-func SystemProxyActive() bool { return appliedProxyPort > 0 }
+// Port is the local port the system proxy points at, 0 when it is not
+// ours.
+func Port() int { return applied }
 
-// ReapplySystemProxy reconciles the OS proxy with the NoSystemProxy setting
-// while a proxy-mode connection is live, so the toggle applies instantly:
-// off→on unsets it, on→off points it back at the running listener.
-func ReapplySystemProxy() {
-	cs := state.conn.snap()
-	if cs.Status != ConnConnected || cs.Mode != ModeProxy || cs.HTTPPort <= 0 {
-		return
-	}
-	if noSystemProxyEnabled() {
-		unsetSystemProxy()
-	} else if err := setSystemProxy(cs.HTTPPort); err != nil {
-		fmt.Fprintf(os.Stderr, "⚠  setSystemProxy: %v\n", err)
-	}
-}
+// PointsAt answers whether the system proxy is at our port now. An
+// error means "could not tell".
+func PointsAt(port int) (bool, error) { return current().pointsAt("127.0.0.1", port) }
 
-// clearStaleProxy runs at startup: if the lock file outlived the process that
+// Available reports whether this desktop has a proxy setting to drive,
+// and Backend names what drives it: "wininet", "gsettings", "kde" or
+// "none".
+func Available() bool { return current().available() }
+func Backend() string { return current().name() }
+
+// ClearStale runs at startup: if the lock file outlived the process that
 // wrote it, the machine is still pointed at a listener that no longer exists.
-func clearStaleProxy() {
-	if _, err := os.Stat(proxyLockPath()); err == nil {
-		unsetSystemProxy()
+//
+// It reports whether there was one.
+func ClearStale() bool {
+	if _, err := os.Stat(lockPath()); err != nil {
+		return false
 	}
+	Unset()
+	return true
 }

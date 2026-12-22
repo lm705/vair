@@ -11,6 +11,8 @@ import (
 	"vair/internal/link"
 
 	"vair/internal/enginecfg"
+
+	"vair/internal/sysproxy"
 )
 
 // autoWant is the auto-supervisor's desired-state flag: true means "we
@@ -1105,7 +1107,7 @@ func autoConnectFromPool(pool []string, preferRaw, excludeRaw string, mode ConnM
 	defer func() {
 		autoSweepInFlight.Store(false)
 		if state.conn.snap().Status != ConnConnected {
-			unsetSystemProxy()
+			sysproxy.Unset()
 		}
 	}()
 	cands := autoCandidatesForConnect(pool, excludeRaw, cooldown)

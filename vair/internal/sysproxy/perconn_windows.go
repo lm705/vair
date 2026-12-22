@@ -1,6 +1,4 @@
-//go:build windows
-
-package core
+package sysproxy
 
 import (
 	"fmt"

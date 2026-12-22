@@ -1,6 +1,9 @@
 package core
 
-import "time"
+import (
+	"time"
+	"vair/internal/sysproxy"
+)
 
 // Keeping the system proxy pointed at us for as long as we are connected.
 //
@@ -58,7 +61,7 @@ func guardSystemProxy(g *proxyGuardState) {
 	}
 
 	cm := state.conn
-	// The connect and disconnect paths own appliedProxyPort and the OS setting;
+	// The connect and disconnect paths own the OS setting;
 	// stepping between them would race a re-apply against a revert and could
 	// leave the user's proxy pointing at a port nothing listens on. Skipping a
 	// round costs twenty seconds.
@@ -67,7 +70,7 @@ func guardSystemProxy(g *proxyGuardState) {
 	}
 	defer cm.actionMu.Unlock()
 
-	port := appliedProxyPort
+	port := sysproxy.Port()
 	if port == 0 {
 		// Nothing of ours is applied. A fresh connection starts with a clean
 		// slate rather than inheriting the tally from the last one.
@@ -75,8 +78,7 @@ func guardSystemProxy(g *proxyGuardState) {
 		return
 	}
 
-	b := sysProxy()
-	ok, err := b.pointsAt("127.0.0.1", port)
+	ok, err := sysproxy.PointsAt(port)
 	if err != nil || ok {
 		return
 	}
@@ -91,7 +93,7 @@ func guardSystemProxy(g *proxyGuardState) {
 	}
 
 	g.corrections++
-	if err := reapplySystemProxy(port); err != nil {
+	if err := sysproxy.Reapply(port, dpiProxySites()); err != nil {
 		vlog("warn", "system proxy: could not restore the setting: %v", err)
 		return
 	}

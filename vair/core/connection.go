@@ -22,6 +22,8 @@ import (
 	"vair/internal/logbuf"
 
 	"vair/internal/osutil"
+
+	"vair/internal/sysproxy"
 )
 
 // ─────────────────────────── xray lifecycle (testing) ────────────
@@ -639,7 +641,7 @@ func finalizeProxyConnection(cm *connManager, entry *ConfigEntry, name, connTab 
 	// Non-system-proxy mode: leave the Windows proxy settings alone — only apps
 	// explicitly pointed at the local HTTP/SOCKS ports go through the tunnel.
 	if !noSystemProxyEnabled() {
-		if err := setSystemProxy(httpPort); err != nil {
+		if err := sysproxy.Set(httpPort, dpiProxySites()); err != nil {
 			fmt.Fprintf(os.Stderr, "⚠  setSystemProxy: %v\n", err)
 		}
 	}
@@ -1410,7 +1412,7 @@ func stopConnection() {
 // stopConnectionLocked tears down the live connection. keepProxy=true is passed
 // by the proxy-connect path: it means "we're about to reconnect in proxy mode,
 // so leave the Windows system-proxy setting in place". Combined with the
-// setSystemProxy dedup, a same-port proxy→proxy switch then does ZERO WinINET
+// sysproxy.Set dedup, a same-port proxy→proxy switch then does ZERO WinINET
 // work (no unset+reset churn). It also avoids the old brief window where the
 // proxy was disabled mid-switch — during which apps would leak direct. Every
 // other caller (real disconnect, switch to TUN) passes false so the proxy is
@@ -1544,10 +1546,10 @@ func stopConnectionLocked(cm *connManager, keepProxy, sweepGhosts bool) {
 
 	if wasProxy {
 		// Keep the system proxy set when we're switching proxy→proxy (the new
-		// connect re-binds the same public port and setSystemProxy dedups to a
+		// connect re-binds the same public port and sysproxy.Set dedups to a
 		// no-op). Only actually clear it on a real disconnect / switch to TUN.
 		if !keepProxy {
-			unsetSystemProxy()
+			sysproxy.Unset()
 		}
 		// Still wait for the public port to free so the new forwarder can bind it
 		// (exits early via portFree — usually well under the 400ms cap).

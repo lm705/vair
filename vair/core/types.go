@@ -104,7 +104,7 @@ type ConnState struct {
 	// SystemProxy reports whether the OS proxy setting currently points at this
 	// connection. It is derived, not stored: the UI must not label a session
 	// "system proxy" when the user turned that off, or when this desktop has no
-	// backend to drive and setSystemProxy failed with a warning nobody reads.
+	// backend to drive and sysproxy.Set failed with a warning nobody reads.
 	SystemProxy bool      `json:"system_proxy"`
 	StartedAt   time.Time `json:"started_at"`
 	ErrMsg      string    `json:"error,omitempty"`

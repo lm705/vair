@@ -12,6 +12,8 @@ import (
 	"time"
 
 	"vair/internal/osutil"
+
+	"vair/internal/sysproxy"
 )
 
 // network.txt and system.txt on Linux: the same questions as on Windows,
@@ -178,11 +180,11 @@ func reportResolvConf() string {
 // copy was started with.
 func reportLinuxProxy() string {
 	var b strings.Builder
-	if mode, err := gsettingsGet("org.gnome.system.proxy", "mode"); err == nil {
+	if mode, err := sysproxy.GSetting("org.gnome.system.proxy", "mode"); err == nil {
 		fmt.Fprintf(&b, "  %-16s %s\n", "GNOME mode", strings.Trim(mode, "'"))
 		for _, k := range []string{"http", "https", "socks"} {
-			h, _ := gsettingsGet("org.gnome.system.proxy."+k, "host")
-			p, _ := gsettingsGet("org.gnome.system.proxy."+k, "port")
+			h, _ := sysproxy.GSetting("org.gnome.system.proxy."+k, "host")
+			p, _ := sysproxy.GSetting("org.gnome.system.proxy."+k, "port")
 			if h = strings.Trim(h, "'"); h != "" {
 				fmt.Fprintf(&b, "  %-16s %s:%s\n", "GNOME "+k, h, p)
 			}

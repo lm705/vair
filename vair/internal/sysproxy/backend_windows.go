@@ -1,6 +1,4 @@
-//go:build windows
-
-package core
+package sysproxy
 
 import (
 	"fmt"
@@ -16,7 +14,7 @@ import (
 // what Windows itself, Edge, Chrome and most applications read.
 type wininetProxy struct{}
 
-func sysProxy() sysProxyBackend { return wininetProxy{} }
+func current() backend { return wininetProxy{} }
 
 func (wininetProxy) name() string { return "wininet" }
 
@@ -25,12 +23,12 @@ func (wininetProxy) available() bool { return true }
 
 const wininetKey = `Software\Microsoft\Windows\CurrentVersion\Internet Settings`
 
-func (wininetProxy) set(host string, port int) (proxySnapshot, error) {
+func (wininetProxy) set(host string, port int, sites []string) (snapshot, error) {
 	snap := readWininet()
 	addr := fmt.Sprintf("%s:%d", host, port)
 	// WinINET wants one semicolon-separated string, and <local> — the token for
 	// "any name without a dot" — has no equivalent in the neutral list.
-	over := strings.Join(bypassWin(), ";") + ";<local>"
+	over := strings.Join(bypassWin(sites), ";") + ";<local>"
 
 	// Through the per-connection options, not only the three registry values:
 	// automatic configuration comes before a manual proxy in WinINET. A PAC
@@ -79,7 +77,7 @@ func (wininetProxy) set(host string, port int) (proxySnapshot, error) {
 // machine with the proxy disabled and no reason to connect that to a VPN client
 // they had disconnected. The snapshot comes from the lock file, so this holds
 // after a crash too, when nothing is left in memory.
-func (wininetProxy) revert(snap proxySnapshot) error {
+func (wininetProxy) revert(snap snapshot) error {
 	// A snapshot taken through the per-connection options is put back the same
 	// way: automatic detection and the PAC script included.
 	if f, ok := snap["flags"]; ok {
@@ -143,8 +141,8 @@ func (wininetProxy) pointsAt(host string, port int) (bool, error) {
 	return strings.Contains(snap["server"], fmt.Sprintf("%s:%d", host, port)), nil
 }
 
-func readWininet() proxySnapshot {
-	snap := proxySnapshot{"enable": "0"}
+func readWininet() snapshot {
+	snap := snapshot{"enable": "0"}
 	k, err := registry.OpenKey(registry.CURRENT_USER, wininetKey, registry.QUERY_VALUE)
 	if err != nil {
 		return snap

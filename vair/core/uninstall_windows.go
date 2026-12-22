@@ -2,7 +2,10 @@
 
 package core
 
-import "vair/helper/winsys"
+import (
+	"vair/helper/winsys"
+	"vair/internal/sysproxy"
+)
 
 // Undoing Vair on the way out.
 //
@@ -42,8 +45,7 @@ func UninstallCleanup() []string {
 		out = append(out, "kill switch: not engaged")
 	}
 
-	if _, held := readProxyLock(); held {
-		clearStaleProxy()
+	if sysproxy.ClearStale() {
 		out = append(out, "system proxy: restored")
 	} else {
 		out = append(out, "system proxy: not set by Vair")

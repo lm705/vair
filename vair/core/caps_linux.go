@@ -5,6 +5,8 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+
+	"vair/internal/sysproxy"
 )
 
 // platformCaps is the Linux baseline. Several fields are false today because the
@@ -42,7 +44,6 @@ import (
 //     update could ever do to it. Applying one is a separate matter — today
 //     only "inplace" is implemented, and Linux is never that.
 func platformCaps() Capabilities {
-	b := sysProxy()
 	return Capabilities{
 		TUN:            helperInstalled(),
 		CustomTitlebar: true, // frameless windows map fine; see window_chrome_linux.go
@@ -51,8 +52,8 @@ func platformCaps() Capabilities {
 		NativeTitlebarGestures: false,
 		SplitTunnel:            helperInstalled(),
 		ProcessPicker:          true,
-		SystemProxy:            b.available(),
-		SystemProxyBackend:     b.name(),
+		SystemProxy:            sysproxy.Available(),
+		SystemProxyBackend:     sysproxy.Backend(),
 		// Writing ~/.config/autostart/<id>.desktop needs no privileges and every
 		// desktop we target reads it.
 		Autostart: true,
