@@ -81,7 +81,7 @@ func TestRuleConditionsInBothEngines(t *testing.T) {
 func TestRuleConditionsThroughEngines(t *testing.T) {
 	xray, singbox := e26Engines(t)
 	if xray == "" || singbox == "" {
-		t.Skip("xray / sing-box not in dev/bin (download-engines) and VAIR_TEST_XRAY / VAIR_TEST_SINGBOX unset")
+		t.Skip("xray / sing-box not in bin/ (scripts/download-engines.*) and VAIR_TEST_XRAY / VAIR_TEST_SINGBOX unset")
 	}
 	var hits atomic.Int64
 	target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

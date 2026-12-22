@@ -99,7 +99,7 @@ func TestAnyTLSDedupAndForm(t *testing.T) {
 func TestAnyTLSThroughSingbox(t *testing.T) {
 	xray, singbox := e26Engines(t)
 	if singbox == "" {
-		t.Skip("sing-box not in dev/bin (download-engines) and VAIR_TEST_SINGBOX unset")
+		t.Skip("sing-box not in bin/ (scripts/download-engines.*) and VAIR_TEST_SINGBOX unset")
 	}
 	n := mustNode(t, "anytls://pw@1.2.3.4:443/?sni=a.example.com&fp=randomized&alpn=h2#x")
 	// The probe's config, and the ones a connection runs: proxy mode and TUN.

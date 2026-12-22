@@ -96,7 +96,7 @@ func TestHysteriaV1DedupFormClash(t *testing.T) {
 func TestHysteriaV1ThroughSingbox(t *testing.T) {
 	xray, singbox := e26Engines(t)
 	if singbox == "" {
-		t.Skip("sing-box not in dev/bin (download-engines) and VAIR_TEST_SINGBOX unset")
+		t.Skip("sing-box not in bin/ (scripts/download-engines.*) and VAIR_TEST_SINGBOX unset")
 	}
 	n := mustNode(t, "hysteria://1.2.3.4:443?auth=a&peer=s.example.com&upmbps=30&downmbps=200&obfsParam=ob&mport=20000-30000")
 	for label, cfg := range map[string]map[string]interface{}{

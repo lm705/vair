@@ -100,7 +100,7 @@ func TestRuleOrderInDNS(t *testing.T) {
 func TestRuleOrderConfigPassesSingbox(t *testing.T) {
 	_, singbox := e26Engines(t)
 	if singbox == "" {
-		t.Skip("sing-box not in dev/bin (download-engines) and VAIR_TEST_SINGBOX unset")
+		t.Skip("sing-box not in bin/ (scripts/download-engines.*) and VAIR_TEST_SINGBOX unset")
 	}
 	withRuleOrderLists(t, []string{"direct", "proxy", "block"}, []string{"blocked.example"}, []string{"direct.example", "10.0.0.0/8"}, []string{"proxied.example"})
 	n := mustNode(t, "hy2://pw@1.2.3.4:443?sni=a.example.com")

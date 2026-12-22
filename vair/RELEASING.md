@@ -164,7 +164,7 @@ git commit -m "Publish <версия>"
 
 ## Версии движков и Go
 
-Версии xray и sing-box закреплены в `download-engines.ps1` и
+Версии xray и sing-box закреплены в `scripts/download-engines.ps1` и
 `scripts/download-engines.sh` вместе с SHA-256 каждого архива. Чтобы перейти на
 новую версию: скачать её флагом (`-XrayVersion` / `--xray`; архив сверяется с
 суммой, которую GitHub указывает для файла релиза), проверить подключения всех

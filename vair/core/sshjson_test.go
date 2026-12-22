@@ -66,7 +66,7 @@ func TestSSHAsSingboxOutbound(t *testing.T) {
 
 	_, singbox := e26Engines(t)
 	if singbox == "" {
-		t.Skip("sing-box not in dev/bin (download-engines) and VAIR_TEST_SINGBOX unset")
+		t.Skip("sing-box not in bin/ (scripts/download-engines.*) and VAIR_TEST_SINGBOX unset")
 	}
 	for _, name := range []string{"ssh-pw", "ssh-key"} {
 		if msg := e26Check(t, "singbox", singbox, buildSingboxTestConfig(nodes[name], 18888)); msg != "" {

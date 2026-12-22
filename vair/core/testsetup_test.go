@@ -18,7 +18,7 @@ import (
 // nobody notices until a test run eats their config.
 //
 // This file is dev-only (Go excludes *_test.go from builds). DO NOT remove it,
-// and DO NOT point tabsDir() at the real profile in tests. See AGENT_HANDOFF §13.5.
+// and DO NOT point tabsDir() at the real profile in tests.
 func TestMain(m *testing.M) {
 	// Stands in for an engine binary: engineversion_test runs this test binary
 	// as "<engine> version" and reads what it prints.

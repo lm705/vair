@@ -148,13 +148,13 @@ tasks:
     preconditions:
       # test -f, not -x: Task runs preconditions through its own shell, and on
       # Windows nothing has an execute bit for -x to find.
-      - sh: 'command -v ISCC >/dev/null 2>&1 || test -f "{{.ISCC_PATH}}"'
+      - sh: 'test -f "{{.ISCC_PATH}}"'
         msg: |
           The Inno Setup compiler (ISCC.exe) was not found. Install Inno Setup 6 or
           newer, or point ISCC at it:
             wails3 task windows:package ISCC="C:/path/to/ISCC.exe"
       - sh: 'test -f "{{.ROOT_DIR}}/bin/sing-box.exe" && test -f "{{.ROOT_DIR}}/bin/xray.exe"'
-        msg: "The engines are missing from bin/. Run download-engines.ps1 first."
+        msg: "The engines are missing from bin/. Run scripts/download-engines.ps1 first."
     cmds:
       # The WebView2 bootstrapper is fetched, not committed — the same rule the
       # engines follow. It is Microsoft's, it changes on its own schedule, and a
@@ -166,9 +166,19 @@ tasks:
       # should have to know to build a release.
       - '"{{.ISCC_PATH}}" /DAppVersion={{.VERSION}} vair.iss'
     vars:
-      # A portable Inno Setup is the usual arrangement on a build machine that is
-      # not allowed to install one; override for any other location.
-      ISCC_PATH: '{{.ISCC | default "C:/Users/user/AppData/Local/Programs/InnoSetup7/ISCC.exe"}}'
+      # ISCC=<path> when given, else ISCC.exe on PATH, else the folders Inno
+      # Setup installs to (per user or for all users). The precondition above
+      # names it when none of them has it.
+      ISCC_PATH:
+        sh: |
+          if [ -n "{{.ISCC}}" ]; then echo "{{.ISCC}}"; exit 0; fi
+          for p in "$(command -v ISCC 2>/dev/null)" \
+              "$LOCALAPPDATA/Programs/InnoSetup7/ISCC.exe" "$LOCALAPPDATA/Programs/Inno Setup 7/ISCC.exe" \
+              "$LOCALAPPDATA/Programs/Inno Setup 6/ISCC.exe" "C:/Program Files/Inno Setup 7/ISCC.exe" \
+              "C:/Program Files (x86)/Inno Setup 6/ISCC.exe"; do
+            if [ -n "$p" ] && [ -f "$p" ]; then echo "$p"; exit 0; fi
+          done
+          echo ISCC.exe
 
   generate:syso:
     summary: Generates Windows `.syso` file

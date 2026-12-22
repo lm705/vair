@@ -64,7 +64,7 @@ func TestMuxIsWrittenOnlyWhereTheServerTakesIt(t *testing.T) {
 func TestMuxThroughXray(t *testing.T) {
 	xray, singbox := e26Engines(t)
 	if xray == "" {
-		t.Skip("xray not in dev/bin (download-engines) and VAIR_TEST_XRAY unset")
+		t.Skip("xray not in bin/ (scripts/download-engines.*) and VAIR_TEST_XRAY unset")
 	}
 	e26UseEngines(t, xray, singbox)
 	withMux(t, true, 4)

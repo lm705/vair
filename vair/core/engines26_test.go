@@ -3,7 +3,7 @@ package core
 // The configurations written for xray 26 and sing-box 1.14, tested the way
 // vair-collector tests the same builders: the parsers, the engine choice, the
 // builders' output, dedup, the engines' failure lines — and, when the engines
-// are there (dev/bin, from download-engines.ps1, or VAIR_TEST_XRAY /
+// are there (bin/, from scripts/download-engines.ps1, or VAIR_TEST_XRAY /
 // VAIR_TEST_SINGBOX), every configuration run through the engine's own check
 // (`xray run -test`, `sing-box check`), and pings through local xray and
 // sing-box servers.
@@ -39,7 +39,7 @@ import (
 const e26UUID = "b831381d-6324-4d53-ad4f-8cda48b30811"
 
 // e26Engines finds the engines for the tests that run them: VAIR_TEST_XRAY /
-// VAIR_TEST_SINGBOX, else the ones download-engines puts in dev/bin. "" for
+// VAIR_TEST_SINGBOX, else the ones scripts/download-engines.* put in bin/. "" for
 // one that is not there.
 func e26Engines(t *testing.T) (xray, singbox string) {
 	t.Helper()
@@ -610,7 +610,7 @@ func e26Links(xray string) []string {
 func TestEngineAcceptsGeneratedConfigs(t *testing.T) {
 	xray, singbox := e26Engines(t)
 	if xray == "" || singbox == "" {
-		t.Skip("xray / sing-box not in dev/bin (download-engines) and VAIR_TEST_XRAY / VAIR_TEST_SINGBOX unset")
+		t.Skip("xray / sing-box not in bin/ (scripts/download-engines.*) and VAIR_TEST_XRAY / VAIR_TEST_SINGBOX unset")
 	}
 	links := e26Links(xray)
 	for _, raw := range links {
@@ -702,7 +702,7 @@ func e26FreePort(t *testing.T) int {
 func TestEngineEndToEnd(t *testing.T) {
 	xray, singbox := e26Engines(t)
 	if xray == "" || singbox == "" {
-		t.Skip("xray / sing-box not in dev/bin (download-engines) and VAIR_TEST_XRAY / VAIR_TEST_SINGBOX unset")
+		t.Skip("xray / sing-box not in bin/ (scripts/download-engines.*) and VAIR_TEST_XRAY / VAIR_TEST_SINGBOX unset")
 	}
 	e26UseEngines(t, xray, singbox)
 	// measurePing takes any answer for one, an engine's own error page

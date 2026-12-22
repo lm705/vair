@@ -372,7 +372,7 @@ func TestClashThroughEveryImport(t *testing.T) {
 func TestClashLinksPassTheEngines(t *testing.T) {
 	xray, singbox := e26Engines(t)
 	if xray == "" || singbox == "" {
-		t.Skip("xray / sing-box not in dev/bin (download-engines) and VAIR_TEST_XRAY / VAIR_TEST_SINGBOX unset")
+		t.Skip("xray / sing-box not in bin/ (scripts/download-engines.*) and VAIR_TEST_XRAY / VAIR_TEST_SINGBOX unset")
 	}
 	for name, n := range clashLinks(t) {
 		if r := nodeUnsupportedReason(n); r != "" {

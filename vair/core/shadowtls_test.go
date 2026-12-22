@@ -65,7 +65,7 @@ func TestShadowTLSConfig(t *testing.T) {
 func TestShadowTLSThroughSingbox(t *testing.T) {
 	_, singbox := e26Engines(t)
 	if singbox == "" {
-		t.Skip("sing-box not in dev/bin (download-engines) and VAIR_TEST_SINGBOX unset")
+		t.Skip("sing-box not in bin/ (scripts/download-engines.*) and VAIR_TEST_SINGBOX unset")
 	}
 	var hits atomic.Int64
 	target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

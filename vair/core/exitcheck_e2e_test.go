@@ -15,7 +15,7 @@ import (
 func TestExitCheckThroughTheConfigsEngine(t *testing.T) {
 	xray, singbox := e26Engines(t)
 	if xray == "" || singbox == "" {
-		t.Skip("xray / sing-box not in dev/bin (download-engines) and VAIR_TEST_XRAY / VAIR_TEST_SINGBOX unset")
+		t.Skip("xray / sing-box not in bin/ (scripts/download-engines.*) and VAIR_TEST_XRAY / VAIR_TEST_SINGBOX unset")
 	}
 	e26UseEngines(t, xray, singbox)
 	var hits atomic.Int64

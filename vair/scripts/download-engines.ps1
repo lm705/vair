@@ -1,9 +1,9 @@
 # download-engines.ps1 - fetch the proxy engines + geo databases + RU rule-sets
-# into bin\ so `wails3 build` can //go:embed them. The binaries are NOT committed
+# into vair\bin\ so `wails3 build` can //go:embed them. The binaries are NOT committed
 # to the repository (they are large and update independently); run this once
 # before building:
 #
-#     powershell -ExecutionPolicy Bypass -File download-engines.ps1
+#     powershell -ExecutionPolicy Bypass -File scripts\download-engines.ps1
 #
 # The engine versions are pinned below, each archive with its SHA-256: a build
 # gets the engines the release was tested with, byte for byte, and a download
@@ -15,7 +15,7 @@
 # Another version: -XrayVersion vX.Y.Z / -SingboxVersion vX.Y.Z. Its archive is
 # checked against the SHA-256 GitHub lists for the release asset; when that
 # cannot be read the script stops. The geo/RU URLs mirror the ones the app
-# itself refreshes from at runtime (see core/ruleset_windows.go); files already
+# itself refreshes from at runtime (see core/ruleset.go); files already
 # in bin\ are kept unless -RefreshGeo is given, because they are the tracked
 # offline baseline.
 
@@ -26,7 +26,8 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
-Set-Location $PSScriptRoot
+# The script lives in scripts\; everything below works from vair\.
+Set-Location (Split-Path -Parent $PSScriptRoot)
 
 # The versions a release ships with, and the SHA-256 of each archive as GitHub
 # lists it for the asset. Update both together, after testing the new engine.
@@ -137,7 +138,7 @@ Copy-Item $sbExe.FullName "bin\sing-box.exe" -Force
 Remove-Item "bin\sb-tmp" -Recurse -Force; Remove-Item $zip -Force
 OK "bin\sing-box.exe"
 
-# -- geo databases + RU rule-sets (URLs mirror core/ruleset_windows.go) --------
+# -- geo databases + RU rule-sets (URLs mirror core/ruleset.go) --------
 $files = @(
     @{ n = "geoip.dat";              u = "https://github.com/v2fly/geoip/releases/latest/download/geoip.dat" }
     @{ n = "geosite.dat";            u = "https://github.com/v2fly/domain-list-community/releases/latest/download/dlc.dat" }
