@@ -2,7 +2,6 @@ package core
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -74,16 +73,12 @@ func startEngine(engine string, cfg map[string]interface{}, label string) (*engi
 	}
 	tieToVair(p.cmd)
 
-	logFile := engineLogCopy(label)
 	keep := func(line string) {
 		p.mu.Lock()
 		defer p.mu.Unlock()
 		p.tail = append(p.tail, line)
 		if len(p.tail) > 20 {
 			p.tail = append(p.tail[:0], p.tail[len(p.tail)-20:]...)
-		}
-		if logFile != nil {
-			fmt.Fprintln(logFile, line)
 		}
 	}
 	var reading sync.WaitGroup
@@ -99,29 +94,9 @@ func startEngine(engine string, cfg map[string]interface{}, label string) (*engi
 		// last is why it ended.
 		reading.Wait()
 		p.cmd.Wait() //nolint:errcheck // died says how it ended
-		if logFile != nil {
-			logFile.Close()
-		}
 		close(p.gone)
 	}()
 	return p, nil
-}
-
-// engineLogCopy is the file that keeps what the engine of a tunnel printed, for
-// the diagnostics report; nil for the others.
-func engineLogCopy(label string) *os.File {
-	if label != "singbox-tun" && label != "singbox-hybrid" {
-		return nil
-	}
-	f, _ := os.Create(osutil.RuntimePath("last-singbox.log"))
-	return f
-}
-
-// keepEngineConfig keeps a copy of a configuration for the report.
-func keepEngineConfig(label string, cfg map[string]interface{}) {
-	if data, err := json.MarshalIndent(cfg, "", "  "); err == nil {
-		os.WriteFile(osutil.RuntimePath("last-"+label+".json"), data, 0o600) //nolint:errcheck
-	}
 }
 
 // listening waits until the engine answers on port. It returns the engine's own

@@ -60,6 +60,7 @@ func snapshotForReport() report.Snapshot {
 			"vpn_pick": dpi.VPNPickStatus(),
 		},
 		Engines: []string{xray, singbox}, Servers: serverHosts(cs), CheckURL: tunnelCheckURL(),
+		Configs: lastEngineConfigs(),
 	}
 	for _, svc := range sets.Services {
 		s.DPIChecks = append(s.DPIChecks, svc.Check...)

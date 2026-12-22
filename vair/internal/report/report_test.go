@@ -165,6 +165,7 @@ func sampleSnapshot() Snapshot {
 		Connection: Connection{Status: "connected", Mode: "tun", Name: "test", Error: "vpn.example.net does not answer"},
 		Leak:       leakcheck.Result{Verdict: leakcheck.NotRun},
 		DPI:        map[string]any{"sets": "1"}, Servers: []string{"vpn.example.net"},
+		Configs: []EngineConfig{{Name: "singbox-tun", JSON: []byte(`{"outbounds":[{"type":"vless","server":"vpn.example.net","uuid":"pw-1"}]}`)}},
 	}
 }
 
@@ -210,7 +211,7 @@ func TestReportWritesTheZip(t *testing.T) {
 			t.Errorf("%s names the home folder %s", f.Name, home)
 		}
 	}
-	for _, want := range []string{"report.txt", "vair.txt", "system.txt", "network.txt", "settings.json", "session.json", "dpi.json", "vair.log", "helper.log", "checks.txt"} {
+	for _, want := range []string{"report.txt", "vair.txt", "system.txt", "network.txt", "settings.json", "session.json", "dpi.json", "vair.log", "helper.log", "checks.txt", "engines/last-singbox-tun.json"} {
 		if !got[want] {
 			t.Errorf("%s is missing from the report (has %v)", want, got)
 		}

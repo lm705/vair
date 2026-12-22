@@ -17,7 +17,6 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
-	"sort"
 	"strings"
 	"time"
 
@@ -121,11 +120,20 @@ type Snapshot struct {
 	DPI       map[string]any // the DPI bypass's state and the pickers' results
 	DPIChecks []string       // the addresses the pickers open: public, kept by name in their results
 
-	Engines  []string // the programs the engines are run from, by path
-	Servers  []string // the VPN servers' host names, to be masked
-	CheckURL string   // what the live connection is checked with
+	Configs  []EngineConfig // what the engines were last started with
+	Engines  []string       // the programs the engines are run from, by path
+	Servers  []string       // the VPN servers' host names, to be masked
+	CheckURL string         // what the live connection is checked with
 	// Paths are the ways the check address is asked for besides the system's.
 	Paths []Path
+}
+
+// EngineConfig is a configuration an engine was started with, as it was: the
+// report hides what is secret.
+type EngineConfig struct {
+	Name string // "singbox-tun"
+	At   time.Time
+	JSON []byte
 }
 
 // Connection is the connection as it stands.
@@ -168,7 +176,7 @@ func Write(dir string, in Input, take func() Snapshot) (string, error) {
 		return "", err
 	}
 	path := filepath.Join(dir, "vair-report-"+time.Now().Format("20060102-150405")+".zip")
-	f, err := os.Create(path)
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600)
 	if err != nil {
 		return "", err
 	}
@@ -219,14 +227,8 @@ func Write(dir string, in Input, take func() Snapshot) (string, error) {
 	}
 	addJSON("settings.json", redactedSettings(now.Settings))
 	addJSON("session.json", now.Session)
-	configs := reportConfigs()
-	names := make([]string, 0, len(configs))
-	for name := range configs {
-		names = append(names, name)
-	}
-	sort.Strings(names)
-	for _, name := range names {
-		addJSON("engines/"+name, configs[name])
+	for _, c := range now.Configs {
+		addJSON("engines/last-"+c.Name+".json", reportConfig(c))
 	}
 	addJSON("dpi.json", now.DPI, reportCheckHosts(now.DPIChecks))
 	if in.WithLog {

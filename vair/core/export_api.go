@@ -160,7 +160,8 @@ func ExportSettingsToFile(path string) (err error) {
 	}()
 
 	tmp := path + ".part"
-	f, err := os.Create(tmp)
+	// Private: the servers and their credentials are in it.
+	f, err := os.OpenFile(tmp, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600)
 	if err != nil {
 		return err
 	}

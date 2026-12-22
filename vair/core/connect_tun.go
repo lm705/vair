@@ -52,7 +52,7 @@ func (p *connPlan) startHybridTUN(ctx context.Context, cm *connManager, iface st
 	if xrayCfg == nil {
 		return errors.New("xray: this configuration cannot be built")
 	}
-	keepEngineConfig("xray-hybrid", xrayCfg)
+	noteEngineConfig("xray-hybrid", xrayCfg)
 	xray, err := startEngine("xray", xrayCfg, "xray-hybrid")
 	if err != nil {
 		return err
@@ -76,7 +76,7 @@ func (p *connPlan) startHybridTUN(ctx context.Context, cm *connManager, iface st
 // openTunnel starts the sing-box that has the adapter and puts the session up
 // around it. parts is what the session runs on besides; an error takes it down.
 func (p *connPlan) openTunnel(ctx context.Context, cm *connManager, iface string, cfg map[string]interface{}, label string, parts sessionParts, facts *sessionFacts) error {
-	keepEngineConfig(label, cfg)
+	noteEngineConfig(label, cfg)
 	inHelper := tunRunsInHelper()
 	if inHelper {
 		// The kill-switch's block goes up with the tunnel, in the helper.

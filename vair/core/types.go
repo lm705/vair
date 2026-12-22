@@ -415,10 +415,7 @@ func migrateDataLayout() {
 	for _, n := range []string{"configs.db", "tabs.json", "settings.json"} {
 		move(n, "data")
 	}
-	for _, n := range []string{"proxy.active", "last-singbox.log",
-		"last-singbox-proxy.json", "last-singbox-hybrid.json", "last-singbox-tun.json", "last-xray-hybrid.json"} {
-		move(n, "runtime")
-	}
+	move("proxy.active", "runtime")
 }
 
 // nextTabNumberLocked is the first number no tab has. Caller holds state.mu.

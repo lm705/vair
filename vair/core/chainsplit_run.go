@@ -43,7 +43,7 @@ func (p *connPlan) startSplitChain(ctx context.Context, cm *connManager) error {
 		{"first half", up.Engine, "chain-up", upCfg, bridge},
 		{"second half", down.Engine, "chain-down", downCfg, ports.engineHTTP},
 	} {
-		keepEngineConfig(half.label, half.cfg)
+		noteEngineConfig(half.label, half.cfg)
 		engine, err := startEngine(half.engine, half.cfg, half.label)
 		if err == nil {
 			parts.engines = append(parts.engines, engine)

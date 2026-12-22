@@ -72,6 +72,7 @@
 - Проверка связи с прежним сервером больше не обрывает новое подключение, если вы успели переключиться во время проверки.
 - Локальный порт прокси продолжает работать после единичной ошибки приёма соединения. Раньше он переставал отвечать до следующего подключения.
 - Если системный прокси включить не удалось, прежняя настройка возвращается целиком, а программа показывает уведомление. Раньше об этом ничего не сообщалось.
+- Копии конфигураций, с которыми запускались движки, и журнал sing-box больше не остаются на диске. В них были адреса и ключи серверов, в том числе удалённых из программы. Оставшиеся от прежних версий и после сбоя файлы удаляются при запуске.
 - Отчёт для диагностики берёт конец журнала и тогда, когда файл журнала только что начат заново: недостающие строки читаются из прошлого файла.
 - Строки, которые приходят в момент открытия журнала, не теряются и не показываются дважды.
 - Веб-интерфейс сообщает, если связь с Vair пропала или ключ доступа изменён. Раньше страница молча показывала старые данные.
@@ -216,6 +217,7 @@
 - A check of the previous server no longer ends the new connection when you switched while it was running.
 - The local proxy port goes on working after one failed accept. Before, it stopped answering until the next connection.
 - When the system proxy cannot be set, the previous setting is put back in full and a notification says so. Before, nothing did.
+- Copies of the configurations the engines were started with, and a sing-box log, are no longer left on disk. They held server addresses and keys, also of servers deleted from the program. Files left by earlier versions or by a crash are removed at start.
 - The diagnostics report has the end of the log also right after the log file is started anew: the missing lines are read from the previous file.
 - Log lines that come while the log is being opened are neither lost nor shown twice.
 - The web interface says when Vair is out of reach or the access key was changed. Before, the page silently went on showing old data.

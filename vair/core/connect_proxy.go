@@ -73,9 +73,7 @@ func (p *connPlan) startProxy(ctx context.Context, cm *connManager) error {
 		return fmt.Errorf("%s: this configuration cannot be built", facts.Engine)
 	}
 	ports.addSourceFetch(p.engine, cfg)
-	if p.engine == "singbox" {
-		keepEngineConfig("singbox-proxy", cfg)
-	}
+	noteEngineConfig(p.engine+"-proxy", cfg)
 	engine, err := startEngine(p.engine, cfg, p.engine+"-proxy")
 	if err != nil {
 		return err

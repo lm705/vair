@@ -31,6 +31,7 @@ func Init() {
 		vlog("error", "system proxy: the setting from before Vair could not be put back: %v", err)
 	}
 	migrateDataLayout()
+	removeLeftoverConfigs()
 	// The same idea one step further: a firewall block left standing by a crash
 	// means a machine with no way out, and the marker on disk is the only thing
 	// that knows how to undo it. After the data layout is settled, since that is

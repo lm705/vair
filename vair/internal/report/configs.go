@@ -2,13 +2,8 @@ package report
 
 import (
 	"encoding/json"
-	"os"
-	"path/filepath"
 	"regexp"
-	"sort"
 	"strings"
-
-	"vair/internal/osutil"
 )
 
 // The engines' last configs — what Vair actually handed sing-box and xray —
@@ -194,26 +189,14 @@ func emptyValue(v any) bool {
 	return false
 }
 
-// reportConfigs are the engines' last configs by file name, rewritten.
-func reportConfigs() map[string]any {
-	paths, _ := filepath.Glob(osutil.RuntimePath("last-*.json"))
-	sort.Strings(paths)
-	out := map[string]any{}
-	for _, p := range paths {
-		st, err := os.Stat(p)
-		if err != nil || st.Size() > reportConfigMax {
-			continue
-		}
-		raw, err := os.ReadFile(p)
-		if err != nil {
-			continue
-		}
-		doc, err := redactConfig(raw)
-		if err != nil {
-			out[filepath.Base(p)] = map[string]any{"unreadable": err.Error()}
-			continue
-		}
-		out[filepath.Base(p)] = map[string]any{"written": st.ModTime().Format("2006-01-02 15:04:05"), "config": doc}
+// reportConfig is one engine's last config, rewritten.
+func reportConfig(c EngineConfig) map[string]any {
+	if len(c.JSON) > reportConfigMax {
+		return map[string]any{"left out": "larger than the report takes"}
 	}
-	return out
+	doc, err := redactConfig(c.JSON)
+	if err != nil {
+		return map[string]any{"unreadable": err.Error()}
+	}
+	return map[string]any{"written": c.At.Format("2006-01-02 15:04:05"), "config": doc}
 }
