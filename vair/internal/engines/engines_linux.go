@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 
 	"vair/core"
+	"vair/internal/osutil"
 )
 
 // Engine discovery on Linux differs from Windows in one important way: the
@@ -26,7 +27,7 @@ var engineSearchDirs = []string{
 // /tmp — that is frequently mounted noexec under systemd hardening, and is
 // wiped between boots.
 func engineDir() (string, error) {
-	dir := filepath.Join(core.AppRootDir(), "bin")
+	dir := filepath.Join(osutil.AppDir(), "bin")
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return "", err
 	}

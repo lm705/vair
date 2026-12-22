@@ -8,6 +8,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"vair/internal/osutil"
 )
 
 // ─────────────────────────── traffic counters ────────────────────
@@ -278,7 +280,7 @@ func openRelayRow(dest string, client net.Conn, opened time.Time, label string, 
 		live = adoptEngineRow(dest)
 		via = "proxy"
 	} else {
-		process = processForLocalPort(client.RemoteAddr().String(), opened)
+		process = osutil.ProcessForLocalPort(client.RemoteAddr().String(), opened)
 	}
 	if live == nil {
 		live = connBegin(dest, process, via, "", true)

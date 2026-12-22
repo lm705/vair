@@ -6,6 +6,8 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+
+	"vair/internal/osutil"
 )
 
 // What is talking to the internet WITHOUT going through us.
@@ -68,7 +70,7 @@ func BypassConnections() []BypassRow {
 	}
 	byKey := map[string]*BypassRow{}
 	var order []string
-	for _, c := range tcpConns() {
+	for _, c := range osutil.TCPConns() {
 		if bypassSkip(c.Remote, c.Program) {
 			continue
 		}

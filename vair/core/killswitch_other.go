@@ -2,7 +2,10 @@
 
 package core
 
-import "errors"
+import (
+	"errors"
+	"vair/internal/osutil"
+)
 
 // The persistent kill-switch is Windows-only for now.
 //
@@ -46,4 +49,4 @@ func noteStrayBlockAtStart() {}
 func checkBlockAfterRestart() {}
 
 // blocksAvailable: there are no blocks of the app's own here.
-func blocksAvailable() bool { return isPrivileged() }
+func blocksAvailable() bool { return osutil.Privileged() }

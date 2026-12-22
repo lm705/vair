@@ -10,6 +10,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"vair/internal/osutil"
 )
 
 // network.txt and system.txt on Linux: the same questions as on Windows,
@@ -74,7 +76,7 @@ func reportSystem() string {
 	line("session", os.Getenv("XDG_SESSION_TYPE"))
 	b.WriteString("\nSwitches\n")
 	line("IPv6 turned off (all)", readTrim("/proc/sys/net/ipv6/conf/all/disable_ipv6"))
-	line("turned off for Vair", yesNo(systemIPv6Off()))
+	line("turned off for Vair", yesNo(osutil.SystemIPv6Off()))
 	line("user namespaces limited (AppArmor)", readTrim("/proc/sys/kernel/apparmor_restrict_unprivileged_userns"))
 	line("unprivileged user namespaces", readTrim("/proc/sys/kernel/unprivileged_userns_clone"))
 	line("IPv4 forwarding", readTrim("/proc/sys/net/ipv4/ip_forward"))

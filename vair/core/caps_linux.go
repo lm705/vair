@@ -7,13 +7,6 @@ import (
 	"strings"
 )
 
-// isPrivileged reports whether this process can create a TUN device and rewrite
-// routes. Under the planned architecture the GUI deliberately runs unprivileged
-// and hands that work to a helper daemon, so this normally answers false — and
-// that is correct, not a defect. It stays because running the whole app as root
-// is a thing users do, and the answer should be truthful when they do.
-func isPrivileged() bool { return os.Geteuid() == 0 }
-
 // platformCaps is the Linux baseline. Several fields are false today because the
 // feature genuinely isn't implemented yet, not because Linux can't do it; each
 // flips as its piece lands, and the UI follows without a frontend change.

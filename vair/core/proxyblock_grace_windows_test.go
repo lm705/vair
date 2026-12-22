@@ -4,6 +4,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"vair/internal/osutil"
 )
 
 // The proxy kill-switch's block is the session's own, like the tunnel's: it
@@ -15,9 +17,8 @@ import (
 // session still gets the persistent set.
 func TestTheProxyBlockIsTheSessionsOwn(t *testing.T) {
 	dir := t.TempDir()
-	oldRoot := appRootOverride
-	setAppRootForTest(dir)
-	defer setAppRootForTest(oldRoot)
+	oldRoot := osutil.SetAppRootForTest(dir)
+	defer osutil.SetAppRootForTest(oldRoot)
 	stubWFP(t)
 	settingsMu.Lock()
 	prev := appSettings

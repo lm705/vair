@@ -15,6 +15,8 @@ import (
 	"unicode"
 
 	"vair/internal/enginecfg"
+
+	"vair/internal/osutil"
 )
 
 // trimBOM drops a leading UTF-8 byte-order mark.
@@ -1334,7 +1336,7 @@ var appSettings = AppSettings{SourcesEnabled: true, DNSLeakProtection: true, Kil
 var settingsMu sync.RWMutex
 
 func settingsFilePath() string {
-	return dataPath("settings.json")
+	return osutil.DataPath("settings.json")
 }
 
 // settingsRev is the current revision of the settings file. A new default
@@ -1475,7 +1477,7 @@ func keepSettingsBackup(data []byte) {
 	if old, err := os.ReadFile(bak); err == nil && bytes.Equal(old, data) {
 		return
 	}
-	if err := writeFileDurable(bak, data, 0o600); err != nil {
+	if err := osutil.WriteFileDurable(bak, data, 0o600); err != nil {
 		vlog("warning", "settings.json.bak could not be written: %v", err)
 	}
 }
@@ -1502,11 +1504,11 @@ func saveSettings() {
 	settingsMu.RLock()
 	data, _ := json.MarshalIndent(appSettings, "", "  ")
 	settingsMu.RUnlock()
-	os.MkdirAll(tabsDir(), 0o755) //nolint:errcheck
+	os.MkdirAll(osutil.AppDir(), 0o755) //nolint:errcheck
 	// 0600: this file carries the web-interface token and the local proxy
 	// passwords. The Chmod is for the copy an older version already wrote —
 	// the rename keeps the new file's mode, but a failed save leaves the old.
-	if err := writeFileDurable(settingsFilePath(), data, 0o600); err != nil {
+	if err := osutil.WriteFileDurable(settingsFilePath(), data, 0o600); err != nil {
 		vlog("error", "settings.json could not be saved: %v", err)
 	}
 	os.Chmod(settingsFilePath(), 0o600) //nolint:errcheck

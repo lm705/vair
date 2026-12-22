@@ -17,6 +17,8 @@ import (
 	"golang.org/x/sys/windows"
 
 	"vair/helper/winsys"
+
+	"vair/internal/osutil"
 )
 
 // leakProbe sends the probes and reads the answer.
@@ -51,7 +53,7 @@ func leakProbe(c leakClaim) leakCheckResult {
 					args = append([]string{"-6"}, args...)
 				}
 				args = append(args, leakProbeTargets[s.addr.Is6()])
-				if runHidden(ping, args...).Run() == nil {
+				if osutil.RunHidden(ping, args...).Run() == nil {
 					return leakCheckResult{verdict: leakFound,
 						detail: fmt.Sprintf("a probe sent from %s (%s) around the tunnel was answered", s.adapter, s.addr)}
 				}
@@ -115,7 +117,7 @@ func dnsLeakProbe(srcs []leakSource) ([]dnsLeakAsk, error) {
 			ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 			cmd := exec.CommandContext(ctx, ps, winsys.PSArgs(dnsProbeScript(s.addr, t, query))...)
 			cmd.Env = winsys.PSEnv()
-			prepareProc(cmd)
+			osutil.PrepareProc(cmd)
 			err := cmd.Run()
 			cancel()
 			code := 0

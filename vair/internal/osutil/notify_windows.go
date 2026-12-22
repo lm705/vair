@@ -1,4 +1,4 @@
-package core
+package osutil
 
 import (
 	"fmt"
@@ -78,13 +78,13 @@ func ensureAUMID() {
 	})
 }
 
-// toastsAllowed reports whether Windows will show a toast at all.
+// NotificationsAllowed reports whether Windows will show a toast at all.
 //
 // The master switch in Settings → System → Notifications writes ToastEnabled=0,
 // and with it off the API accepts everything and displays nothing — no error,
 // no trace. Worth reading, because "the app is broken" and "notifications are
 // turned off on this machine" look identical from the outside.
-func toastsAllowed() bool {
+func NotificationsAllowed() bool {
 	key, err := registry.OpenKey(registry.CURRENT_USER,
 		`SOFTWARE\Microsoft\Windows\CurrentVersion\PushNotifications`, registry.QUERY_VALUE)
 	if err != nil {
@@ -98,27 +98,12 @@ func toastsAllowed() bool {
 	return v != 0
 }
 
-// NotificationsBlockedReason returns a sentence to show the user when the
-// system will swallow our notifications, or "" when it will not.
-func NotificationsBlockedReason(lang string) string {
-	if toastsAllowed() {
-		return ""
-	}
-	if lang == "ru" {
-		return "Уведомления выключены в самой Windows (Параметры → Система → Уведомления) — сообщение о молчащем сервере не появится, пока они выключены"
-	}
-	return "Notifications are switched off in Windows itself (Settings → System → Notifications) — nothing will be shown until they are turned back on"
-}
-
-// desktopNotify shows a system notification. Never blocks the caller and never
+// Notify shows a system notification. Never blocks the caller and never
 // reports failure: a machine with notifications turned off is not a fault.
-func desktopNotify(title, body string) {
-	if notifyMuted.Load() {
-		return
-	}
+func Notify(title, body string) {
 	go func() {
 		ensureAUMID()
-		cmd := runHidden("powershell.exe", winsys.PSArgs(notifyScript(title, body))...)
+		cmd := RunHidden("powershell.exe", winsys.PSArgs(notifyScript(title, body))...)
 		cmd.Env = winsys.PSEnv()
 		if err := cmd.Start(); err != nil {
 			return
@@ -130,7 +115,7 @@ func desktopNotify(title, body string) {
 		select {
 		case <-done:
 		case <-time.After(20 * time.Second):
-			killTree(cmd)
+			KillTree(cmd)
 		}
 	}()
 }

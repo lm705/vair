@@ -3,6 +3,8 @@ package core
 import (
 	"net"
 	"testing"
+
+	"vair/internal/osutil"
 )
 
 // The port field's verdicts that do not need another program on the machine.
@@ -40,7 +42,7 @@ func TestAnIPv6ListenerIsSeen(t *testing.T) {
 	}
 	defer ln.Close()
 	port := ln.Addr().(*net.TCPAddr).Port
-	if name, pid := listeningOwner(port); name == "" || pid == 0 {
+	if name, pid := osutil.ListeningOwner(port); name == "" || pid == 0 {
 		t.Errorf("the IPv6 listener on %d was not found", port)
 	}
 }

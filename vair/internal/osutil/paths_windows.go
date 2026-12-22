@@ -1,4 +1,4 @@
-package core
+package osutil
 
 import (
 	"os"
@@ -30,4 +30,4 @@ func appRootDir() string {
 // %TEMP% is already per-user with a restrictive ACL, so the runtime/ subfolder
 // of the app's own tree is both private enough and easier to reason about. This
 // keeps generated engine configs inside one directory tree we fully control.
-func volatileRootDir() string { return filepath.Join(tabsDir(), "runtime") }
+func volatileRootDir() string { return filepath.Join(AppDir(), "runtime") }

@@ -17,6 +17,8 @@ import (
 	"golang.org/x/sys/windows/registry"
 
 	"vair/helper/winsys"
+
+	"vair/internal/osutil"
 )
 
 // system.txt on Windows: what on this machine can stand in a tunnel's way.
@@ -65,7 +67,7 @@ func reportIPv6State() string {
 		k.Close()
 	}
 	fmt.Fprintf(&b, "  %-22s %s\n", "DisabledComponents", v)
-	fmt.Fprintf(&b, "  %-22s %s\n", "turned off for Vair", yesNo(systemIPv6Off()))
+	fmt.Fprintf(&b, "  %-22s %s\n", "turned off for Vair", yesNo(osutil.SystemIPv6Off()))
 	return b.String()
 }
 

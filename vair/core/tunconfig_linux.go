@@ -1,5 +1,7 @@
 package core
 
+import "vair/internal/osutil"
+
 // Adapting a TUN configuration for the privileged helper.
 //
 // The rest of the engine code builds a configuration shaped by what Windows
@@ -65,7 +67,7 @@ func adaptTUNConfig(cfg map[string]interface{}) {
 // directory the helper trusts, or "" when there is none.
 func packagedRuleSet(name string) string {
 	p := tunHelperRuleSetDir + "/" + name
-	if !fileExists(p) {
+	if !osutil.FileExists(p) {
 		return ""
 	}
 	return p

@@ -20,6 +20,8 @@ import (
 	"vair/internal/enginecfg"
 	"vair/internal/link"
 	"vair/internal/logbuf"
+
+	"vair/internal/osutil"
 )
 
 // ─────────────────────────── xray lifecycle (testing) ────────────
@@ -65,7 +67,7 @@ func withXray(n *link.Node, ttl time.Duration, fn func(httpPort int, tr *http.Tr
 	} else {
 		cmd.Stdout, cmd.Stderr = out, out
 	}
-	prepareProc(cmd)
+	osutil.PrepareProc(cmd)
 	if err = cmd.Start(); err != nil {
 		return fmt.Errorf("xray start: %w", err)
 	}
@@ -146,7 +148,7 @@ func withSingbox(n *link.Node, ttl time.Duration, fn func(httpPort int, tr *http
 	} else {
 		cmd.Stdout, cmd.Stderr = out, out
 	}
-	prepareProc(cmd)
+	osutil.PrepareProc(cmd)
 	if err = cmd.Start(); err != nil {
 		return fmt.Errorf("sing-box start: %w", err)
 	}
@@ -526,7 +528,7 @@ func runXrayProxyConfig(cm *connManager, entry *ConfigEntry, name, connTab strin
 	// Point xray at the asset dir so external geo files (ext:geosite-ru-blocked.dat
 	// etc.) resolve even if the exe-dir fallback ever changes.
 	cmd.Env = append(os.Environ(), "XRAY_LOCATION_ASSET="+ruleSetRoot())
-	prepareProc(cmd)
+	osutil.PrepareProc(cmd)
 
 	// xray writes its console log to STDOUT (unlike sing-box, which uses
 	// stderr), so capture both. Stream them into the Logs panel and keep a
@@ -752,7 +754,7 @@ func runSingboxProxyConfig(cm *connManager, entry *ConfigEntry, name, connTab st
 		setConnError(cm, entry, err.Error())
 		return
 	}
-	if debugPath := runtimePath("last-singbox-proxy.json"); true {
+	if debugPath := osutil.RuntimePath("last-singbox-proxy.json"); true {
 		data, _ := json.MarshalIndent(cfg, "", "  ")
 		os.WriteFile(debugPath, data, 0644)
 	}
@@ -760,7 +762,7 @@ func runSingboxProxyConfig(cm *connManager, entry *ConfigEntry, name, connTab st
 	ctx, cancel := context.WithCancel(context.Background())
 	cmd := exec.CommandContext(ctx, state.singboxBin, "run", "-c", tmpPath)
 	cmd.Stdout = io.Discard
-	prepareProc(cmd)
+	osutil.PrepareProc(cmd)
 	stderrPipe, _ := cmd.StderrPipe()
 	var tailMu sync.Mutex
 	var tail []string
@@ -974,7 +976,7 @@ func startTUNConnectionHybrid(cm *connManager, entry *ConfigEntry, n *link.Node,
 		return
 	}
 	// Save debug copy
-	if debugPath := runtimePath("last-xray-hybrid.json"); true {
+	if debugPath := osutil.RuntimePath("last-xray-hybrid.json"); true {
 		data, _ := json.MarshalIndent(xrayCfg, "", "  ")
 		os.WriteFile(debugPath, data, 0644)
 	}
@@ -984,7 +986,7 @@ func startTUNConnectionHybrid(cm *connManager, entry *ConfigEntry, n *link.Node,
 	// xray logs to stdout (sing-box uses stderr) — capture both into the panel.
 	xrayStdoutPipe, _ := xrayCmd.StdoutPipe()
 	xrayStderrPipe, _ := xrayCmd.StderrPipe()
-	prepareProc(xrayCmd)
+	osutil.PrepareProc(xrayCmd)
 	if err = xrayCmd.Start(); err != nil {
 		xrayCancel()
 		os.Remove(xrayTmpPath)
@@ -1050,7 +1052,7 @@ func startTUNConnectionHybrid(cm *connManager, entry *ConfigEntry, n *link.Node,
 	}
 	fmt.Printf("ℹ  sing-box hybrid config: %s\n", tmpPath)
 	// Save debug copy
-	if debugPath := runtimePath("last-singbox-hybrid.json"); true {
+	if debugPath := osutil.RuntimePath("last-singbox-hybrid.json"); true {
 		data, _ := json.MarshalIndent(cfg, "", "  ")
 		os.WriteFile(debugPath, data, 0644)
 	}
@@ -1070,7 +1072,7 @@ func startTUNConnectionHybrid(cm *connManager, entry *ConfigEntry, n *link.Node,
 	cmd := exec.CommandContext(ctx, state.singboxBin, "run", "-c", tmpPath)
 	stderrPipe, _ := cmd.StderrPipe()
 	cmd.Stdout = io.Discard
-	prepareProc(cmd)
+	osutil.PrepareProc(cmd)
 
 	if err = cmd.Start(); err != nil {
 		cancel()
@@ -1089,7 +1091,7 @@ func startTUNConnectionHybrid(cm *connManager, entry *ConfigEntry, n *link.Node,
 	var stderrLines []string
 	var stderrMu sync.Mutex
 	// Write all sing-box stderr to a log file for debugging
-	logPath := runtimePath("last-singbox.log")
+	logPath := osutil.RuntimePath("last-singbox.log")
 	logFile, _ := os.Create(logPath)
 	go func() {
 		if stderrPipe == nil {
@@ -1248,7 +1250,7 @@ func startTUNSingboxCfg(cm *connManager, entry *ConfigEntry, cfg map[string]inte
 		return
 	}
 	fmt.Printf("ℹ  pure sing-box TUN config: %s\n", tmpPath)
-	if debugPath := runtimePath("last-singbox-tun.json"); true {
+	if debugPath := osutil.RuntimePath("last-singbox-tun.json"); true {
 		data, _ := json.MarshalIndent(cfg, "", "  ")
 		os.WriteFile(debugPath, data, 0644)
 	}
@@ -1268,7 +1270,7 @@ func startTUNSingboxCfg(cm *connManager, entry *ConfigEntry, cfg map[string]inte
 	cmd := exec.CommandContext(ctx, state.singboxBin, "run", "-c", tmpPath)
 	stderrPipe, _ := cmd.StderrPipe()
 	cmd.Stdout = io.Discard
-	prepareProc(cmd)
+	osutil.PrepareProc(cmd)
 
 	if err = cmd.Start(); err != nil {
 		cancel()
@@ -1282,7 +1284,7 @@ func startTUNSingboxCfg(cm *connManager, entry *ConfigEntry, cfg map[string]inte
 	go func() { exitCh <- cmd.Wait() }()
 	var stderrLines []string
 	var stderrMu sync.Mutex
-	logPath := runtimePath("last-singbox.log")
+	logPath := osutil.RuntimePath("last-singbox.log")
 	logFile, _ := os.Create(logPath)
 	go func() {
 		if stderrPipe == nil {
@@ -1514,7 +1516,7 @@ func stopConnectionLocked(cm *connManager, keepProxy, sweepGhosts bool) {
 	// process group so the xray grandchild goes with its parent.
 	killProc := func(cmd *exec.Cmd, done chan<- struct{}) {
 		defer close(done)
-		killTree(cmd)
+		osutil.KillTree(cmd)
 	}
 
 	mainDone := make(chan struct{})

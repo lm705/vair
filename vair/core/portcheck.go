@@ -4,6 +4,8 @@ import (
 	"net"
 	"os"
 	"strconv"
+
+	"vair/internal/osutil"
 )
 
 // PortCheck is what a proxy port field shows under it: whether the port can be
@@ -34,7 +36,7 @@ func CheckProxyPort(port, other int) PortCheck {
 	if portHeldByUs(port) {
 		return PortCheck{State: "ours"}
 	}
-	if name, pid := listeningOwner(port); name != "" {
+	if name, pid := osutil.ListeningOwner(port); name != "" {
 		if pid == os.Getpid() || isTrackedPID(pid) {
 			return PortCheck{State: "ours"}
 		}
@@ -45,7 +47,7 @@ func CheckProxyPort(port, other int) PortCheck {
 		ln.Close()
 		return PortCheck{State: "free"}
 	}
-	if bindRefusedBySystem(err) {
+	if osutil.BindRefusedBySystem(err) {
 		return PortCheck{State: "reserved"}
 	}
 	return PortCheck{State: "busy"}

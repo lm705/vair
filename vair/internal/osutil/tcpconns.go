@@ -1,9 +1,9 @@
-package core
+package osutil
 
 import "net"
 
 // tcpConn is one TCP connection of this machine.
-type tcpConn struct {
+type TCPConn struct {
 	Remote  net.IP
 	Port    int
 	State   string // connecting, established, closing; "" for anything else

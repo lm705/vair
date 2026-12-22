@@ -7,6 +7,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"vair/internal/osutil"
 )
 
 // The two ports programs reach the local proxy on, and the addresses they
@@ -70,13 +72,13 @@ func claimProxyPorts() (httpPort, socksPort int, err error) {
 		// Our own listener from the session being replaced (a switch to another
 		// server) lets go of the port a moment after it is told to: wait for it
 		// rather than call it taken.
-		name, pid := listeningOwner(port)
+		name, pid := osutil.ListeningOwner(port)
 		for deadline := time.Now().Add(2 * time.Second); pid == os.Getpid() && time.Now().Before(deadline); {
 			time.Sleep(50 * time.Millisecond)
 			if proxyPortFree(port) {
 				return port, nil
 			}
-			name, pid = listeningOwner(port)
+			name, pid = osutil.ListeningOwner(port)
 		}
 		owner := "another program"
 		if name != "" {

@@ -7,6 +7,8 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+
+	"vair/internal/osutil"
 )
 
 // The engines' last configs — what Vair actually handed sing-box and xray —
@@ -195,7 +197,7 @@ func emptyValue(v any) bool {
 
 // reportConfigs are the engines' last configs by file name, rewritten.
 func reportConfigs() map[string]any {
-	paths, _ := filepath.Glob(runtimePath("last-*.json"))
+	paths, _ := filepath.Glob(osutil.RuntimePath("last-*.json"))
 	sort.Strings(paths)
 	out := map[string]any{}
 	for _, p := range paths {

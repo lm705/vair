@@ -12,6 +12,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"vair/internal/osutil"
 )
 
 // ─────────────────────────── types ───────────────────────────────
@@ -468,25 +470,25 @@ var state = &AppState{
 
 // ─────────────────────────── tab persistence ────────────────────
 
-// Path helpers (tabsDir/dataDirPath/runtimeDirPath/dataPath/runtimePath/
-// fileExists) now live in paths.go — pointed at the vair2 data dir for 2.0.
+// Path helpers (osutil.AppDir/osutil.DataDir/osutil.RuntimeDir/osutil.DataPath/osutil.RuntimePath/
+// osutil.FileExists) now live in paths.go — pointed at the vair2 data dir for 2.0.
 
 // migrateDataLayout moves files from the legacy flat %LOCALAPPDATA%\vair layout
 // into data/ and runtime/ subfolders, once. Called at startup BEFORE anything
 // opens them. Safe on upgrade: each move only happens if the source exists and
 // the destination doesn't (rename = atomic on the same volume); a failure leaves
-// the file in place and dataPath()'s fallback still finds it.
+// the file in place and osutil.DataPath()'s fallback still finds it.
 func migrateDataLayout() {
-	root := tabsDir()
-	dataDirPath()    // ensure dirs exist
-	runtimeDirPath() //
+	root := osutil.AppDir()
+	osutil.DataDir()    // ensure dirs exist
+	osutil.RuntimeDir() //
 	move := func(name, sub string) {
 		old := filepath.Join(root, name)
-		if !fileExists(old) {
+		if !osutil.FileExists(old) {
 			return
 		}
 		dst := filepath.Join(root, sub, name)
-		if fileExists(dst) {
+		if osutil.FileExists(dst) {
 			return // already migrated; leave the stray legacy file alone
 		}
 		if err := os.Rename(old, dst); err != nil {
@@ -503,7 +505,7 @@ func migrateDataLayout() {
 }
 
 func tabsFilePath() string {
-	return dataPath("tabs.json")
+	return osutil.DataPath("tabs.json")
 }
 
 func saveTabs() {
@@ -532,7 +534,7 @@ func saveTabs() {
 	}
 	state.mu.RUnlock()
 	pd.Deleting = tabsBeingDeleted()
-	dir := tabsDir()
+	dir := osutil.AppDir()
 	os.MkdirAll(dir, 0755)
 	data, err := json.MarshalIndent(pd, "", "  ")
 	if err != nil {
@@ -685,4 +687,4 @@ func (s *AppState) broadcast(ev SSEEvent) {
 // The privilege probe used to live here as checkAdmin(), opening
 // \\.\PHYSICALDRIVE0 from a file compiled on every platform — so on Linux it
 // always answered false and TUN mode was unreachable even as root. It is now
-// isPrivileged() in core/caps_{windows,linux}.go, one implementation per OS.
+// osutil.Privileged() in core/caps_{windows,linux}.go, one implementation per OS.

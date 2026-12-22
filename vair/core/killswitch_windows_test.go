@@ -9,6 +9,8 @@ import (
 	"testing"
 
 	"vair/helper/wfp"
+
+	"vair/internal/osutil"
 )
 
 // fakeWFP stands in for the filtering engine: tests of the marker handling must
@@ -54,9 +56,8 @@ func stubWFP(t *testing.T) *fakeWFP {
 func TestStaleBlockIsReleasedFromItsMarker(t *testing.T) {
 	stubWFP(t)
 	dir := t.TempDir()
-	oldRoot := appRootOverride
-	setAppRootForTest(dir)
-	defer setAppRootForTest(oldRoot)
+	oldRoot := osutil.SetAppRootForTest(dir)
+	defer osutil.SetAppRootForTest(oldRoot)
 
 	// The machine's own firewall stays out of this: what is under test is that a
 	// marker left by a dead run is found, acted on, and cleared.
@@ -95,9 +96,8 @@ func TestStaleBlockIsReleasedFromItsMarker(t *testing.T) {
 // standing.
 func TestBlockFollowsTheTunnelAcrossASwitch(t *testing.T) {
 	dir := t.TempDir()
-	oldRoot := appRootOverride
-	setAppRootForTest(dir)
-	defer setAppRootForTest(oldRoot)
+	oldRoot := osutil.SetAppRootForTest(dir)
+	defer osutil.SetAppRootForTest(oldRoot)
 	f := stubWFP(t)
 	ksSetOutbound = func(profile, action string) error {
 		*f.events = append(*f.events, "legacy-restore")
@@ -167,9 +167,8 @@ func TestBlockFollowsTheTunnelAcrossASwitch(t *testing.T) {
 func TestABlockTheUserAskedForIsNotLiftedByAStart(t *testing.T) {
 	stubWFP(t)
 	dir := t.TempDir()
-	oldRoot := appRootOverride
-	setAppRootForTest(dir)
-	defer setAppRootForTest(oldRoot)
+	oldRoot := osutil.SetAppRootForTest(dir)
+	defer osutil.SetAppRootForTest(oldRoot)
 
 	releases := 0
 	ksSetOutbound = func(profile, action string) error { releases++; return nil }
@@ -319,9 +318,8 @@ func TestReleaseScriptNamesEverythingOfOurs(t *testing.T) {
 // and one whose marker was lost, and says so in its exit code.
 func TestReleaseFromTheCommandLine(t *testing.T) {
 	dir := t.TempDir()
-	oldRoot := appRootOverride
-	setAppRootForTest(dir)
-	defer setAppRootForTest(oldRoot)
+	oldRoot := osutil.SetAppRootForTest(dir)
+	defer osutil.SetAppRootForTest(oldRoot)
 	f := stubWFP(t)
 
 	if err := engageKillSwitch("vair-3333"); err != nil {
@@ -377,9 +375,8 @@ func TestTheFirewallReadSeparatesNoFromCannotTell(t *testing.T) {
 // lift the block the other one still wants.
 func TestTheBlockAnswersToTheSettingThatWantsIt(t *testing.T) {
 	dir := t.TempDir()
-	oldRoot := appRootOverride
-	setAppRootForTest(dir)
-	defer setAppRootForTest(oldRoot)
+	oldRoot := osutil.SetAppRootForTest(dir)
+	defer osutil.SetAppRootForTest(oldRoot)
 	f := stubWFP(t)
 	ksSetOutbound = func(string, string) error { return nil }
 	ksSetAllOutbound = func(string) error { return nil }
@@ -480,9 +477,8 @@ func TestTheBlockAnswersToTheSettingThatWantsIt(t *testing.T) {
 // session no prompt may be raised at all.
 func TestAReleaseAsksForRightsOnlyForABlockThatStands(t *testing.T) {
 	dir := t.TempDir()
-	oldRoot := appRootOverride
-	setAppRootForTest(dir)
-	defer setAppRootForTest(oldRoot)
+	oldRoot := osutil.SetAppRootForTest(dir)
+	defer osutil.SetAppRootForTest(oldRoot)
 	stubWFP(t)
 	ksSetOutbound = func(string, string) error { return nil }
 	ksSetAllOutbound = func(string) error { return nil }
@@ -537,9 +533,8 @@ func TestAReleaseAsksForRightsOnlyForABlockThatStands(t *testing.T) {
 // not only the next one.
 func TestAKillSwitchTurnedOnMidSessionTakesEffectNow(t *testing.T) {
 	dir := t.TempDir()
-	oldRoot := appRootOverride
-	setAppRootForTest(dir)
-	defer setAppRootForTest(oldRoot)
+	oldRoot := osutil.SetAppRootForTest(dir)
+	defer osutil.SetAppRootForTest(oldRoot)
 	f := stubWFP(t)
 	opened := 0
 	oo := wfpOpenTunnelBlock

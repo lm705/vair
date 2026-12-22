@@ -38,6 +38,8 @@ import (
 	"vair/internal/link"
 
 	"vair/internal/enginecfg"
+
+	"vair/internal/osutil"
 )
 
 const e26UUID = "b831381d-6324-4d53-ad4f-8cda48b30811"
@@ -327,7 +329,7 @@ func e26Check(t *testing.T, engine, bin string, cfg map[string]interface{}) stri
 	} else {
 		cmd = exec.Command(bin, "run", "-test", "-c", path)
 	}
-	prepareProc(cmd)
+	osutil.PrepareProc(cmd)
 	out, err := cmd.CombinedOutput()
 	if engine == "xray" {
 		if strings.Contains(string(out), "Configuration OK") {
@@ -486,7 +488,7 @@ func e26Server(t *testing.T, bin string, args []string, cfg map[string]interface
 	out := newEngineOutput()
 	cmd := exec.Command(bin, append(args, path)...)
 	cmd.Stdout, cmd.Stderr = out, out
-	prepareProc(cmd)
+	osutil.PrepareProc(cmd)
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}

@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"os"
 	"testing"
+
+	"vair/internal/osutil"
 )
 
 // The persistent block is Windows-only, and so is this half of
@@ -29,9 +31,8 @@ func TestAStandingBlockAndTheStart(t *testing.T) {
 	}
 	set("vless://a@example.org:443", true, false, false)
 	dir := t.TempDir()
-	oldRoot := appRootOverride
-	setAppRootForTest(dir)
-	t.Cleanup(func() { setAppRootForTest(oldRoot) })
+	oldRoot := osutil.SetAppRootForTest(dir)
+	t.Cleanup(func() { osutil.SetAppRootForTest(oldRoot) })
 	// A block from the last run, written the way the release path reads it.
 	data, _ := json.Marshal(killSwitchState{Previous: map[string]string{"Public": "Allow"}})
 	if err := os.WriteFile(killSwitchMarker(), data, 0o600); err != nil {

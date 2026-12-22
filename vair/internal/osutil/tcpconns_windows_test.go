@@ -1,4 +1,4 @@
-package core
+package osutil
 
 import (
 	"net"
@@ -33,7 +33,7 @@ func TestTheMachineTableHasIPv6Too(t *testing.T) {
 	_, ps, _ := net.SplitHostPort(ln.Addr().String())
 	port, _ := strconv.Atoi(ps)
 
-	for _, c := range tcpConns() {
+	for _, c := range TCPConns() {
 		if c.Remote.Equal(net.IPv6loopback) && c.Port == port {
 			if want := filepath.Base(os.Args[0]); !strings.EqualFold(c.Program, want) {
 				t.Errorf("program = %q, want this one (%q)", c.Program, want)

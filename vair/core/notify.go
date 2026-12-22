@@ -3,6 +3,8 @@ package core
 import (
 	"strings"
 	"sync/atomic"
+
+	"vair/internal/osutil"
 )
 
 // notifyMuted stops desktopNotify. The tests set it: a test that reaches a
@@ -10,6 +12,25 @@ import (
 // pointed Vair's notification icon in the registry at the test binary, which
 // is deleted when the run ends.
 var notifyMuted atomic.Bool
+
+// desktopNotify shows a system notification.
+func desktopNotify(title, body string) {
+	if !notifyMuted.Load() {
+		osutil.Notify(title, body)
+	}
+}
+
+// NotificationsBlockedReason returns a sentence to show the user when the
+// system will swallow our notifications, or "" when it will not.
+func NotificationsBlockedReason(lang string) string {
+	if osutil.NotificationsAllowed() {
+		return ""
+	}
+	if lang == "ru" {
+		return "Уведомления выключены в самой Windows (Параметры → Система → Уведомления) — сообщение о молчащем сервере не появится, пока они выключены"
+	}
+	return "Notifications are switched off in Windows itself (Settings → System → Notifications) — nothing will be shown until they are turned back on"
+}
 
 // notifyServerGone is the message shown when the watch gives up on a node.
 //

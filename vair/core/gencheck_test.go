@@ -5,6 +5,8 @@ import (
 	"os"
 	"strings"
 	"testing"
+
+	"vair/internal/osutil"
 )
 
 // The generated configuration must be one the engine will actually start on, in
@@ -43,7 +45,7 @@ func TestGeneratedTUNConfigsAreWritten(t *testing.T) {
 	t.Cleanup(func() { settingsMu.Lock(); appSettings = saved; settingsMu.Unlock() })
 
 	t.Logf("this machine has a global IPv6 address: %v", hostHasGlobalIPv6())
-	t.Logf("geosite-ru.srs present: %v (%s)", fileExists(ruRuleSetLocalPath("geosite-ru.srs")), ruRuleSetLocalPath("geosite-ru.srs"))
+	t.Logf("geosite-ru.srs present: %v (%s)", osutil.FileExists(ruRuleSetLocalPath("geosite-ru.srs")), ruRuleSetLocalPath("geosite-ru.srs"))
 	// Both halves of the FakeIP switch: it changes the DNS block, and the DNS
 	// block is where a rule can name a server or a rule-set that does not exist.
 	for _, fakeIP := range []bool{false, true} {

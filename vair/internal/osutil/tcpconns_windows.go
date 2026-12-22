@@ -1,4 +1,4 @@
-package core
+package osutil
 
 import (
 	"net"
@@ -25,17 +25,17 @@ func tcpStateName(s uint32) string {
 	return ""
 }
 
-// tcpConns are the machine's TCP connections over IPv4 and IPv6, listening
+// TCPConns are the machine's TCP connections over IPv4 and IPv6, listening
 // sockets left out: those are not a conversation. A program that goes around
 // the proxy uses IPv6 as readily as IPv4.
-func tcpConns() []tcpConn {
+func TCPConns() []TCPConn {
 	const listen, afINet, afINet6 = 2, 2, 23
 	// The port arrives with its bytes the other way round.
 	port := func(p uint32) int { return int(uint16(p<<8) | uint16(p>>8&0xff)) }
-	var out []tcpConn
+	var out []TCPConn
 	add := func(ip net.IP, p, state, pid uint32) {
 		if state != listen {
-			out = append(out, tcpConn{Remote: ip, Port: port(p), State: tcpStateName(state), Program: processNameCached(pid)})
+			out = append(out, TCPConn{Remote: ip, Port: port(p), State: tcpStateName(state), Program: processNameCached(pid)})
 		}
 	}
 	for _, r := range tableRows[tcpRowOwnerPID](tcpTable(afINet)) {

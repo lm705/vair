@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"os"
 	"testing"
+
+	"vair/internal/osutil"
 )
 
 // A byte-order mark at the front of settings.json used to cost the user every
@@ -15,8 +17,8 @@ import (
 func TestSettingsSurviveAByteOrderMark(t *testing.T) {
 	// TestMain already points the whole tree at a temp folder; this narrows it
 	// to one test's own so the file written here is nobody else's.
-	old := tabsDir()
-	setAppRootForTest(t.TempDir())
+	old := osutil.AppDir()
+	osutil.SetAppRootForTest(t.TempDir())
 	// And the settings themselves go back afterwards. loadSettings replaces the
 	// whole struct, so a routing mode left behind here decides what every later
 	// test in the package builds — which is exactly how this was found.
@@ -24,7 +26,7 @@ func TestSettingsSurviveAByteOrderMark(t *testing.T) {
 	prev := appSettings
 	settingsMu.RUnlock()
 	t.Cleanup(func() {
-		setAppRootForTest(old)
+		osutil.SetAppRootForTest(old)
 		settingsMu.Lock()
 		appSettings = prev
 		settingsMu.Unlock()

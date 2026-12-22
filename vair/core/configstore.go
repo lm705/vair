@@ -15,6 +15,8 @@ import (
 	_ "modernc.org/sqlite"
 
 	"vair/internal/link"
+
+	"vair/internal/osutil"
 )
 
 // configStore is the SQLite-backed store for tab configs. It replaces the
@@ -52,10 +54,10 @@ type resultUpdate struct {
 
 var store *configStore
 
-// configDBPath returns the on-disk DB path (data/configs.db). Uses tabsDir() so
+// configDBPath returns the on-disk DB path (data/configs.db). Uses osutil.AppDir() so
 // tests (TestMain in testsetup_test.go redirects LOCALAPPDATA/APPDATA to temp)
 // never touch the real DB — the isolation that guards data after past incidents.
-func configDBPath() string { return dataPath("configs.db") }
+func configDBPath() string { return osutil.DataPath("configs.db") }
 
 // Schema notes: we store the node's dedup key as a compact 64-bit body_hash, NOT
 // the full body text (which nearly duplicated raw). The dedup-"hide" view filter
@@ -121,7 +123,7 @@ func nodeKey(raw string) string {
 
 // openConfigStore opens (creating if needed) the config DB and applies the schema.
 func openConfigStore() (*configStore, error) {
-	if err := os.MkdirAll(tabsDir(), 0755); err != nil {
+	if err := os.MkdirAll(osutil.AppDir(), 0755); err != nil {
 		return nil, err
 	}
 	// journal_mode(DELETE) — the 1.10 choice (deliberately NOT WAL: a single file

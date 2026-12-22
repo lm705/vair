@@ -9,6 +9,8 @@ import (
 	"testing"
 
 	"golang.org/x/sys/windows"
+
+	"vair/internal/osutil"
 )
 
 // An engine started by Vair ends when Vair ends — here, a process that stands
@@ -17,7 +19,7 @@ import (
 func TestAnEngineEndsWithVair(t *testing.T) {
 	if os.Getenv("VAIR_JOB_STANDIN") == "1" {
 		cmd := exec.Command("ping", "-n", "60", "127.0.0.1")
-		prepareProc(cmd)
+		osutil.PrepareProc(cmd)
 		if err := cmd.Start(); err != nil {
 			fmt.Println("start:", err)
 			os.Exit(2)

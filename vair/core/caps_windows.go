@@ -6,22 +6,9 @@ import (
 	"strings"
 
 	"golang.org/x/sys/windows/registry"
-)
 
-// isPrivileged reports whether we can do the things TUN mode needs — create the
-// adapter, rewrite the routing table, install the WFP filter.
-//
-// Opening \\.\PHYSICALDRIVE0 is the cheap standard probe: it needs
-// administrator, it touches nothing, and it needs no extra imports. A proper
-// token check would be more precise and no more useful.
-func isPrivileged() bool {
-	f, err := os.Open(`\\.\PHYSICALDRIVE0`)
-	if err != nil {
-		return false
-	}
-	f.Close()
-	return true
-}
+	"vair/internal/osutil"
+)
 
 // platformCaps — everything Vair does on Windows, it does. This is the baseline
 // the Linux side is measured against.
@@ -144,7 +131,7 @@ func tunNotReadyReason() string {
 	if installedBySetupHere() {
 		return "no_service"
 	}
-	if !isPrivileged() {
+	if !osutil.Privileged() {
 		return "not_admin"
 	}
 	return ""

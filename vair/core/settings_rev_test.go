@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"os"
 	"testing"
+
+	"vair/internal/osutil"
 )
 
 // startFromDefaults puts the in-memory settings where a fresh process has them
@@ -26,7 +28,7 @@ func hintsAndRev() (bool, int) {
 // turns them back on, and that choice survives every later start.
 func TestSettingsRevisionHidesDescriptionsOnce(t *testing.T) {
 	isolateSettings(t)
-	if err := os.MkdirAll(dataDirPath(), 0o755); err != nil {
+	if err := os.MkdirAll(osutil.DataDir(), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(settingsFilePath(), []byte(`{"hide_hints": false, "http_port": 14321}`), 0o644); err != nil {

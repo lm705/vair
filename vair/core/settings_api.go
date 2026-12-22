@@ -1,12 +1,15 @@
 package core
 
-import "net"
+import (
+	"net"
+	"vair/internal/osutil"
+)
 
 // AppVersion is the running build version (Settings → Updates row).
 func AppVersion() string { return appVersion }
 
 // DataDir is the app data directory (Settings → Data → Open folder).
-func DataDir() string { return dataDirPath() }
+func DataDir() string { return osutil.DataDir() }
 
 // ProxyOpenToLAN reports whether the proxy ports listen beyond this machine —
 // "Allow LAN access" or a custom address — and so need an inbound firewall

@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"vair/internal/osutil"
 )
 
 // isolateSettings points the data folder at a fresh temp dir for one test and
@@ -13,13 +15,13 @@ import (
 // in the package build.
 func isolateSettings(t *testing.T) {
 	t.Helper()
-	old := tabsDir()
-	setAppRootForTest(t.TempDir())
+	old := osutil.AppDir()
+	osutil.SetAppRootForTest(t.TempDir())
 	settingsMu.RLock()
 	prev := appSettings
 	settingsMu.RUnlock()
 	t.Cleanup(func() {
-		setAppRootForTest(old)
+		osutil.SetAppRootForTest(old)
 		settingsMu.Lock()
 		appSettings = prev
 		settingsMu.Unlock()

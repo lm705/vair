@@ -18,6 +18,8 @@ import (
 	"time"
 
 	"vair/internal/enginecfg"
+
+	"vair/internal/osutil"
 )
 
 // bootstrapDNSIP returns just the IP component of the bootstrap DNS
@@ -402,13 +404,13 @@ func minInt(a, b int) int {
 }
 
 // writeTempJSON serialises a generated engine config to a private file and
-// returns its path. It lands in volatileDirPath(), NOT the system temp dir:
+// returns its path. It lands in osutil.VolatileDir(), NOT the system temp dir:
 // these files carry the proxy credentials, the Reality keys and the real server
 // address, and on Linux os.CreateTemp("") means /tmp — a shared directory where
 // the name is guessable by glob and the file outlives the session. 0600 is set
 // explicitly rather than relying on the umask.
 func writeTempJSON(data interface{}, prefix string) (string, error) {
-	tmp, err := os.CreateTemp(volatileDirPath(), prefix+"-*.json")
+	tmp, err := os.CreateTemp(osutil.VolatileDir(), prefix+"-*.json")
 	if err != nil {
 		return "", err
 	}

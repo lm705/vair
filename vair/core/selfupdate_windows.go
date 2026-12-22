@@ -12,6 +12,8 @@ import (
 	"time"
 
 	"vair/helper/winsys"
+
+	"vair/internal/osutil"
 )
 
 const createBreakawayFromJob = 0x01000000
@@ -33,13 +35,13 @@ func replaceAndRelaunch(newExe string) error {
 	if err != nil {
 		return err
 	}
-	script := updateHelperScript(os.Getpid(), exe, newExe, isPrivileged())
+	script := updateHelperScript(os.Getpid(), exe, newExe, osutil.Privileged())
 
 	cmd := exec.Command("powershell.exe", winsys.PSArgs(script)...)
 	cmd.Env = winsys.PSEnv()
 	cmd.SysProcAttr = &syscall.SysProcAttr{
 		HideWindow:    true,
-		CreationFlags: createBreakawayFromJob | createNoWindow,
+		CreationFlags: createBreakawayFromJob | osutil.CreateNoWindow,
 	}
 	if err := cmd.Start(); err != nil {
 		return err

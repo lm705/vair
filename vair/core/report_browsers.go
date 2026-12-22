@@ -9,6 +9,8 @@ import (
 	"regexp"
 	"runtime"
 	"strings"
+
+	"vair/internal/osutil"
 )
 
 // The browsers' own DNS. A browser with "secure DNS" on asks its DNS-over-HTTPS
@@ -118,7 +120,7 @@ func firefoxProfiles() []string {
 			continue
 		}
 		for _, e := range ents {
-			if e.IsDir() && fileExists(filepath.Join(r, e.Name(), "prefs.js")) {
+			if e.IsDir() && osutil.FileExists(filepath.Join(r, e.Name(), "prefs.js")) {
 				out = append(out, filepath.Join(r, e.Name()))
 			}
 		}

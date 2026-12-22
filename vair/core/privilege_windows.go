@@ -11,6 +11,8 @@ import (
 	"time"
 
 	"vair/helper/winsys"
+
+	"vair/internal/osutil"
 )
 
 // EnsurePrivilege acquires whatever TUN mode needs on this platform, or returns
@@ -48,7 +50,7 @@ func EnsurePrivilege() string {
 	cmd.Env = winsys.PSEnv()
 	cmd.SysProcAttr = &syscall.SysProcAttr{
 		HideWindow:    true,
-		CreationFlags: createBreakawayFromJob | createNoWindow,
+		CreationFlags: createBreakawayFromJob | osutil.CreateNoWindow,
 	}
 	if err := cmd.Start(); err != nil {
 		// Helper could not be spawned — stay running rather than vanish, and say

@@ -8,14 +8,16 @@ import (
 	"testing"
 
 	"vair/internal/link"
+
+	"vair/internal/osutil"
 )
 
 // TestMigrateBodyHash builds a legacy (body TEXT + body index) DB by hand and
 // verifies migrateBodyHash fills body_hash, drops the old column, and keeps the
 // dedup key correct (two rows sharing a body get the same hash).
 func TestMigrateBodyHash(t *testing.T) {
-	os.MkdirAll(tabsDir(), 0755)
-	path := filepath.Join(tabsDir(), "legacy.db")
+	os.MkdirAll(osutil.AppDir(), 0755)
+	path := filepath.Join(osutil.AppDir(), "legacy.db")
 	db, err := sql.Open("sqlite", "file:"+filepath.ToSlash(path))
 	if err != nil {
 		t.Fatal(err)
@@ -73,7 +75,7 @@ func mkEntry(idx int, raw string, ping int64, ps Status, speed float64, ss Statu
 // (loadConfigsIntoMemory), incremental delete, and the batched result flush.
 // Sort/filter/dedup live in memstore now and are tested in memstore_test.go.
 func TestConfigStore(t *testing.T) {
-	s, err := openConfigStore() // path is under tabsDir() → temp (TestMain)
+	s, err := openConfigStore() // path is under osutil.AppDir() → temp (TestMain)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -154,7 +156,7 @@ func TestConfigStore(t *testing.T) {
 // A new version of the identity gives some servers another hash; what was
 // measured about them goes along, and stays with the ones that keep theirs.
 func TestDedupMigrationKeepsTheHistory(t *testing.T) {
-	os.MkdirAll(tabsDir(), 0755)
+	os.MkdirAll(osutil.AppDir(), 0755)
 	db, err := sql.Open("sqlite", "file:"+filepath.ToSlash(filepath.Join(t.TempDir(), "old.db")))
 	if err != nil {
 		t.Fatal(err)

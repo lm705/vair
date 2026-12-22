@@ -3,6 +3,8 @@ package core
 import (
 	"os"
 	"testing"
+
+	"vair/internal/osutil"
 )
 
 // TestMain redirects the app's data directory to a throwaway temp folder for the
@@ -11,14 +13,14 @@ import (
 // settings.json). This safety net makes that impossible — every test writes to
 // the temp dir.
 //
-// It uses setAppRootForTest rather than setting LOCALAPPDATA/APPDATA. Those two
+// It uses osutil.SetAppRootForTest rather than setting LOCALAPPDATA/APPDATA. Those two
 // variables only ever meant anything on Windows; on Linux appRootDir reads
 // XDG_DATA_HOME, so an env-based override would have quietly stopped protecting
 // the real profile on exactly one of the two platforms — the kind of failure
 // nobody notices until a test run eats their config.
 //
 // This file is dev-only (Go excludes *_test.go from builds). DO NOT remove it,
-// and DO NOT point tabsDir() at the real profile in tests.
+// and DO NOT point osutil.AppDir() at the real profile in tests.
 func TestMain(m *testing.M) {
 	// Stands in for an engine binary: engineversion_test runs this test binary
 	// as "<engine> version" and reads what it prints.
@@ -37,7 +39,7 @@ func TestMain(m *testing.M) {
 		os.Stderr.WriteString(err.Error() + "\n")
 		os.Exit(1)
 	}
-	setAppRootForTest(tmp)
+	osutil.SetAppRootForTest(tmp)
 	code := m.Run()
 	os.RemoveAll(tmp)
 	os.Exit(code)

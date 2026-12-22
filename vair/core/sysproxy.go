@@ -6,6 +6,8 @@ import (
 	"os"
 
 	"vair/internal/enginecfg"
+
+	"vair/internal/osutil"
 )
 
 // ─────────────────────────── system proxy ────────────────────────
@@ -155,7 +157,7 @@ const dpiProxyBypassBudget = 1500
 // when we set it, removed when we unset it. If it survives to the next startup
 // the app was killed or the machine went down without a clean disconnect — see
 // clearStaleProxy.
-func proxyLockPath() string { return runtimePath("proxy.active") }
+func proxyLockPath() string { return osutil.RuntimePath("proxy.active") }
 
 // proxyLock is the content of that file. It carries the snapshot because the
 // case it exists for — a crash — is exactly the case where the snapshot is no
@@ -216,7 +218,7 @@ func setSystemProxy(port int) error {
 	}
 	// Record that the proxy is ours and active, so a dirty shutdown can be
 	// detected and recovered from on the next launch.
-	os.MkdirAll(tabsDir(), 0o755) //nolint:errcheck
+	os.MkdirAll(osutil.AppDir(), 0o755) //nolint:errcheck
 	if data, err := json.Marshal(proxyLock{
 		Backend:  b.name(),
 		Addr:     fmt.Sprintf("127.0.0.1:%d", port),
@@ -226,7 +228,7 @@ func setSystemProxy(port int) error {
 		// user had before ours, and a start after a crash reads it to put that
 		// proxy back. A torn copy would leave the machine pointing at a
 		// listener that no longer exists.
-		writeFileDurable(proxyLockPath(), data, 0o600) //nolint:errcheck
+		osutil.WriteFileDurable(proxyLockPath(), data, 0o600) //nolint:errcheck
 	}
 	appliedProxyPort = port
 	return nil

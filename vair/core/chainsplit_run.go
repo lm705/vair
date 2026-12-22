@@ -10,6 +10,8 @@ import (
 	"time"
 
 	"vair/internal/enginecfg"
+
+	"vair/internal/osutil"
 )
 
 // startSplitChainProxy runs a chain that needs both engines.
@@ -106,14 +108,14 @@ func startChainHalf(engine string, cfg map[string]interface{}, label string, wai
 		return nil, nil, "", err
 	}
 	if data, e := json.MarshalIndent(cfg, "", "  "); e == nil {
-		os.WriteFile(runtimePath("last-"+label+".json"), data, 0o600) //nolint:errcheck
+		os.WriteFile(osutil.RuntimePath("last-"+label+".json"), data, 0o600) //nolint:errcheck
 	}
 
 	ctx, cancel := context.WithCancel(context.Background())
 	cmd := exec.CommandContext(ctx, bin, "run", "-c", path)
 	cmd.Env = append(os.Environ(), "XRAY_LOCATION_ASSET="+ruleSetRoot()) // the routing names its databases
 	cmd.Stdout = io.Discard
-	prepareProc(cmd)
+	osutil.PrepareProc(cmd)
 	stderrPipe, _ := cmd.StderrPipe()
 	if engine == "xray" {
 		// xray writes its console log to stdout, and the access lines there are
@@ -143,7 +145,7 @@ func startChainHalf(engine string, cfg map[string]interface{}, label string, wai
 		if !ok {
 			cancel()
 			os.Remove(path)
-			killTree(cmd)
+			osutil.KillTree(cmd)
 			return nil, nil, "", fmt.Errorf("%s did not open its port", engine)
 		}
 	}

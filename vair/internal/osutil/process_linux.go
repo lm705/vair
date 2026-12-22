@@ -1,4 +1,4 @@
-package core
+package osutil
 
 import (
 	"os/exec"
@@ -6,15 +6,15 @@ import (
 	"time"
 )
 
-// prepareProc puts the child in its own process group and ties its life to ours.
+// PrepareProc puts the child in its own process group and ties its life to ours.
 //
-// Setpgid is not cosmetic on Linux — it is what makes killTree work. In hybrid
+// Setpgid is not cosmetic on Linux — it is what makes KillTree work. In hybrid
 // TUN mode sing-box spawns xray, so signalling only the direct child leaves a
 // live grandchild holding the local SOCKS port; the next connect then fails to
 // bind with no obvious cause. Setpgid gives the whole subtree one negative PID
 // to signal.
 //
-// Pdeathsig covers the case killTree cannot: the app never gets to run its own
+// Pdeathsig covers the case KillTree cannot: the app never gets to run its own
 // teardown. Observed, not theorised — `kill -9` on the GUI during a TUN session
 // left xray running with a config full of proxy credentials, reparented to init,
 // for as long as the machine stayed up. The helper cleans up its own engine when
@@ -27,7 +27,7 @@ import (
 // it does not exit them) or on the GTK main thread, which outlives everything.
 // A short-lived cgo callback thread would be the dangerous case, and no engine
 // is started from one.
-func prepareProc(cmd *exec.Cmd) {
+func PrepareProc(cmd *exec.Cmd) {
 	if cmd.SysProcAttr == nil {
 		cmd.SysProcAttr = &syscall.SysProcAttr{}
 	}
@@ -35,14 +35,14 @@ func prepareProc(cmd *exec.Cmd) {
 	cmd.SysProcAttr.Pdeathsig = syscall.SIGKILL
 }
 
-// killTree terminates cmd and its process group, then waits for it. SIGTERM
+// KillTree terminates cmd and its process group, then waits for it. SIGTERM
 // first so the engine can close its tunnel cleanly, SIGKILL if it doesn't go.
 //
 // The negative PID is the whole point: kill(-pgid) reaches every process in the
 // group, which is how the xray grandchild dies with its parent. It falls back to
 // signalling the process alone if the group id can't be read, which is better
 // than not killing anything.
-func killTree(cmd *exec.Cmd) {
+func KillTree(cmd *exec.Cmd) {
 	if cmd == nil || cmd.Process == nil {
 		return
 	}

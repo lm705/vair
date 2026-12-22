@@ -1,6 +1,6 @@
 //go:build windows || linux
 
-package core
+package osutil
 
 import (
 	"net"
@@ -22,7 +22,7 @@ var procPortCache = struct {
 
 const procPortTTL = 2 * time.Second
 
-// processForLocalPort maps "127.0.0.1:54321" — the client's end of a connection
+// ProcessForLocalPort maps "127.0.0.1:54321" — the client's end of a connection
 // the relay accepted at opened — to the name of the program that owns that
 // port, or "" when it cannot be told.
 //
@@ -35,7 +35,7 @@ const procPortTTL = 2 * time.Second
 // snapshot taken after the connection opened really is unknown: a process the
 // program may not inspect, or a connection already closed. Reads stay bounded:
 // one read answers every connection that opened before it.
-func processForLocalPort(localAddr string, opened time.Time) string {
+func ProcessForLocalPort(localAddr string, opened time.Time) string {
 	_, portStr, err := net.SplitHostPort(localAddr)
 	if err != nil {
 		return ""

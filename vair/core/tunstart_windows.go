@@ -1,5 +1,7 @@
 package core
 
+import "vair/internal/osutil"
+
 // tunRunsInHelper: the tunnel is the helper service's when the service is
 // installed — then the app never needs administrator rights. Without it (a
 // portable copy on a machine with no installed Vair) the app runs the engine as
@@ -14,7 +16,7 @@ func tunPreconditionError() string {
 		_, msg := helperProblem()
 		return msg
 	}
-	if !isPrivileged() {
+	if !osutil.Privileged() {
 		return "TUN mode requires administrator/root. Run the program as admin."
 	}
 	return ""
@@ -26,7 +28,7 @@ func helperIPv6Around() bool { return !ipv6InTunnel() }
 
 // tunAvailable says whether a TUN session can be started at all right now —
 // the service is there, or the app has the rights itself.
-func tunAvailable() bool { return serviceMode() || isPrivileged() }
+func tunAvailable() bool { return serviceMode() || osutil.Privileged() }
 
 // autoTUNMissing is what AUTO says TUN lacks: the helper service for a copy
 // the setup program installed, which comes with one; administrator rights for

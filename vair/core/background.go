@@ -11,6 +11,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"vair/internal/osutil"
 )
 
 // The window's background picture: one for both base themes, behind the main
@@ -39,7 +41,7 @@ const (
 	maxBgBlur       = 40
 )
 
-func backgroundPath() string { return filepath.Join(dataDirPath(), bgFileName) }
+func backgroundPath() string { return filepath.Join(osutil.DataDir(), bgFileName) }
 
 // sanitizeBackground keeps the picture's settings in range. The mark of which
 // picture is there is the program's own (SetBackgroundImage), so a save or an
@@ -99,7 +101,7 @@ func SetBackgroundImage(dataURL string) (AppSettings, error) {
 	if err != nil {
 		return GetSettings(), err
 	}
-	if err := writeFileDurable(backgroundPath(), data, 0o600); err != nil {
+	if err := osutil.WriteFileDurable(backgroundPath(), data, 0o600); err != nil {
 		vlog("error", "appearance: the background picture could not be saved: %v", err)
 		return GetSettings(), errors.New("the picture could not be saved")
 	}

@@ -1,4 +1,4 @@
-package core
+package osutil
 
 import (
 	"errors"
@@ -8,7 +8,7 @@ import (
 	"syscall"
 )
 
-// listeningOwner names the program listening on port, and its PID.
+// ListeningOwner names the program listening on port, and its PID.
 //
 // Only sockets in LISTEN state count. The table it used to read held every TCP
 // socket, so a program's outgoing connection that happened to use the port as
@@ -18,7 +18,7 @@ import (
 //
 // A process of another user keeps its fd directory closed to us: its port is
 // then busy with no name, which is what the caller falls back to.
-func listeningOwner(port int) (string, int) {
+func ListeningOwner(port int) (string, int) {
 	inodes := listeningInodes(uint16(port))
 	if len(inodes) == 0 {
 		return "", 0
@@ -76,7 +76,7 @@ func listeningInodes(port uint16) map[string]bool {
 	return out
 }
 
-// bindRefusedBySystem is EACCES: a port below 1024, which needs root.
-func bindRefusedBySystem(err error) bool {
+// BindRefusedBySystem is EACCES: a port below 1024, which needs root.
+func BindRefusedBySystem(err error) bool {
 	return errors.Is(err, syscall.EACCES)
 }

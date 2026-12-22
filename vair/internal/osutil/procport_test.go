@@ -1,4 +1,4 @@
-package core
+package osutil
 
 import (
 	"net"
@@ -30,7 +30,7 @@ func TestProcessForLocalPortFindsThisProgram(t *testing.T) {
 	defer srv.Close()
 
 	want := strings.ToLower(filepath.Base(os.Args[0]))
-	got := strings.ToLower(processForLocalPort(c.LocalAddr().String(), time.Now()))
+	got := strings.ToLower(ProcessForLocalPort(c.LocalAddr().String(), time.Now()))
 	if got == "" {
 		t.Skipf("no owner reported for %s — the table is not readable here", c.LocalAddr())
 	}
@@ -60,7 +60,7 @@ func TestABurstOfConnectionsIsNamed(t *testing.T) {
 		}
 	}()
 	want := strings.ToLower(filepath.Base(os.Args[0]))
-	if got := processForLocalPort("127.0.0.1:1", time.Now()); got != "" {
+	if got := ProcessForLocalPort("127.0.0.1:1", time.Now()); got != "" {
 		t.Skip("port 1 has an owner here")
 	}
 	missed := 0
@@ -71,7 +71,7 @@ func TestABurstOfConnectionsIsNamed(t *testing.T) {
 			t.Fatal(err)
 		}
 		defer c.Close()
-		got := strings.ToLower(processForLocalPort(c.LocalAddr().String(), opened))
+		got := strings.ToLower(ProcessForLocalPort(c.LocalAddr().String(), opened))
 		if !strings.HasPrefix(want, strings.TrimSuffix(got, ".exe")) || got == "" {
 			missed++
 		}

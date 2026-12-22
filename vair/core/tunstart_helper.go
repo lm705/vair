@@ -11,6 +11,8 @@ import (
 	"vair/helper/api"
 
 	"vair/internal/link"
+
+	"vair/internal/osutil"
 )
 
 // The TUN connect when the engine runs in the privileged helper: always on
@@ -60,7 +62,7 @@ func startTUNViaHelper(cm *connManager, entry *ConfigEntry, name, connTab, tunIf
 	// Same debug artefact the local path writes, so a bug report looks the same
 	// on both platforms.
 	if data, err := json.MarshalIndent(cfg, "", "  "); err == nil {
-		os.WriteFile(runtimePath("last-singbox-tun.json"), data, 0o600) //nolint:errcheck
+		os.WriteFile(osutil.RuntimePath("last-singbox-tun.json"), data, 0o600) //nolint:errcheck
 	}
 	facts := captureSessionFacts("sing-box")
 
@@ -127,7 +129,7 @@ func afterHelperTunnelUp(cm *connManager, entry *ConfigEntry, connTab, tunIface 
 // the server's IP.
 func startHybridTUNViaHelper(cm *connManager, entry *ConfigEntry, n *link.Node, connTab, tunIface string, cfg map[string]interface{}, parts hybridParts) {
 	if data, err := json.MarshalIndent(cfg, "", "  "); err == nil {
-		os.WriteFile(runtimePath("last-singbox-hybrid.json"), data, 0o600) //nolint:errcheck
+		os.WriteFile(osutil.RuntimePath("last-singbox-hybrid.json"), data, 0o600) //nolint:errcheck
 	}
 	facts := parts.facts
 	if facts == nil {

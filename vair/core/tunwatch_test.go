@@ -23,7 +23,7 @@ func waitForStatus(t *testing.T, want ConnStatus, within time.Duration) ConnStat
 }
 
 // connectedFixture puts the manager in the state a finished connect leaves it
-// in, with a command that was never started (killTree no-ops on those).
+// in, with a command that was never started (osutil.KillTree no-ops on those).
 func connectedFixture(t *testing.T, iface string) *exec.Cmd {
 	t.Helper()
 	cmd := exec.Command("cmd") // never started: no process to kill

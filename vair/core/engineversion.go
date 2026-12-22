@@ -9,6 +9,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"vair/internal/osutil"
 )
 
 // Which sing-box is actually on disk.
@@ -103,7 +105,7 @@ func engineVersionOutput(bin func() string) (string, error) {
 		// Hidden, like every other process this program starts. A console engine
 		// launched without it flashes a black window over the desktop — and this
 		// one runs at startup, which is the most visible moment there is.
-		prepareProc(cmd)
+		osutil.PrepareProc(cmd)
 		out, e := cmd.Output()
 		cancel()
 		if e == nil {

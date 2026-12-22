@@ -5,15 +5,16 @@ import (
 	"testing"
 
 	"vair/internal/enginecfg"
+
+	"vair/internal/osutil"
 )
 
 // A settings save carries the whole object from the copy a window loaded. The
 // fields the program keeps itself must survive a save made from an older copy.
 func TestASettingsSaveDoesNotRewindWhatTheProgramKeeps(t *testing.T) {
 	dir := t.TempDir()
-	oldRoot := appRootOverride
-	setAppRootForTest(dir)
-	defer setAppRootForTest(oldRoot)
+	oldRoot := osutil.SetAppRootForTest(dir)
+	defer osutil.SetAppRootForTest(oldRoot)
 	settingsMu.Lock()
 	prev := appSettings
 	settingsMu.Unlock()

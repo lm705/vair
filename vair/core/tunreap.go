@@ -3,13 +3,7 @@ package core
 import (
 	"sync"
 	"sync/atomic"
-	"time"
 )
-
-// killTreeGrace is how long killTree waits for a child to exit on its own
-// before escalating. The engines close their tunnel on the way out, so give
-// them a moment — but not so long that disconnecting feels stuck.
-const killTreeGrace = 1500 * time.Millisecond
 
 // tunReapMu serialises the ghost-adapter sweep with the creation of a new TUN
 // adapter. The sweep runs in the background so a disconnect does not wait for

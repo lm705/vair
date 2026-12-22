@@ -12,6 +12,8 @@ import (
 	"vair/internal/enginecfg"
 	"vair/internal/link"
 	"vair/internal/logbuf"
+
+	"vair/internal/osutil"
 )
 
 // ─────────────────────────── log store ───────────────────────────
@@ -192,7 +194,7 @@ func pumpProcLog(src string, pipe io.Reader, sink func(string)) {
 	}
 }
 
-func logFilePath() string { return runtimePath("vair.log") }
+func logFilePath() string { return osutil.RuntimePath("vair.log") }
 
 // SetFileLogging follows the "Save logs to a file" setting. The file names the
 // sites that were visited, so with the setting off there is none on disk: one
@@ -202,7 +204,7 @@ func SetFileLogging(on bool) {
 		logs.RemoveFile(logFilePath())
 		return
 	}
-	os.MkdirAll(runtimeDirPath(), 0o700) //nolint:errcheck
+	os.MkdirAll(osutil.RuntimeDir(), 0o700) //nolint:errcheck
 	if logs.StartFile(logFilePath()) {
 		logs.Add("vair", "warn", "file logging ON — "+logFilePath()+" (contains visited hosts)")
 	}

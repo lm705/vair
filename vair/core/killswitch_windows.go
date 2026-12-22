@@ -11,6 +11,8 @@ import (
 
 	"vair/helper/wfp"
 	"vair/helper/winsys"
+
+	"vair/internal/osutil"
 )
 
 // The kill-switch that outlives the tunnel.
@@ -64,7 +66,7 @@ var (
 
 // blocksAvailable says whether the blocks can be put up and taken down: by the
 // helper service, or by this program when it runs as administrator.
-func blocksAvailable() bool { return serviceMode() || isPrivileged() }
+func blocksAvailable() bool { return serviceMode() || osutil.Privileged() }
 
 var killSwitchMu sync.Mutex
 
@@ -124,7 +126,7 @@ func engageKillSwitch(iface string) error {
 	// place and cut short by a crash or a restart, it would leave a standing
 	// block beside a record nobody can read.
 	if data, err := json.MarshalIndent(st, "", "  "); err == nil {
-		_ = writeFileDurable(killSwitchMarker(), data, 0o600)
+		_ = osutil.WriteFileDurable(killSwitchMarker(), data, 0o600)
 	}
 	writeReleaseScript()
 	switch {
@@ -510,7 +512,7 @@ func releaseScriptPath() string { return filepath.Join(DataDir(), "release-block
 // the program uses, generated from the same constants, and takes everything of
 // ours down in one transaction.
 func writeReleaseScript() {
-	_ = writeFileDurable(releaseScriptPath(), []byte(releaseScriptText()), 0o644)
+	_ = osutil.WriteFileDurable(releaseScriptPath(), []byte(releaseScriptText()), 0o644)
 }
 
 func removeReleaseScript() { _ = os.Remove(releaseScriptPath()) }

@@ -1,14 +1,14 @@
-package core
+package osutil
 
 import (
 	"os"
 	"strings"
 )
 
-// systemIPv6Off: the kernel runs no IPv6 (booted with ipv6.disable=1, so
+// SystemIPv6Off: the kernel runs no IPv6 (booted with ipv6.disable=1, so
 // /proc/net/if_inet6 is missing), or IPv6 is switched off for every interface
 // and for the ones still to come, the tunnel among them.
-func systemIPv6Off() bool {
+func SystemIPv6Off() bool {
 	if _, err := os.Stat("/proc/net/if_inet6"); os.IsNotExist(err) {
 		return true
 	}

@@ -1,4 +1,4 @@
-package core
+package osutil
 
 import "github.com/godbus/dbus/v5"
 
@@ -13,12 +13,9 @@ import "github.com/godbus/dbus/v5"
 // Sent over D-Bus directly rather than through notify-send, which is a separate
 // package (libnotify-bin) that is not installed everywhere.
 
-// desktopNotify shows a system notification. Never blocks the caller and never
+// Notify shows a system notification. Never blocks the caller and never
 // reports failure.
-func desktopNotify(title, body string) {
-	if notifyMuted.Load() {
-		return
-	}
+func Notify(title, body string) {
 	go func() {
 		conn, err := dbus.SessionBus()
 		if err != nil {
@@ -34,3 +31,8 @@ func desktopNotify(title, body string) {
 		_ = call.Err // a session without a notification daemon is not a fault
 	}()
 }
+
+// NotificationsAllowed: there is no Windows-style master switch to read here. A
+// Linux desktop either runs a notification daemon or it does not, and the call
+// simply goes nowhere when it does not.
+func NotificationsAllowed() bool { return true }

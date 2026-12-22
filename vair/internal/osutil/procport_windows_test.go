@@ -1,4 +1,4 @@
-package core
+package osutil
 
 import (
 	"net"
@@ -27,7 +27,7 @@ func TestANewConnectionIsNamedDespiteTheCache(t *testing.T) {
 		}
 	}()
 	// Read the table now, before the connection exists.
-	processForLocalPort("127.0.0.1:1", time.Now())
+	ProcessForLocalPort("127.0.0.1:1", time.Now())
 	opened := time.Now()
 	c, err := net.Dial("tcp", ln.Addr().String())
 	if err != nil {
@@ -35,7 +35,7 @@ func TestANewConnectionIsNamedDespiteTheCache(t *testing.T) {
 	}
 	defer c.Close()
 	want := strings.ToLower(filepath.Base(os.Args[0]))
-	if got := strings.ToLower(processForLocalPort(c.LocalAddr().String(), opened)); got != want {
+	if got := strings.ToLower(ProcessForLocalPort(c.LocalAddr().String(), opened)); got != want {
 		t.Fatalf("program = %q, want %q", got, want)
 	}
 }

@@ -1,4 +1,4 @@
-package core
+package osutil
 
 import (
 	"os"
@@ -20,47 +20,46 @@ const appDirName = "vair"
 // two platforms. An explicit hook can't drift like that.
 var appRootOverride string
 
-// setAppRootForTest points the data tree at dir. Test-only; see TestMain.
-func setAppRootForTest(dir string) { appRootOverride = dir }
+// SetAppRootForTest points the data tree at dir and returns where it was
+// pointed before. Test-only; see TestMain in core.
+func SetAppRootForTest(dir string) (before string) {
+	before, appRootOverride = appRootOverride, dir
+	return before
+}
 
-// tabsDir is the root of Vair's data — %LOCALAPPDATA%\vair on Windows,
+// AppDir is the root of Vair's data — %LOCALAPPDATA%\vair on Windows,
 // $XDG_DATA_HOME/vair on Linux (see appRootDir in paths_{windows,linux}.go).
-// The function name is kept from 1.10 so ported domain code calls it unchanged.
 // It does NOT create the directory; callers that write do their own MkdirAll.
-func tabsDir() string {
+func AppDir() string {
 	if appRootOverride != "" {
 		return appRootOverride
 	}
 	return appRootDir()
 }
 
-// AppRootDir is tabsDir for the shell layer, which needs to place the engine
-// binaries and the rule-set cache beside the rest of the app's data.
-func AppRootDir() string { return tabsDir() }
-
-// dataDirPath is the durable data subfolder (db, tabs, settings).
+// DataDir is the durable data subfolder (db, tabs, settings).
 //
 // 0700, not 0755: this directory holds the config database, the web-interface
 // token and the proxy passwords. On a shared Linux box a world-readable data
 // dir hands every local account the token that controls this client over the
 // network. Windows ignores the mode and relies on the profile's ACL, which
 // already says the same thing.
-func dataDirPath() string {
-	d := filepath.Join(tabsDir(), "data")
+func DataDir() string {
+	d := filepath.Join(AppDir(), "data")
 	_ = os.MkdirAll(d, 0o700)
 	_ = os.Chmod(d, 0o700) // an existing directory from an older version
 	return d
 }
 
-// runtimeDirPath is transient engine state, regenerated each run.
-func runtimeDirPath() string {
-	d := filepath.Join(tabsDir(), "runtime")
+// RuntimeDir is transient engine state, regenerated each run.
+func RuntimeDir() string {
+	d := filepath.Join(AppDir(), "runtime")
 	_ = os.MkdirAll(d, 0o700)
 	_ = os.Chmod(d, 0o700) // engine configs live here; same reasoning as data/
 	return d
 }
 
-// volatileDirPath is for files that must not outlive the session and may hold
+// VolatileDir is for files that must not outlive the session and may hold
 // secrets — generated engine configs carry proxy credentials, Reality keys and
 // the server address. On Linux that's $XDG_RUNTIME_DIR/vair: tmpfs, mode 0700,
 // per-user, wiped at logout. The previous home for those files was os.CreateTemp
@@ -68,27 +67,27 @@ func runtimeDirPath() string {
 // glob and whose contents survive a logout.
 //
 // Created 0700 (not 0755 like the two above) because that is the whole point.
-func volatileDirPath() string {
+func VolatileDir() string {
 	d := volatileRootDir()
 	_ = os.MkdirAll(d, 0o700)
 	return d
 }
 
-// dataPath returns a durable data file's path, preferring data/ but falling back
+// DataPath returns a durable data file's path, preferring data/ but falling back
 // to the legacy flat location if a file hasn't been migrated yet.
-func dataPath(name string) string {
-	np := filepath.Join(dataDirPath(), name)
+func DataPath(name string) string {
+	np := filepath.Join(DataDir(), name)
 	if _, err := os.Stat(np); err == nil {
 		return np
 	}
-	if old := filepath.Join(tabsDir(), name); fileExists(old) {
+	if old := filepath.Join(AppDir(), name); FileExists(old) {
 		return old
 	}
 	return np
 }
 
-// runtimePath returns a transient runtime file's path under runtime/.
-func runtimePath(name string) string { return filepath.Join(runtimeDirPath(), name) }
+// RuntimePath returns a transient runtime file's path under runtime/.
+func RuntimePath(name string) string { return filepath.Join(RuntimeDir(), name) }
 
 // homeFallbackDir is the last resort shared by both platforms: an absolute,
 // per-user, predictable location. Anything is better than the "." this used to
@@ -102,4 +101,4 @@ func homeFallbackDir() string {
 	return filepath.Join(os.TempDir(), appDirName)
 }
 
-func fileExists(p string) bool { _, err := os.Stat(p); return err == nil }
+func FileExists(p string) bool { _, err := os.Stat(p); return err == nil }

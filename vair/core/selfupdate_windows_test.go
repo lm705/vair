@@ -12,6 +12,8 @@ import (
 	"time"
 
 	"vair/helper/winsys"
+
+	"vair/internal/osutil"
 )
 
 // buildTestProgram compiles a tiny windowless program that writes its PID to
@@ -51,13 +53,13 @@ func main() {
 func runUpdateHelper(t *testing.T, exe, newExe string) {
 	t.Helper()
 	gone := exec.Command("cmd.exe", "/c", "exit 0")
-	prepareProc(gone)
+	osutil.PrepareProc(gone)
 	if err := gone.Run(); err != nil {
 		t.Fatal(err)
 	}
 	script := updateHelperScript(gone.ProcessState.Pid(), exe, newExe, false)
 	cmd := exec.Command("powershell.exe", winsys.PSArgs(script)...)
-	prepareProc(cmd)
+	osutil.PrepareProc(cmd)
 	if b, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("helper: %v\n%s", err, b)
 	}

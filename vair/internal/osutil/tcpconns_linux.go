@@ -1,4 +1,4 @@
-package core
+package osutil
 
 import (
 	"encoding/binary"
@@ -10,19 +10,19 @@ import (
 	"strings"
 )
 
-// tcpConns are the machine's TCP connections over IPv4 and IPv6, listening
+// TCPConns are the machine's TCP connections over IPv4 and IPv6, listening
 // sockets left out: those are not a conversation. The kernel lists them in
 // /proc/net/tcp and /proc/net/tcp6, each with the inode of its socket, and the
 // program is the process that has that inode among its open files.
-func tcpConns() []tcpConn {
+func TCPConns() []TCPConn {
 	conns := append(readProcNetTCP("/proc/net/tcp"), readProcNetTCP("/proc/net/tcp6")...)
 	if len(conns) == 0 {
 		return nil
 	}
 	owners := socketOwners()
-	out := make([]tcpConn, len(conns))
+	out := make([]TCPConn, len(conns))
 	for i, c := range conns {
-		out[i] = tcpConn{Remote: c.remote, Port: c.port, State: c.state, Program: owners[c.inode]}
+		out[i] = TCPConn{Remote: c.remote, Port: c.port, State: c.state, Program: owners[c.inode]}
 	}
 	return out
 }

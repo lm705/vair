@@ -1,4 +1,4 @@
-package core
+package osutil
 
 import (
 	"os"
@@ -7,8 +7,8 @@ import (
 
 // appRootDir is $XDG_DATA_HOME/vair, defaulting to ~/.local/share/vair per the
 // freedesktop base-directory spec. The data/ and runtime/ subfolders underneath
-// are laid out exactly as on Windows, so migrateDataLayout and every dataPath /
-// runtimePath caller works unchanged.
+// are laid out exactly as on Windows, so migrateDataLayout and every DataPath /
+// RuntimePath caller works unchanged.
 //
 // Note this is the DATA dir, not the config dir: the bulk of what lives here is
 // configs.db, which is application state rather than something a user edits by
@@ -30,11 +30,11 @@ func appRootDir() string {
 //
 // XDG_RUNTIME_DIR is absent in some contexts (ssh sessions without a seat, some
 // containers). Falling back to the app's own runtime/ dir keeps things working
-// there; volatileDirPath creates it 0700 either way, so the permission promise
+// there; VolatileDir creates it 0700 either way, so the permission promise
 // holds even when tmpfs doesn't.
 func volatileRootDir() string {
 	if d := os.Getenv("XDG_RUNTIME_DIR"); d != "" {
 		return filepath.Join(d, appDirName)
 	}
-	return filepath.Join(tabsDir(), "runtime")
+	return filepath.Join(AppDir(), "runtime")
 }
