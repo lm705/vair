@@ -384,29 +384,6 @@ func jsonDocLinks(doc map[string]interface{}) []string {
 	return links
 }
 
-// preResolveJSON is preResolveHost for a raw outbound: the server's name is
-// resolved here, by this program, and written into the outbound as an address,
-// so the engine never has to look it up — under a standing block its lookups
-// would not get out. With TLS, the name moves into the server name the
-// certificate is checked against, unless one is already set.
-func preResolveJSON(p *JSONParams) error {
-	host := p.Host
-	sni := jsonSNI(p)
-	before := sni
-	if err := resolveHostIntoSNI(&host, &sni); err != nil {
-		return err
-	}
-	if host == p.Host {
-		return nil
-	}
-	setJSONServer(p, host)
-	if sni != before && jsonUsesTLS(p) {
-		setJSONSNI(p, sni)
-	}
-	p.Host = host
-	return nil
-}
-
 func jsonUsesTLS(p *JSONParams) bool {
 	if p.Engine == "xray" {
 		ss, _ := p.Outbound["streamSettings"].(map[string]interface{})

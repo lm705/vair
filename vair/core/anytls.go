@@ -83,39 +83,6 @@ func parseAnyTLS(raw string) (*AnyTLSParams, error) {
 	return p, nil
 }
 
-// singboxOutboundAnyTLS builds the sing-box "anytls" outbound. TLS is not
-// optional for it. The idle-session settings keep sing-box's defaults.
-func singboxOutboundAnyTLS(p *AnyTLSParams) map[string]interface{} {
-	if p == nil {
-		return nil
-	}
-	tls := map[string]interface{}{"enabled": true}
-	if sni := firstNonEmpty(p.SNI, p.Host); sni != "" {
-		tls["server_name"] = sni
-	}
-	if p.Insecure {
-		tls["insecure"] = true
-	}
-	if a := splitALPN(p.ALPN); len(a) > 0 {
-		tls["alpn"] = a
-	}
-	// A browser's ClientHello, as for every other TLS configuration here: the
-	// link's fingerprint when sing-box knows it, otherwise the one in Settings.
-	fp := strings.ToLower(p.Fingerprint)
-	if !singboxFingerprints[fp] {
-		fp = currentTLSFingerprint()
-	}
-	tls["utls"] = map[string]interface{}{"enabled": true, "fingerprint": fp}
-	return map[string]interface{}{
-		"type":        "anytls",
-		"tag":         "proxy",
-		"server":      p.Host,
-		"server_port": p.Port,
-		"password":    p.Password,
-		"tls":         tls,
-	}
-}
-
 // serializeAnyTLS writes the form as an anytls:// link.
 func serializeAnyTLS(f ConfigForm) (string, error) {
 	if f.Password == "" {

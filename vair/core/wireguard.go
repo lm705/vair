@@ -269,55 +269,6 @@ func withCIDRMask(addr string) string {
 	return addr + "/32"
 }
 
-// singboxEndpointWireGuard renders the endpoint sing-box expects.
-//
-// An endpoint rather than an outbound because that is what sing-box calls a
-// thing that owns an interface; the tag is the same "proxy" every other egress
-// here uses, so the routing rules do not need to know the difference.
-func singboxEndpointWireGuard(p *WireGuardParams) map[string]interface{} {
-	if p == nil {
-		return nil
-	}
-	peer := map[string]interface{}{
-		"address":     p.Host,
-		"port":        p.Port,
-		"public_key":  p.PublicKey,
-		"allowed_ips": []string{"0.0.0.0/0", "::/0"},
-	}
-	if p.PreShared != "" {
-		peer["pre_shared_key"] = p.PreShared
-	}
-	if len(p.Reserved) == 3 {
-		peer["reserved"] = p.Reserved
-	}
-	ep := map[string]interface{}{
-		"type":        "wireguard",
-		"tag":         "proxy",
-		"address":     p.Addresses,
-		"private_key": p.PrivateKey,
-		"peers":       []interface{}{peer},
-		// Bind the tunnel's own sockets explicitly.
-		//
-		// Without this, sing-box applies the auto-detected default interface to
-		// them, and on Windows that fails the moment the default adapter has IPv6
-		// switched off — a common enough setting, and the one on the machine this
-		// was found on:
-		//
-		//	unable to update bind: listen udp6 [::]: An invalid argument was supplied
-		//
-		// after which the handshake never leaves and the tunnel is up and silent.
-		// Naming both families keeps IPv6 peers reachable; measured working on
-		// Windows (where it is the difference between a tunnel and nothing) and on
-		// Linux (where it changes nothing).
-		"inet4_bind_address": "0.0.0.0",
-		"inet6_bind_address": "::",
-	}
-	if p.MTU > 0 {
-		ep["mtu"] = p.MTU
-	}
-	return ep
-}
-
 // serializeWireGuardForm turns the form back into a wireguard:// link, in the
 // spelling parseWireGuard reads.
 //

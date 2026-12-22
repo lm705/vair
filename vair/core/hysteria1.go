@@ -110,68 +110,6 @@ func hysteriaMbps(s string, def int) int {
 // wechat-video is refused. A fixed phrase: the window translates it.
 const hysteriaProtocolUnsupported = "sing-box runs Hysteria v1 over UDP only, not faketcp or wechat-video"
 
-func singboxOutboundHysteria(p *HysteriaParams) map[string]interface{} {
-	if p == nil || p.Protocol != "udp" {
-		return nil
-	}
-	alpn := splitALPN(p.ALPN)
-	if len(alpn) == 0 {
-		alpn = []string{"hysteria"} // v1's own default
-	}
-	// No uTLS: the handshake is QUIC's own, as for Hysteria2.
-	tls := map[string]interface{}{"enabled": true, "alpn": alpn}
-	if sni := firstNonEmpty(p.SNI, p.Host); sni != "" {
-		tls["server_name"] = sni
-	}
-	if p.Insecure {
-		tls["insecure"] = true
-	}
-	out := map[string]interface{}{
-		"type":        "hysteria",
-		"tag":         "proxy",
-		"server":      p.Host,
-		"server_port": p.Port,
-		"up_mbps":     p.UpMbps,
-		"down_mbps":   p.DownMbps,
-		"tls":         tls,
-	}
-	if p.Auth != "" {
-		out["auth_str"] = p.Auth
-	}
-	if p.Obfs != "" {
-		out["obfs"] = p.Obfs
-	}
-	if ports := singboxServerPorts(p.Ports); len(ports) > 0 {
-		out["server_ports"] = ports
-	}
-	return out
-}
-
-// singboxServerPorts turns a port-hopping list as links write it
-// ("20000-30000,443") into sing-box's server_ports (["20000:30000",
-// "443:443"] — sing-box takes ranges only). Nil for nothing usable; an entry
-// that is not a port or a range of ports is left out.
-func singboxServerPorts(spec string) []string {
-	var out []string
-	for _, part := range strings.Split(spec, ",") {
-		part = strings.TrimSpace(part)
-		if part == "" {
-			continue
-		}
-		lo, hi, ok := strings.Cut(strings.ReplaceAll(part, ":", "-"), "-")
-		if !ok {
-			hi = lo
-		}
-		a, errA := strconv.Atoi(strings.TrimSpace(lo))
-		b, errB := strconv.Atoi(strings.TrimSpace(hi))
-		if errA != nil || errB != nil || a < 1 || b > 65535 || a > b {
-			continue
-		}
-		out = append(out, fmt.Sprintf("%d:%d", a, b))
-	}
-	return out
-}
-
 // serializeHysteria1 writes the form as a hysteria:// (v1) link.
 func serializeHysteria1(f ConfigForm) (string, error) {
 	q := url.Values{}
