@@ -1,0 +1,82 @@
+package core
+
+import "net"
+
+// The three answers to "what about IPv6", and what each one means in the
+// engine's configuration:
+//
+//	ipv6Blocked  the tunnel claims ::/0 and refuses it, DNS answers A only.
+//	             Nothing v6 leaves the machine. Refusing rather than dropping
+//	             is deliberate: a browser races v4 and v6 (happy eyeballs) and
+//	             falls back at once on a refusal, after a timeout on silence.
+//	ipv6Tunnel   the tunnel carries ::/0, DNS prefers A but AAAA is allowed.
+//	             Works as far as the server does — see the check after connect.
+//	ipv6Direct   the tunnel takes IPv4 only and v6 goes out the physical
+//	             interface, with the machine's real address on it. What the
+//	             program did before this setting existed.
+const (
+	ipv6Blocked = "blocked"
+	ipv6Tunnel  = "tunnel"
+	ipv6Direct  = "direct"
+)
+
+// ipv6TunAddress is the tunnel's own v6 address. Unique-local (fc00::/7), so
+// it cannot collide with anything routable, and a /126 for the same reason the
+// v4 side uses a /30: the interface needs an address, not a network.
+// tunAddress4 is the tunnel interface's own address, and tunSubnet4 the /30 it
+// lives in. The peer address in that /30 — 172.19.0.2 — belongs to nobody: it
+// exists because an interface needs a subnet, and no program answers on it.
+//
+// Which matters because Windows hands it to applications as the gateway. A
+// program looking for its router (NAT-PMP on 5351, and anything else that asks
+// the gateway a question) then sends packets that come back through the tunnel
+// they were sent into, forever. See the reject rule in singboxRoutingRules.
+const (
+	tunAddress4    = "172.19.0.1/30"
+	ipv6TunAddress = "fdfe:dcba:9876::1/126"
+)
+
+// tunSelfAddresses lists the addresses inside the tunnel's own prefixes that
+// anything can actually be sent to: the interface itself and the peer address
+// the platform derives from it (address + 1) and hands out as the gateway.
+//
+// Each on its own, never the prefix they sit in. The prefix would be shorter to
+// write and wrong to use: on Linux sing-tun registers that same peer address
+// with systemd-resolved as the resolver for "~.", so refusing the whole /30
+// refuses every name lookup on the machine along with the loop.
+func tunSelfAddresses() []string {
+	out := make([]string, 0, 4)
+	for _, prefix := range []string{tunAddress4, ipv6TunAddress} {
+		ip, _, err := net.ParseCIDR(prefix)
+		if err != nil {
+			continue
+		}
+		bits := "/32"
+		if ip.To4() == nil {
+			bits = "/128"
+		}
+		out = append(out, ip.String()+bits)
+		if peer := nextIP(ip); peer != nil {
+			out = append(out, peer.String()+bits)
+		}
+	}
+	return out
+}
+
+// nextIP returns the address one above ip, or nil if it wrapped.
+func nextIP(ip net.IP) net.IP {
+	out := make(net.IP, len(ip))
+	copy(out, ip)
+	for i := len(out) - 1; i >= 0; i-- {
+		out[i]++
+		if out[i] != 0 {
+			return out
+		}
+	}
+	return nil
+}
+
+// ipv6FakeRange is the FakeIP pool for AAAA answers, from the same unique-local
+// space. Only used when v6 is in the tunnel: a fake address the tunnel does not
+// route is an address nothing can connect to.
+const ipv6FakeRange = "fc00::/18"
