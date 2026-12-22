@@ -333,9 +333,9 @@ func logToFileOn() bool {
 
 // reportLog is the log for the report. With "Save logs to a file" on it is the
 // end of the file — earlier launches too — written out first, so the last
-// seconds are in it. With it off there is no file to read (or an old one from
-// when it was on): the report takes the log this launch holds in memory, the
-// Logs panel's, and says so on its first line.
+// seconds are in it. With it off there is no file to read: the report takes the
+// log this launch holds in memory, the Logs panel's, and says so on its first
+// line.
 func reportLog() string {
 	if logToFileOn() {
 		logs.FlushFile()

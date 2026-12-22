@@ -32,12 +32,13 @@ func TestMain(m *testing.M) {
 	// And none of them talks to a Vair helper service the machine may have.
 	testWithoutService()
 	tmp, err := os.MkdirTemp("", "vair-test-")
-	if err == nil {
-		setAppRootForTest(tmp)
+	if err != nil {
+		// Without a folder of their own the tests would work in the program's.
+		os.Stderr.WriteString(err.Error() + "\n")
+		os.Exit(1)
 	}
+	setAppRootForTest(tmp)
 	code := m.Run()
-	if tmp != "" {
-		os.RemoveAll(tmp)
-	}
+	os.RemoveAll(tmp)
 	os.Exit(code)
 }

@@ -205,7 +205,7 @@ func shutdown() {
 	// Flush + close the optional log file. Without this the last few seconds of
 	// the session die in the bufio buffer on every clean exit — exactly the
 	// lines someone who turned file logging on wants to read afterwards.
-	SetFileLogging(false)
+	logs.StopFile()
 }
 
 // ExitInfo is the result of CheckExit — the public IP/geo as seen from the far

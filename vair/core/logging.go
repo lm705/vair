@@ -194,11 +194,12 @@ func pumpProcLog(src string, pipe io.Reader, sink func(string)) {
 
 func logFilePath() string { return runtimePath("vair.log") }
 
-// SetFileLogging turns writing the log to a file on or off. Turned off, it
-// leaves the file in place.
+// SetFileLogging follows the "Save logs to a file" setting. The file names the
+// sites that were visited, so with the setting off there is none on disk: one
+// written before goes too.
 func SetFileLogging(on bool) {
 	if !on {
-		logs.StopFile()
+		logs.RemoveFile(logFilePath())
 		return
 	}
 	os.MkdirAll(runtimeDirPath(), 0o700) //nolint:errcheck

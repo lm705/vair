@@ -10,6 +10,7 @@
 - Файлы релиза собираются на GitHub из кода этой версии, у каждого есть аттестация происхождения. Проверка: `gh attestation verify <файл> -R lm705/vair`.
 
 ### Изменено
+- После выключения **Save logs to a file / Сохранять логи в файл** файл журнала удаляется: в нём записаны адреса посещённых сайтов.
 - Строка **Server certificate / Проверка сертификата** на вкладке **session** называет способ проверки: **включена**, **выключена (allowInsecure)**, **по закреплённому SHA-256**, **по имени из ссылки**, **по ключу REALITY**.
 
 ### Исправлено
@@ -51,6 +52,7 @@
 - Release files are built on GitHub from this version's code, and each has a provenance attestation. To check one: `gh attestation verify <file> -R lm705/vair`.
 
 ### Changed
+- Turning **Save logs to a file** off deletes the log file: it holds the addresses of the sites that were visited.
 - In Russian, the **Server certificate** row on the **session** tab names how the certificate is checked: «Проверка сертификата: включена» rather than «Сертификат сервера: проверяется».
 
 ### Fixed

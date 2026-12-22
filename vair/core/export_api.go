@@ -409,6 +409,7 @@ func importSettings(body []byte, includeTabs bool, path string) (res string) {
 	appSettings = next
 	settingsMu.Unlock()
 	saveSettings()
+	SetFileLogging(next.LogToFile) // as a save from the settings window does
 	// Every window, the detached AUTO panel included, draws from these.
 	broadcastSettings(next)
 

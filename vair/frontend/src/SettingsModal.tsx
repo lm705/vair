@@ -2872,7 +2872,7 @@ export default function SettingsModal({
             </div>
             {hint('Copies the Logs panel to a file. The in-app log is kept in memory only and starts empty every launch.', [
               whenOn('the log survives a restart or a crash. The file is rotated at 5 MiB with one old copy kept (about 10 MiB at most). The log names the address of every connection, so the file records which sites you visited — with verbose logs and without them. Share it only if you are fine with that.'),
-              whenOff('nothing is written to disk.', true),
+              whenOff('nothing is written to disk, and a log file saved earlier is deleted.', true),
             ])}
             {logPath && <div className="set-note log-path">{logPath}</div>}
             {onReport && (

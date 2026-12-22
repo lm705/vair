@@ -1788,7 +1788,7 @@ export const RU: Record<string, string> = {
     "test results are not logged — bulk tests would fill the log.": "результаты тестов не записываются — массовые тесты засоряли бы журнал.",
     "Copies the Logs panel to a file. The in-app log is kept in memory only and starts empty every launch.": "Копирует панель «Логи» в файл. Журнал в программе хранится только в памяти и при каждом запуске начинается заново.",
     "the log survives a restart or a crash. The file is rotated at 5 MiB with one old copy kept (about 10 MiB at most). The log names the address of every connection, so the file records which sites you visited — with verbose logs and without them. Share it only if you are fine with that.": "журнал переживает перезапуск и сбой. Файл сменяется при 5 МиБ, хранится одна старая копия (всего не больше 10 МиБ). В журнале есть адрес каждого соединения, поэтому файл записывает, какие сайты вы посещали, — с подробными логами и без них. Передавайте его другим, только если вас это устраивает.",
-    "nothing is written to disk.": "на диск ничего не пишется.",
+    "nothing is written to disk, and a log file saved earlier is deleted.": "на диск ничего не пишется, а ранее сохранённый файл журнала удаляется.",
     "What Import takes from the file.": "Что забирает из файла импорт.",
     "everything: the tabs, their settings and the app settings replace yours.": "всё: вкладки, их настройки и настройки программы заменяют ваши.",
     "only the app settings; your tabs are left alone — for carrying settings over without touching the configurations you already have.": "только настройки программы; ваши вкладки остаются как есть — чтобы перенести настройки, не трогая уже имеющиеся конфигурации.",
