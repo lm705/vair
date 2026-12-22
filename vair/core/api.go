@@ -326,9 +326,31 @@ func EnsureUserTab() string {
 	state.mu.Lock()
 	state.tabs = append(state.tabs, tab)
 	state.mu.Unlock()
-	state.broadcast(SSEEvent{Type: "tabs_update", Payload: state.tabs})
+	state.broadcast(SSEEvent{Type: "tabs_update", Payload: Tabs()})
 	saveTabs()
 	return tab.ID
+}
+
+// PasteTarget is the tab a paste into tabID goes to, made the active one: tabID
+// itself, or a tab of the user's when it is Sources, which takes none, or a tab
+// that is gone.
+func PasteTarget(tabID string) string {
+	own := false
+	state.mu.RLock()
+	for _, t := range state.tabs {
+		if t.ID == tabID && !t.IsMain {
+			own = true
+			break
+		}
+	}
+	state.mu.RUnlock()
+	if !own {
+		tabID = EnsureUserTab()
+	}
+	if ActiveTab() != tabID {
+		SwitchTab(tabID)
+	}
+	return tabID
 }
 
 // ── Paste (chunk-streamed) ─────────────────────────────────────────────────

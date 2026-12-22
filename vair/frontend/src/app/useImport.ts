@@ -47,11 +47,12 @@ export function useImport(
     }
   }
   // pasteConfigs streams the raw text to Go in ≤40MB line-aligned chunks (Wails
-  // caps a binding call at 64MB). BeginPaste pins the target tab up front (tab
-  // switches mid-paste can't reroute the data) and shows the spinner; EndPaste
-  // does ONE SQLite write for the whole paste.
-  const pasteConfigs = async (text: string) => {
-    const tabId = await ConfigService.BeginPaste()
+  // caps a binding call at 64MB). BeginPaste is told the tab this window shows
+  // (the program may not have heard of the click on it yet) and names the one
+  // the rows go to: on Sources that is a tab of the user's. EndPaste does ONE
+  // SQLite write for the whole paste.
+  const pasteConfigs = async (tab: string, text: string) => {
+    const tabId = await ConfigService.BeginPaste(tab)
     try {
       let start = 0
       while (start < text.length) {
@@ -82,7 +83,7 @@ export function useImport(
           showToast(tt('Added the links; anything written after them on the line was ignored.'))
         return
       }
-      pasteConfigs(text).then(
+      pasteConfigs(tabId, text).then(
         () => {
           pasted()
           if (toastAdded) showToast(toastAdded)

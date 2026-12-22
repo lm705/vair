@@ -134,16 +134,12 @@ func (c *ConfigService) IndicesOf(tabId string, raws []string) []int {
 	return core.IndicesOf(tabId, raws)
 }
 
-// BeginPaste resolves the paste target ONCE (configs can't go into the main
-// "Sources" tab — ensure/switch to a user tab first), marks it loading, and
-// returns its id. Subsequent PasteChunk/EndPaste calls carry this id, so
-// switching tabs mid-paste can't reroute the data.
-func (c *ConfigService) BeginPaste() string {
-	tab := core.ActiveTab()
-	if tab == "main" {
-		tab = core.EnsureUserTab()
-		core.SwitchTab(tab)
-	}
+// BeginPaste resolves the paste target ONCE from the tab the window shows
+// (core.PasteTarget), marks it loading, and returns its id. Subsequent
+// PasteChunk/EndPaste calls carry this id, so switching tabs mid-paste can't
+// reroute the data.
+func (c *ConfigService) BeginPaste(tabId string) string {
+	tab := core.PasteTarget(tabId)
 	core.BeginPaste(tab)
 	return tab
 }
