@@ -83,7 +83,11 @@ func TestTheHalvesOfAChainMeetBehindALogin(t *testing.T) {
 			}
 		}
 		for side, text := range map[string]string{"the first half": e26ToJSON(in), "the second half": e26ToJSON(far)} {
-			if !strings.Contains(text, `"hop"`) || !strings.Contains(text, `"secret"`) || strings.Contains(text, "mine") {
+			mine := strings.Contains(text, `"hop"`) && strings.Contains(text, `"secret"`)
+			if segs[0].Engine == "xray" {
+				mine = strings.Contains(text, hopID(s.Hop)) && strings.Contains(text, `"vless"`)
+			}
+			if !mine || strings.Contains(text, "mine") {
 				t.Errorf("%s first: %s has the wrong login: %s", segs[0].Engine, side, text)
 			}
 		}

@@ -1,6 +1,7 @@
 package enginecfg
 
 import (
+	"crypto/sha256"
 	"fmt"
 	"vair/internal/link"
 )
@@ -79,8 +80,9 @@ func SplitChain(nodes []*link.Node) ([]ChainSegment, string) {
 }
 
 // ChainUpstream builds the config for the FIRST half of a split chain: its hops,
-// chained, with nothing but a local SOCKS server in front. The downstream half
-// dials through that port, with the login of the hop between the engines: the
+// chained, with nothing but one local port in front: SOCKS on sing-box, VLESS on
+// xray (hopID says why). The downstream half dials through that port, with the
+// login of the hop between the engines: the
 // user's own is for the proxy programs use, and without one the port would carry
 // whatever any program on the machine sends it.
 //
@@ -95,17 +97,21 @@ func SplitChain(nodes []*link.Node) ([]ChainSegment, string) {
 func (s *Session) ChainUpstream(seg ChainSegment, socksPort int) map[string]interface{} {
 	switch seg.Engine {
 	case "xray":
-		cfg := withoutIdleInbound(s.xrayConfig(seg.Nodes, 0, socksPort, s.Hop, s.Hop), "http")
+		cfg := s.xrayConfig(seg.Nodes, 0, socksPort, s.Hop, s.Hop)
 		if cfg == nil {
 			return nil
 		}
-		// The connection goes to the address it was given. Sniffing would send
-		// it to the name in its handshake instead, and that name is often not
-		// the server's: the next hop's REALITY borrows a site's, and a
-		// Hysteria2 server may show any at all.
-		for _, in := range cfg["inbounds"].([]interface{}) {
-			delete(in.(map[string]interface{}), "sniffing")
-		}
+		// No sniffing here: the connection goes to the address it was given.
+		// Sniffing would send it to the name in its handshake instead, and that
+		// name is often not the server's: the next hop's REALITY borrows a
+		// site's, and a Hysteria2 server may show any at all.
+		cfg["inbounds"] = []interface{}{map[string]interface{}{
+			"tag": "socks", "listen": "127.0.0.1", "port": socksPort, "protocol": "vless",
+			"settings": map[string]interface{}{
+				"clients":    []interface{}{map[string]interface{}{"id": hopID(s.Hop)}},
+				"decryption": "none",
+			},
+		}}
 		cfg["routing"] = map[string]interface{}{
 			"domainStrategy": "AsIs",
 			"rules": []interface{}{
@@ -137,6 +143,18 @@ func (s *Session) ChainUpstream(seg ChainSegment, socksPort int) map[string]inte
 	return nil
 }
 
+// hopID is the login of the port between the halves as the id VLESS takes.
+//
+// The first half listens for VLESS when it is xray. Over SOCKS, sing-box
+// announces UDP to a server at a private address as coming from ::1 and sends it
+// from 127.0.0.1, and xray drops what does not come from where it was announced:
+// a Hysteria2, TUIC or WireGuard server on the network behind the first one was
+// never reached.
+func hopID(l Login) string {
+	h := sha256.Sum256([]byte(l.User + "\x00" + l.Pass))
+	return fmt.Sprintf("%x-%x-%x-%x-%x", h[:4], h[4:6], h[6:8], h[8:10], h[10:16])
+}
+
 // withoutIdleInbound drops an inbound this half has no use for. The upstream
 // half only ever needs its SOCKS server; leaving the HTTP one in would bind a
 // second, arbitrary local port for nobody.
@@ -158,7 +176,7 @@ func withoutIdleInbound(cfg map[string]interface{}, tag string) map[string]inter
 
 // ChainDownstream builds the SECOND half: its hops, chained, with the
 // user-facing HTTP/SOCKS inbounds, and its first hop dialing through the
-// upstream half's SOCKS port.
+// upstream half's port.
 func (s *Session) ChainDownstream(seg ChainSegment, httpPort, socksPort, upstreamPort int) map[string]interface{} {
 	switch seg.Engine {
 	case "xray":
@@ -173,7 +191,7 @@ func (s *Session) ChainDownstream(seg ChainSegment, httpPort, socksPort, upstrea
 	return nil
 }
 
-// upstreamTag is the local SOCKS hop both engines dial the other half through.
+// upstreamTag is the local hop both engines dial the other half through.
 const upstreamTag = "upstream"
 
 // withXrayUpstream points the segment's ENTRY hop at the upstream SOCKS.
@@ -242,9 +260,9 @@ func withSingboxUpstream(cfg map[string]interface{}, seg ChainSegment, upstreamP
 		return nil
 	}
 	cfg["outbounds"] = append(outs, map[string]interface{}{
-		"type": "socks", "tag": upstreamTag,
+		"type": "vless", "tag": upstreamTag,
 		"server": "127.0.0.1", "server_port": upstreamPort,
-		"username": hop.User, "password": hop.Pass,
+		"uuid": hopID(hop), "packet_encoding": "xudp",
 	})
 	return cfg
 }

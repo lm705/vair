@@ -57,8 +57,12 @@ func TestSplitChainCarriesTrafficLive(t *testing.T) {
 		"outbounds": l{
 			m{"tag": "on", "protocol": "freedom", "settings": m{"finalRules": local}},
 			m{"tag": "page", "protocol": "freedom", "settings": m{"redirect": target, "finalRules": local}},
+			m{"tag": "home", "protocol": "freedom", "settings": m{"redirect": "127.0.0.1:" + strconv.Itoa(hExit), "finalRules": local}},
 		},
-		"routing": m{"rules": l{m{"type": "field", "inboundTag": []string{"exit"}, "outboundTag": "page"}}},
+		"routing": m{"rules": l{
+			m{"type": "field", "inboundTag": []string{"exit"}, "outboundTag": "page"},
+			m{"type": "field", "ip": []string{"10.77.0.1"}, "outboundTag": "home"},
+		}},
 	}, vEntry, vExit)
 	hy2 := func(tag string, port int) m {
 		return m{"tag": tag, "type": "hysteria2", "listen": "127.0.0.1", "listen_port": port,
@@ -76,15 +80,16 @@ func TestSplitChainCarriesTrafficLive(t *testing.T) {
 	v := func(port int) *link.Node {
 		return mustNode(t, "vless://"+e26UUID+"@127.0.0.1:"+strconv.Itoa(port)+"?type=ws&path=%2Fws")
 	}
-	h := func(port int) *link.Node {
-		return mustNode(t, "hysteria2://hy@127.0.0.1:"+strconv.Itoa(port)+"?sni=elsewhere.test&insecure=1")
+	h := func(host string, port int) *link.Node {
+		return mustNode(t, "hysteria2://hy@"+host+":"+strconv.Itoa(port)+"?sni=elsewhere.test&insecure=1")
 	}
 	for _, c := range []struct {
 		name  string
 		nodes []*link.Node
 	}{
-		{"xray first", []*link.Node{v(vEntry), h(hExit)}},
-		{"sing-box first", []*link.Node{h(hEntry), v(vExit)}},
+		{"xray first", []*link.Node{v(vEntry), h("127.0.0.1", hExit)}},
+		{"xray first, then the network behind it", []*link.Node{v(vEntry), h("10.77.0.1", hExit)}},
+		{"sing-box first", []*link.Node{h("127.0.0.1", hEntry), v(vExit)}},
 	} {
 		for _, login := range []string{"", "someone"} {
 			t.Run(c.name+" login "+strconv.FormatBool(login != ""), func(t *testing.T) {
