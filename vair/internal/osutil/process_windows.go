@@ -1,12 +1,8 @@
-//go:build windows
-
 package osutil
 
 import (
 	"os/exec"
-	"strconv"
 	"syscall"
-	"time"
 )
 
 const CreateNoWindow = 0x08000000
@@ -32,26 +28,12 @@ func RunHidden(name string, args ...string) *exec.Cmd {
 	return cmd
 }
 
-// KillTree terminates cmd and everything it spawned, then waits for it.
-//
-// Go's Process.Kill() is soft on Windows: the process may drain pending work
-// (DNS queries with long timeouts, for instance) before it goes. taskkill /F /T
-// forces it and takes the whole tree with it, which matters because the hybrid
-// TUN path runs xray as a child of sing-box.
+// KillTree ends cmd and waits for it to be gone. The engines start no processes
+// of their own on Windows, so the tree is the process.
 func KillTree(cmd *exec.Cmd) {
 	if cmd == nil || cmd.Process == nil {
 		return
 	}
-	pid := strconv.Itoa(cmd.Process.Pid)
-	// In parallel with Go's own kill — whichever lands first wins.
-	go RunHidden("taskkill", "/F", "/T", "/PID", pid).Run() //nolint:errcheck
-	cmd.Process.Kill()                                      //nolint:errcheck
-
-	waitDone := make(chan struct{})
-	go func() { cmd.Wait(); close(waitDone) }() //nolint:errcheck
-	select {
-	case <-waitDone:
-	case <-time.After(killTreeGrace):
-		RunHidden("taskkill", "/F", "/T", "/PID", pid).Run() //nolint:errcheck
-	}
+	cmd.Process.Kill() //nolint:errcheck // gone already
+	waitGone(cmd.Process)
 }

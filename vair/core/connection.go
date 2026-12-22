@@ -72,10 +72,10 @@ func withXray(n *link.Node, ttl time.Duration, fn func(httpPort int, tr *http.Tr
 		return fmt.Errorf("xray start: %w", err)
 	}
 	tieToVair(cmd)
-	trackPID(cmd.Process.Pid)
+	trackProc(cmd.Process)
 	defer func() {
 		cmd.Process.Kill() //nolint:errcheck
-		untrackPID(cmd.Process.Pid)
+		untrackProc(cmd.Process)
 	}()
 
 	exitCh := make(chan error, 1)
@@ -153,10 +153,10 @@ func withSingbox(n *link.Node, ttl time.Duration, fn func(httpPort int, tr *http
 		return fmt.Errorf("sing-box start: %w", err)
 	}
 	tieToVair(cmd)
-	trackPID(cmd.Process.Pid)
+	trackProc(cmd.Process)
 	defer func() {
 		cmd.Process.Kill() //nolint:errcheck
-		untrackPID(cmd.Process.Pid)
+		untrackProc(cmd.Process)
 	}()
 
 	exitCh := make(chan error, 1)
@@ -994,6 +994,7 @@ func startTUNConnectionHybrid(cm *connManager, entry *ConfigEntry, n *link.Node,
 		return
 	}
 	tieToVair(xrayCmd)
+	go xrayCmd.Wait() //nolint:errcheck // lets the process go once it has ended
 	go pumpProcLog("xray", xrayStdoutPipe, nil)
 	go pumpProcLog("xray", xrayStderrPipe, nil)
 	// Wait for xray port
@@ -1510,10 +1511,7 @@ func stopConnectionLocked(cm *connManager, keepProxy, sweepGhosts bool) {
 		xrayCancel()
 	}
 
-	// Kill sing-box and xray in parallel. How a process tree is torn down differs
-	// enough between platforms to live in core/process_{windows,linux}.go: Windows
-	// needs taskkill /F /T because Go's Kill() is soft there, Linux signals the
-	// process group so the xray grandchild goes with its parent.
+	// Kill sing-box and xray in parallel.
 	killProc := func(cmd *exec.Cmd, done chan<- struct{}) {
 		defer close(done)
 		osutil.KillTree(cmd)

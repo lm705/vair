@@ -3,16 +3,14 @@ package osutil
 import (
 	"os/exec"
 	"syscall"
-	"time"
 )
 
 // PrepareProc puts the child in its own process group and ties its life to ours.
 //
-// Setpgid is not cosmetic on Linux — it is what makes KillTree work. In hybrid
-// TUN mode sing-box spawns xray, so signalling only the direct child leaves a
-// live grandchild holding the local SOCKS port; the next connect then fails to
-// bind with no obvious cause. Setpgid gives the whole subtree one negative PID
-// to signal.
+// Setpgid is what lets KillTree reach a process the child has started: it gives
+// the whole subtree one negative PID to signal. A grandchild left alive would
+// hold the local port, and the next connect would fail to bind with no obvious
+// cause.
 //
 // Pdeathsig covers the case KillTree cannot: the app never gets to run its own
 // teardown. Observed, not theorised — `kill -9` on the GUI during a TUN session
@@ -35,39 +33,29 @@ func PrepareProc(cmd *exec.Cmd) {
 	cmd.SysProcAttr.Pdeathsig = syscall.SIGKILL
 }
 
-// KillTree terminates cmd and its process group, then waits for it. SIGTERM
+// KillTree ends cmd and its process group and waits for it to be gone. SIGTERM
 // first so the engine can close its tunnel cleanly, SIGKILL if it doesn't go.
 //
-// The negative PID is the whole point: kill(-pgid) reaches every process in the
-// group, which is how the xray grandchild dies with its parent. It falls back to
-// signalling the process alone if the group id can't be read, which is better
-// than not killing anything.
+// The negative PID is what reaches the group: PrepareProc made the child its
+// leader, so the group's number is the child's.
 func KillTree(cmd *exec.Cmd) {
 	if cmd == nil || cmd.Process == nil {
 		return
 	}
-	pid := cmd.Process.Pid
-	signalTree := func(sig syscall.Signal) {
-		if pgid, err := syscall.Getpgid(pid); err == nil {
-			syscall.Kill(-pgid, sig) //nolint:errcheck
+	for _, sig := range []syscall.Signal{syscall.SIGTERM, syscall.SIGKILL} {
+		if gone(cmd.Process) {
 			return
 		}
-		syscall.Kill(pid, sig) //nolint:errcheck
-	}
-
-	signalTree(syscall.SIGTERM)
-
-	waitDone := make(chan struct{})
-	go func() { cmd.Wait(); close(waitDone) }() //nolint:errcheck
-	select {
-	case <-waitDone:
-	case <-time.After(killTreeGrace):
-		signalTree(syscall.SIGKILL)
+		pid := cmd.Process.Pid
+		if pgid, err := syscall.Getpgid(pid); err == nil && pgid == pid {
+			syscall.Kill(-pid, sig) //nolint:errcheck
+		} else {
+			cmd.Process.Signal(sig) //nolint:errcheck
+		}
 		// Bounded even after SIGKILL: a process stuck in uninterruptible sleep
 		// would otherwise hang the whole disconnect path.
-		select {
-		case <-waitDone:
-		case <-time.After(killTreeGrace):
+		if waitGone(cmd.Process) {
+			return
 		}
 	}
 }

@@ -37,7 +37,7 @@ func CheckProxyPort(port, other int) PortCheck {
 		return PortCheck{State: "ours"}
 	}
 	if name, pid := osutil.ListeningOwner(port); name != "" {
-		if pid == os.Getpid() || isTrackedPID(pid) {
+		if pid == os.Getpid() || isTestEngine(pid) {
 			return PortCheck{State: "ours"}
 		}
 		return PortCheck{State: "busy", Owner: name, PID: pid}
@@ -64,12 +64,12 @@ func portHeldByUs(port int) bool {
 	return st.HTTPPort == port || st.SOCKSPort == port
 }
 
-// isTrackedPID reports whether pid is an engine this program started.
-func isTrackedPID(pid int) bool {
-	spawnedPIDsMu.Lock()
-	defer spawnedPIDsMu.Unlock()
-	for _, p := range spawnedPIDs {
-		if p == pid {
+// isTestEngine reports whether pid is a test engine of ours.
+func isTestEngine(pid int) bool {
+	spawnedMu.Lock()
+	defer spawnedMu.Unlock()
+	for p := range spawned {
+		if p.Pid == pid {
 			return true
 		}
 	}

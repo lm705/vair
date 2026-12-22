@@ -158,40 +158,32 @@ func randomHex(n int) string {
 	return hex.EncodeToString(b)
 }
 
-// Spawned engine PIDs are tracked so test/connection processes can be reaped on
-// shutdown (relocated from routes.go).
+// The test engines that are running, for a shutdown in the middle of a test.
+// The processes themselves rather than their numbers: a number is somebody
+// else's soon after its process has ended.
 var (
-	spawnedPIDs   []int
-	spawnedPIDsMu sync.Mutex
+	spawned   = map[*os.Process]bool{}
+	spawnedMu sync.Mutex
 )
 
-func trackPID(pid int) {
-	spawnedPIDsMu.Lock()
-	spawnedPIDs = append(spawnedPIDs, pid)
-	spawnedPIDsMu.Unlock()
+func trackProc(p *os.Process) {
+	spawnedMu.Lock()
+	spawned[p] = true
+	spawnedMu.Unlock()
 }
 
-func untrackPID(pid int) {
-	spawnedPIDsMu.Lock()
-	for i, p := range spawnedPIDs {
-		if p == pid {
-			spawnedPIDs = append(spawnedPIDs[:i], spawnedPIDs[i+1:]...)
-			break
-		}
-	}
-	spawnedPIDsMu.Unlock()
+func untrackProc(p *os.Process) {
+	spawnedMu.Lock()
+	delete(spawned, p)
+	spawnedMu.Unlock()
 }
 
-// KillOrphanedXray reaps any tracked engine processes; the shell calls it on quit.
+// KillOrphanedXray ends the test engines still running; the shell calls it on quit.
 func KillOrphanedXray() {
-	spawnedPIDsMu.Lock()
-	pids := make([]int, len(spawnedPIDs))
-	copy(pids, spawnedPIDs)
-	spawnedPIDsMu.Unlock()
-	for _, pid := range pids {
-		if p, err := os.FindProcess(pid); err == nil {
-			_ = p.Kill()
-		}
+	spawnedMu.Lock()
+	defer spawnedMu.Unlock()
+	for p := range spawned {
+		p.Kill() //nolint:errcheck
 	}
 }
 
