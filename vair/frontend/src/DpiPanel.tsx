@@ -6,6 +6,7 @@ import Check from './Check'
 import Select from './Select'
 import { t10 } from './i18n'
 import { Hint, opt, whenOn, whenOff } from './hints'
+import { dohAddress } from './dns'
 
 // The DPI bypass, in full and in one place (3.0.0 — it used to be split with a
 // section in Settings): the inspector's DPI tab, drawn in the blocks Settings
@@ -35,21 +36,8 @@ export function noteText(tt: (en: string) => string, note: string) {
 }
 
 // The stored values of "DNS for these sites" that are a choice in the list;
-// anything else is the user's own address (core dpiDoHEndpoint).
+// anything else is the user's own address (enginecfg BypassDoH).
 const DNS_PRESETS = ['', 'quad9', 'google', 'cloudflare', 'adguard', 'direct']
-
-// dohAddress: an own value the program can use — an IP address, or an https
-// URL whose host is one. The same rule as core dpiDoHEndpoint.
-function dohAddress(v: string): boolean {
-  const ip = (h: string) => /^(\d{1,3}\.){3}\d{1,3}$/.test(h) || /^[0-9a-f:]+$/i.test(h.replace(/^\[|\]$/g, '')) && h.includes(':')
-  if (ip(v)) return true
-  try {
-    const u = new URL(v)
-    return u.protocol === 'https:' && ip(u.hostname.replace(/^\[|\]$/g, ''))
-  } catch {
-    return false
-  }
-}
 
 // HostChips edits a list of site names in place: typed or pasted (several at
 // once, split on spaces and commas), each shown with a × to take it out. The

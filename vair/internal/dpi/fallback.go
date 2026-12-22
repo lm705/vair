@@ -562,15 +562,19 @@ func (p *directProber) lookup(ctx context.Context, host string) ([]net.IP, error
 	}
 	server := ""
 	if v := DirectDNS(); !strings.EqualFold(v, enginecfg.DirectDNSSystem) {
-		server = enginecfg.DirectDNSAddress(v)
+		d := enginecfg.DirectDNS(v)
+		if d.Type == "https" {
+			return p.doh(ctx, d.URL(), host)
+		}
+		server = d.Addr()
 	} else if len(p.dns) > 0 {
-		server = p.dns[0]
+		server = net.JoinHostPort(p.dns[0], "53")
 	}
 	if server == "" {
 		return nil, errors.New("no resolver for the direct path")
 	}
 	r := &net.Resolver{PreferGo: true, Dial: func(ctx context.Context, _, _ string) (net.Conn, error) {
-		return p.dial(ctx, "udp4", net.JoinHostPort(server, "53"))
+		return p.dial(ctx, "udp", server)
 	}}
 	return r.LookupIP(ctx, "ip4", host)
 }
@@ -588,7 +592,7 @@ func (p *directProber) doh(ctx context.Context, endpoint, host string) ([]net.IP
 		DisableKeepAlives:   true,
 		TLSHandshakeTimeout: fbProbe,
 		DialContext: func(ctx context.Context, _, addr string) (net.Conn, error) {
-			return p.dial(ctx, "tcp4", addr)
+			return p.dial(ctx, "tcp", addr)
 		},
 	}
 	defer tr.CloseIdleConnections()

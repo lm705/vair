@@ -135,6 +135,9 @@
 - **Switch now / Переключить сейчас** сообщает, что переключаться не на что, если во вкладках-кандидатах есть только текущий сервер. Раньше кнопка ничего не делала.
 - AUTO уходит с переставшего отвечать сервера и тогда, когда часы компьютера в это время подводятся.
 - **Mux** собирает в одно соединение с сервером столько соединений, сколько указано в настройке, а не всегда до 128.
+- **TUN Direct DNS** и **TUN Remote DNS**: порт в адресе (`192.168.1.5:5353`, `https://адрес:8443/…`), IPv6-адреса и `tls://адрес:853` работают. Раньше порт терялся, а IPv6-адрес обрезался.
+- **TUN Direct DNS** с адресом вида `https://IP/dns-query` спрашивает сервер через DoH. Раньше запросы на этот адрес уходили обычным DNS.
+- Поля своего адреса **Bootstrap DNS**, **TUN Direct DNS** и **TUN Remote DNS** сообщают, если адрес не подходит. Раньше вместо него молча использовался сервер по умолчанию.
 #### Windows
 - Настройки сохраняются и тогда, когда их файл на мгновение занят другой программой — антивирусом или резервным копированием.
 - Команды PowerShell, которые запускает Vair, работают и тогда, когда программа запущена из окна PowerShell 7. Раньше Windows PowerShell 5.1 пытался загрузить модули версии 7 и не находил команды из них.
@@ -273,6 +276,9 @@
 - **Switch now** says that there is nothing to switch to when the candidate tabs hold only the current server. The button did nothing.
 - AUTO leaves a server that stopped answering even while the computer's clock is being corrected.
 - **Mux** packs into one connection to the server as many connections as the setting says, and not always up to 128.
+- **TUN Direct DNS** and **TUN Remote DNS**: a port in the address (`192.168.1.5:5353`, `https://address:8443/…`), IPv6 addresses and `tls://address:853` work. The port used to be lost and an IPv6 address cut short.
+- **TUN Direct DNS** with an address such as `https://IP/dns-query` asks the server over DoH. The queries used to go to that address in plain DNS.
+- The own-address fields of **Bootstrap DNS**, **TUN Direct DNS** and **TUN Remote DNS** say when an address cannot be used. The default server used to take its place in silence.
 #### Windows
 - Settings are saved even when another program — an antivirus or a backup — holds their file for a moment.
 - The PowerShell commands Vair runs also work when the program was started from a PowerShell 7 window. Windows PowerShell 5.1 used to try to load version 7's modules and did not find the commands in them.

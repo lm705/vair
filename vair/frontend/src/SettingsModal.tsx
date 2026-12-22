@@ -19,6 +19,7 @@ import KeepBlockNotice, { keepBlockNoticeWanted } from './keepblock'
 import type { HintOpt } from './hints'
 import CloseX from './closex'
 import Group from './setgroup'
+import { directDNS, dohAddress, remoteDNS } from './dns'
 import RulesJSON from './RulesJSON'
 import ThemeEditor from './ThemeEditor'
 import BackgroundEditor from './BackgroundEditor'
@@ -138,6 +139,36 @@ function validTestURL(v: string): boolean {
 function isCustomURL(cur: string, presets: { url: string }[]): boolean {
   if (!cur) return false
   return !presets.some((p) => p.url === cur)
+}
+
+// OwnDNS is the field for a DNS server typed in by hand: saved when the program
+// can use it, left as typed with the reason when it cannot — it used to be saved
+// either way, and the default took its place with a line in the log alone.
+function OwnDNS({ value, placeholder, usable, why, onSave }: {
+  value: string
+  placeholder: string
+  usable: (v: string) => boolean
+  why: string
+  onSave: (v: string) => void
+}) {
+  const [bad, setBad] = useState(value !== '' && !usable(value))
+  return (
+    <>
+      <input
+        className="modal-input"
+        style={{ marginBottom: 0 }}
+        placeholder={placeholder}
+        defaultValue={value}
+        onBlur={(e) => {
+          const v = e.target.value.trim()
+          const wrong = v !== '' && !usable(v)
+          setBad(wrong)
+          if (!wrong) onSave(v)
+        }}
+      />
+      {bad && <div className="set-note" style={{ marginTop: 6, color: 'var(--red)' }}>{why}</div>}
+    </>
+  )
 }
 function isCustomFallback(cur: string): boolean {
   if (cur === '' || cur === '__none') return false
@@ -1922,12 +1953,12 @@ export default function SettingsModal({
               </div>
               {customBootDNS && (
                 <div className="modal-row row-cont" style={{ display: 'block', marginBottom: 12 }}>
-                  <input
-                    className="modal-input"
-                    style={{ marginBottom: 0 }}
+                  <OwnDNS
                     placeholder="9.9.9.9"
-                    defaultValue={stg.bootstrap_dns || ''}
-                    onBlur={(e) => apply({ bootstrap_dns: e.target.value.trim() })}
+                    value={stg.bootstrap_dns || ''}
+                    usable={dohAddress}
+                    why={tt('Enter an IP address or an https address with an IP')}
+                    onSave={(v) => apply({ bootstrap_dns: v })}
                   />
                 </div>
               )}
@@ -1973,18 +2004,19 @@ export default function SettingsModal({
               </div>
               {customDirectDNS && (
                 <div className="modal-row row-cont" style={{ display: 'block', marginBottom: 12 }}>
-                  <input
-                    className="modal-input"
-                    style={{ marginBottom: 0 }}
-                    placeholder="77.88.8.8"
-                    defaultValue={stg.direct_dns || ''}
-                    onBlur={(e) => apply({ direct_dns: e.target.value.trim() })}
+                  <OwnDNS
+                    placeholder="77.88.8.8 · https://IP/dns-query"
+                    value={stg.direct_dns || ''}
+                    usable={directDNS}
+                    why={tt('Enter an IP address or an https address with an IP')}
+                    onSave={(v) => apply({ direct_dns: v })}
                   />
                 </div>
               )}
               {hint('The DNS server for sites that open outside the tunnel: the sites of countries left direct in “Everything except selected countries”, the without-VPN rules, and, in the modes that tunnel only listed sites, every site not on those lists. In “All traffic through VPN” it is used only for names on the without-VPN list. Local names (.lan, .local, .home, .internal) always go to the system DNS. Takes effect on the next connection.', [
                 opt('Yandex, 77.88.8.8', 'a Russian server, suited if you are in Russia.', true),
                 opt('Another server', 'choose one near you — through a foreign DNS server, local sites may return foreign servers or refuse. “System resolver” is the DNS this computer is set to use; choose it if the without-VPN list holds internal names under an ordinary domain, such as a company\'s.'),
+                opt('Own address…', 'an IP address is asked in plain DNS, an https address with an IP (https://IP/path) over DoH, which the provider cannot read or replace.'),
               ])}
               <Dependent reqs={[reqDNSModule]} tt={tt}>
               <div className="modal-row" style={{ display: 'block', marginBottom: 12 }}>
@@ -2017,12 +2049,12 @@ export default function SettingsModal({
               </div>
               {customRemoteDNS && (
                 <div className="modal-row row-cont" style={{ display: 'block', marginBottom: 12 }}>
-                  <input
-                    className="modal-input"
-                    style={{ marginBottom: 0 }}
+                  <OwnDNS
                     placeholder="https://1.1.1.1/dns-query"
-                    defaultValue={stg.remote_dns || ''}
-                    onBlur={(e) => apply({ remote_dns: e.target.value.trim() })}
+                    value={stg.remote_dns || ''}
+                    usable={remoteDNS}
+                    why={tt('Enter a DoH address (https://…) or an IP address')}
+                    onSave={(v) => apply({ remote_dns: v })}
                   />
                 </div>
               )}

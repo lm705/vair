@@ -51,9 +51,7 @@ func (s *Session) xrayDNS() map[string]interface{} {
 			})
 		}
 	}
-	for _, a := range s.directDNSAddrs() {
-		servers = append(servers, a)
-	}
+	servers = append(servers, s.xrayDirectDNS()...)
 	return map[string]interface{}{
 		"tag":                    xrayDNSTag,
 		"servers":                servers,
@@ -96,16 +94,27 @@ func bypassDoHURL(setting string) string {
 	return "https+local://" + host + path
 }
 
-// directDNSAddrs is the Direct DNS as addresses an engine can ask itself: the
-// one set, or for "system" the system's own resolvers — and if none can be
-// read, the default, which the log names.
-func (s *Session) directDNSAddrs() []string {
+// xrayDirectDNS is the Direct DNS as servers xray can ask itself: the one set,
+// or for "system" the system's own resolvers — and if none can be read, the
+// default, which the log names.
+func (s *Session) xrayDirectDNS() []interface{} {
 	if strings.EqualFold(s.DirectDNS, DirectDNSSystem) {
 		if len(s.SystemDNS) > 0 {
-			return s.SystemDNS
+			var out []interface{}
+			for _, a := range s.SystemDNS {
+				out = append(out, a)
+			}
+			return out
 		}
 		Logf("warning", "DNS: the system's resolvers could not be read — the proxy engine asks %s for the sites it sends out directly", DefaultDirectDNS)
-		return []string{DefaultDirectDNS}
+		return []interface{}{DefaultDirectDNS}
 	}
-	return []string{DirectDNSAddress(s.DirectDNS)}
+	d := DirectDNS(s.DirectDNS)
+	switch {
+	case d.Type == "https":
+		return []interface{}{strings.Replace(d.URL(), "https://", "https+local://", 1)}
+	case d.Port != 0:
+		return []interface{}{map[string]interface{}{"address": d.Host, "port": d.Port}}
+	}
+	return []interface{}{d.Host}
 }

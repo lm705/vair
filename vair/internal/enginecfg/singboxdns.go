@@ -2,7 +2,6 @@ package enginecfg
 
 import (
 	"fmt"
-	"net"
 	"net/netip"
 	"net/url"
 	"strconv"
@@ -511,11 +510,6 @@ const (
 	DefaultRemoteDNS = "https://1.1.1.1/dns-query"
 )
 
-// DirectDNSAddress is the address a Direct DNS setting names.
-func DirectDNSAddress(setting string) string {
-	return PlainDNSAddress("direct", setting, DefaultDirectDNS)
-}
-
 // DirectDNSSystem is the Direct DNS value that means "the system resolver" —
 // the provider's or the router's, whatever this machine is set to use. The one
 // choice that resolves names only the local network knows (printer.lan, a
@@ -523,13 +517,14 @@ func DirectDNSAddress(setting string) string {
 // actually is; a public resolver can do neither.
 const DirectDNSSystem = "system"
 
-// directDNSServer is the dns-direct server: plain UDP to the address set, or
-// the system resolver when that is what was chosen.
+// directDNSServer is the dns-direct server: the address set, asked in plain DNS
+// or over DoH as it is written, or the system resolver when that is what was
+// chosen.
 func (s *Session) directDNSServer() map[string]interface{} {
 	if strings.EqualFold(s.DirectDNS, DirectDNSSystem) {
 		return map[string]interface{}{"tag": "dns-direct", "type": "local"}
 	}
-	return map[string]interface{}{"tag": "dns-direct", "type": "udp", "server": DirectDNSAddress(s.DirectDNS)}
+	return DirectDNS(s.DirectDNS).singbox("dns-direct")
 }
 
 // bypassDNSServer is the resolver for the DPI-bypass sites' names: DoH to
@@ -596,84 +591,4 @@ func BypassDoH(setting string) (addr string, port int, path string, ok bool) {
 	}
 	Logf("warning", "DNS for the DPI-bypass sites: %q is not an address or an https URL with an address — using Quad9", v)
 	return bypassDoHPresets[""], 0, "/dns-query", true
-}
-
-// PlainDNSAddress is the address a plain-UDP DNS slot can use: an IP address,
-// taken out of a URL if one was written. A name is not usable there — resolving
-// it would need a resolver of its own, and sing-box refuses to start on it — so
-// a value that is not an address falls back to the default, and the log says
-// which setting was ignored, rather than the tunnel failing to come up.
-func PlainDNSAddress(slot, v, def string) string {
-	host := stripURLToHost(v)
-	if host == "" {
-		return def
-	}
-	if net.ParseIP(host) == nil {
-		Logf("warning", "DNS: the %s server %q is not an IP address — using %s", slot, v, def)
-		return def
-	}
-	return host
-}
-
-// stripURLToHost extracts the host part of a URL or returns the input
-// unchanged if it's already a bare host. Used because the bootstrap
-// slot is plain UDP — even if the user enters "https://9.9.9.9/dns-
-// query" we want just "9.9.9.9".
-func stripURLToHost(v string) string {
-	v = strings.TrimSpace(v)
-	if v == "" {
-		return ""
-	}
-	if !strings.Contains(v, "://") {
-		// Already bare. Strip any trailing path/port — we want only host.
-		if i := strings.IndexAny(v, ":/"); i >= 0 {
-			return v[:i]
-		}
-		return v
-	}
-	// Has scheme. Parse and take Host (which excludes port; that's fine
-	// for UDP DNS since we only support the standard :53).
-	u, err := url.Parse(v)
-	if err != nil {
-		return ""
-	}
-	h := u.Hostname()
-	return h
-}
-
-// remoteDNSServer constructs the sing-box server-config map for
-// the remote DNS slot. Accepts plain IP, IP with scheme, or full DoH
-// URL — sing-box server types are picked accordingly.
-func (s *Session) remoteDNSServer() map[string]interface{} {
-	v := strings.TrimSpace(s.RemoteDNS)
-	base := map[string]interface{}{
-		"tag":    "dns-remote",
-		"detour": "proxy",
-	}
-	if strings.HasPrefix(v, "https://") {
-		base["type"] = "https"
-		// sing-box's "https" type needs a server hostname/IP, not a
-		// full URL. Parse it apart.
-		if u, err := url.Parse(v); err == nil {
-			base["server"] = u.Hostname()
-			if u.Path != "" && u.Path != "/" {
-				base["path"] = u.Path
-			}
-		} else {
-			base["server"] = v
-		}
-		return base
-	}
-	if strings.HasPrefix(v, "tls://") {
-		base["type"] = "tls"
-		base["server"] = strings.TrimPrefix(v, "tls://")
-		return base
-	}
-	// Default: plain UDP.
-	base["type"] = "udp"
-	base["server"] = stripURLToHost(v)
-	if base["server"] == "" {
-		base["server"] = "1.1.1.1"
-	}
-	return base
 }
