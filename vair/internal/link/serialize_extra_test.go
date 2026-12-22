@@ -108,3 +108,84 @@ func TestHTTPProxyEditRoundTrip(t *testing.T) {
 		t.Errorf("edit lost something: %s", out)
 	}
 }
+
+// "Allow insecure" cleared in the form is cleared in the link, however the link
+// spelled it. The spellings the form does not write itself used to be carried
+// over as something unknown, and the server's certificate stayed unchecked.
+func TestUntickedInsecureIsGone(t *testing.T) {
+	const u = "11111111-2222-4333-8444-555555555555"
+	for _, raw := range []string{
+		"hysteria2://pw@h.example.com:443?insecure=1",
+		"hysteria2://pw@h.example.com:443?allowInsecure=1&foo=bar",
+		"hysteria2://pw@h.example.com:443?insecure=1&allowInsecure=true",
+		"tuic://" + u + ":pw@h.example.com:443?allow_insecure=1",
+		"tuic://" + u + ":pw@h.example.com:443?insecure=1",
+		"tuic://" + u + ":pw@h.example.com:443?allowInsecure=1",
+		"anytls://pw@h.example.com:443?insecure=1",
+		"anytls://pw@h.example.com:443?allowInsecure=1",
+		"hysteria://h.example.com:443?auth=a&insecure=1&upmbps=10&downmbps=20",
+		"vless://" + u + "@h.example.com:443?security=tls&allowInsecure=1",
+		"trojan://pw@h.example.com:443?allowInsecure=1",
+	} {
+		n, err := ParseNode(raw)
+		if err != nil {
+			t.Fatalf("%s: %v", raw, err)
+		}
+		f := ConfigToForm(n)
+		if !f.AllowInsecure {
+			t.Errorf("%s: the form does not show Allow insecure", raw)
+			continue
+		}
+		f.AllowInsecure = false
+		out, err := FormToURL(f)
+		if err != nil {
+			t.Fatalf("%s: %v", raw, err)
+		}
+		n, err = ParseNode(out)
+		if err != nil {
+			t.Fatalf("%s: %v", out, err)
+		}
+		if ConfigToForm(n).AllowInsecure {
+			t.Errorf("%s → %s: still insecure", raw, out)
+		}
+		if strings.Contains(raw, "foo=bar") && !strings.Contains(out, "foo=bar") {
+			t.Errorf("%s → %s: a parameter the form does not know is lost", raw, out)
+		}
+	}
+}
+
+// Every spelling a parser reads is the form's: an edited value is the one in
+// the link, with no older copy beside it that would win at the next reading.
+func TestEditedValueHasNoOlderCopy(t *testing.T) {
+	const u = "11111111-2222-4333-8444-555555555555"
+	for _, c := range []struct {
+		raw  string
+		edit func(*ConfigForm)
+		got  func(ConfigForm) string
+		want string
+	}{
+		{"hysteria2://pw@h.example.com:443?obfs=salamander&obfsParam=old1", func(f *ConfigForm) { f.ObfsPassword = "new" }, func(f ConfigForm) string { return f.ObfsPassword }, "new"},
+		{"hysteria2://pw@h.example.com:443?ports=1000-2000", func(f *ConfigForm) { f.PortHopping = "" }, func(f ConfigForm) string { return f.PortHopping }, ""},
+		{"anytls://pw@h.example.com:443?peer=old.example.com", func(f *ConfigForm) { f.SNI = "" }, func(f ConfigForm) string { return f.SNI }, ""},
+		{"trojan://pw@h.example.com:443?peer=old.example.com", func(f *ConfigForm) {}, func(f ConfigForm) string { return f.SNI }, "old.example.com"},
+		{"trojan://pw@h.example.com:443?peer=old.example.com", func(f *ConfigForm) { f.SNI = "" }, func(f ConfigForm) string { return f.SNI }, ""},
+		{"vless://" + u + "@h.example.com:443?security=tls&peer=old.example.com", func(f *ConfigForm) { f.SNI = "new.example.com" }, func(f ConfigForm) string { return f.SNI }, "new.example.com"},
+	} {
+		n, err := ParseNode(c.raw)
+		if err != nil {
+			t.Fatalf("%s: %v", c.raw, err)
+		}
+		f := ConfigToForm(n)
+		c.edit(&f)
+		out, err := FormToURL(f)
+		if err != nil {
+			t.Fatalf("%s: %v", c.raw, err)
+		}
+		if n, err = ParseNode(out); err != nil {
+			t.Fatalf("%s: %v", out, err)
+		}
+		if got := c.got(ConfigToForm(n)); got != c.want {
+			t.Errorf("%s → %s: %q, want %q", c.raw, out, got, c.want)
+		}
+	}
+}

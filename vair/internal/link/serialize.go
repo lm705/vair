@@ -551,6 +551,25 @@ func setStreamExtras(q url.Values, f ConfigForm) error {
 	return nil
 }
 
+// formParams are the parameters each protocol's form has a box for, in every
+// spelling its parser reads. The form writes one of them; another left in the
+// link as something unknown would go on being read, and a box could not be
+// cleared: "Allow insecure" unticked on a Hysteria2 link with allowInsecure=1
+// left the server's certificate unchecked.
+var formParams = map[string][]string{
+	"vless":     {"sni", "peer"},
+	"trojan":    {"sni", "peer"},
+	"hysteria2": {"insecure", "allowInsecure", "obfs-password", "obfsParam", "mport", "ports"},
+	"tuic":      {"allow_insecure", "insecure", "allowInsecure"},
+	"anytls":    {"insecure", "allowInsecure", "sni", "peer", "fp", "fingerprint"},
+	"hysteria": {"insecure", "auth", "auth_str", "sni", "peer", "upmbps", "up", "downmbps", "down",
+		"obfs", "obfsParam", "obfs-password", "mport", "ports"},
+	"wireguard": {"publickey", "public_key", "peer_public_key", "pubkey", "presharedkey", "pre_shared_key", "psk",
+		"address", "addresses", "ip"},
+	"socks": {"security", "tls"},
+	"http":  {"security", "tls"},
+}
+
 // unmodelledParams is the part of a link's query that no field of the form
 // stands for.
 //
@@ -574,6 +593,9 @@ func unmodelledParams(raw string, f ConfigForm) map[string]string {
 	rest := make(map[string]string, len(orig))
 	for k, v := range orig {
 		if _, ours := modelled[k]; !ours {
+			for _, k := range formParams[f.Protocol] {
+				delete(orig, k)
+			}
 			rest[k] = v
 		}
 	}

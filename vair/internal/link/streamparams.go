@@ -73,7 +73,7 @@ func parseStreamQuery(q url.Values, defSecurity string) StreamParams {
 		Extra:       trim("extra"),
 		FinalMask:   trim("fm"),
 
-		SNI:              get("sni"),
+		SNI:              FirstNonEmpty(get("sni"), get("peer")), // peer= is the older trojan clients'
 		ALPN:             get("alpn"),
 		Fingerprint:      get("fp"),
 		AllowInsecure:    truthyFlag(get("allowInsecure")),
