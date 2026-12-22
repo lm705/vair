@@ -1,17 +1,18 @@
 package link
 
 import (
+	"encoding/base64"
 	"fmt"
 	"net/url"
 	"strconv"
 	"strings"
 )
 
-// Hysteria2 is a QUIC/HTTP-3 based protocol handled by sing-box (xray-core
-// has no usable Hysteria2 outbound). De-facto URL grammar:
+// Hysteria2 is a QUIC/HTTP-3 based protocol. sing-box runs it, except for a
+// link that pins the server's certificate: only xray can check that. URL grammar:
 //
 //   hysteria2://auth@host:port?obfs=salamander&obfs-password=...&sni=...
-//              &insecure=1&pinSHA256=...&alpn=h3#name
+//              &insecure=1&pinSHA256=...&ech=...&alpn=h3#name
 //
 // `hy2://` is an accepted alias for the same scheme. The userinfo is the
 // auth string (sing-box calls it "password"); it may itself contain a ':'
@@ -30,7 +31,8 @@ type Hysteria2Params struct {
 	Insecure     bool
 	ObfsType     string // e.g. "salamander"; empty = no obfuscation
 	ObfsPassword string
-	PinSHA256    string // certificate pin; parsed for completeness/display
+	PinSHA256    string // SHA-256 of the server's certificate (pinSHA256=), without separators
+	ECH          string // ech= — echConfigList, base64
 	Ports        string // port hopping (mport=, ports= or the address itself): "20000-30000,443"
 	UpMbps       int    // the line's speed (up=, down=): Brutal at this rate instead of BBR; 0 = not given
 	DownMbps     int
@@ -89,11 +91,26 @@ func parseHysteria2(raw string) (*Hysteria2Params, error) {
 		get("allowInsecure") == "1" || get("allowInsecure") == "true"
 	p.ObfsType = get("obfs")
 	p.ObfsPassword = FirstNonEmpty(get("obfs-password"), get("obfsParam"))
-	p.PinSHA256 = get("pinSHA256")
+	p.PinSHA256 = hysteriaPin(get("pinSHA256"))
+	p.ECH = strings.ReplaceAll(strings.TrimSpace(get("ech")), " ", "+")
 	p.UpMbps = hysteriaMbps(FirstNonEmpty(get("up"), get("upmbps")), 0)
 	p.DownMbps = hysteriaMbps(FirstNonEmpty(get("down"), get("downmbps")), 0)
 	p.Ports = strings.TrimSpace(FirstNonEmpty(get("mport"), get("ports"), hop))
 	return p, nil
+}
+
+// hysteriaPin writes a pin the one way both engines and DedupKey read it:
+// Hysteria itself takes it in either case, with colons or dashes between the
+// bytes or with none.
+func hysteriaPin(s string) string {
+	return strings.ToLower(strings.NewReplacer(":", "", "-", "").Replace(strings.TrimSpace(s)))
+}
+
+// ValidECHConfig reports whether s is an echConfigList in base64, the only form
+// of ech= Hysteria2's links have.
+func ValidECHConfig(s string) bool {
+	b, err := base64.StdEncoding.DecodeString(s)
+	return err == nil && len(b) > 2 && int(b[0])<<8|int(b[1]) == len(b)-2
 }
 
 // splitMultiPort takes port hopping out of the address, where Hysteria's own

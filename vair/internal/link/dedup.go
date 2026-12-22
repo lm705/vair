@@ -226,7 +226,8 @@ func DedupKey(raw string) string {
 		return f("hysteria2", host, port, p.Password,
 			strings.ToLower(strings.TrimSpace(p.SNI)), normALPN(p.ALPN),
 			strings.ToLower(strings.TrimSpace(p.ObfsType)), p.ObfsPassword,
-			strings.TrimSpace(p.PinSHA256), boolKey(p.Insecure)) + hopKey(p.Ports) + speedKey(p.UpMbps, p.DownMbps)
+			strings.TrimSpace(p.PinSHA256), boolKey(p.Insecure)) + hopKey(p.Ports) +
+			streamExtrasKey(&StreamParams{ECH: p.ECH}, false) + speedKey(p.UpMbps, p.DownMbps)
 
 	case n.Hysteria != nil:
 		p := n.Hysteria

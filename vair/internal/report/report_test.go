@@ -13,7 +13,9 @@ import (
 	"time"
 
 	"vair/helper/api"
+	"vair/internal/enginecfg"
 	"vair/internal/leakcheck"
+	"vair/internal/link"
 	"vair/internal/logbuf"
 )
 
@@ -273,6 +275,30 @@ func TestRedactConfigHidesCredentials(t *testing.T) {
 		`"auto_route":true`, `"/dns-query"`, `"final":"proxy"`, `"security":"reality"`, `"address":"203.0.113.8"`, `"port":51820`} {
 		if !strings.Contains(out, kept) {
 			t.Errorf("%s was lost: %s", kept, out)
+		}
+	}
+}
+
+// The config a pinned Hysteria2 link ends in is in the report without the
+// link's secrets.
+func TestTheConfigOfAPinnedLinkIsHidden(t *testing.T) {
+	const pin = "aabbccddeeff00112233445566778899aabbccddeeff00112233445566778899"
+	n, err := link.ParseNode("hysteria2://hy-pass@192.0.2.1:443?sni=a.example.com&obfs=salamander&obfs-password=obfs-pass&pinSHA256=" + pin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := json.Marshal((&enginecfg.Options{}).XrayTest(n, 18888))
+	if err != nil || !strings.Contains(string(raw), pin) {
+		t.Fatalf("the config has no pin in it: %v %s", err, raw)
+	}
+	shown, err := redactConfig(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, _ := json.Marshal(shown)
+	for _, gone := range []string{pin, "hy-pass", "obfs-pass"} {
+		if strings.Contains(string(out), gone) {
+			t.Errorf("%s survived: %s", gone, out)
 		}
 	}
 }

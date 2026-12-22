@@ -87,6 +87,16 @@ func singboxOutboundHysteria(p *link.HysteriaParams) map[string]interface{} {
 // that is not a port or a range of ports is left out.
 func singboxServerPorts(spec string) []string {
 	var out []string
+	for _, r := range portRanges(spec) {
+		out = append(out, fmt.Sprintf("%d:%d", r[0], r[1]))
+	}
+	return out
+}
+
+// portRanges reads a list of ports and ranges ("20000-30000,443"); a part that
+// is neither is left out.
+func portRanges(spec string) [][2]int {
+	var out [][2]int
 	for _, part := range strings.Split(spec, ",") {
 		part = strings.TrimSpace(part)
 		if part == "" {
@@ -101,7 +111,7 @@ func singboxServerPorts(spec string) []string {
 		if errA != nil || errB != nil || a < 1 || b > 65535 || a > b {
 			continue
 		}
-		out = append(out, fmt.Sprintf("%d:%d", a, b))
+		out = append(out, [2]int{a, b})
 	}
 	return out
 }
@@ -285,8 +295,11 @@ func singboxEndpoint(n *link.Node) map[string]interface{} {
 // Hysteria2 rides HTTP/3, and an empty alpn lets some servers negotiate
 // the wrong protocol and silently fail the handshake. tls.server_name
 // prefers the explicit SNI and falls back to the (pre-resolution) host.
+//
+// Nil for a link with a certificate pin, which sing-box cannot check: xray
+// runs it (xrayOutboundHysteria2), and nothing may quietly run it here.
 func singboxOutboundHysteria2(p *link.Hysteria2Params) map[string]interface{} {
-	if p == nil {
+	if p == nil || p.PinSHA256 != "" {
 		return nil
 	}
 	alpn := link.SplitALPN(p.ALPN)
@@ -300,6 +313,10 @@ func singboxOutboundHysteria2(p *link.Hysteria2Params) map[string]interface{} {
 	}
 	if sni := link.FirstNonEmpty(p.SNI, p.Host); sni != "" {
 		tls["server_name"] = sni
+	}
+	if p.ECH != "" {
+		tls["ech"] = map[string]interface{}{"enabled": true,
+			"config": []string{"-----BEGIN ECH CONFIGS-----", p.ECH, "-----END ECH CONFIGS-----"}}
 	}
 	out := map[string]interface{}{
 		"type":        "hysteria2",

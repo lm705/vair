@@ -345,6 +345,9 @@ func clashHysteria2(f *ConfigForm, p map[string]interface{}) {
 	f.PortHopping = strings.TrimSpace(cStr(p["ports"]))
 	f.UpMbps, f.DownMbps = clashMbps(p["up"]), clashMbps(p["down"])
 	f.PinSHA256 = strings.TrimSpace(cStr(p["fingerprint"]))
+	if ech := cMap(p["ech-opts"]); ech != nil && cBool(ech["enable"]) {
+		f.ECH = strings.TrimSpace(cStr(ech["config"]))
+	}
 }
 
 // clashMbps reads a Clash bandwidth ("100 Mbps", "1 Gbps", 50) as whole Mbps;

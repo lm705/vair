@@ -11,7 +11,7 @@ func TestEditKeepsWhatTheFormCannotShow(t *testing.T) {
 	for _, tc := range []struct{ raw, keep string }{
 		{"ss://YWVzLTI1Ni1nY206cGFzcw@example.com:8388?plugin=obfs-local%3Bobfs%3Dtls%3Bobfs-host%3Dbing.com#n", "plugin=obfs-local"},
 		{"vless://u@example.com:443?security=reality&pbk=K&sid=ab&spx=%2Fs&type=tcp#n", "spx=%2Fs"},
-		{"hysteria2://pw@example.com:443?sni=a.example&pinSHA256=aa%3Abb#n", "pinSHA256=aa%3Abb"},
+		{"hysteria2://pw@example.com:443?sni=a.example&pinSHA256=" + strings.Repeat("ab", 32) + "#n", "pinSHA256=" + strings.Repeat("ab", 32)},
 		{"vless://u@example.com:443?type=grpc&serviceName=svc&mode=multi&security=tls#n", "mode=multi"},
 		{"hysteria2://pw@example.com:443?sni=a.example&mport=443-450#n", "mport=443-450"},
 		{"trojan://pw@example.com:443?security=tls&sni=a.example&fake=1#n", "fake=1"},

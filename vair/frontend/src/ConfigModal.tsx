@@ -333,6 +333,13 @@ export default function ConfigModal({
             {row('SNI', txt('sni', 'example.com'))}
             {row('ALPN', txt('alpn', 'h3'))}
             {row('Allow insecure', tog('allow_insecure'))}
+            {p === 'hysteria2' && (
+              <>
+                {row('Certificate SHA-256', txt('pin_sha256'))}
+                {hint('Certificate SHA-256 (pinSHA256= in links): the connection is accepted only from a server that presents exactly this certificate, whether Allow insecure is on or off. Such a configuration runs on xray. 64 hexadecimal characters.')}
+                {row('ECH', txt('ech', 'base64'))}
+              </>
+            )}
           </Group>
         )}
 
@@ -342,10 +349,9 @@ export default function ConfigModal({
             {row('Upload (Mbps)', txt('up_mbps', '50'))}
             {row('Download (Mbps)', txt('down_mbps', '200'))}
             {row('Port hopping', txt('port_hopping', '443-450'))}
-            {row('Certificate pin', txt('pin_sha256'))}
             </Group>
             <Group title={tt('Obfuscation')}>
-            {row('Obfs type', sel('obfs_type', ['', 'salamander']))}
+            {row('Obfs type', sel('obfs_type', ['', 'salamander', 'gecko']))}
             {form.obfs_type && row('Obfs password', txt('obfs_password'))}
             </Group>
           </>

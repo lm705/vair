@@ -52,6 +52,8 @@ export const RU: Record<string, string> = {
     "choose another port in Settings → Local proxy": "выберите другой порт в Настройки → Локальный прокси",
     "The proxy port is in use": "Порт прокси занят",
     "Not saved — the address is not an IP address:": "Не сохранено — адрес не является IP-адресом:",
+    "Certificate SHA-256 (pinSHA256= in links): the connection is accepted only from a server that presents exactly this certificate, whether Allow insecure is on or off. Such a configuration runs on xray. 64 hexadecimal characters.":
+      "«SHA-256 сертификата» (pinSHA256= в ссылках): соединение принимается только от сервера, который предъявляет именно этот сертификат, при любом положении «Allow insecure». Такая конфигурация работает на xray. 64 шестнадцатеричных символа.",
     "Certificate SHA-256":
       "SHA-256 сертификата",
     "Allow insecure turns off the check of the server's certificate. xray no longer allows that, so such a configuration runs on sing-box. Certificate SHA-256 (pcs= in links) is the safer way to reach a server with a self-signed certificate: the connection is accepted only from a server that presents exactly that certificate. 64 hexadecimal characters; several, separated by commas.":
@@ -248,6 +250,7 @@ export const RU: Record<string, string> = {
     "the address should be a host name or an IP, without a scheme or a path": "адрес — это имя хоста или IP, без схемы и пути",
     "the address has a character that cannot be in a host name": "в адресе есть символ, который не может быть в имени хоста",
     "certificate SHA-256: expected 64 hexadecimal characters": "SHA-256 сертификата: нужно 64 шестнадцатеричных символа",
+    "ECH: expected an ECH configuration in base64": "ECH: нужна конфигурация ECH в base64",
     "configs can't be added to the Sources tab": "на вкладку SOURCES конфигурации добавлять нельзя",
     "the config was built but could not be stored — the tab may be missing": "конфигурация собрана, но не сохранена — возможно, вкладки уже нет",
     "config not found": "конфигурация не найдена",
@@ -1078,7 +1081,6 @@ export const RU: Record<string, string> = {
     "Upload (Mbps)": "Отдача (Мбит/с)",
     "Download (Mbps)": "Приём (Мбит/с)",
     "Port hopping": "Перебор портов",
-    "Certificate pin": "Отпечаток сертификата",
     "A plain proxy, with no encryption of its own: TLS here only wraps the connection to the proxy itself. Everything it carries is as protected as the protocol inside it.": "Обычный прокси, без собственного шифрования: TLS здесь оборачивает только соединение с самим прокси. Всё, что он передаёт, защищено ровно настолько, насколько защищён протокол внутри.",
 
     "Not through Vair": "Мимо Vair",

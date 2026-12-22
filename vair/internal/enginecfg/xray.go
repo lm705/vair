@@ -456,6 +456,8 @@ func (o *Options) xrayOutbound(n *link.Node) map[string]interface{} {
 		return xrayOutboundShadowsocks(n.SS)
 	case link.KindSOCKS, link.KindHTTP:
 		return o.xrayOutboundProxy(n.Proxy)
+	case link.KindHysteria2:
+		return xrayOutboundHysteria2(n.Hysteria2)
 	case link.KindJSON:
 		return link.JSONOutboundFor(n.JSON, "xray")
 	}
@@ -496,3 +498,81 @@ func (o *Options) xrayOutboundProxy(p *link.ProxyParams) map[string]interface{} 
 	}
 	return out
 }
+
+// xrayOutboundHysteria2 is Hysteria2 for a link that pins the server's
+// certificate; nil without a pin, when sing-box runs it. The pin is the reason
+// it is here at all: sing-box can pin a public key only, so the SHA-256 of a
+// certificate was read from the link and checked by nobody — together with
+// insecure=1, which such links usually carry for the pin to stand in for,
+// any server was accepted. With a pin xray accepts exactly that certificate, and
+// insecure= says nothing more.
+func xrayOutboundHysteria2(p *link.Hysteria2Params) map[string]interface{} {
+	if p == nil || p.PinSHA256 == "" {
+		return nil
+	}
+	alpn := link.SplitALPN(p.ALPN)
+	if len(alpn) == 0 {
+		alpn = []string{"h3"}
+	}
+	tls := map[string]interface{}{
+		"serverName":           link.FirstNonEmpty(p.SNI, p.Host),
+		"alpn":                 alpn,
+		"pinnedPeerCertSha256": p.PinSHA256,
+	}
+	if p.ECH != "" {
+		tls["echConfigList"] = p.ECH
+	}
+	stream := map[string]interface{}{
+		"network":          "hysteria",
+		"hysteriaSettings": map[string]interface{}{"version": 2, "auth": p.Password},
+		"security":         "tls",
+		"tlsSettings":      tls,
+	}
+	// Obfuscation and port hopping are masks over the packets in xray, applied
+	// from the last to the first: hopping goes after the obfuscation.
+	var masks []interface{}
+	if p.ObfsType != "" {
+		typ, set := p.ObfsType, map[string]interface{}{"password": p.ObfsPassword}
+		if strings.EqualFold(typ, "gecko") {
+			// Salamander with the long packets split; the sizes are Hysteria's own.
+			typ, set["packetSize"] = "salamander", "512-1200"
+		}
+		masks = append(masks, map[string]interface{}{"type": typ, "settings": set})
+	}
+	if hops := portRanges(p.Ports); len(hops) > 0 {
+		ports := make([]string, 0, len(hops))
+		for _, r := range hops {
+			ports = append(ports, fmt.Sprintf("%d-%d", r[0], r[1]))
+		}
+		masks = append(masks, map[string]interface{}{"type": "udphop", "settings": map[string]interface{}{
+			"mode": "intervalremote", "interval": hysteriaHopSeconds, "remotePorts": strings.Join(ports, ","),
+		}})
+	}
+	finalmask := map[string]interface{}{}
+	if len(masks) > 0 {
+		finalmask["udp"] = masks
+	}
+	quic := map[string]interface{}{}
+	if p.UpMbps > 0 {
+		quic["brutalUp"] = fmt.Sprintf("%d mbps", p.UpMbps)
+	}
+	if p.DownMbps > 0 {
+		quic["brutalDown"] = fmt.Sprintf("%d mbps", p.DownMbps)
+	}
+	if len(quic) > 0 {
+		finalmask["quicParams"] = quic
+	}
+	if len(finalmask) > 0 {
+		stream["finalmask"] = finalmask
+	}
+	return map[string]interface{}{
+		"tag":            "proxy",
+		"protocol":       "hysteria",
+		"settings":       map[string]interface{}{"version": 2, "address": p.Host, "port": p.Port},
+		"streamSettings": stream,
+	}
+}
+
+// hysteriaHopSeconds is how long a port is kept when hopping: Hysteria's own
+// default, and sing-box's.
+const hysteriaHopSeconds = "30"

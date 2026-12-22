@@ -18,8 +18,12 @@ func SkipsCertCheck(n *Node) bool {
 	return false
 }
 
-// CertPinOf is the node's pcs= value, or "".
+// CertPinOf is the certificate pin of the node's link (pcs=, or pinSHA256= of
+// Hysteria2), or "".
 func CertPinOf(n *Node) string {
+	if n != nil && n.Hysteria2 != nil {
+		return n.Hysteria2.PinSHA256
+	}
 	if sp := n.Stream(); sp != nil {
 		return sp.PinnedCertSHA256
 	}

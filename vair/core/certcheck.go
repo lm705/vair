@@ -53,11 +53,8 @@ func certCheckLabel(n *link.Node) string {
 			tls, insecure = p.TLS, p.AllowInsecure
 		}
 	case link.KindHysteria2:
-		// Its pinSHA256 is read from the link but not handed to the engine
-		// (sing-box pins a public key, not a certificate), so it is not
-		// claimed here.
 		if p := n.Hysteria2; p != nil {
-			tls, insecure = true, p.Insecure
+			tls, insecure, pin = true, p.Insecure, p.PinSHA256
 		}
 	case link.KindTUIC:
 		if p := n.TUIC; p != nil {

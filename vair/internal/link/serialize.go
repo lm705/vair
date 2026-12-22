@@ -74,7 +74,7 @@ type ConfigForm struct {
 	ECH             string `json:"ech,omitempty"`              // ech= — echConfigList
 	MLDSA65Verify   string `json:"mldsa65_verify,omitempty"`   // pqv= — REALITY's ML-DSA-65 key
 	VerifyCertName  string `json:"verify_cert_name,omitempty"` // vcn= — the name the certificate is checked against
-	PinSHA256       string `json:"pin_sha256,omitempty"`       // hysteria2 certificate pin
+	PinSHA256       string `json:"pin_sha256,omitempty"`       // SHA-256 of the server's certificate (pinSHA256= of hysteria2)
 	UpMbps          string `json:"up_mbps,omitempty"`          // Hysteria's bandwidth
 	DownMbps        string `json:"down_mbps,omitempty"`        // Hysteria's bandwidth
 	// PortHopping is hysteria2's "try these ports too" range ("443-450,8443"),
@@ -369,7 +369,18 @@ func serializeHysteria2(f ConfigForm) (string, error) {
 	setNonEmpty(q, "alpn", f.ALPN)
 	setNonEmpty(q, "obfs", f.ObfsType)
 	setNonEmpty(q, "obfs-password", f.ObfsPassword)
-	setNonEmpty(q, "pinSHA256", f.PinSHA256)
+	if pin := hysteriaPin(f.PinSHA256); pin != "" {
+		if !ValidCertPins(pin) {
+			return "", fmt.Errorf("certificate SHA-256: expected 64 hexadecimal characters")
+		}
+		q.Set("pinSHA256", pin)
+	}
+	if ech := strings.TrimSpace(f.ECH); ech != "" {
+		if !ValidECHConfig(ech) {
+			return "", fmt.Errorf("ECH: expected an ECH configuration in base64")
+		}
+		q.Set("ech", ech)
+	}
 	setNonEmpty(q, "up", clashMbps(f.UpMbps))
 	setNonEmpty(q, "down", clashMbps(f.DownMbps))
 	setNonEmpty(q, "mport", f.PortHopping)
@@ -422,7 +433,6 @@ func ConfigToForm(n *Node) ConfigForm {
 	// query "headerType" is the mKCP disguise and belongs to a different box.
 	f.HeaderTypeKCP = q["headerType"]
 	f.SpiderX = q["spx"]
-	f.PinSHA256 = q["pinSHA256"]
 	f.SSPlugin = q["plugin"]
 	switch {
 	case n.Vless != nil:
@@ -475,6 +485,7 @@ func ConfigToForm(n *Node) ConfigForm {
 		f.Protocol, f.Password = "hysteria2", p.Password
 		f.SNI, f.ALPN, f.AllowInsecure = p.SNI, p.ALPN, p.Insecure
 		f.ObfsType, f.ObfsPassword, f.PortHopping = p.ObfsType, p.ObfsPassword, p.Ports
+		f.PinSHA256, f.ECH = p.PinSHA256, p.ECH
 		f.UpMbps, f.DownMbps = mbpsBox(p.UpMbps), mbpsBox(p.DownMbps)
 	case n.TUIC != nil:
 		p := n.TUIC
@@ -557,11 +568,12 @@ func setStreamExtras(q url.Values, f ConfigForm) error {
 // cleared: "Allow insecure" unticked on a Hysteria2 link with allowInsecure=1
 // left the server's certificate unchecked.
 var formParams = map[string][]string{
-	"vless":     {"sni", "peer"},
-	"trojan":    {"sni", "peer"},
-	"hysteria2": {"insecure", "allowInsecure", "obfs-password", "obfsParam", "mport", "ports"},
-	"tuic":      {"allow_insecure", "insecure", "allowInsecure"},
-	"anytls":    {"insecure", "allowInsecure", "sni", "peer", "fp", "fingerprint"},
+	"vless":  {"sni", "peer"},
+	"trojan": {"sni", "peer"},
+	"hysteria2": {"insecure", "allowInsecure", "obfs-password", "obfsParam", "mport", "ports",
+		"up", "upmbps", "down", "downmbps"},
+	"tuic":   {"allow_insecure", "insecure", "allowInsecure"},
+	"anytls": {"insecure", "allowInsecure", "sni", "peer", "fp", "fingerprint"},
 	"hysteria": {"insecure", "auth", "auth_str", "sni", "peer", "upmbps", "up", "downmbps", "down",
 		"obfs", "obfsParam", "obfs-password", "mport", "ports"},
 	"wireguard": {"publickey", "public_key", "peer_public_key", "pubkey", "presharedkey", "pre_shared_key", "psk",
@@ -582,6 +594,9 @@ func unmodelledParams(raw string, f ConfigForm) map[string]string {
 	if len(orig) == 0 {
 		return nil
 	}
+	for _, k := range formParams[f.Protocol] {
+		delete(orig, k)
+	}
 	f.Extra = nil
 	out, err := FormToURL(f)
 	if err != nil {
@@ -593,9 +608,6 @@ func unmodelledParams(raw string, f ConfigForm) map[string]string {
 	rest := make(map[string]string, len(orig))
 	for k, v := range orig {
 		if _, ours := modelled[k]; !ours {
-			for _, k := range formParams[f.Protocol] {
-				delete(orig, k)
-			}
 			rest[k] = v
 		}
 	}

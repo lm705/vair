@@ -4,7 +4,7 @@ import "vair/internal/link"
 
 // engineFor reports which backend handles a given protocol. xray covers the
 // TCP-family (VLESS/VMess/Trojan/SS), sing-box owns the UDP-family
-// (Hysteria2/TUIC) because xray-core's support there is patchy.
+// (Hysteria2/TUIC). A node can be an exception: EngineForNode.
 func engineFor(k link.NodeKind) string {
 	switch k {
 	case link.KindHysteria2, link.KindHysteria, link.KindTUIC, link.KindAnyTLS, link.KindWireGuard:
@@ -32,7 +32,8 @@ func singboxRunsHop(n *link.Node) bool {
 // sing-box can carry it (xrayRefusal: a Shadowsocks plugin or cipher xray has
 // not got, the HTTP/2 and QUIC transports, VLESS and Trojan without TLS to a
 // public address), and so does a configuration that turns the certificate
-// check off.
+// check off. The other way round, Hysteria2 with a certificate pin runs on
+// xray, the only one of the two that checks it.
 func EngineForNode(n *link.Node) string {
 	if n == nil {
 		return "xray"
@@ -46,6 +47,9 @@ func EngineForNode(n *link.Node) string {
 	// xray-only transport), it stays on xray with the certificate checked.
 	if link.SkipsCertCheck(n) && singboxRuns(n) {
 		return "singbox"
+	}
+	if n.Hysteria2 != nil && n.Hysteria2.PinSHA256 != "" {
+		return "xray"
 	}
 	if n.Kind == link.KindJSON && n.JSON != nil {
 		return n.JSON.Engine // the engine the outbound was written for
@@ -115,7 +119,13 @@ func UnsupportedReason(n *link.Node) string {
 	// A pin xray cannot read stops xray with a line about its own config
 	// parser. Said here instead, in the words of the link.
 	if pin := link.CertPinOf(n); pin != "" && !link.ValidCertPins(pin) {
+		if n.Kind == link.KindHysteria2 {
+			return "pinSHA256= is not a certificate's SHA-256: expected 64 hexadecimal characters"
+		}
 		return "pcs= is not a certificate's SHA-256: expected 64 hexadecimal characters"
+	}
+	if n.Hysteria2 != nil && n.Hysteria2.ECH != "" && !link.ValidECHConfig(n.Hysteria2.ECH) {
+		return "ech= is not an ECH configuration: expected base64"
 	}
 	if n.Kind == link.KindHysteria && n.Hysteria != nil && n.Hysteria.Protocol != "udp" {
 		return link.HysteriaProtocolUnsupported
