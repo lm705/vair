@@ -1,0 +1,156 @@
+# Устройство Vair
+
+VPN-клиент для Windows и Linux на **Wails v3** (Go) и **React 19 + TypeScript** (Vite).
+Движки: **xray-core**, **sing-box** и **zapret2** (`winws2` на Windows, `nfqws2` на Linux).
+Пути ниже даны относительно папки `vair/`.
+
+## Слои
+
+```
+┌──────────────────────────────────────────────────────────────┐
+│ frontend/   React 19 + TS                                    │
+│   вызовы ──► frontend/bindings/ (генерирует wails3)          │
+│   события ◄── Wails events                                   │
+├──────────────────────────────────────────────────────────────┤
+│ internal/services/   сервисы-биндинги: тонкие обёртки над core│
+│ internal/shell/      окно, трей, автозапуск, vair://, QR,    │
+│                      правила брандмауэра, список процессов   │
+│ internal/engines/    где лежат движки и куда их распаковать  │
+│ internal/remote/     веб-интерфейс (HTTP, SSE, ключ доступа) │
+├──────────────────────────────────────────────────────────────┤
+│ core/   предметная область: конфигурации, подключение, TUN,  │
+│         маршрутизация, обход DPI, тесты, АВТО, источники,    │
+│         хранилище, диагностика, обновления. О Wails не знает │
+├──────────────────────────────────────────────────────────────┤
+│ helper/ служба vair-helper: работает от root / SYSTEM,       │
+│         поднимает TUN, держит kill-switch и запускает        │
+│         движок обхода DPI. core не импортирует               │
+└──────────────────────────────────────────────────────────────┘
+```
+
+Зависимости идут в одну сторону: `main → services → shell → core`. `core` не знает
+об оболочке, платформенный код лежит в файлах `*_windows.go` / `*_linux.go` внутри
+своего пакета. `helper/` не зависит ни от чего из перечисленного: всё, что она
+линкует, работает с полными правами. С программой она говорит только через
+протокол из `helper/api`.
+
+## Где что хранится
+
+| Что | Windows | Linux |
+|---|---|---|
+| Данные пользователя: `data/configs.db` (SQLite), `tabs.json`, `settings.json` | `%LOCALAPPDATA%\vair\` | `$XDG_DATA_HOME/vair/` (обычно `~/.local/share/vair/`) |
+| Движки | `C:\Program Files\Vair\bin\` (ставит установщик) или распакованные из портативного exe | `/usr/lib/vair/bin/` (ставит пакет) |
+| Служба | `VairHelper`, LocalSystem; её файлы — в `C:\ProgramData\Vair\` (доступ только SYSTEM и администраторам) | `vair-helper.service` под systemd; сокет доступен личной группе пользователя, который ставил службу, но не группам администраторов |
+
+Копия, поставленная установщиком, никогда не повышает права: всё, что их требует,
+делает служба. Портативная копия на компьютере без службы для TUN запускается от
+имени администратора. Подробно — [WINDOWS-SERVICE.md](WINDOWS-SERVICE.md).
+
+## Корень `vair/`
+
+| Файл | Назначение |
+|---|---|
+| `main.go` | Вход: `core.Init`, движки, фоновые циклы, приложение Wails (окно, трей, один экземпляр, `vair://`) |
+| `emitter.go` | Передаёт события `core.Events` в окно, веб-интерфейс и меню трея |
+| `embed_*.go` | `//go:embed` движков (`bin/`) и пакета стратегий обхода DPI (`bundle/embed/`). Лежат в корне: `//go:embed` не выходит за пределы своей папки |
+| `icon_*.go` | То же для иконки |
+| `Taskfile.yml`, `build/` | Сборка через `wails3 task …`: установщик Inno Setup (`build/windows/installer/vair.iss`), портативный exe, пакеты deb / rpm / pkg.tar.zst, юниты systemd, профиль AppArmor, правило polkit |
+| `download-engines.ps1` | Скачивает движки и списки маршрутизации в `bin/` (Windows); `scripts/download-engines.sh` — то же для Linux |
+
+## internal/ — оболочка
+
+| Пакет | Назначение |
+|---|---|
+| `shell/` | Окно и его рамка, трей, автозапуск, ссылки `vair://`, чтение QR с экрана, правила брандмауэра для веб-интерфейса и раздачи прокси, список процессов, тема окна. Хендлы `App()` / `MainWindow()` живут здесь: они нужны и сервисам, и трею |
+| `services/` | По сервису на область: конфигурации, вкладки, подключение, список соединений, тесты, АВТО, обход DPI, проверка доступа к сайтам, настройки, логи, QR, буфер обмена, обновления |
+| `engines/` | На Windows распаковывает встроенные движки, на Linux только находит их: их ставит пакет |
+| `remote/` | Веб-интерфейс: HTTP-сервер, SSE, вход по ключу |
+
+> Wails вычисляет идентификаторы биндингов из **пути пакета** и имени метода.
+> Перенос сервиса в другой пакет меняет их все: привязки нужно сгенерировать
+> заново (`wails3 task common:generate:bindings`) и поправить импорт во фронтенде.
+
+## core/ — предметная область
+
+Один пакет, около 51 000 строк в 186 файлах (и 21 000 строк тестов).
+
+| Область | Файлы |
+|---|---|
+| Ссылки и конфигурации движков | `protocols.go` (разбор ссылок, сборка конфигураций xray и sing-box), `serialize.go`, `streamparams.go`, `clash.go` (импорт Clash YAML), `jsonconfig.go` (свои JSON-конфигурации), `anytls.go`, `hysteria1.go`, `shadowtls.go`, `wireguard.go`, `proxyproto.go`, `httpproxylink.go`, `plaintext.go`, `mux.go`, `xraydns.go`, `certcheck.go` |
+| Подключение | `connection.go` (PROXY и TUN, цепочки, счётчики), `engine.go` (запуск и остановка движков, порты), `engineversion.go`, `enginejob_*`, `enginefw_*`, `chainsplit*.go` (цепочки на двух движках), `sysproxy*.go` (системный прокси), `watchdog.go`, `restore.go` (подключение после перезапуска), `sessionup.go` (собственные загрузки программы и когда они идут), `stats.go`, `socksudp.go`, `relayspy.go`, `connlist.go` (живой список соединений) |
+| TUN и служба | `tunhelper*.go` (клиент службы), `tunstart_*`, `tunconfig_*`, `tunroute*`, `tunremote.go`, `tunruleset_helper.go`, `tunnelblock_*`, `wfpblock_windows.go`, `killswitch*.go`, `leakcheck*.go` (проверка утечек), `bypasslist_*`, `caps*.go` (что доступно на этой машине), `privilege_*`, `ipv6off_*`, `ipv6reach.go` |
+| Маршрутизация и DNS | `routing_rules.go`, `rules_json.go` (правила в формате xray), `rules_convert.go`, `rule_order.go`, `ruleset.go` (обновление списков), `rulestats.go`, `bootstrapdoh.go`, `sysdns_*` |
+| Обход DPI | `dpi.go` (пакет стратегий, выбор сайтов, запуск через службу), `dpi_vpn.go` (обход для самих VPN-серверов), `dpi_pick*.go` и `dpi_vpn_pick.go` (подбор стратегии), `dpi_fallback*.go`, `dpi_local_windows.go` |
+| Хранилище и таблица | `configstore.go` (SQLite без cgo), `memstore.go` (сортировка, фильтр, окно выдачи), `dbrecover.go`, `dedup.go`, `entry_move.go`, `entry_undo.go`, `tab_undo.go`, `excludefilter.go`, `tablecols.go`, `types.go`, `settings.go`, `tab_settings.go`, `importfiles.go` |
+| Источники | `fetch.go` (подписки и списки, base64, сведения о подписке), `srcfetch.go`, `revname.go` |
+| Тесты и АВТО | `testing.go` (пинг и скорость), `autoconnect.go` (выбор и переключение сервера), `nodestats.go` (история измерений), `unlock.go` (открывает ли сервер нужный сайт) |
+| Диагностика и журналы | `report*.go` (отчёт для диагностики; адреса и имена заменяются метками), `logging.go`, `sessionlog.go` |
+| Обновления | `selfupdate*.go`: подписанный `version.json`, проверка SHA-256, замена exe портативной копии. Копию от установщика обновляет новый установщик |
+| Прочее | `bridge.go` (версия, пути к движкам), `emit.go` (`core.Events`), `paths*.go`, `process*.go`, `notify*.go`, `theme.go`, `background.go`, `qr_*.go`, `uninstall_*` |
+| Фасады для сервисов | `*_api.go` |
+
+## helper/ — служба
+
+| Пакет | Назначение |
+|---|---|
+| `api/` | Протокол версии 8 (служба принимает клиентов начиная с версии 5): строки JSON поверх unix-сокета (Linux) или именованного канала `\\.\pipe\vair-helper` (Windows). Операции: туннель (`start_tun`, `stop`, `status`, `put_ruleset`), kill-switch и блокировки (`kill_switch`, `persistent_block`, `session_block`, `firewall`, `block_status`), обход DPI (`put_dpi_bundle`, `dpi_start`, `dpi_stop`, `dpi_status`, `dpi_manifest`, `dpi_lists`, `dpi_vpn_targets`), `diagnostics` |
+| `validate/` | Проверка конфигурации, присланной программой, по белому списку. На Windows — пути только в папках службы, без `\\?\`, UNC, потоков NTFS и коротких имён 8.3 |
+| `wfp/` | Windows Filtering Platform: постоянная и сеансовая блокировка |
+| `winsys/` | Профили и правила брандмауэра Windows, уборка адаптеров, объект задания для движков |
+| `zapret/` | Пакет стратегий обхода DPI: проверка подписи манифеста и SHA-256 файлов, распаковка, проверка пресетов, сборка команды `winws2` / `nfqws2` |
+| `dpirun/` | Запуск и остановка движка обхода DPI; на Linux — ещё правила nftables для очереди NFQUEUE |
+| `cmd/vair-helper` | Сама служба: один туннель и его блокировки, всё снимается при пропаже программы. Ключи `-install-service`, `-repair`, `-stop-service`, `-uninstall-service` — для установщика |
+| `cmd/vair-helper-install` | Linux: установка юнита systemd, группы и прав на сокет через `pkexec` |
+
+## bundle/ — пакет стратегий обхода DPI
+
+| Папка | Что в ней |
+|---|---|
+| `src/` | Исходники пакета: пресеты стратегий, списки сайтов и адресов, скрипты Lua, стратегии для VPN-серверов, лицензии |
+| `embed/` | Собранный пакет, встроенный в программу: `bundle.tar.gz`, `zapret.json` и его подпись. Более новый пакет программа скачивает из корня репозитория (`zapret.json`, `zapret.tar.gz`) и передаёт службе, а служба проверяет подпись и контрольные суммы |
+
+Пакет собирает `scripts/build-bundle`, подписывает `scripts/sign-manifest` отдельным ключом.
+
+## scripts/
+
+| Папка | Назначение |
+|---|---|
+| `sign-manifest/` | Ключи и подписи Ed25519 для `version.json` и `zapret.json`; ключ хранится запечатанным паролем |
+| `build-bundle/`, `internal/bundlespec/` | Сборка пакета стратегий |
+| `port-flowseal/`, `port-zapretgui/`, `port-igareck/` | Перенос стратегий и списков из сторонних сборок zapret |
+| `helper-probe/` | Ручная проверка службы: шаги протокола из командной строки |
+| `i18n/check.py` | Каждая видимая строка интерфейса есть в словаре `frontend/src/i18n.ts` |
+| `download-engines.sh` | Движки и списки для Linux, с проверкой SHA-256 |
+
+## frontend/ — интерфейс
+
+| Файл | Назначение |
+|---|---|
+| `src/App.tsx` | Главное окно: шапка, панель инструментов, вкладки, таблица, строка подключения, логи, меню, всплывающие сообщения, вставка и импорт ссылок |
+| `src/DataTable.tsx`, `tablecols.ts`, `ColumnsMenu.tsx` | Виртуальная таблица (TanStack Virtual) и её колонки |
+| `src/SettingsModal.tsx` | Настройки (применяются сразу) |
+| `src/DpiPanel.tsx` | Панель обхода DPI |
+| `src/AutoModal.tsx` | Панель АВТО |
+| `src/TabModal.tsx`, `SourcesModal.tsx`, `tabshared.tsx` | Настройки вкладок и источников |
+| `src/ConfigModal.tsx` | Добавление и правка конфигурации вручную |
+| `src/ConnectionsPanel.tsx`, `Inspector.tsx`, `SessionModal.tsx` | Живые соединения и состав сеанса |
+| `src/HistoryModal.tsx`, `FavoritesModal.tsx`, `UnlockModal.tsx`, `ReportModal.tsx` | История измерений, избранное, проверка доступа к сайтам, отчёт для диагностики |
+| `src/i18n.ts` | Словарь английский → русский. Главное окно не переводится |
+| `public/style.css` | Стили |
+| `bindings/` | Генерирует `wails3` из сервисов |
+
+## События Go → интерфейс
+
+Рассылаются через `core.Events` и одновременно уходят в веб-интерфейс по SSE:
+`conn_update`, `entry_update`, `tabs_update`, `active_tab`, `loading`, `loaded`,
+`reload_delta`, `dropped`, `source_error`, `stats_update`, `settings_update`, `log`,
+`bulk_ping_*`, `bulk_speed_*`, `bulk_exit_*`, `auto_update`, `auto_sweep`,
+`dpi_update`, `dpi_pick`, `dpi_vpn_pick`, `backup_progress`, `update_available`,
+`update_status`. Оболочка добавляет `deeplink` и `main_vis`.
+
+## Сборка и проверки
+
+Сборка описана в Wiki: [Сборка из исходников](https://github.com/lm705/vair/wiki/Сборка-из-исходников).
+Проверки перед коммитом — в [CONTRIBUTING.md](../CONTRIBUTING.md); их же запускает
+GitHub Actions (`.github/workflows/checks.yml`) для каждого коммита в `dev`.
+Выпуск версии и подпись — [RELEASING.md](RELEASING.md).
