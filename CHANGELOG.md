@@ -6,11 +6,17 @@
 
 ## [Unreleased]
 
+### Добавлено
+- Файлы релиза собираются на GitHub из кода этой версии, у каждого есть аттестация происхождения. Проверка: `gh attestation verify <файл> -R lm705/vair`.
+
 ### Исправлено
 #### Windows
 - Команды PowerShell, которые запускает Vair, работают и тогда, когда программа запущена из окна PowerShell 7. Раньше Windows PowerShell 5.1 пытался загрузить модули версии 7 и не находил команды из них.
 
 ---
+
+### Added
+- Release files are built on GitHub from this version's code, and each has a provenance attestation. To check one: `gh attestation verify <file> -R lm705/vair`.
 
 ### Fixed
 #### Windows

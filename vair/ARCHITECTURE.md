@@ -152,4 +152,5 @@ VPN-клиент для Windows и Linux на **Wails v3** (Go) и **React 19 + 
 Сборка описана в Wiki: [Сборка из исходников](https://github.com/lm705/vair/wiki/Сборка-из-исходников).
 Проверки перед коммитом — в [CONTRIBUTING.md](../CONTRIBUTING.md); их же запускает
 GitHub Actions (`.github/workflows/checks.yml`) для каждого коммита в `dev`.
-Выпуск версии и подпись — [RELEASING.md](RELEASING.md).
+Файлы выпуска собирает `.github/workflows/release.yml` по тегу версии; выпуск
+версии и подпись — [RELEASING.md](RELEASING.md).
