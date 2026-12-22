@@ -4,7 +4,7 @@
 
 <table>
 <tr><td><b>دانلود</b></td><td><a href="https://github.com/lm705/vair/releases/latest"><img src="https://img.shields.io/github/v/release/lm705/vair?label=Release" alt="Release"></a> <a href="https://github.com/lm705/vair/releases"><img src="https://img.shields.io/github/downloads/lm705/vair/total?label=Downloads&amp;logo=github" alt="Downloads"></a> <img src="https://img.shields.io/badge/Platform-Windows%20%7C%20Linux-blue" alt="Platform"></td></tr>
-<tr><td><b>پروژه</b></td><td><a href="https://github.com/lm705/vair"><img src="https://img.shields.io/github/stars/lm705/vair?style=flat&amp;label=Stars" alt="Stars"></a> <a href="LICENSE"><img src="https://img.shields.io/github/license/lm705/vair?label=License" alt="License"></a></td></tr>
+<tr><td><b>پروژه</b></td><td><a href="https://github.com/lm705/vair"><img src="https://img.shields.io/github/stars/lm705/vair?style=flat&amp;label=Stars" alt="Stars"></a> <a href="https://github.com/lm705/vair/blob/main/LICENSE"><img src="https://img.shields.io/github/license/lm705/vair?label=License" alt="License"></a></td></tr>
 <tr><td><b>پیوندها</b></td><td><a href="https://t.me/vair705"><img src="https://img.shields.io/badge/Telegram-vair705-26A5E4?logo=telegram&amp;logoColor=white" alt="Telegram"></a> <a href="https://codeberg.org/lm705/vair"><img src="https://img.shields.io/badge/Mirror-Codeberg-2185D0?logo=codeberg&amp;logoColor=white" alt="Codeberg"></a></td></tr>
 </table>
 
@@ -20,7 +20,7 @@ Vair تأخیر، سرعت و IP خروجی پیکربندی‌ها را برر�
 
 > ℹ️ **توجه:** این فهرست داخلی فقط **در خاک روسیه** جمع‌آوری و آزمایش می‌شود، بنابراین ممکن است در کشور شما کار نکند. در این صورت اشتراک‌ها و پیکربندی‌های خودتان را اضافه کنید — همهٔ امکانات زیر با آن‌ها هم دقیقاً به همین شکل کار می‌کند.
 
-<a href="screenshots/main-window.png"><img src="screenshots/main-window.png" alt="پنجرهٔ اصلی Vair: پیکربندی‌های پروتکل‌های مختلف با نتایج آزمایش" width="900"></a>
+[<img src="screenshots/main-window.png" alt="پنجرهٔ اصلی Vair: پیکربندی‌های پروتکل‌های مختلف با نتایج آزمایش" width="900">](screenshots/main-window.png)
 
 <details>
 <summary><b>تصاویر بیشتر</b></summary>
@@ -29,11 +29,11 @@ Vair تأخیر، سرعت و IP خروجی پیکربندی‌ها را برر�
 
 **پنل AUTO: اتصال، گزینه‌ها و بررسی IP**
 
-<a href="screenshots/auto-panel.png"><img src="screenshots/auto-panel.png" alt="پنل AUTO: اتصال، گزینه‌ها و بررسی IP" width="450"></a>
+[<img src="screenshots/auto-panel.png" alt="پنل AUTO: اتصال، گزینه‌ها و بررسی IP" width="450">](screenshots/auto-panel.png)
 
 **پنل DPI: عبور از DPI برای سایت‌های انتخابی و استراتژی**
 
-<a href="screenshots/dpi-panel.png"><img src="screenshots/dpi-panel.png" alt="پنل DPI: عبور برای سایت‌ها روشن است، انتخاب سایت‌ها و استراتژی" width="360"></a>
+[<img src="screenshots/dpi-panel.png" alt="پنل DPI: عبور برای سایت‌ها روشن است، انتخاب سایت‌ها و استراتژی" width="360">](screenshots/dpi-panel.png)
 
 **AUTO از سروری که دیگر پاسخ نمی‌دهد جدا می‌شود (تصویر نمایشی)**
 
@@ -41,15 +41,15 @@ Vair تأخیر، سرعت و IP خروجی پیکربندی‌ها را برر�
 
 **تنظیمات: بخش Tunnel و توضیح kill-switch**
 
-<a href="screenshots/settings.png"><img src="screenshots/settings.png" alt="تنظیمات، بخش Tunnel، با توضیح باز kill-switch" width="720"></a>
+[<img src="screenshots/settings.png" alt="تنظیمات، بخش Tunnel، با توضیح باز kill-switch" width="720">](screenshots/settings.png)
 
 **پنل Connections: کدام برنامه‌ها از طریق Vair به کجا وصل می‌شوند**
 
-<a href="screenshots/connections.png"><img src="screenshots/connections.png" alt="پنل Connections: برنامه‌ها، مقصدها و ترافیک از طریق تونل" width="900"></a>
+[<img src="screenshots/connections.png" alt="پنل Connections: برنامه‌ها، مقصدها و ترافیک از طریق تونل" width="900">](screenshots/connections.png)
 
 **تاریخچهٔ اندازه‌گیری‌های یک پیکربندی**
 
-<a href="screenshots/history.png"><img src="screenshots/history.png" alt="تاریخچهٔ اندازه‌گیری: تأخیر، سرعت و آخرین بررسی‌ها" width="520"></a>
+[<img src="screenshots/history.png" alt="تاریخچهٔ اندازه‌گیری: تأخیر، سرعت و آخرین بررسی‌ها" width="520">](screenshots/history.png)
 
 </details>
 

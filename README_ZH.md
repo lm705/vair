@@ -4,7 +4,7 @@
 
 <table>
 <tr><td><b>下载</b></td><td><a href="https://github.com/lm705/vair/releases/latest"><img src="https://img.shields.io/github/v/release/lm705/vair?label=Release" alt="Release"></a> <a href="https://github.com/lm705/vair/releases"><img src="https://img.shields.io/github/downloads/lm705/vair/total?label=Downloads&amp;logo=github" alt="Downloads"></a> <img src="https://img.shields.io/badge/Platform-Windows%20%7C%20Linux-blue" alt="Platform"></td></tr>
-<tr><td><b>项目</b></td><td><a href="https://github.com/lm705/vair"><img src="https://img.shields.io/github/stars/lm705/vair?style=flat&amp;label=Stars" alt="Stars"></a> <a href="LICENSE"><img src="https://img.shields.io/github/license/lm705/vair?label=License" alt="License"></a></td></tr>
+<tr><td><b>项目</b></td><td><a href="https://github.com/lm705/vair"><img src="https://img.shields.io/github/stars/lm705/vair?style=flat&amp;label=Stars" alt="Stars"></a> <a href="https://github.com/lm705/vair/blob/main/LICENSE"><img src="https://img.shields.io/github/license/lm705/vair?label=License" alt="License"></a></td></tr>
 <tr><td><b>链接</b></td><td><a href="https://t.me/vair705"><img src="https://img.shields.io/badge/Telegram-vair705-26A5E4?logo=telegram&amp;logoColor=white" alt="Telegram"></a> <a href="https://codeberg.org/lm705/vair"><img src="https://img.shields.io/badge/Mirror-Codeberg-2185D0?logo=codeberg&amp;logoColor=white" alt="Codeberg"></a></td></tr>
 </table>
 
@@ -20,7 +20,7 @@ Vair 会检测配置的延迟、速度和出口 IP。您可以连接其中任意
 
 > ℹ️ **请注意：** 该内置列表**仅在俄罗斯境内**收集和测试，因此在您所在的国家/地区可能无法使用。此时请添加您自己的订阅和配置——下述所有功能对它们同样适用。
 
-<a href="screenshots/main-window.png"><img src="screenshots/main-window.png" alt="Vair 主窗口：多种协议的配置与测试结果" width="900"></a>
+[<img src="screenshots/main-window.png" alt="Vair 主窗口：多种协议的配置与测试结果" width="900">](screenshots/main-window.png)
 
 <details>
 <summary><b>更多截图</b></summary>
@@ -29,11 +29,11 @@ Vair 会检测配置的延迟、速度和出口 IP。您可以连接其中任意
 
 **AUTO 面板：连接、候选列表与 IP 检查**
 
-<a href="screenshots/auto-panel.png"><img src="screenshots/auto-panel.png" alt="AUTO 面板：连接、候选列表与 IP 检查" width="450"></a>
+[<img src="screenshots/auto-panel.png" alt="AUTO 面板：连接、候选列表与 IP 检查" width="450">](screenshots/auto-panel.png)
 
 **DPI 面板：为所选网站绕过 DPI 与策略**
 
-<a href="screenshots/dpi-panel.png"><img src="screenshots/dpi-panel.png" alt="DPI 面板：网站绕过已开启，可选择网站与策略" width="360"></a>
+[<img src="screenshots/dpi-panel.png" alt="DPI 面板：网站绕过已开启，可选择网站与策略" width="360">](screenshots/dpi-panel.png)
 
 **AUTO 离开停止响应的服务器（示意图）**
 
@@ -41,15 +41,15 @@ Vair 会检测配置的延迟、速度和出口 IP。您可以连接其中任意
 
 **设置：Tunnel 部分与 kill-switch 说明**
 
-<a href="screenshots/settings.png"><img src="screenshots/settings.png" alt="设置中的 Tunnel 部分，已打开 kill-switch 说明" width="720"></a>
+[<img src="screenshots/settings.png" alt="设置中的 Tunnel 部分，已打开 kill-switch 说明" width="720">](screenshots/settings.png)
 
 **Connections 面板：哪些程序通过 Vair 连接到哪里**
 
-<a href="screenshots/connections.png"><img src="screenshots/connections.png" alt="Connections 面板：程序、目标地址与经过隧道的流量" width="900"></a>
+[<img src="screenshots/connections.png" alt="Connections 面板：程序、目标地址与经过隧道的流量" width="900">](screenshots/connections.png)
 
 **配置的测量历史**
 
-<a href="screenshots/history.png"><img src="screenshots/history.png" alt="测量历史：延迟、速度与最近的检查" width="520"></a>
+[<img src="screenshots/history.png" alt="测量历史：延迟、速度与最近的检查" width="520">](screenshots/history.png)
 
 </details>
 

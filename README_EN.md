@@ -4,7 +4,7 @@
 
 <table>
 <tr><td><b>Download</b></td><td><a href="https://github.com/lm705/vair/releases/latest"><img src="https://img.shields.io/github/v/release/lm705/vair?label=Release" alt="Release"></a> <a href="https://github.com/lm705/vair/releases"><img src="https://img.shields.io/github/downloads/lm705/vair/total?label=Downloads&amp;logo=github" alt="Downloads"></a> <img src="https://img.shields.io/badge/Platform-Windows%20%7C%20Linux-blue" alt="Platform"></td></tr>
-<tr><td><b>Project</b></td><td><a href="https://github.com/lm705/vair"><img src="https://img.shields.io/github/stars/lm705/vair?style=flat&amp;label=Stars" alt="Stars"></a> <a href="LICENSE"><img src="https://img.shields.io/github/license/lm705/vair?label=License" alt="License"></a></td></tr>
+<tr><td><b>Project</b></td><td><a href="https://github.com/lm705/vair"><img src="https://img.shields.io/github/stars/lm705/vair?style=flat&amp;label=Stars" alt="Stars"></a> <a href="https://github.com/lm705/vair/blob/main/LICENSE"><img src="https://img.shields.io/github/license/lm705/vair?label=License" alt="License"></a></td></tr>
 <tr><td><b>Links</b></td><td><a href="https://t.me/vair705"><img src="https://img.shields.io/badge/Telegram-vair705-26A5E4?logo=telegram&amp;logoColor=white" alt="Telegram"></a> <a href="https://codeberg.org/lm705/vair"><img src="https://img.shields.io/badge/Mirror-Codeberg-2185D0?logo=codeberg&amp;logoColor=white" alt="Codeberg"></a></td></tr>
 </table>
 
@@ -20,7 +20,7 @@ Configurations come from subscriptions, files and links. To get started, the **S
 
 > ℹ️ **Note:** that built-in list is collected and tested **inside Russia only**, so it may not work in your country. In that case add your own subscriptions and configurations — everything below works exactly the same with them.
 
-<a href="screenshots/main-window.png"><img src="screenshots/main-window.png" alt="Vair main window: configurations of different protocols with test results" width="900"></a>
+[<img src="screenshots/main-window.png" alt="Vair main window: configurations of different protocols with test results" width="900">](screenshots/main-window.png)
 
 <details>
 <summary><b>More screenshots</b></summary>
@@ -29,11 +29,11 @@ Configurations come from subscriptions, files and links. To get started, the **S
 
 **The AUTO panel: the connection, the candidates and the IP check**
 
-<a href="screenshots/auto-panel.png"><img src="screenshots/auto-panel.png" alt="The AUTO panel: the connection, the candidates and the IP check" width="450"></a>
+[<img src="screenshots/auto-panel.png" alt="The AUTO panel: the connection, the candidates and the IP check" width="450">](screenshots/auto-panel.png)
 
 **The DPI panel: the bypass for chosen sites and the strategy**
 
-<a href="screenshots/dpi-panel.png"><img src="screenshots/dpi-panel.png" alt="The DPI panel: the site bypass on, the choice of sites and of the strategy" width="360"></a>
+[<img src="screenshots/dpi-panel.png" alt="The DPI panel: the site bypass on, the choice of sites and of the strategy" width="360">](screenshots/dpi-panel.png)
 
 **AUTO leaves a server that stopped answering (illustration)**
 
@@ -41,15 +41,15 @@ Configurations come from subscriptions, files and links. To get started, the **S
 
 **Settings: the Tunnel section and the kill-switch description**
 
-<a href="screenshots/settings.png"><img src="screenshots/settings.png" alt="Settings, the Tunnel section, the kill-switch description open" width="720"></a>
+[<img src="screenshots/settings.png" alt="Settings, the Tunnel section, the kill-switch description open" width="720">](screenshots/settings.png)
 
 **The Connections panel: which programs go where through Vair**
 
-<a href="screenshots/connections.png"><img src="screenshots/connections.png" alt="The Connections panel: programs, destinations and traffic through the tunnel" width="900"></a>
+[<img src="screenshots/connections.png" alt="The Connections panel: programs, destinations and traffic through the tunnel" width="900">](screenshots/connections.png)
 
 **A configuration's measurement history**
 
-<a href="screenshots/history.png"><img src="screenshots/history.png" alt="Measurement history: delay, speed and the latest checks" width="520"></a>
+[<img src="screenshots/history.png" alt="Measurement history: delay, speed and the latest checks" width="520">](screenshots/history.png)
 
 </details>
 

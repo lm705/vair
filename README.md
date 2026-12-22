@@ -4,7 +4,7 @@
 
 <table>
 <tr><td><b>Скачать</b></td><td><a href="https://github.com/lm705/vair/releases/latest"><img src="https://img.shields.io/github/v/release/lm705/vair?label=Release" alt="Release"></a> <a href="https://github.com/lm705/vair/releases"><img src="https://img.shields.io/github/downloads/lm705/vair/total?label=Downloads&amp;logo=github" alt="Downloads"></a> <img src="https://img.shields.io/badge/Platform-Windows%20%7C%20Linux-blue" alt="Platform"></td></tr>
-<tr><td><b>Проект</b></td><td><a href="https://github.com/lm705/vair"><img src="https://img.shields.io/github/stars/lm705/vair?style=flat&amp;label=Stars" alt="Stars"></a> <a href="LICENSE"><img src="https://img.shields.io/github/license/lm705/vair?label=License" alt="License"></a></td></tr>
+<tr><td><b>Проект</b></td><td><a href="https://github.com/lm705/vair"><img src="https://img.shields.io/github/stars/lm705/vair?style=flat&amp;label=Stars" alt="Stars"></a> <a href="https://github.com/lm705/vair/blob/main/LICENSE"><img src="https://img.shields.io/github/license/lm705/vair?label=License" alt="License"></a></td></tr>
 <tr><td><b>Ссылки</b></td><td><a href="https://t.me/vair705"><img src="https://img.shields.io/badge/Telegram-vair705-26A5E4?logo=telegram&amp;logoColor=white" alt="Telegram"></a> <a href="https://codeberg.org/lm705/vair"><img src="https://img.shields.io/badge/Mirror-Codeberg-2185D0?logo=codeberg&amp;logoColor=white" alt="Codeberg"></a></td></tr>
 </table>
 
@@ -16,7 +16,7 @@ Vair проверяет задержку, скорость и выходной I
 
 Конфигурации добавляются из подписок, файлов и ссылок. Для начала во вкладке **SOURCES** есть готовый список бесплатных.
 
-<a href="screenshots/main-window.png"><img src="screenshots/main-window.png" alt="Главное окно Vair: конфигурации разных протоколов с результатами тестов" width="900"></a>
+[<img src="screenshots/main-window.png" alt="Главное окно Vair: конфигурации разных протоколов с результатами тестов" width="900">](screenshots/main-window.png)
 
 <details>
 <summary><b>Ещё скриншоты</b></summary>
@@ -25,11 +25,11 @@ Vair проверяет задержку, скорость и выходной I
 
 **Панель AUTO: подключение, кандидаты и проверка IP**
 
-<a href="screenshots/auto-panel.png"><img src="screenshots/auto-panel.png" alt="Панель AUTO: подключение, кандидаты и проверка IP" width="450"></a>
+[<img src="screenshots/auto-panel.png" alt="Панель AUTO: подключение, кандидаты и проверка IP" width="450">](screenshots/auto-panel.png)
 
 **Панель DPI: обход для выбранных сайтов и стратегия**
 
-<a href="screenshots/dpi-panel.png"><img src="screenshots/dpi-panel.png" alt="Панель DPI: обход для сайтов включён, выбор сайтов и стратегии" width="360"></a>
+[<img src="screenshots/dpi-panel.png" alt="Панель DPI: обход для сайтов включён, выбор сайтов и стратегии" width="360">](screenshots/dpi-panel.png)
 
 **AUTO уходит с сервера, который перестал отвечать (иллюстрация)**
 
@@ -37,15 +37,15 @@ Vair проверяет задержку, скорость и выходной I
 
 **Настройки: раздел Tunnel и описание kill-switch**
 
-<a href="screenshots/settings.png"><img src="screenshots/settings.png" alt="Настройки, раздел Tunnel, открыто описание kill-switch" width="720"></a>
+[<img src="screenshots/settings.png" alt="Настройки, раздел Tunnel, открыто описание kill-switch" width="720">](screenshots/settings.png)
 
 **Панель Connections: какие программы и куда ходят через Vair**
 
-<a href="screenshots/connections.png"><img src="screenshots/connections.png" alt="Панель Connections: программы, адреса и трафик через туннель" width="900"></a>
+[<img src="screenshots/connections.png" alt="Панель Connections: программы, адреса и трафик через туннель" width="900">](screenshots/connections.png)
 
 **История замеров конфигурации**
 
-<a href="screenshots/history.png"><img src="screenshots/history.png" alt="История замеров: задержка, скорость и последние проверки" width="520"></a>
+[<img src="screenshots/history.png" alt="История замеров: задержка, скорость и последние проверки" width="520">](screenshots/history.png)
 
 </details>
 
