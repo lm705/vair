@@ -25,7 +25,8 @@ const maxImportFileSize = 64 << 20 // 64 MiB
 // through tab settings), and a file that is just a list of links contributes
 // those links to the tab's URL sources. Everything is registered first and
 // fetched ONCE, so the spinner stays up until the whole import is loaded.
-// Emits a "dropped" event with a short summary so the UI can toast the result.
+// Emits a "dropped" event with what came of it, as numbers: the interface says
+// it in its own language.
 func ImportFiles(paths []string) {
 	if len(paths) == 0 {
 		return
@@ -38,7 +39,7 @@ func ImportFiles(paths []string) {
 	if tabID == "" || tabID == "main" {
 		vlog("warn", "drop: not available on the SOURCES tab")
 		state.broadcast(SSEEvent{Type: "dropped", Payload: map[string]any{
-			"message": "not available on the SOURCES tab",
+			"refused": true,
 		}, Tab: tabID})
 		return
 	}
@@ -62,9 +63,7 @@ func ImportFiles(paths []string) {
 	}
 
 	if len(urls) == 0 && len(files) == 0 {
-		msg := dropSummary(0, 0, 0, skipped)
-		vlog("info", "drop: %s", msg)
-		state.broadcast(SSEEvent{Type: "dropped", Payload: map[string]any{"message": msg}, Tab: tabID})
+		reportDrop(tabID, 0, 0, 0, skipped)
 		return
 	}
 
@@ -85,10 +84,16 @@ func ImportFiles(paths []string) {
 	}
 	fetchTabURLs(tabID, allURLs, allFiles) // synchronous: spinner clears when done
 
-	msg := dropSummary(addedFiles, addedURLs, len(urls), skipped)
-	vlog("info", "drop: %s", msg)
+	reportDrop(tabID, addedFiles, addedURLs, len(urls), skipped)
+}
+
+// reportDrop logs what a drop brought and tells the interface: files and
+// sources added, links seen in the files (some may have been sources already),
+// files that could not be read.
+func reportDrop(tabID string, files, sources, seen, skipped int) {
+	vlog("info", "drop: %s", dropSummary(files, sources, seen, skipped))
 	state.broadcast(SSEEvent{Type: "dropped", Payload: map[string]any{
-		"files": addedFiles, "sources": addedURLs, "message": msg,
+		"files": files, "sources": sources, "seen": seen, "skipped": skipped,
 	}, Tab: tabID})
 }
 
@@ -140,7 +145,7 @@ func bareLinkLines(body string) []string {
 	return urls
 }
 
-// dropSummary phrases the result for the toast (English; the UI translates).
+// dropSummary phrases the result for the log.
 func dropSummary(filesAdded, sourcesAdded, sourcesSeen, skipped int) string {
 	var parts []string
 	if filesAdded > 0 {

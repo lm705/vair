@@ -37,6 +37,7 @@
 - После быстрой смены вкладки, фильтра или подключения больше не появляются счётчики, сведения о подписке, выделение, пинг и внешний IP, запрошенные до неё.
 - Две настройки, изменённые одна сразу за другой, сохраняются обе.
 - Время сеанса в строке подключения не отстаёт, пока окно свёрнуто или закрыто другими.
+- Сообщения о перетащенных файлах и об установке службы Vair переведены на русский, а неудачная вставка конфигураций больше не проходит молча.
 #### Windows
 - Команды PowerShell, которые запускает Vair, работают и тогда, когда программа запущена из окна PowerShell 7. Раньше Windows PowerShell 5.1 пытался загрузить модули версии 7 и не находил команды из них.
 
@@ -73,6 +74,7 @@
 - After a quick change of tab, filter or connection, the counters, the subscription line, the selection, the ping and the exit IP asked for before it no longer show up.
 - Two settings changed one right after the other are both kept.
 - The session time in the connection bar no longer falls behind while the window is minimised or covered.
+- The messages about dropped files and about installing the Vair service are translated, and a paste that failed now says so.
 #### Windows
 - The PowerShell commands Vair runs also work when the program was started from a PowerShell 7 window. Windows PowerShell 5.1 used to try to load version 7's modules and did not find the commands in them.
 

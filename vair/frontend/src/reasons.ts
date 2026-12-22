@@ -202,6 +202,41 @@ export function updErrText(r: string, tt: (s: string) => string): string {
   return r
 }
 
+// What dropping files onto the window came to (core ImportFiles).
+export function dropText(p: any, tt: (s: string) => string): string {
+  if (p?.refused) return tt("Files can't be added to the SOURCES tab")
+  const parts: string[] = []
+  if (p?.files > 0) parts.push(tt('files') + ': ' + p.files)
+  if (p?.seen > 0) parts.push(tt('sources') + ': ' + p.sources + ' / ' + p.seen)
+  const got = parts.length > 0
+  if (p?.skipped > 0) parts.push(tt('not read') + ': ' + p.skipped)
+  return (got ? tt('Imported') : tt('Nothing to import')) + (parts.length ? ' — ' + parts.join(', ') : '')
+}
+
+// Why the service TUN mode needs could not be installed or repaired (core
+// EnsurePrivilege), in the interface language. What a system tool said stays as
+// it came.
+export function privilegeErrText(r: string, tt: (s: string) => string): string {
+  if (/^the Vair helper service is missing from .* — reinstall Vair$/.test(r))
+    return tt('The Vair service is missing. Reinstall Vair.')
+  if (/^the Vair helper service is not repaired from a folder other accounts can change/.test(r))
+    return tt("Vair's service folder can be changed by other accounts") + '. ' + tt('Reinstall Vair.')
+  if (r === 'TUN mode needs the Vair helper service, which the setup program installs. Reinstall Vair.')
+    return tt('TUN mode needs the Vair service, which the setup program installs. Reinstall Vair.')
+  const rep = /^the Vair helper service could not be repaired: (.*)$/s.exec(r)
+  if (rep) return tt('The Vair service could not be repaired') + ' (' + rep[1] + ')'
+  const el = /^could not start the elevation helper: (.*)$/s.exec(r)
+  if (el) return tt('Vair could not be restarted as administrator') + ' (' + el[1] + ')'
+  if (r.startsWith('TUN mode needs the Vair helper, which comes with the .deb/.rpm package'))
+    return tt('TUN mode needs the Vair service. It comes with the .deb and .rpm packages; this copy was not installed from one.')
+  const hand = /^no pkexec on this system — install the helper by hand: (.*)$/.exec(r)
+  if (hand) return tt('This system has no pkexec. Install the Vair service by hand') + ': ' + hand[1]
+  if (r === 'the installation was cancelled') return tt('The installation was cancelled')
+  const never = /^the installer finished but .* never appeared — check: (.*)$/.exec(r)
+  if (never) return tt('The installer finished, but the Vair service did not start. Check') + ': ' + never[1]
+  return tt(r)
+}
+
 // Why the configuration form will not build or save a configuration (core
 // formToURL, BuildConfigURL, AddManualConfig, UpdateConfig), in the interface
 // language. What the parser said after "didn't validate" is its own detail and

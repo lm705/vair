@@ -3,6 +3,7 @@ package core
 import (
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -117,3 +118,25 @@ func TestAddTabSourcesNoFetch(t *testing.T) {
 }
 
 const uuid = "b1a0ca85-1e1c-4b7a-9c3e-2f5d6a7b8c9d"
+
+type lastEvent struct {
+	name string
+	data SSEEvent
+}
+
+func (l *lastEvent) Emit(name string, data any) {
+	l.name = name
+	l.data, _ = data.(SSEEvent)
+}
+
+// The interface phrases the result itself, from these fields.
+func TestReportDropSendsNumbers(t *testing.T) {
+	old, got := Events, &lastEvent{}
+	Events = got
+	defer func() { Events = old }()
+	reportDrop("t1", 1, 2, 3, 4)
+	want := map[string]any{"files": 1, "sources": 2, "seen": 3, "skipped": 4}
+	if got.name != "dropped" || got.data.Tab != "t1" || !reflect.DeepEqual(got.data.Payload, want) {
+		t.Errorf("got %s %+v, want dropped %v on t1", got.name, got.data, want)
+	}
+}

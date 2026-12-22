@@ -53,7 +53,7 @@ import { HintHost } from './hints'
 import { countConfigs } from './i18n'
 import Inspector from './Inspector'
 import LinkConfirm from './LinkConfirm'
-import { chainErrText } from './reasons'
+import { chainErrText, dropText, privilegeErrText } from './reasons'
 import { IS_REMOTE, REMOTE_RESYNC } from './remote'
 import ReportModal from './ReportModal'
 import SettingsModal from './SettingsModal'
@@ -179,8 +179,7 @@ export default function App() {
   useWailsEvent('dropped', (e: any) => {
     t.load()
     v.reload()
-    const said = e?.data?.payload?.message
-    if (said) showToast(tt('Imported') + ' — ' + said)
+    showToast(dropText(e?.data?.payload, tt))
   })
   // "+N −M" after a reload changed the tab. For this tab only: a background
   // refresh of ANOTHER one must not put a message over it.
@@ -404,7 +403,7 @@ export default function App() {
     }
     ConnService.RestartAdmin().then((why: string) => {
       if (why) {
-        showToast(why)
+        showToast(privilegeErrText(why, tt))
         return
       }
       loadAppInfo()

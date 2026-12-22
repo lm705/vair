@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { ClipboardService, ConfigService, QRService, SettingsService, TabService } from '../../bindings/vair/internal/services'
+import { callError } from '../callerr'
 import { NOTHING_TO_PASTE, pasteworthy, subURLsHadExtra, subURLsIn } from '../paste'
 import { IS_REMOTE } from '../remote'
 import { STANDALONE_AUTO, type ShowToast, type TT } from './types'
@@ -81,10 +82,13 @@ export function useImport(
           showToast(tt('Added the links; anything written after them on the line was ignored.'))
         return
       }
-      pasteConfigs(text).then(() => {
-        pasted()
-        if (toastAdded) showToast(toastAdded)
-      })
+      pasteConfigs(text).then(
+        () => {
+          pasted()
+          if (toastAdded) showToast(toastAdded)
+        },
+        (e) => showToast(tt('Not added') + ': ' + callError(e)),
+      )
     }
     if (isSub && activeTab() === 'main') {
       // Subscriptions can't live on Sources — create a user tab first.
