@@ -1,6 +1,6 @@
 //go:build windows
 
-package core
+package selfupdate
 
 import (
 	"fmt"
@@ -16,21 +16,19 @@ import (
 	"vair/internal/osutil"
 )
 
-const createBreakawayFromJob = 0x01000000
-
-// replaceAndRelaunch swaps the running exe for the freshly-downloaded newExe
+// ReplaceAndRelaunch swaps the running exe for the freshly-downloaded newExe
 // and restarts. A running .exe can't overwrite itself, so a detached
 // PowerShell helper (broken away from the Job Object) waits for THIS process
 // to exit, moves the exe aside as <exe>.old, puts the new one in its place and
 // launches it — preserving elevation when we were elevated. On success this
-// process exits and does not return.
+// process exits, once stop has returned.
 //
 // The old exe used to be overwritten outright, so a new build that could not
 // start left nothing to go back to. Now the helper watches the new one for 15
 // seconds: if it ends with an error code in that time, the old exe goes back
 // and is started instead. A build that starts keeps <exe>.old for its first
-// minute (CleanupUpdateLeftovers).
-func replaceAndRelaunch(newExe string) error {
+// minute (CleanupLeftovers).
+func ReplaceAndRelaunch(newExe string, stop func()) error {
 	exe, err := os.Executable()
 	if err != nil {
 		return err
@@ -41,7 +39,7 @@ func replaceAndRelaunch(newExe string) error {
 	cmd.Env = winsys.PSEnv()
 	cmd.SysProcAttr = &syscall.SysProcAttr{
 		HideWindow:    true,
-		CreationFlags: createBreakawayFromJob | osutil.CreateNoWindow,
+		CreationFlags: osutil.BreakawayFromJob | osutil.CreateNoWindow,
 	}
 	if err := cmd.Start(); err != nil {
 		return err
@@ -50,7 +48,7 @@ func replaceAndRelaunch(newExe string) error {
 	// file and the new instance can start fresh.
 	go func() {
 		time.Sleep(200 * time.Millisecond)
-		stopConnection()
+		stop()
 		os.Exit(0)
 	}()
 	return nil
@@ -86,11 +84,11 @@ func updateHelperScript(pid int, exe, newExe string, elevated bool) string {
 
 }
 
-// CleanupUpdateLeftovers removes a stray <exe>.new from a failed or aborted
+// CleanupLeftovers removes a stray <exe>.new from a failed or aborted
 // update at once, and the previous build, <exe>.old, after the first minute:
 // until then the update helper may still need it to undo an update that does
-// not start (replaceAndRelaunch). Best-effort; called once at startup.
-func CleanupUpdateLeftovers() {
+// not start (ReplaceAndRelaunch). Best-effort; called once at startup.
+func CleanupLeftovers() {
 	exe, err := os.Executable()
 	if err != nil {
 		return

@@ -1,6 +1,6 @@
 //go:build windows
 
-package core
+package selfupdate
 
 import (
 	"os"
@@ -77,6 +77,17 @@ func endStarted(exe string) {
 	}
 }
 
+func copyProgram(t *testing.T, from, to string) {
+	t.Helper()
+	b, err := os.ReadFile(from)
+	if err == nil {
+		err = os.WriteFile(to, b, 0o755)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
 func sameFile(t *testing.T, a, b string) bool {
 	t.Helper()
 	x, err1 := os.ReadFile(a)
@@ -95,8 +106,8 @@ func TestUpdateHelperPutsTheOldBuildBack(t *testing.T) {
 	bad := buildTestProgram(t, dir, "bad.exe", 0, 3)
 	exe := filepath.Join(dir, "app.exe")
 	newExe := exe + ".new"
-	copyFile(t, good, exe)
-	copyFile(t, bad, newExe)
+	copyProgram(t, good, exe)
+	copyProgram(t, bad, newExe)
 	defer endStarted(exe)
 
 	runUpdateHelper(t, exe, newExe)
@@ -126,8 +137,8 @@ func TestUpdateHelperKeepsAWorkingBuild(t *testing.T) {
 	good := buildTestProgram(t, dir, "good.exe", 20000, 0)
 	exe := filepath.Join(dir, "app.exe")
 	newExe := exe + ".new"
-	copyFile(t, old, exe)
-	copyFile(t, good, newExe)
+	copyProgram(t, old, exe)
+	copyProgram(t, good, newExe)
 	defer endStarted(exe)
 
 	runUpdateHelper(t, exe, newExe)

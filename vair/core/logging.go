@@ -14,6 +14,8 @@ import (
 	"vair/internal/logbuf"
 
 	"vair/internal/osutil"
+
+	"vair/internal/selfupdate"
 )
 
 // ─────────────────────────── log store ───────────────────────────
@@ -48,7 +50,7 @@ func vlog(level, format string, args ...interface{}) {
 
 // The packages that read links and build the engines' configurations have a line
 // to say now and then; it goes where vlog's do.
-func init() { link.Logf, enginecfg.Logf = vlog, vlog }
+func init() { link.Logf, enginecfg.Logf, selfupdate.Logf = vlog, vlog, vlog }
 
 // logTestsEnabled reports whether the "Log speed/ping tests" setting is on.
 func logTestsEnabled() bool {

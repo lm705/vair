@@ -7,6 +7,9 @@ import (
 
 const CreateNoWindow = 0x08000000
 
+// BreakawayFromJob starts a process outside the job that ends ours with us.
+const BreakawayFromJob = 0x01000000
+
 // PrepareProc configures a child process before it is started. On Windows that
 // means hiding the console window the engines would otherwise flash up.
 //

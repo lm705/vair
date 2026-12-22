@@ -52,7 +52,7 @@ func EnsurePrivilege() string {
 	cmd.Env = winsys.PSEnv()
 	cmd.SysProcAttr = &syscall.SysProcAttr{
 		HideWindow:    true,
-		CreationFlags: createBreakawayFromJob | osutil.CreateNoWindow,
+		CreationFlags: osutil.BreakawayFromJob | osutil.CreateNoWindow,
 	}
 	if err := cmd.Start(); err != nil {
 		// Helper could not be spawned — stay running rather than vanish, and say

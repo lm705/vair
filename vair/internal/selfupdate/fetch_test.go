@@ -1,4 +1,4 @@
-package core
+package selfupdate
 
 import (
 	"net/http"
@@ -44,7 +44,7 @@ func TestFetchUpdateManifestRefusesWhatItCannotProve(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			srv := newServer(tc.sig, tc.serveSig)
 			defer srv.Close()
-			m, err := fetchUpdateManifest(srv.URL + "/version.json")
+			m, err := fetchFrom(srv.Client(), srv.URL+"/version.json")
 			if err == nil {
 				t.Fatalf("an unverified manifest must not be returned, got %+v", m)
 			}
@@ -69,7 +69,7 @@ func TestSignatureIsFetchedNextToTheManifest(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	fetchUpdateManifest(srv.URL + "/version.json") //nolint:errcheck
+	fetchFrom(srv.Client(), srv.URL+"/version.json") //nolint:errcheck
 	if len(asked) < 2 || asked[0] != "/version.json" || asked[1] != "/version.json.sig" {
 		t.Fatalf("expected /version.json then /version.json.sig, got %v", asked)
 	}
@@ -80,11 +80,11 @@ func TestSignatureIsFetchedNextToTheManifest(t *testing.T) {
 // this fails and the release is saved from shipping a manifest nobody can
 // verify.
 func TestPublishedManifestVerifiesAgainstTheBuiltInKey(t *testing.T) {
-	raw, err := os.ReadFile("../../version.json")
+	raw, err := os.ReadFile("../../../version.json")
 	if err != nil {
 		t.Skip("no published manifest in this tree")
 	}
-	sig, err := os.ReadFile("../../version.json.sig")
+	sig, err := os.ReadFile("../../../version.json.sig")
 	if err != nil {
 		t.Fatal("version.json has no signature beside it — publishing it would stop updates for every client")
 	}

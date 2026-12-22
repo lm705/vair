@@ -17,6 +17,8 @@ import (
 	"vair/internal/enginecfg"
 
 	"vair/internal/tunclient"
+
+	"vair/internal/selfupdate"
 )
 
 // DPI-bypass control, the app's side (3.0.0). The engine (winws2 under the
@@ -1213,15 +1215,15 @@ func stageFromChannel(h *tunclient.Client, manifest, sig []byte) (string, error)
 	if !strings.HasPrefix(meta.ArchiveURL, "https://") {
 		return "", errors.New("bundle manifest has no https archive url")
 	}
-	client := updateHTTPClient(60 * time.Second)
-	archive, err := fetchBounded(client, meta.ArchiveURL, api.MaxBundleBytes+1)
+	client := ownHTTPClient(60 * time.Second)
+	archive, err := selfupdate.FetchBounded(client, meta.ArchiveURL, api.MaxBundleBytes+1)
 	if err != nil {
 		// The same file from the manifest's mirror, when the archive is on
 		// GitHub's raw host, which is the one a censor blocks first. Safe to take
 		// from anywhere: the helper checks the archive against the hash in the
 		// signed manifest.
 		if mirror := githackMirror(meta.ArchiveURL); mirror != "" {
-			if a, merr := fetchBounded(client, mirror, api.MaxBundleBytes+1); merr == nil {
+			if a, merr := selfupdate.FetchBounded(client, mirror, api.MaxBundleBytes+1); merr == nil {
 				archive, err = a, nil
 			}
 		}
@@ -1242,15 +1244,15 @@ func stageFromChannel(h *tunclient.Client, manifest, sig []byte) (string, error)
 // that answers. No verification here — that is the helper's, with the key the
 // app does not hold.
 func fetchDPIManifest() (manifest, sig []byte, err error) {
-	client := updateHTTPClient(15 * time.Second)
+	client := ownHTTPClient(15 * time.Second)
 	var last error
 	for _, u := range dpiManifestURLs {
-		m, e := fetchBounded(client, u, 256*1024)
+		m, e := selfupdate.FetchBounded(client, u, 256*1024)
 		if e != nil {
 			last = e
 			continue
 		}
-		s, e := fetchBounded(client, u+".sig", 1024)
+		s, e := selfupdate.FetchBounded(client, u+".sig", 1024)
 		if e != nil {
 			last = e
 			continue

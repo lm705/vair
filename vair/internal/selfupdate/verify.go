@@ -1,4 +1,4 @@
-package core
+package selfupdate
 
 import (
 	"crypto/ed25519"
@@ -27,13 +27,13 @@ import (
 // `go run ./scripts/sign-manifest -genkey`.
 const releasePublicKey = "pvabCv3jC1trB99tvabOk7UP1tGyOsf/lDO0oJr9Tzg="
 
-// errUnverifiedManifest is returned for anything that leaves the manifest
+// ErrUnverified is returned for anything that leaves the manifest
 // unproven — a missing signature file, a malformed one, or one that does not
 // match. The caller deliberately does NOT tell the user they are under attack:
 // the same symptom appears for a few minutes after every release, because
 // raw.githubusercontent caches each file separately and can serve a new
 // manifest beside the previous signature.
-var errUnverifiedManifest = errors.New("update manifest could not be verified")
+var ErrUnverified = errors.New("update manifest could not be verified")
 
 // verifyManifest checks raw against sigB64 using the built-in release key.
 func verifyManifest(raw []byte, sigB64 string) error {
@@ -47,14 +47,14 @@ func verifyManifestWith(pubB64 string, raw []byte, sigB64 string) error {
 	if err != nil || len(pub) != ed25519.PublicKeySize {
 		// A build with no usable key cannot verify anything, and must not
 		// therefore accept everything.
-		return errUnverifiedManifest
+		return ErrUnverified
 	}
 	sig, err := base64.StdEncoding.DecodeString(strings.TrimSpace(sigB64))
 	if err != nil || len(sig) != ed25519.SignatureSize {
-		return errUnverifiedManifest
+		return ErrUnverified
 	}
 	if !ed25519.Verify(ed25519.PublicKey(pub), raw, sig) {
-		return errUnverifiedManifest
+		return ErrUnverified
 	}
 	return nil
 }

@@ -13,6 +13,7 @@ import (
 	"vair/internal/engines"
 	"vair/internal/killswitch"
 	"vair/internal/remote"
+	"vair/internal/selfupdate"
 	"vair/internal/services"
 	"vair/internal/shell"
 )
@@ -190,7 +191,7 @@ func main() {
 	// Only the portable build carries engines to unpack.
 	core.SetPortableBuild(len(embeddedEngineFiles()) > 0)
 	go func() {
-		core.CleanupUpdateLeftovers() // stray <exe>.new/.old from an aborted update
+		selfupdate.CleanupLeftovers() // stray <exe>.new/.old from an aborted update
 		if err := engines.Extract(embeddedEngineFiles()); err != nil {
 			log.Printf("engine extract: %v", err)
 		}

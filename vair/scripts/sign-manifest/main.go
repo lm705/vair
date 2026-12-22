@@ -1,7 +1,7 @@
 // Command sign-manifest signs version.json with the release key.
 //
 // The client verifies the manifest against a public key compiled into it (see
-// core/selfupdate_verify.go), so a mirror or a hijacked connection can no
+// internal/selfupdate/verify.go), so a mirror or a hijacked connection can no
 // longer decide what the program downloads and runs.
 //
 //	go run ./scripts/sign-manifest -genkey      # once, ever
@@ -122,7 +122,7 @@ func generate(keyPath string) error {
 		return err
 	}
 	fmt.Printf("private key written to %s, sealed with the passphrase — back up the file AND the passphrase somewhere offline; neither can be regenerated\n\n", keyPath)
-	fmt.Printf("put this in core/selfupdate_verify.go as releasePublicKey:\n\n\t%s\n\n",
+	fmt.Printf("put this in internal/selfupdate/verify.go as releasePublicKey:\n\n\t%s\n\n",
 		base64.StdEncoding.EncodeToString(pub))
 	return nil
 }
