@@ -60,3 +60,17 @@ func TestSettingsHideShareLinks(t *testing.T) {
 		}
 	}
 }
+
+// The end of the log goes on into the file it was before: right after the log
+// is started anew there is next to nothing in the current one.
+func TestTheLogTailSpansTheTwoFiles(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "vair.log")
+	if got := tailFile(path, 3); !strings.Contains(got, "could not be read") {
+		t.Errorf("no log: %q", got)
+	}
+	os.WriteFile(path+".1", []byte("a\nb\nc\n"), 0o600)
+	os.WriteFile(path, []byte("d\n"), 0o600)
+	if got := tailFile(path, 3); got != "b\nc\nd\n" {
+		t.Errorf("tail %q, want b c d", got)
+	}
+}

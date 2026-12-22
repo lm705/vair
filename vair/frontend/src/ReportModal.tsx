@@ -1,7 +1,7 @@
 // The diagnostics report: what goes in, a few words about the problem, and
 // where the file went. Nothing is sent from here — the user sends the file.
 // Opened from Settings → System → Logs, from the connection bar after a failed
-// connect, and in a test build from the inspector; see core/report.go for what
+// connect, and in a test build from the inspector; see internal/report for what
 // it holds.
 import { useEffect, useState } from 'react'
 import { t10 } from './i18n'
@@ -108,7 +108,7 @@ export default function ReportModal({
               </div>
             )}
             <Check checked={checks} onChange={setChecks} label={tt('Check the network before saving')} />
-            {checks && <div className="set-note report-log-note">{tt('A few seconds: how fast the system\'s DNS answers, whether DNS and connections reach the public DNS services (1.1.1.1, 8.8.8.8, 77.88.8.8), how far a request to the tunnel check address gets by each path, and whether the clock is right. Only these addresses are contacted, with nothing of yours in the requests.')}</div>}
+            {checks && <div className="set-note report-log-note">{tt('A few seconds: how fast the system\'s DNS answers, whether DNS and connections reach the public DNS services (1.1.1.1, 8.8.8.8, 77.88.8.8), how far a request to the tunnel check address gets by each path, and whether the clock is right. Only these addresses are contacted, and the system\'s DNS is asked for github.com; nothing of yours is in the requests.')}</div>}
             {err && <div className="set-note" style={{ color: 'var(--red)' }}>{err}</div>}
             <div className="modal-btns">
               <button className="btn ghost" onClick={onClose}>

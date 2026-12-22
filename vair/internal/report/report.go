@@ -333,21 +333,34 @@ func reportLog(now Snapshot) string {
 	return b.String()
 }
 
-// tailFile is the last n lines of a file, or a line saying why there are none.
+// tailFile is the last n lines of a log — of the file it was before it was
+// last started anew too (path.1) — or a line saying why there are none.
 func tailFile(path string, n int) string {
-	f, err := os.Open(path)
-	if err != nil {
-		return "(the log could not be read: " + err.Error() + ")\n"
-	}
-	defer f.Close()
-	ring := make([]string, 0, n)
-	sc := bufio.NewScanner(io.LimitReader(f, 256<<20))
-	sc.Buffer(make([]byte, 64<<10), 1<<20)
-	for sc.Scan() {
-		if len(ring) == n {
-			ring = ring[1:]
+	var ring []string
+	why := ""
+	for _, p := range []string{path + ".1", path} {
+		f, err := os.Open(p)
+		if err != nil {
+			if p == path {
+				why = "(the log could not be read: " + err.Error() + ")\n"
+			}
+			continue
 		}
-		ring = append(ring, sc.Text())
+		sc := bufio.NewScanner(io.LimitReader(f, 256<<20))
+		sc.Buffer(make([]byte, 64<<10), 1<<20)
+		for sc.Scan() {
+			if len(ring) == n {
+				ring = ring[1:]
+			}
+			ring = append(ring, sc.Text())
+		}
+		if err := sc.Err(); err != nil {
+			why = "(the rest of the log could not be read: " + err.Error() + ")\n"
+		}
+		f.Close()
 	}
-	return strings.Join(ring, "\n") + "\n"
+	if len(ring) == 0 {
+		return why
+	}
+	return strings.Join(ring, "\n") + "\n" + why
 }

@@ -127,7 +127,14 @@ func installKind() string {
 }
 
 // copyKind is how this copy came to be here, in a word for a report.
-func copyKind() string { return "package" }
+func copyKind() string {
+	switch k := installKind(); k {
+	case "none":
+		return "not a package: an archive or a build of one's own"
+	default:
+		return k
+	}
+}
 
 // helperServiceState: installed or not.
 func helperServiceState() string {

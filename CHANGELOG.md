@@ -47,6 +47,7 @@
 - Туннель не закрывается, если служба Vair один раз не ответила вовремя, например на сильно загруженном компьютере.
 - Проверка связи с прежним сервером больше не обрывает новое подключение, если вы успели переключиться во время проверки.
 - Если системный прокси включить не удалось, прежняя настройка возвращается целиком, а в журнале появляется ошибка. Раньше об этом ничего не сообщалось.
+- Отчёт для диагностики берёт конец журнала и тогда, когда файл журнала только что начат заново: недостающие строки читаются из прошлого файла.
 - Строки, которые приходят в момент открытия журнала, не теряются и не показываются дважды.
 #### Windows
 - Настройки сохраняются и тогда, когда их файл на мгновение занят другой программой — антивирусом или резервным копированием.
@@ -97,6 +98,7 @@
 - The tunnel is no longer closed when the Vair service misses one answer, for example on a heavily loaded computer.
 - A check of the previous server no longer ends the new connection when you switched while it was running.
 - When the system proxy cannot be set, the previous setting is put back in full and the log says so. Before, nothing did.
+- The diagnostics report has the end of the log also right after the log file is started anew: the missing lines are read from the previous file.
 - Log lines that come while the log is being opened are neither lost nor shown twice.
 #### Windows
 - Settings are saved even when another program — an antivirus or a backup — holds their file for a moment.
