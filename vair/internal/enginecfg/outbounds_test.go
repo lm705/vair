@@ -52,3 +52,28 @@ func TestXrayShellHttpAuth(t *testing.T) {
 		t.Fatalf("http account = %v, want {bob,hunter2}", a)
 	}
 }
+
+// What a link says for xray and sing-box would stop on, or send to the server
+// as it stands: the early data of HTTPUpgrade, and a VMess cipher it has not got.
+func TestSingboxLeavesOutWhatItHasNot(t *testing.T) {
+	o := new(Options)
+	up := o.singboxOutbound(mustNode(t, "vless://"+e26UUID+"@192.0.2.1:443?type=httpupgrade&security=tls&sni=a.com&path=%2Fup%3Fed%3D2560&host=a.com"))
+	if tr := up["transport"].(map[string]interface{}); tr["path"] != "/up" {
+		t.Errorf("transport %v", tr)
+	}
+	for scy, want := range map[string]interface{}{"aes-128-gcm": "aes-128-gcm", "none": "none", "aes-256-gcm": nil} {
+		n := mustNode(t, e26VmessLink(map[string]interface{}{"v": "2", "add": "192.0.2.1", "port": "443", "id": e26UUID, "aid": "0", "net": "ws", "tls": "tls", "scy": scy}))
+		if got := o.singboxOutbound(n)["security"]; got != want {
+			t.Errorf("scy=%s: security %v, want %v", scy, got, want)
+		}
+	}
+}
+
+func TestWireGuardKeepAlive(t *testing.T) {
+	for q, want := range map[string]interface{}{"": nil, "&keepalive=25": 25, "&persistentkeepalive=15": 15, "&keepalive=off": nil} {
+		ep := singboxEndpoint(mustNode(t, "wireguard://"+wgPriv+"@192.0.2.1:51820?publickey="+"bmXOC%2BF1FxEMF9dyiK2H5%2F1SUtzH0JuVo51h2wPfgyo%3D&address=10.0.0.2%2F32"+q))
+		if got := ep["peers"].([]interface{})[0].(map[string]interface{})["persistent_keepalive_interval"]; got != want {
+			t.Errorf("%q: keepalive %v, want %v", q, got, want)
+		}
+	}
+}

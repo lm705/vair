@@ -473,6 +473,9 @@ func clashWireGuard(f *ConfigForm, p map[string]interface{}) error {
 	f.Addresses = strings.Join(addrs, ",")
 	f.MTU = cInt(p["mtu"])
 	f.Reserved = clashReserved(peer["reserved"])
+	if n := cInt(FirstNonEmpty(cStr(peer["persistent-keepalive"]), cStr(p["persistent-keepalive"]))); n > 0 {
+		f.Extra = map[string]string{"keepalive": strconv.Itoa(n)}
+	}
 	return nil
 }
 

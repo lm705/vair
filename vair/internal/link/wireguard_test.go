@@ -149,3 +149,25 @@ func TestWireGuardRefusesWhatCannotConnect(t *testing.T) {
 		})
 	}
 }
+
+// The keepalive comes in from a Clash entry, and stays when the form saves the
+// link: it has no box of its own there.
+func TestWireGuardKeepAliveIsKept(t *testing.T) {
+	links, ok := ClashConfigsInText("proxies:\n  - {name: wg, type: wireguard, server: 192.0.2.1, port: 51820, ip: 10.0.0.2/32, private-key: \"" + wgPriv + "\", public-key: \"" + wgPub + "\", persistent-keepalive: 25}\n")
+	if !ok || len(links) != 1 {
+		t.Fatalf("links %v", links)
+	}
+	n := mustNode(t, links[0])
+	if n.WireGuard.KeepAlive != 25 {
+		t.Fatalf("keepalive %d in %s", n.WireGuard.KeepAlive, links[0])
+	}
+	f := ConfigToForm(n)
+	f.Name = "renamed"
+	raw, err := FormToURL(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := mustNode(t, raw); got.WireGuard.KeepAlive != 25 || got.Name != "renamed" {
+		t.Errorf("after the form: keepalive %d, name %q", got.WireGuard.KeepAlive, got.Name)
+	}
+}

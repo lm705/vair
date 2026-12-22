@@ -169,6 +169,9 @@ func singboxEndpointWireGuard(p *link.WireGuardParams) map[string]interface{} {
 	if len(p.Reserved) == 3 {
 		peer["reserved"] = p.Reserved
 	}
+	if p.KeepAlive > 0 {
+		peer["persistent_keepalive_interval"] = p.KeepAlive
+	}
 	ep := map[string]interface{}{
 		"type":        "wireguard",
 		"tag":         "proxy",
@@ -683,8 +686,10 @@ func singboxTransport(sp *link.StreamParams) map[string]interface{} {
 		return t
 	case "httpupgrade":
 		t := map[string]interface{}{"type": "httpupgrade"}
-		if sp.Path != "" {
-			t["path"] = sp.Path
+		// "?ed=N" is xray's early data here too, and sing-box has none for this
+		// transport: it would send it to the server as part of the path.
+		if path, _ := splitEarlyData(sp.Path); path != "" {
+			t["path"] = path
 		}
 		if sp.Host2 != "" {
 			t["host"] = sp.Host2
@@ -796,7 +801,9 @@ func (o *Options) singboxOutboundVmess(p *link.VmessParams) map[string]interface
 		"uuid":        p.UUID,
 		"alter_id":    p.AlterID,
 	}
-	if p.Scy != "" {
+	// xray takes a cipher it does not know for "auto"; sing-box stops on it.
+	switch p.Scy {
+	case "auto", "none", "zero", "aes-128-gcm", "chacha20-poly1305", "aes-128-cfb":
 		out["security"] = p.Scy
 	}
 	if tls := o.singboxTLS(&p.StreamParams, p.Host); tls != nil {

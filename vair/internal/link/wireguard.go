@@ -44,6 +44,9 @@ type WireGuardParams struct {
 	// exactly like a dead server.
 	Reserved []int
 	MTU      int
+	// KeepAlive is how often, in seconds, an idle tunnel sends a packet so that
+	// the routers on the way do not forget it. 0 is never.
+	KeepAlive int
 }
 
 // wireguardSchemes are the prefixes recognised as a WireGuard config.
@@ -120,6 +123,11 @@ func parseWireGuard(raw string) (*WireGuardParams, error) {
 	}
 	if v := get("mtu"); v != "" {
 		p.MTU, _ = strconv.Atoi(v)
+	}
+	if v := get("keepalive", "persistentkeepalive", "persistent_keepalive", "persistent-keepalive", "persistent_keepalive_interval"); v != "" {
+		if n, err := strconv.Atoi(v); err == nil && n > 0 && n < 65536 {
+			p.KeepAlive = n
+		}
 	}
 	// "1,2,3", or the base64 of the three bytes, as WARP's own tools print it.
 	for _, r := range strings.Split(clashReserved(strings.ReplaceAll(get("reserved"), " ", "+")), ",") {

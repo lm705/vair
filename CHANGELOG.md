@@ -32,6 +32,8 @@
 - В режиме TUN HTTP/3 (QUIC) работает через VLESS с `flow=xtls-rprx-vision-udp443`, а сайты в цепочке, последний сервер которой использует `xtls-rprx-vision`, открываются без задержки: раньше решение принималось по первому серверу цепочки.
 - Правило, на котором xray или sing-box не запускается, больше не мешает подключению: опечатка в `geosite:` или `geoip:`, неверный адрес или выражение в правилах JSON, ещё не скачанный список режима **Только заблокированное в РФ**. Такое правило пропускается с записью в журнале, а поле правил сразу сообщает, что категории нет в базах xray.
 - Списки сайтов по ссылке в формате hosts читаются правильно: комментарий в конце строки больше не принимается за сайт, из строки берутся все имена.
+- HTTPUpgrade с `?ed=` в пути и VMess с шифром, которого нет в sing-box, работают, когда конфигурацию запускает sing-box.
+- WireGuard: `keepalive` из ссылки и `persistent-keepalive` из Clash передаются движку.
 #### Windows
 - Команды PowerShell, которые запускает Vair, работают и тогда, когда программа запущена из окна PowerShell 7. Раньше Windows PowerShell 5.1 пытался загрузить модули версии 7 и не находил команды из них.
 
@@ -63,6 +65,8 @@
 - In TUN mode HTTP/3 (QUIC) works through VLESS with `flow=xtls-rprx-vision-udp443`, and sites open without a delay through a chain whose last server uses `xtls-rprx-vision`: the chain's first server used to decide.
 - A rule xray or sing-box does not start on no longer stops the connection: a misspelt `geosite:` or `geoip:`, a wrong address or expression in the JSON rules, a list of the **Only blocked-in-Russia resources** mode that has not been downloaded yet. Such a rule is left out with a line in the log, and the rules field says at once when a category is not in xray's databases.
 - Site lists by URL in the hosts format are read correctly: a comment at the end of a line is no longer taken for a site, and every name on a line counts.
+- HTTPUpgrade with `?ed=` in its path, and VMess with a cipher sing-box does not have, work when sing-box runs the configuration.
+- WireGuard: `keepalive` in a link and `persistent-keepalive` in a Clash entry reach the engine.
 #### Windows
 - The PowerShell commands Vair runs also work when the program was started from a PowerShell 7 window. Windows PowerShell 5.1 used to try to load version 7's modules and did not find the commands in them.
 
