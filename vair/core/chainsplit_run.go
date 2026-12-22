@@ -111,6 +111,7 @@ func startChainHalf(engine string, cfg map[string]interface{}, label string, wai
 
 	ctx, cancel := context.WithCancel(context.Background())
 	cmd := exec.CommandContext(ctx, bin, "run", "-c", path)
+	cmd.Env = append(os.Environ(), "XRAY_LOCATION_ASSET="+ruleSetRoot()) // the routing names its databases
 	cmd.Stdout = io.Discard
 	prepareProc(cmd)
 	stderrPipe, _ := cmd.StderrPipe()
