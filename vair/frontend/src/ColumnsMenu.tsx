@@ -35,7 +35,7 @@ export default function ColumnsMenu({
 
   useEffect(() => {
     // A press anywhere else closes it — but not one on the Columns button
-    // (App.tsx), which closes it with its own click: closed here first, the
+    // (app/TableHead.tsx), which closes it with its own click: closed here first, the
     // click that followed opened it again.
     const down = (e: MouseEvent) => {
       const t = e.target as Element

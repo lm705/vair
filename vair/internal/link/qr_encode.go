@@ -12,7 +12,7 @@ const QRMaxBytes = 2953
 
 // qrPixelsPerModule sizes the image by the code rather than the code by a fixed
 // image: a dense code in 512 px had under three pixels a module, and the window
-// shows the image at a size worked out from its width (App.tsx, .qr-img).
+// shows the image at a size worked out from its width (app/QRModal.tsx, .qr-img).
 const qrPixelsPerModule = 8
 
 // QRDataURL renders text as a QR PNG and returns it as a data: URL ready for an

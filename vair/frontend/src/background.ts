@@ -635,7 +635,7 @@ const RULES: { sel: string; media?: string }[] = [
   // the panels and inherited: changed there it costs half what it costs set
   // on the five hundred buttons and marks themselves.
   { sel: 'body.has-bg :is(#titlebar,header,.main-row,#conn-bar,#dock)' },
-  // 12–13 ACTIONS while the table is wider than the window (App.tsx sets
+  // 12–13 ACTIONS while the table is wider than the window (app/columnfit.ts sets
   // data-hx): the columns scroll under it, so it covers them with the glass
   // fixed to the window, which looks like the rest of the row.
   { sel: 'html[data-hx] body.has-bg .grow > .gc.ca' },

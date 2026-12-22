@@ -408,7 +408,7 @@ header{
 .spacer{flex:1}
 /* The "star it on GitHub" line in the header's free room: a footnote, not a
    control — dim, lit only under the pointer. Whether it fits is measured in
-   App.tsx (starFits); it is hidden whole, never cut. */
+   app/Header.tsx (starFits); it is hidden whole, never cut. */
 .hdr-star-wrap{display:flex;justify-content:center;min-width:0;overflow:hidden}
 .hdr-star{font-size:calc(var(--app-fs-base) - 2px);color:var(--dim);opacity:.7;white-space:nowrap;cursor:pointer;text-decoration:none;transition:opacity .15s,color .15s}
 .hdr-star:hover{opacity:1;color:var(--accent)}
@@ -1445,7 +1445,7 @@ body.no-hints .hist-foot{display:none}
    Rows are grids, not table rows, and every one of them — including the
    heading row, which lives outside the scrolling box — reads the same track
    list from --cols. That is the whole arrangement: one list, written once per
-   resize by App.tsx, and the browser doing the arithmetic.
+   resize by app/columnfit.ts, and the browser doing the arithmetic.
 
    What it replaces: a <colgroup> whose entries had to be kept in step with the
    cells by hand, widths computed in JavaScript because a <col> understands
@@ -1454,13 +1454,13 @@ body.no-hints .hist-foot{display:none}
 .gtable{display:block;min-width:var(--row-w,0)}
 /* The floors the two flexible columns may not go below, in characters, and the
    least room the action buttons keep on their right. Written here so the narrow
-   layout can say something different without the measuring pass in App.tsx
+   layout can say something different without the measuring pass in columnfit.ts
    holding a second opinion. */
 /* --act-gap-min is the room left of ACTIONS' buttons less the 4 px the
    measured ink of the cell already carries: the buttons then stand 10 px into
    their cell, as every other column's content does. */
 :root{--cn-floor:15;--ch-floor:13;--act-gap-min:6}
-/* Switching tabs (App.tsx, tabFade): the table dims at once and comes back up
+/* Switching tabs (app/ConfigTable.tsx, tabFade): the table dims at once and comes back up
    as the incoming tab's rows arrive. */
 .tw,.thw{transition:opacity .16s ease-out}
 /* A tab seen for the first time dims a little, over a few frames, while its
@@ -1469,7 +1469,7 @@ body.no-hints .hist-foot{display:none}
 .tw.tab-fade,.thw.tab-fade{opacity:.6;transition:opacity .08s ease-in}
 .tw.tab-fade .grow:not([data-idx]){visibility:hidden}
 @media (prefers-reduced-motion:reduce){.tw,.thw{transition:none}.tw.tab-fade,.thw.tab-fade{opacity:1}}
-/* The crossfade (App.tsx, tabCrossfade): for the length of a tab switch the
+/* The crossfade (app/crossfade.ts, tabCrossfade): for the length of a tab switch the
    header and the rows are named, so they blend from the tab being left into
    the one opened while the rest of the window changes at once. Named only
    then: a name makes its element a stacking context, which the table has no
@@ -1908,7 +1908,7 @@ body.auto-standalone #auto-modal .modal-box{
 .auto-tab-pill.active{color:var(--accent);background:color-mix(in srgb,var(--accent) 8%,transparent);box-shadow:inset 0 -2px 0 var(--accent)}
 .auto-tab-pill .atp-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:170px}
 td{padding:5px 10px;vertical-align:middle;font-size:calc(var(--app-fs-base) - 1px)}
-/* Column widths live in one place now: COLSPEC in App.tsx, written to the
+/* Column widths live in one place now: COLSPEC in app/columnfit.ts, written to the
    --cols custom property and read by .grow. Nothing here. */
 /* A narrow window pays for padding ten times over, so it gives that up first. */
 @media (max-width:1150px){
@@ -1944,7 +1944,7 @@ td{padding:5px 10px;vertical-align:middle;font-size:calc(var(--app-fs-base) - 1p
 .pill{font-size:calc(var(--app-fs-base) - 3px);font-weight:700;padding:2px 7px;border-radius:5px;min-width:66px;text-align:center;letter-spacing:.02em;border:1px solid;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 /* The chips in PING, SPEED and EXIT IP are one size in their column: the
    column's own width, which is at least the longest reading the chip must
-   hold (measured in App.tsx) — so a reading is never cut, a column dragged
+   hold (measured in app/columnfit.ts) — so a reading is never cut, a column dragged
    wider shows more of an error, and an error longer than that ends in an
    ellipsis instead of setting the column's width. The whole text is in the
    title. */
@@ -2032,7 +2032,7 @@ td{padding:5px 10px;vertical-align:middle;font-size:calc(var(--app-fs-base) - 1p
 #sub-bar .sb-item.sb-stale{opacity:.6}
 .cpb-ico{display:block;width:1.15em;height:1.15em;fill:none;stroke:currentColor;stroke-width:1.4;
   stroke-linecap:round;stroke-linejoin:round}
-/* Set with --act-gap by the column sizing in App.tsx: where the row ends on
+/* Set with --act-gap by the column sizing in app/columnfit.ts: where the row ends on
    the window's right-hand line, the last icon's empty padding hangs past it. */
 .act-cell > :last-child{margin-right:var(--cpb-pull,0px)}
 .cpb:hover{color:var(--accent)}.cpb.done{color:var(--green)}
@@ -2265,7 +2265,7 @@ body.theme-light .tw::-webkit-scrollbar-button:single-button:vertical:increment:
 
   /* Table: the columns that matter on a phone are the ones left standing —
      #, transport, security and the host are given up by the fit check in
-     App.tsx, in that order, as the room runs out. The action buttons stay:
+     app/columnfit.ts, in that order, as the room runs out. The action buttons stay:
      connect/ping/speed is the point of remote control. */
   /* Long names must ellipsize instead of spilling over the ping cell. */
   .cn{min-width:0;max-width:none;overflow:hidden}
@@ -2328,7 +2328,7 @@ body.theme-light .tw::-webkit-scrollbar-button:single-button:vertical:increment:
        buttons keep four pixels rather than ten. Twelve because the star and
        the flag are inside the name's cell: at eight the name itself came down
        to two letters while the stability column stayed — now that column is
-       the one that goes (App.tsx, DROP_ORDER). The floor is read in the ROW's
+       the one that goes (app/columnfit.ts, DROP_ORDER). The floor is read in the ROW's
        font, a size larger than the cells'. */
     --cn-floor:12;--ch-floor:8;--act-gap-min:4}
   /* Four pixels a side, not six. Twenty pixels across the row is the
@@ -2656,7 +2656,7 @@ body.theme-light .tw::-webkit-scrollbar-button:single-button:vertical:increment:
    Controls sized for a pointer are 20-27px tall; a finger needs more. On a
    touch screen the controls a phone is driven with get at least 36px to land
    on — the platforms advise 44, and the table keeps a little less so a screen
-   still holds a useful number of rows (its height is raised in App.tsx). */
+   still holds a useful number of rows (its height is raised in app/ConfigTable.tsx). */
 @media (pointer:coarse){
   .ctrls .btn,#toolbar .btn,#conn-bar .btn,.modal-box .btn,.modal-box .xbtn,#dock .btn,.tab-add{min-height:36px}
   .modal-box .xbtn,#dock .xbtn,.tab-add{min-width:36px}

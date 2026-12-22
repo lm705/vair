@@ -67,7 +67,7 @@ def unescape(k):
 
 
 used = {}
-for f in sorted(glob.glob("frontend/src/*.tsx") + glob.glob("frontend/src/*.ts")):
+for f in sorted(glob.glob("frontend/src/**/*.ts*", recursive=True)):
     if f.endswith("i18n.ts"):
         continue
     s = io.open(f, encoding="utf-8").read()
