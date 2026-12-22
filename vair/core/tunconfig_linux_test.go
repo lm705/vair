@@ -10,6 +10,8 @@ import (
 
 	"vair/helper/api"
 	"vair/helper/validate"
+
+	"vair/internal/link"
 )
 
 // helperOptions are the limits the helper really passes — see allowedPaths in
@@ -30,7 +32,7 @@ func TestGeneratedTUNConfigPassesTheHelperValidator(t *testing.T) {
 	// shapes have to satisfy the helper, so both are generated from a node that
 	// actually takes that path — a VLESS node handed to the pure builder
 	// produces an empty map, which is a test that proves nothing.
-	hy2, err := parseNode("hysteria2://letmein@example.org:443?sni=example.org#udp-test")
+	hy2, err := link.ParseNode("hysteria2://letmein@example.org:443?sni=example.org#udp-test")
 	if err != nil {
 		t.Fatalf("parse hysteria2: %v", err)
 	}

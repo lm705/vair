@@ -1,4 +1,4 @@
-package core
+package link
 
 import (
 	"bytes"
@@ -83,7 +83,7 @@ var (
 
 // parseJSONNode turns a vair-json:// link into a node.
 func parseJSONNode(raw string) (*Node, error) {
-	body, name := splitFragment(strings.TrimPrefix(strings.TrimSpace(raw), jsonScheme))
+	body, name := SplitFragment(strings.TrimPrefix(strings.TrimSpace(raw), jsonScheme))
 	data, err := base64.RawURLEncoding.DecodeString(strings.TrimRight(body, "="))
 	if err != nil {
 		return nil, fmt.Errorf("json config: the link is damaged (%v)", err)
@@ -130,13 +130,13 @@ func inspectOutbound(ob map[string]interface{}) (*JSONParams, error) {
 	p := &JSONParams{Outbound: withoutTag(ob)}
 	var settings map[string]interface{}
 	switch {
-	case jsonStr(ob["protocol"]) != "":
+	case JSONStr(ob["protocol"]) != "":
 		p.Engine = "xray"
-		p.Protocol = strings.ToLower(jsonStr(ob["protocol"]))
+		p.Protocol = strings.ToLower(JSONStr(ob["protocol"]))
 		settings, _ = ob["settings"].(map[string]interface{})
-	case jsonStr(ob["type"]) != "":
+	case JSONStr(ob["type"]) != "":
 		p.Engine = "singbox"
-		p.Protocol = strings.ToLower(jsonStr(ob["type"]))
+		p.Protocol = strings.ToLower(JSONStr(ob["type"]))
 	default:
 		return nil, fmt.Errorf("json config: this is not an outbound — it names neither a \"protocol\" (xray) nor a \"type\" (sing-box)")
 	}
@@ -158,7 +158,7 @@ func inspectOutbound(ob map[string]interface{}) (*JSONParams, error) {
 	if p.Engine == "xray" {
 		p.Host, p.Port, err = xrayJSONServer(p.Protocol, settings)
 	} else {
-		p.Host, p.Port = jsonStr(ob["server"]), jsonInt(ob["server_port"])
+		p.Host, p.Port = JSONStr(ob["server"]), jsonInt(ob["server_port"])
 	}
 	if err != nil {
 		return nil, err
@@ -184,16 +184,16 @@ func engineLabel(engine string) string {
 // or "" when it dials its server itself.
 func chainedThrough(engine string, ob map[string]interface{}) string {
 	if engine == "singbox" {
-		if jsonStr(ob["detour"]) != "" {
+		if JSONStr(ob["detour"]) != "" {
 			return "detour"
 		}
 		return ""
 	}
-	if ps, ok := ob["proxySettings"].(map[string]interface{}); ok && jsonStr(ps["tag"]) != "" {
+	if ps, ok := ob["proxySettings"].(map[string]interface{}); ok && JSONStr(ps["tag"]) != "" {
 		return "proxySettings"
 	}
 	if ss, ok := ob["streamSettings"].(map[string]interface{}); ok {
-		if so, ok := ss["sockopt"].(map[string]interface{}); ok && jsonStr(so["dialerProxy"]) != "" {
+		if so, ok := ss["sockopt"].(map[string]interface{}); ok && JSONStr(so["dialerProxy"]) != "" {
 			return "dialerProxy"
 		}
 	}
@@ -207,7 +207,7 @@ func xrayJSONServer(proto string, settings map[string]interface{}) (string, int,
 	if settings == nil {
 		return "", 0, fmt.Errorf("json config: the outbound has no \"settings\"")
 	}
-	if a := jsonStr(settings["address"]); a != "" {
+	if a := JSONStr(settings["address"]); a != "" {
 		return a, jsonInt(settings["port"]), nil
 	}
 	if proto == "wireguard" {
@@ -216,7 +216,7 @@ func xrayJSONServer(proto string, settings map[string]interface{}) (string, int,
 			return "", 0, fmt.Errorf("json config: a WireGuard outbound needs exactly one peer, this one has %d", len(peers))
 		}
 		peer, _ := peers[0].(map[string]interface{})
-		h, ps, err := net.SplitHostPort(jsonStr(peer["endpoint"]))
+		h, ps, err := net.SplitHostPort(JSONStr(peer["endpoint"]))
 		if err != nil {
 			return "", 0, fmt.Errorf("json config: the peer's endpoint is not host:port")
 		}
@@ -232,7 +232,7 @@ func xrayJSONServer(proto string, settings map[string]interface{}) (string, int,
 		return "", 0, fmt.Errorf("json config: settings.%s lists %d servers — give exactly one, the one this config connects to", key, len(list))
 	}
 	s, _ := list[0].(map[string]interface{})
-	return jsonStr(s["address"]), jsonInt(s["port"]), nil
+	return JSONStr(s["address"]), jsonInt(s["port"]), nil
 }
 
 // jsonTransport is what the table shows in its TRANSPORT and SECURITY columns.
@@ -247,10 +247,10 @@ func jsonTransport(p *JSONParams, settings map[string]interface{}) (network, sec
 		}
 		network, security = "tcp", "none"
 		if ss, ok := ob["streamSettings"].(map[string]interface{}); ok {
-			if n := strings.ToLower(jsonStr(ss["network"])); n != "" && n != "raw" {
+			if n := strings.ToLower(JSONStr(ss["network"])); n != "" && n != "raw" {
 				network = n
 			}
-			if s := strings.ToLower(jsonStr(ss["security"])); s != "" {
+			if s := strings.ToLower(JSONStr(ss["security"])); s != "" {
 				security = s
 			}
 		}
@@ -267,18 +267,18 @@ func jsonTransport(p *JSONParams, settings map[string]interface{}) (network, sec
 		network = "udp"
 	}
 	if tr, ok := ob["transport"].(map[string]interface{}); ok {
-		if t := strings.ToLower(jsonStr(tr["type"])); t != "" {
+		if t := strings.ToLower(JSONStr(tr["type"])); t != "" {
 			network = t
 		}
 	}
-	if tls, ok := ob["tls"].(map[string]interface{}); ok && jsonBool(tls["enabled"]) {
+	if tls, ok := ob["tls"].(map[string]interface{}); ok && JSONBool(tls["enabled"]) {
 		security = "tls"
-		if r, ok := tls["reality"].(map[string]interface{}); ok && jsonBool(r["enabled"]) {
+		if r, ok := tls["reality"].(map[string]interface{}); ok && JSONBool(r["enabled"]) {
 			security = "reality"
 		}
 	}
 	if p.Protocol == "shadowsocks" {
-		if m := strings.ToLower(jsonStr(ob["method"])); m != "" {
+		if m := strings.ToLower(JSONStr(ob["method"])); m != "" {
 			security = m
 		}
 	}
@@ -289,12 +289,12 @@ func xrayJSONMethod(settings map[string]interface{}) string {
 	if settings == nil {
 		return ""
 	}
-	if m := jsonStr(settings["method"]); m != "" {
+	if m := JSONStr(settings["method"]); m != "" {
 		return strings.ToLower(m)
 	}
 	if list, ok := settings["servers"].([]interface{}); ok && len(list) == 1 {
 		if s, ok := list[0].(map[string]interface{}); ok {
-			return strings.ToLower(jsonStr(s["method"]))
+			return strings.ToLower(JSONStr(s["method"]))
 		}
 	}
 	return ""
@@ -316,7 +316,7 @@ func encodeJSONLink(ob map[string]interface{}, name string) string {
 	return raw
 }
 
-// jsonConfigsInText turns a pasted or downloaded JSON document into
+// JSONConfigsInText turns a pasted or downloaded JSON document into
 // vair-json:// links. ok is false when the text is not JSON at all, and the
 // caller treats it as ordinary text.
 //
@@ -325,7 +325,7 @@ func encodeJSONLink(ob map[string]interface{}, name string) string {
 // shape of the JSON subscriptions some providers and v2rayNG hand out. In a
 // whole configuration the routing helpers (direct, block, dns …) are skipped;
 // everything else becomes a row, and one Vair cannot run shows why it cannot.
-func jsonConfigsInText(text string) (links []string, ok bool) {
+func JSONConfigsInText(text string) (links []string, ok bool) {
 	t := strings.TrimSpace(strings.TrimPrefix(text, string(rune(0xFEFF))))
 	if t == "" || (t[0] != '{' && t[0] != '[') {
 		return nil, false
@@ -354,12 +354,12 @@ func jsonConfigsInText(text string) (links []string, ok bool) {
 }
 
 func jsonDocLinks(doc map[string]interface{}) []string {
-	remarks := strings.TrimSpace(jsonStr(doc["remarks"]))
+	remarks := strings.TrimSpace(JSONStr(doc["remarks"]))
 	outs, whole := doc["outbounds"].([]interface{})
 	// An object that names its own protocol is an outbound, even one with an
 	// "outbounds" list of its own — sing-box's selector has one.
-	if !whole || jsonStr(doc["protocol"]) != "" || jsonStr(doc["type"]) != "" {
-		return []string{encodeJSONLink(doc, firstNonEmpty(remarks, jsonStr(doc["tag"])))}
+	if !whole || JSONStr(doc["protocol"]) != "" || JSONStr(doc["type"]) != "" {
+		return []string{encodeJSONLink(doc, FirstNonEmpty(remarks, JSONStr(doc["tag"])))}
 	}
 	var servers []map[string]interface{}
 	for _, o := range outs {
@@ -367,7 +367,7 @@ func jsonDocLinks(doc map[string]interface{}) []string {
 		if !ok {
 			continue
 		}
-		kind := strings.ToLower(firstNonEmpty(jsonStr(m["protocol"]), jsonStr(m["type"])))
+		kind := strings.ToLower(FirstNonEmpty(JSONStr(m["protocol"]), JSONStr(m["type"])))
 		if _, helper := notAServer[kind]; helper || kind == "" {
 			continue
 		}
@@ -376,7 +376,7 @@ func jsonDocLinks(doc map[string]interface{}) []string {
 	var links []string
 	for _, m := range servers {
 		name := remarks
-		if tag := jsonStr(m["tag"]); len(servers) > 1 || name == "" {
+		if tag := JSONStr(m["tag"]); len(servers) > 1 || name == "" {
 			name = strings.TrimSpace(remarks + " " + tag)
 		}
 		links = append(links, encodeJSONLink(m, name))
@@ -384,24 +384,24 @@ func jsonDocLinks(doc map[string]interface{}) []string {
 	return links
 }
 
-func jsonUsesTLS(p *JSONParams) bool {
+func JSONUsesTLS(p *JSONParams) bool {
 	if p.Engine == "xray" {
 		ss, _ := p.Outbound["streamSettings"].(map[string]interface{})
-		return strings.EqualFold(jsonStr(ss["security"]), "tls")
+		return strings.EqualFold(JSONStr(ss["security"]), "tls")
 	}
 	tls, _ := p.Outbound["tls"].(map[string]interface{})
-	return jsonBool(tls["enabled"]) && !jsonBool(jsonMap(tls, "reality")["enabled"])
+	return JSONBool(tls["enabled"]) && !JSONBool(jsonMap(tls, "reality")["enabled"])
 }
 
-func jsonSNI(p *JSONParams) string {
+func JSONSNI(p *JSONParams) string {
 	if p.Engine == "xray" {
 		ss, _ := p.Outbound["streamSettings"].(map[string]interface{})
-		return jsonStr(jsonMap(ss, "tlsSettings")["serverName"])
+		return JSONStr(jsonMap(ss, "tlsSettings")["serverName"])
 	}
-	return jsonStr(jsonMap(p.Outbound, "tls")["server_name"])
+	return JSONStr(jsonMap(p.Outbound, "tls")["server_name"])
 }
 
-func setJSONSNI(p *JSONParams, sni string) {
+func SetJSONSNI(p *JSONParams, sni string) {
 	if p.Engine == "xray" {
 		ss := ensureMap(p.Outbound, "streamSettings")
 		ensureMap(ss, "tlsSettings")["serverName"] = sni
@@ -410,8 +410,8 @@ func setJSONSNI(p *JSONParams, sni string) {
 	ensureMap(p.Outbound, "tls")["server_name"] = sni
 }
 
-// setJSONServer writes the server address back where inspectOutbound found it.
-func setJSONServer(p *JSONParams, host string) {
+// SetJSONServer writes the server address back where inspectOutbound found it.
+func SetJSONServer(p *JSONParams, host string) {
 	if p.Engine == "singbox" {
 		p.Outbound["server"] = host
 		return
@@ -420,7 +420,7 @@ func setJSONServer(p *JSONParams, host string) {
 	if settings == nil {
 		return
 	}
-	if jsonStr(settings["address"]) != "" {
+	if JSONStr(settings["address"]) != "" {
 		settings["address"] = host
 		return
 	}
@@ -443,10 +443,10 @@ func setJSONServer(p *JSONParams, host string) {
 	}
 }
 
-// jsonOutboundFor is the outbound handed to an engine: a copy, since the
+// JSONOutboundFor is the outbound handed to an engine: a copy, since the
 // builders write into it (the tag, the fragment dialer, a chain's detour), and
 // the node's own must stay as parsed.
-func jsonOutboundFor(p *JSONParams, engine string) map[string]interface{} {
+func JSONOutboundFor(p *JSONParams, engine string) map[string]interface{} {
 	if p == nil || p.Engine != engine {
 		return nil
 	}
@@ -455,14 +455,14 @@ func jsonOutboundFor(p *JSONParams, engine string) map[string]interface{} {
 	return ob
 }
 
-// jsonFormToURL is formToURL for a JSON config: the text in the form must hold
+// jsonFormToURL is FormToURL for a JSON config: the text in the form must hold
 // exactly one outbound that goes to a server. A whole configuration with
 // several is for the paste, which adds one row for each.
 func jsonFormToURL(f ConfigForm) (string, error) {
 	if strings.TrimSpace(f.JSON) == "" {
 		return "", fmt.Errorf("paste an xray or sing-box outbound, or a whole configuration")
 	}
-	links, ok := jsonConfigsInText(f.JSON)
+	links, ok := JSONConfigsInText(f.JSON)
 	if !ok {
 		return "", fmt.Errorf("this is not valid JSON")
 	}
@@ -473,7 +473,7 @@ func jsonFormToURL(f ConfigForm) (string, error) {
 	default:
 		return "", fmt.Errorf("this holds %d servers — the form adds one; paste the whole text with “Paste configs” to add all of them", len(links))
 	}
-	n, err := parseNode(links[0])
+	n, err := ParseNode(links[0])
 	if err != nil {
 		return "", err
 	}
@@ -494,8 +494,8 @@ func prettyJSON(ob map[string]interface{}) string {
 	return strings.TrimSpace(b.String())
 }
 
-// jsonSummary is one line on what a JSON config was recognised as.
-func jsonSummary(n *Node) string {
+// JSONSummary is one line on what a JSON config was recognised as.
+func JSONSummary(n *Node) string {
 	if n == nil || n.JSON == nil {
 		return ""
 	}
@@ -551,7 +551,7 @@ func ensureMap(m map[string]interface{}, key string) map[string]interface{} {
 	return out
 }
 
-func jsonStr(v interface{}) string {
+func JSONStr(v interface{}) string {
 	switch x := v.(type) {
 	case string:
 		return strings.TrimSpace(x)
@@ -575,7 +575,7 @@ func jsonInt(v interface{}) int {
 	return 0
 }
 
-func jsonBool(v interface{}) bool {
+func JSONBool(v interface{}) bool {
 	b, _ := v.(bool)
 	return b
 }

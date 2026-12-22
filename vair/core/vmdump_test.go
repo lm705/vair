@@ -5,6 +5,8 @@ import (
 	"os"
 	"strings"
 	"testing"
+
+	"vair/internal/link"
 )
 
 // TestDumpHybridTUNConfigs writes the two engine configurations the app would
@@ -21,7 +23,7 @@ func TestDumpHybridTUNConfigs(t *testing.T) {
 	if raw == "" || dir == "" {
 		t.Skip("fixture generator: set VAIR_DUMP_NODE and VAIR_DUMP_DIR")
 	}
-	n, err := parseNode(raw)
+	n, err := link.ParseNode(raw)
 	if err != nil {
 		t.Fatalf("parse: %v", err)
 	}
@@ -59,7 +61,7 @@ func TestDumpProxyConfig(t *testing.T) {
 	if raw == "" || dir == "" {
 		t.Skip("fixture generator: set VAIR_DUMP_NODE and VAIR_DUMP_DIR")
 	}
-	n, err := parseNode(raw)
+	n, err := link.ParseNode(raw)
 	if err != nil {
 		t.Fatalf("parse: %v", err)
 	}

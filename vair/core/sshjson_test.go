@@ -9,6 +9,8 @@ import (
 	"encoding/pem"
 	"strings"
 	"testing"
+
+	"vair/internal/link"
 )
 
 // e26SSHKeys makes an ed25519 key: the private key as PEM, and its public half
@@ -41,15 +43,15 @@ func TestSSHAsSingboxOutbound(t *testing.T) {
 		"  - name: ssh-key\n    type: ssh\n    server: 1.2.3.4\n    port: 2222\n    username: u\n    private-key: |\n" +
 		"      " + strings.ReplaceAll(strings.TrimSpace(privPEM), "\n", "\n      ") + "\n" +
 		"  - {name: ssh-path, type: ssh, server: 1.2.3.4, port: 22, username: u, private-key: /home/u/.ssh/id_ed25519}\n"
-	links, ok := clashConfigsInText(doc)
+	links, ok := link.ClashConfigsInText(doc)
 	if !ok || len(links) != 3 {
 		t.Fatalf("clash: %d links, %v", len(links), ok)
 	}
-	nodes := map[string]*Node{}
+	nodes := map[string]*link.Node{}
 	for _, l := range links {
 		n := mustNode(t, l)
 		nodes[n.Name] = n
-		if n.Kind != KindJSON || n.JSON.Engine != "singbox" || n.JSON.Protocol != "ssh" || engineForNode(n) != "singbox" {
+		if n.Kind != link.KindJSON || n.JSON.Engine != "singbox" || n.JSON.Protocol != "ssh" || engineForNode(n) != "singbox" {
 			t.Errorf("%s: kind %s, %+v", n.Name, n.Kind, n.JSON)
 		}
 	}

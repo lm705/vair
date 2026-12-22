@@ -1,4 +1,4 @@
-package core
+package link
 
 import (
 	"encoding/base64"
@@ -12,7 +12,7 @@ func b64JSON(s string) string { return base64.StdEncoding.EncodeToString([]byte(
 // server written differently).
 func sameKey(t *testing.T, why, a, b string) {
 	t.Helper()
-	ka, kb := dedupKey(a), dedupKey(b)
+	ka, kb := DedupKey(a), DedupKey(b)
 	if ka != kb {
 		t.Errorf("%s: expected SAME key\n  a=%s\n  b=%s\n  ka=%q\n  kb=%q", why, a, b, ka, kb)
 	}
@@ -22,12 +22,10 @@ func sameKey(t *testing.T, why, a, b string) {
 // user may need).
 func diffKey(t *testing.T, why, a, b string) {
 	t.Helper()
-	if dedupKey(a) == dedupKey(b) {
-		t.Errorf("%s: expected DIFFERENT keys, both hashed to %q\n  a=%s\n  b=%s", why, dedupKey(a), a, b)
+	if DedupKey(a) == DedupKey(b) {
+		t.Errorf("%s: expected DIFFERENT keys, both hashed to %q\n  a=%s\n  b=%s", why, DedupKey(a), a, b)
 	}
 }
-
-const uuid = "b1a0ca85-1e1c-4b7a-9c3e-2f5d6a7b8c9d"
 
 func TestDedupCanonicalMerges(t *testing.T) {
 	// Query-parameter ORDER — the case the old body-based key missed.
@@ -145,15 +143,15 @@ func TestDeleteDuplicatesOfUsesTheDedupIdentity(t *testing.T) {
 
 	keys := map[string]int{}
 	for _, r := range append(append([]string{}, same...), other) {
-		keys[dedupKey(r)]++
+		keys[DedupKey(r)]++
 	}
 	if len(keys) != 2 {
 		t.Fatalf("dedupKey produced %d identities, want 2 (the pair and the odd one)", len(keys))
 	}
-	if dedupKey(same[0]) != dedupKey(same[1]) {
+	if DedupKey(same[0]) != DedupKey(same[1]) {
 		t.Error("a reordered, renamed copy is a different server to dedupKey")
 	}
-	if dedupKey(same[0]) == dedupKey(other) {
+	if DedupKey(same[0]) == DedupKey(other) {
 		t.Error("a different SNI is the same server to dedupKey")
 	}
 }

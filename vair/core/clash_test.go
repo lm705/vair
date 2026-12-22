@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"vair/internal/link"
 )
 
 // clashDoc is a Clash / mihomo subscription with one proxy of each kind a feed
@@ -202,13 +204,13 @@ rules:
   - MATCH,auto
 `
 
-func clashLinks(t *testing.T) map[string]*Node {
+func clashLinks(t *testing.T) map[string]*link.Node {
 	t.Helper()
-	links, ok := clashConfigsInText(clashDoc)
+	links, ok := link.ClashConfigsInText(clashDoc)
 	if !ok {
 		t.Fatal("not read as a Clash document")
 	}
-	byName := map[string]*Node{}
+	byName := map[string]*link.Node{}
 	for _, l := range links {
 		n := mustNode(t, l)
 		if _, dup := byName[n.Name]; dup {
@@ -248,7 +250,7 @@ func TestClashProxiesBecomeLinks(t *testing.T) {
 	if vm.Network != "ws" || vm.Path != "/path?ed=2048" || vm.Host2 != "cdn.example.com" || vm.SNI != "cdn.example.com" || !vm.AllowInsecure || vm.Security != "tls" {
 		t.Errorf("vmess ws: %+v", vm.StreamParams)
 	}
-	if vm := n["vmess-h2"].Vmess; streamNetwork(vm.Network) != "h2" || vm.Path != "/h2" || vm.Host2 != "h2.example.com" {
+	if vm := n["vmess-h2"].Vmess; link.StreamNetwork(vm.Network) != "h2" || vm.Path != "/h2" || vm.Host2 != "h2.example.com" {
 		t.Errorf("vmess h2: %+v", vm.StreamParams)
 	}
 	if vm := n["vmess-http"].Vmess; vm.Network != "tcp" || vm.HeaderType != "http" || vm.Path != "/x" || vm.Host2 != "a.example.com" {
@@ -281,7 +283,7 @@ func TestClashProxiesBecomeLinks(t *testing.T) {
 	if p := hy.Hysteria2; p.Password != "hypw" || p.ObfsType != "salamander" || p.ObfsPassword != "obpw" || !p.Insecure || p.SNI != "hy.example.com" {
 		t.Errorf("hysteria2: %+v", p)
 	}
-	if q := linkQuery(hy.Raw); q["mport"] != "443-8443" || q["up"] != "30" || q["down"] != "1000" {
+	if q := link.LinkQuery(hy.Raw); q["mport"] != "443-8443" || q["up"] != "30" || q["down"] != "1000" {
 		t.Errorf("hysteria2 ports/bandwidth: %v", q)
 	}
 	if p := n["tuic5"].TUIC; p.Password != "tupw" || p.CongestionControl != "bbr" || p.UDPRelayMode != "native" || p.ALPN != "h3" {
@@ -299,38 +301,8 @@ func TestClashProxiesBecomeLinks(t *testing.T) {
 	if e := engineForNode(n["socks-tls"]); e != "xray" || singboxOutboundForNode(n["socks-tls"]) != nil {
 		t.Errorf("socks5 over TLS on %s", e)
 	}
-	if p := n["http-plain"].Proxy; p.Kind != KindHTTP || p.TLS {
+	if p := n["http-plain"].Proxy; p.Kind != link.KindHTTP || p.TLS {
 		t.Errorf("http: %+v", p)
-	}
-}
-
-func TestClashBandwidth(t *testing.T) {
-	for in, want := range map[interface{}]string{
-		"30 Mbps": "30", "1 Gbps": "1000", "500 Kbps": "1", 100: "100", "2.5 Gbps": "2500", "": "", "fast": "",
-	} {
-		if got := clashMbps(in); got != want {
-			t.Errorf("clashMbps(%v) = %q, want %q", in, got, want)
-		}
-	}
-}
-
-// Only a document whose top level has a "proxies:" list is Clash. A list of
-// links that mentions the word stays a list of links.
-func TestClashOnlyForClashDocuments(t *testing.T) {
-	for _, s := range []string{
-		"vless://" + e26UUID + "@1.2.3.4:443?type=tcp#proxies: 1\nvless://" + e26UUID + "@1.2.3.5:443#x",
-		"  proxies:\n  - {name: a, type: ss}", // not at the top level
-		"",
-	} {
-		if _, ok := clashConfigsInText(s); ok {
-			t.Errorf("read as Clash: %q", s)
-		}
-	}
-	// A Clash document with nothing usable in it is still one: no links, and
-	// nothing read from its lines either.
-	links, ok := clashConfigsInText("proxies:\n  - {name: s, type: snell, server: a.example.com, port: 1}\n")
-	if !ok || len(links) != 0 {
-		t.Errorf("snell-only document: %v %v", links, ok)
 	}
 }
 

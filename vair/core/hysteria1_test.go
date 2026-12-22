@@ -7,13 +7,15 @@ import (
 	"strconv"
 	"sync/atomic"
 	"testing"
+
+	"vair/internal/link"
 )
 
 // The link of v1.hysteria.network/docs/uri-scheme/, read as it defines it.
 func TestHysteriaV1Links(t *testing.T) {
 	n := mustNode(t, "hysteria://1.2.3.4:36712?protocol=udp&auth=123456&peer=sni.example.com&insecure=1&upmbps=100&downmbps=200&alpn=hysteria&obfs=xplus&obfsParam=ob#Hy%201")
 	p := n.Hysteria
-	if n.Kind != KindHysteria || p == nil {
+	if n.Kind != link.KindHysteria || p == nil {
 		t.Fatalf("kind %s", n.Kind)
 	}
 	if p.Auth != "123456" || p.SNI != "sni.example.com" || !p.Insecure || p.UpMbps != 100 || p.DownMbps != 200 ||
@@ -26,16 +28,16 @@ func TestHysteriaV1Links(t *testing.T) {
 	// What others write: the auth in the userinfo, sni=, a port-hopping range,
 	// and no speeds at all (the defaults stand in).
 	n = mustNode(t, "hysteria://secret@h.example.com:443?sni=a.example.com&mport=20000-30000,443")
-	if p := n.Hysteria; p.Auth != "secret" || p.SNI != "a.example.com" || p.UpMbps != hysteriaDefaultUp || p.DownMbps != hysteriaDefaultDown || p.Ports != "20000-30000,443" {
+	if p := n.Hysteria; p.Auth != "secret" || p.SNI != "a.example.com" || p.UpMbps != link.HysteriaDefaultUp || p.DownMbps != link.HysteriaDefaultDown || p.Ports != "20000-30000,443" {
 		t.Errorf("variants: %+v", p)
 	}
 	// sing-box has udp only.
 	n = mustNode(t, "hysteria://1.2.3.4:443?protocol=faketcp&upmbps=10&downmbps=50")
-	if r := nodeUnsupportedReason(n); r != hysteriaProtocolUnsupported || singboxOutboundForNode(n) != nil {
+	if r := nodeUnsupportedReason(n); r != link.HysteriaProtocolUnsupported || singboxOutboundForNode(n) != nil {
 		t.Errorf("faketcp: reason %q", r)
 	}
 	// hysteria2:// is not hysteria://.
-	if n := mustNode(t, "hysteria2://pw@1.2.3.4:443"); n.Kind != KindHysteria2 {
+	if n := mustNode(t, "hysteria2://pw@1.2.3.4:443"); n.Kind != link.KindHysteria2 {
 		t.Errorf("hysteria2 link read as %s", n.Kind)
 	}
 }
@@ -62,22 +64,22 @@ func TestHysteriaV1Outbound(t *testing.T) {
 
 func TestHysteriaV1DedupFormClash(t *testing.T) {
 	a := "hysteria://1.2.3.4:443?auth=a&peer=s.example.com&upmbps=30&downmbps=200#one"
-	if dedupKey(a) != dedupKey("hysteria://1.2.3.4:443?downmbps=200&upmbps=30&peer=S.example.com&auth=a#two") {
+	if link.DedupKey(a) != link.DedupKey("hysteria://1.2.3.4:443?downmbps=200&upmbps=30&peer=S.example.com&auth=a#two") {
 		t.Error("the same server written two ways is two configs")
 	}
-	if dedupKey(a) == dedupKey("hysteria://1.2.3.4:443?auth=b&peer=s.example.com&upmbps=30&downmbps=200") {
+	if link.DedupKey(a) == link.DedupKey("hysteria://1.2.3.4:443?auth=b&peer=s.example.com&upmbps=30&downmbps=200") {
 		t.Error("another auth is another config")
 	}
-	in := ConfigForm{Protocol: "hysteria", Name: "hy1", Address: "h.example.com", Port: 443, Password: "auth",
+	in := link.ConfigForm{Protocol: "hysteria", Name: "hy1", Address: "h.example.com", Port: 443, Password: "auth",
 		SNI: "s.example.com", ALPN: "h3", AllowInsecure: true, UpMbps: "30", DownMbps: "200", ObfsPassword: "ob", PortHopping: "443-450"}
-	u, err := formToURL(in)
+	u, err := link.FormToURL(in)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := configToForm(mustNode(t, u)); !reflect.DeepEqual(in, got) {
+	if got := link.ConfigToForm(mustNode(t, u)); !reflect.DeepEqual(in, got) {
 		t.Errorf("form round trip\n  url:  %s\n  want: %+v\n  got:  %+v", u, in, got)
 	}
-	links, ok := clashConfigsInText("proxies:\n" +
+	links, ok := link.ClashConfigsInText("proxies:\n" +
 		"  - {name: h1, type: hysteria, server: 1.2.3.4, port: 443, auth-str: pw, up: \"30 Mbps\", down: 200, obfs: ob, sni: a.example.com, skip-cert-verify: true, ports: 1000-2000, protocol: udp}\n" +
 		"  - {name: h1tcp, type: hysteria, server: 1.2.3.4, port: 443, auth-str: pw, up: 30, down: 200, protocol: faketcp}\n")
 	if !ok || len(links) != 2 {
@@ -86,7 +88,7 @@ func TestHysteriaV1DedupFormClash(t *testing.T) {
 	if p := mustNode(t, links[0]).Hysteria; p.Auth != "pw" || p.UpMbps != 30 || p.DownMbps != 200 || p.Obfs != "ob" || !p.Insecure || p.Ports != "1000-2000" {
 		t.Errorf("clash hysteria: %+v", p)
 	}
-	if r := nodeUnsupportedReason(mustNode(t, links[1])); r != hysteriaProtocolUnsupported {
+	if r := nodeUnsupportedReason(mustNode(t, links[1])); r != link.HysteriaProtocolUnsupported {
 		t.Errorf("clash faketcp: reason %q", r)
 	}
 }

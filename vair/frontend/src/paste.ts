@@ -52,7 +52,7 @@ export function pasteworthy(text: string): boolean {
   // A JSON configuration: an outbound, a whole xray / sing-box config, or an
   // array of them. The backend decides what in it is a server.
   if (/^\s*[[{]/.test(text) && /"(protocol|type|outbounds)"\s*:/.test(text)) return true
-  // A Clash / mihomo document: a top-level "proxies:" list (core clash.go).
+  // A Clash / mihomo document: a top-level "proxies:" list (internal/link/clash.go).
   if (/^proxies\s*:/m.test(text)) return true
   // base64-encoded subscription body
   const t = text.trim()

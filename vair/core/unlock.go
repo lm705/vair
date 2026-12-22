@@ -10,6 +10,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"vair/internal/link"
 )
 
 // Does this server open the thing you need?
@@ -426,7 +428,7 @@ func checkOneConfig(entry *ConfigEntry, services []unlockService, cancel chan st
 	}
 	defer finish()
 
-	n, err := parseNode(es.Raw)
+	n, err := link.ParseNode(es.Raw)
 	if err != nil || nodeUnsupportedReason(n) != "" {
 		for _, s := range services {
 			set(s.ID, unlockFailed)

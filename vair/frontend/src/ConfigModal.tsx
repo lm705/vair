@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { ConfigService } from '../bindings/vair/internal/services'
-import type { ConfigForm } from '../bindings/vair/core'
+import type { ConfigForm } from '../bindings/vair/internal/link'
 import { t10 } from './i18n'
 import { Hint } from './hints'
 import type { HintOpt } from './hints'

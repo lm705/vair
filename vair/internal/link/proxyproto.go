@@ -1,4 +1,4 @@
-package core
+package link
 
 import (
 	"encoding/base64"
@@ -170,7 +170,7 @@ func serializeProxy(f ConfigForm) (string, error) {
 		}
 		b.WriteString("@")
 	}
-	b.WriteString(hostPort(f.Address, f.Port))
+	b.WriteString(HostPort(f.Address, f.Port))
 	q := url.Values{}
 	if f.Security == "tls" {
 		q.Set("security", "tls")

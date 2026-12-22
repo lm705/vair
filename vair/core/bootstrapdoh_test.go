@@ -11,6 +11,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"vair/internal/link"
 )
 
 // The VPN server's name is asked over DNS over HTTPS; a server that has
@@ -126,7 +128,7 @@ func TestATestResolvesTheServerItself(t *testing.T) {
 	// Nothing answers: no DoH server, and plain DNS on a port nobody listens on.
 	bootstrapDoHURL = func(string) string { return "https://127.0.0.1:1/dns-query" }
 	bootstrapDNSPort = "1"
-	n, err := parseNode("vless://00000000-0000-0000-0000-000000000000@cannot-resolve.example.test:443?security=none#t")
+	n, err := link.ParseNode("vless://00000000-0000-0000-0000-000000000000@cannot-resolve.example.test:443?security=none#t")
 	if err != nil {
 		t.Fatal(err)
 	}

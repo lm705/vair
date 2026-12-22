@@ -1,5 +1,7 @@
 package core
 
+import "vair/internal/link"
+
 // Selection / bulk helpers over the windowed store — ported from the 1.10
 // handlers (handleTabIndices / handleTabRaws / handleTabDeleteFailed /
 // handleConnectChain / handleTabReorder).
@@ -118,7 +120,7 @@ func DeleteFailed(tabID string) int {
 // gone altogether refuses the chain rather than shortening it.
 func ConnectChain(idxs []int, raws []string, mode string) string {
 	var entries []*ConfigEntry
-	var nodes []*Node
+	var nodes []*link.Node
 	tab := activeTabID()
 	rows := resolveRows(tab, idxs, raws)
 	if len(rows) != len(idxs) {
@@ -129,7 +131,7 @@ func ConnectChain(idxs []int, raws []string, mode string) string {
 		if !ok {
 			return "bad idx"
 		}
-		n, perr := parseNode(e.Raw)
+		n, perr := link.ParseNode(e.Raw)
 		if perr != nil {
 			return "chain: unparseable config in selection"
 		}

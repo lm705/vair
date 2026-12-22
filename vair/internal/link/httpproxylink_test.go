@@ -1,4 +1,4 @@
-package core
+package link
 
 import "testing"
 
@@ -37,7 +37,7 @@ func TestHTTPProxyLinkShape(t *testing.T) {
 
 // And through the scanner, which is what a paste actually goes through.
 func TestPastedListsAreSplitCorrectly(t *testing.T) {
-	got := splitConfigURLs("http://u:p@proxy.example:3128#work")
+	got := SplitConfigURLs("http://u:p@proxy.example:3128#work")
 	if len(got) != 1 {
 		t.Errorf("a pasted proxy gave %d configs: %q", len(got), got)
 	}
@@ -45,13 +45,13 @@ func TestPastedListsAreSplitCorrectly(t *testing.T) {
 		"https://raw.githubusercontent.com/user/repo/main/sub.txt",
 		"https://sub.example.com/api/v1/client/subscribe?token=abc",
 	} {
-		if got := splitConfigURLs(sub); len(got) != 0 {
+		if got := SplitConfigURLs(sub); len(got) != 0 {
 			t.Errorf("subscription %q was scanned as %q", sub, got)
 		}
 	}
 	// A real config whose NAME contains a URL must still be one config.
 	line := "vless://u@example.com:443?type=tcp#see https://example.com/help"
-	if got := splitConfigURLs(line); len(got) != 1 {
+	if got := SplitConfigURLs(line); len(got) != 1 {
 		t.Errorf("a config with a link in its name split into %d: %q", len(got), got)
 	}
 }

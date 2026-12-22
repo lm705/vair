@@ -23,7 +23,7 @@ import (
 // two facts — how fast, how consistent — in one fixed-size row that updates in
 // place and forgets old data by itself.
 //
-// The key is body_hash, the canonical identity of the server (see dedupKey), not
+// The key is body_hash, the canonical identity of the server (see link.DedupKey), not
 // the row. A subscription refresh rewrites every row and renumbers it; keying
 // history to rows would throw it away exactly when it starts to be worth having.
 // Keyed by server, the history survives refreshes, follows a config that appears

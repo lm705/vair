@@ -6,6 +6,8 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+
+	"vair/internal/link"
 )
 
 // memResultVer bumps whenever a config's ping/speed result changes (every
@@ -313,14 +315,14 @@ func termHitKey(k *sortKey, key, val string) bool {
 		return strings.Contains(k.protocol, val) || strings.Contains(k.chip, val)
 	case "transport":
 		if known {
-			return normNetwork(k.network) == normNetwork(val)
+			return link.NormNetwork(k.network) == link.NormNetwork(val)
 		}
 		return strings.Contains(k.network, val)
 	case "security":
 		// It had no case of its own and fell through to "any column": tls found
 		// every server with "tls" in its name.
 		if known {
-			return normSecurity(k.security) == normSecurity(val)
+			return link.NormSecurity(k.security) == link.NormSecurity(val)
 		}
 		return strings.Contains(k.security, val)
 	case "unlock":
@@ -377,12 +379,12 @@ func memOrder(tabID string, q windowQuery, favorites []string) []*ConfigEntry {
 	}
 
 	// Favorites are matched by BODY (the raw without its #name), so a config
-	// stays starred under any name and across tabs. nodeBody() also normalizes
+	// stays starred under any name and across tabs. link.NodeBody() also normalizes
 	// older raw-keyed favorites, so a settings file from before this change keeps
 	// working without a migration.
 	favSet := make(map[string]struct{}, len(favorites))
 	for _, f := range favorites {
-		favSet[nodeBody(f)] = struct{}{}
+		favSet[link.NodeBody(f)] = struct{}{}
 	}
 	// The filter is one or more '+'-separated AND terms — every term must match.
 	// Each term may carry a "field:" prefix (name:, host:, type:/proto:,
@@ -411,7 +413,7 @@ func memOrder(tabID string, q windowQuery, favorites []string) []*ConfigEntry {
 			pStatus: e.PingStatus, sStatus: e.SpeedStatus,
 			exitSt: e.ExitStatus, exitCC: strings.ToUpper(e.ExitCC), exitIP: e.ExitIP,
 			name: nameLower, nameSearch: searchableName(nameLower), host: strings.ToLower(e.Host),
-			network: shownNetwork(e.Network), security: strings.ToLower(e.Security),
+			network: link.ShownNetwork(e.Network), security: strings.ToLower(e.Security),
 			protocol: strings.ToLower(e.Protocol),
 		}
 		raw := e.Raw
@@ -422,11 +424,11 @@ func memOrder(tabID string, q windowQuery, favorites []string) []*ConfigEntry {
 			k.stab = st.OK
 		}
 		// Favorites are matched on the EXACT body (a favorite marks one specific
-		// config), while dedup uses the canonical identity (see dedupKey) so the
+		// config), while dedup uses the canonical identity (see link.DedupKey) so the
 		// same server written differently collapses to one row.
 		var body string
 		if len(favSet) > 0 {
-			body = nodeBody(strings.TrimSpace(raw))
+			body = link.NodeBody(strings.TrimSpace(raw))
 		}
 		k.chip = chipProtoOf(k.protocol, sec)
 		_, k.fav = favSet[body]
@@ -445,7 +447,7 @@ func memOrder(tabID string, q windowQuery, favorites []string) []*ConfigEntry {
 			continue
 		}
 		if q.dedupHide {
-			k.body = dedupKey(raw)
+			k.body = link.DedupKey(raw)
 			if _, dup := seen[k.body]; dup {
 				continue
 			}
@@ -740,20 +742,20 @@ func memEntryByRaw(preferTab, raw string) (*ConfigEntry, string, bool) {
 			}
 		}
 	}
-	body := nodeBody(raw)
+	body := link.NodeBody(raw)
 	if body == "" {
 		return nil, "", false
 	}
 	if preferTab != "" {
 		for _, e := range state.tabEntries[preferTab] {
-			if nodeBody(e.Raw) == body {
+			if link.NodeBody(e.Raw) == body {
 				return e, preferTab, true
 			}
 		}
 	}
 	for tid, ents := range state.tabEntries {
 		for _, e := range ents {
-			if nodeBody(e.Raw) == body {
+			if link.NodeBody(e.Raw) == body {
 				return e, tid, true
 			}
 		}

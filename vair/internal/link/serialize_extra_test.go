@@ -1,8 +1,9 @@
-package core
+package link
 
-import "strings"
-
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 // Opening a config in the form and saving it must not lose the parts the form
 // has no box for. Each of these was measured going missing.
@@ -16,12 +17,12 @@ func TestEditKeepsWhatTheFormCannotShow(t *testing.T) {
 		{"trojan://pw@example.com:443?security=tls&sni=a.example&fake=1#n", "fake=1"},
 		{"tuic://u:p@example.com:443?sni=a.example&heartbeat=10s#n", "heartbeat=10s"},
 	} {
-		n, err := parseNode(tc.raw)
+		n, err := ParseNode(tc.raw)
 		if err != nil {
 			t.Errorf("%.40q: parse: %v", tc.raw, err)
 			continue
 		}
-		out, err := formToURL(configToForm(n))
+		out, err := FormToURL(ConfigToForm(n))
 		if err != nil {
 			t.Errorf("%.40q: serialize: %v", tc.raw, err)
 			continue
@@ -35,13 +36,13 @@ func TestEditKeepsWhatTheFormCannotShow(t *testing.T) {
 // What the form DOES own still wins: an edited field must not be overruled by
 // the value the link arrived with.
 func TestEditedFieldsBeatTheOriginal(t *testing.T) {
-	n, err := parseNode("vless://u@example.com:443?type=ws&security=tls&sni=old.example&spx=%2Fs#n")
+	n, err := ParseNode("vless://u@example.com:443?type=ws&security=tls&sni=old.example&spx=%2Fs#n")
 	if err != nil {
 		t.Fatal(err)
 	}
-	f := configToForm(n)
+	f := ConfigToForm(n)
 	f.SNI = "new.example"
-	out, err := formToURL(f)
+	out, err := FormToURL(f)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -70,14 +71,14 @@ func TestBadAddressesAreRefused(t *testing.T) {
 	} {
 		f := base
 		f.Address = tc.addr
-		if _, err := formToURL(f); err == nil {
+		if _, err := FormToURL(f); err == nil {
 			t.Errorf("%q (%s) was accepted", tc.addr, tc.why)
 		}
 	}
 	for _, ok := range []string{"example.com", "1.2.3.4", "::1", "server1", "my_host.example"} {
 		f := base
 		f.Address = ok
-		if _, err := formToURL(f); err != nil {
+		if _, err := FormToURL(f); err != nil {
 			t.Errorf("%q was refused: %v", ok, err)
 		}
 	}
@@ -89,17 +90,17 @@ func TestBadAddressesAreRefused(t *testing.T) {
 // correct it was — and the message blamed the address.
 func TestHTTPProxyEditRoundTrip(t *testing.T) {
 	raw := "http://u:p@proxy.example:3128#work"
-	n, err := parseNode(raw)
+	n, err := ParseNode(raw)
 	if err != nil {
 		t.Fatalf("parse: %v", err)
 	}
-	f := configToForm(n)
+	f := ConfigToForm(n)
 	f.Address = "proxy2.example"
-	out, err := formToURL(f)
+	out, err := FormToURL(f)
 	if err != nil {
 		t.Fatalf("serialize: %v", err)
 	}
-	back, err := parseNode(out)
+	back, err := ParseNode(out)
 	if err != nil {
 		t.Fatalf("the edited config did not validate: %v", err)
 	}

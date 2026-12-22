@@ -19,8 +19,8 @@
 
 * Исходники — в папке `vair/`, сборка описана в Wiki: [Сборка из исходников](https://github.com/lm705/vair/wiki/Сборка-из-исходников).
 * Проверки из папки `vair/` (их же запускает GitHub Actions для каждого коммита в `dev` и каждого pull request):
-  * `go test ./core/ ./helper/...`
-  * `go vet -copylocks=false ./core/ ./helper/...`
+  * `go test ./core/ ./internal/... ./helper/...`
+  * `go vet -copylocks=false ./core/ ./internal/... ./helper/...`
   * `wails3 generate bindings -clean=true -ts -i` (привязки фронтенда к Go не хранятся в git), затем `cd frontend && npx tsc --noEmit`
   * `python scripts/i18n/check.py` — должно быть `missing 0`.
 * Сообщение коммита — по-английски: `area: summary`, пустая строка, затем что изменилось и почему.
@@ -55,8 +55,8 @@ Development happens in the open on the [`dev`](https://github.com/lm705/vair/tre
 
 * The sources are in the `vair/` folder; building is described in the wiki: [Building from source](https://github.com/lm705/vair/wiki/Сборка-из-исходников).
 * Checks, run from `vair/` (GitHub Actions runs the same for every commit on `dev` and every pull request):
-  * `go test ./core/ ./helper/...`
-  * `go vet -copylocks=false ./core/ ./helper/...`
+  * `go test ./core/ ./internal/... ./helper/...`
+  * `go vet -copylocks=false ./core/ ./internal/... ./helper/...`
   * `wails3 generate bindings -clean=true -ts -i` (the frontend's bindings to Go are not kept in git), then `cd frontend && npx tsc --noEmit`
   * `python scripts/i18n/check.py` — it must say `missing 0`.
 * Commit messages are in English: `area: summary`, a blank line, then what changed and why.

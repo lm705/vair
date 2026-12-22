@@ -1,4 +1,4 @@
-package core
+package link
 
 // Canonical de-duplication.
 //
@@ -11,7 +11,7 @@ package core
 // links whose base64 JSON has its keys in another order, and so on. Textually
 // different, functionally identical — and the old key kept them all.
 //
-// dedupKey builds the key from the PARSED node instead: the parsers already fill
+// DedupKey builds the key from the PARSED node instead: the parsers already fill
 // protocol defaults, so field-by-field extraction is inherently order- and
 // encoding-independent. On top of that we normalise known aliases below.
 //
@@ -63,12 +63,12 @@ var securityAliases = map[string]string{
 	"xtls": "xtls",
 }
 
-// shownNetwork is the transport as the table shows, sorts and filters it, and
+// ShownNetwork is the transport as the table shows, sorts and filters it, and
 // as the edit form reads it. Xray renamed TCP to "raw" and treats the two
 // spellings as one transport, so they are shown as one: a subscription that
 // writes type=raw no longer looks like a different transport from one that
 // writes type=tcp. The link itself is left as it was.
-func shownNetwork(s string) string {
+func ShownNetwork(s string) string {
 	s = strings.ToLower(s)
 	if s == "raw" {
 		return "tcp"
@@ -76,7 +76,7 @@ func shownNetwork(s string) string {
 	return s
 }
 
-func normNetwork(s string) string {
+func NormNetwork(s string) string {
 	s = strings.ToLower(strings.TrimSpace(s))
 	if v, ok := networkAliases[s]; ok {
 		return v
@@ -84,7 +84,7 @@ func normNetwork(s string) string {
 	return s
 }
 
-func normSecurity(s string) string {
+func NormSecurity(s string) string {
 	s = strings.ToLower(strings.TrimSpace(s))
 	if v, ok := securityAliases[s]; ok {
 		return v
@@ -141,15 +141,15 @@ func boolKey(b bool) string {
 	return "0"
 }
 
-// dedupKey returns the canonical identity of a node URL: two configs that
+// DedupKey returns the canonical identity of a node URL: two configs that
 // connect to the same endpoint in the same way produce the same key regardless
 // of how their URL was written. Unparseable input falls back to the exact body
 // (old behaviour), so nothing is ever merged by accident.
-func dedupKey(raw string) string {
+func DedupKey(raw string) string {
 	raw = strings.TrimSpace(raw)
-	n, err := parseNode(raw)
+	n, err := ParseNode(raw)
 	if err != nil || n == nil {
-		return "?\x00" + nodeBody(raw)
+		return "?\x00" + NodeBody(raw)
 	}
 	// f joins the fixed field list with a separator that cannot appear in the
 	// values, so distinct field layouts can never collide.
@@ -167,9 +167,9 @@ func dedupKey(raw string) string {
 
 	case n.Vless != nil:
 		p := n.Vless
-		net_ := normNetwork(p.Network)
+		net_ := NormNetwork(p.Network)
 		return f("vless", host, port, strings.ToLower(strings.TrimSpace(p.UUID)),
-			net_, normSecurity(p.Security),
+			net_, NormSecurity(p.Security),
 			normPath(net_, p.Path), strings.ToLower(strings.TrimSpace(p.Host2)),
 			strings.TrimSpace(p.ServiceName),
 			strings.ToLower(strings.TrimSpace(p.SNI)), normALPN(p.ALPN),
@@ -181,9 +181,9 @@ func dedupKey(raw string) string {
 
 	case n.Trojan != nil:
 		p := n.Trojan
-		net_ := normNetwork(p.Network)
+		net_ := NormNetwork(p.Network)
 		return f("trojan", host, port, p.Password, // password is case-sensitive
-			net_, normSecurity(p.Security),
+			net_, NormSecurity(p.Security),
 			normPath(net_, p.Path), strings.ToLower(strings.TrimSpace(p.Host2)),
 			strings.TrimSpace(p.ServiceName),
 			strings.ToLower(strings.TrimSpace(p.SNI)), normALPN(p.ALPN),
@@ -194,7 +194,7 @@ func dedupKey(raw string) string {
 
 	case n.Vmess != nil:
 		p := n.Vmess
-		net_ := normNetwork(p.Network)
+		net_ := NormNetwork(p.Network)
 		scy := strings.ToLower(strings.TrimSpace(p.Scy))
 		if scy == "" {
 			scy = "auto" // what the field means when it is absent
@@ -204,7 +204,7 @@ func dedupKey(raw string) string {
 			hdr = "none"
 		}
 		return f("vmess", host, port, strings.ToLower(strings.TrimSpace(p.UUID)),
-			fmt.Sprint(p.AlterID), scy, net_, normSecurity(p.Security), hdr,
+			fmt.Sprint(p.AlterID), scy, net_, NormSecurity(p.Security), hdr,
 			normPath(net_, p.Path), strings.ToLower(strings.TrimSpace(p.Host2)),
 			strings.TrimSpace(p.ServiceName),
 			strings.ToLower(strings.TrimSpace(p.SNI)), normALPN(p.ALPN),
@@ -248,7 +248,7 @@ func dedupKey(raw string) string {
 			strings.ToLower(strings.TrimSpace(p.UDPRelayMode)), boolKey(p.Insecure))
 	}
 	// Parsed, but no protocol payload we know how to canonicalise.
-	return "?\x00" + nodeBody(raw)
+	return "?\x00" + NodeBody(raw)
 }
 
 // certCheckKey is the certificate pin and the name to check, as part of the
@@ -268,7 +268,7 @@ func certCheckKey(pin, name string) string {
 // link has it, like certCheckKey, so "encryption=none" and no encryption= are
 // one key, the one written before the field was read.
 func vlessEncryptionKey(p *VlessParams) string {
-	if !p.hasVlessEncryption() {
+	if !p.HasEncryption() {
 		return ""
 	}
 	return "\x00enc=" + strings.TrimSpace(p.Encryption)

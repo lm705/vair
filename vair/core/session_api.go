@@ -5,6 +5,8 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+
+	"vair/internal/link"
 )
 
 // What this session is actually made of.
@@ -145,7 +147,7 @@ func certRow(cs ConnState) (SessionFactRow, bool) {
 	rank := map[string]int{"not checked (allowInsecure)": 0, "checked against the name in the link": 1, "checked": 2, "pinned (SHA-256)": 3, "REALITY key": 3}
 	worst, seen := "", map[string]bool{}
 	for _, r := range raws {
-		n, err := parseNode(r)
+		n, err := link.ParseNode(r)
 		if err != nil {
 			continue
 		}

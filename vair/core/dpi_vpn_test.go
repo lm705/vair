@@ -8,6 +8,8 @@ import (
 
 	"vair/helper/api"
 	"vair/helper/zapret"
+
+	"vair/internal/link"
 )
 
 // withEmptyVPNTargets runs a test on a list of its own.
@@ -44,7 +46,7 @@ func TestVPNTargetOf(t *testing.T) {
 		// A name, not yet resolved: no address to match.
 		{"vless://" + vlessUUID + "@vpn.example.com:443?security=tls&sni=vpn.example.com&type=tcp#name", false, api.DPIVPNTarget{}},
 	} {
-		n, err := parseNode(c.raw)
+		n, err := link.ParseNode(c.raw)
 		if err != nil {
 			t.Fatalf("%s: %v", c.raw, err)
 		}
@@ -54,11 +56,11 @@ func TestVPNTargetOf(t *testing.T) {
 		}
 	}
 	// The named one is taken once resolved — so a lookup is made only for it.
-	n, _ := parseNode("vless://" + vlessUUID + "@vpn.example.com:443?security=tls&sni=vpn.example.com&type=tcp#name")
+	n, _ := link.ParseNode("vless://" + vlessUUID + "@vpn.example.com:443?security=tls&sni=vpn.example.com&type=tcp#name")
 	if _, ok := vpnTargetBeforeResolve(n); !ok {
 		t.Error("a TLS server behind a name is not taken once resolved")
 	}
-	ss, _ := parseNode("ss://YWVzLTI1Ni1nY206cHc@vpn.example.com:8388#ss")
+	ss, _ := link.ParseNode("ss://YWVzLTI1Ni1nY206cHc@vpn.example.com:8388#ss")
 	if _, ok := vpnTargetBeforeResolve(ss); ok {
 		t.Error("a Shadowsocks server would be looked up for the bypass")
 	}
@@ -217,7 +219,7 @@ func TestVPNTargetOfUDP(t *testing.T) {
 		{"wireguard://cHJpdmF0ZWtleXByaXZhdGVrZXlwcml2YXRla2V5MDA%3D@162.159.192.1:2408?publickey=cHVibGlja2V5cHVibGlja2V5cHVibGlja2V5cHViMDA%3D&address=172.16.0.2%2F32&reserved=1,2,3#warp", true,
 			api.DPIVPNTarget{IP: "162.159.192.1", Port: 2408, Proto: api.VPNProtoWireGuard}},
 	} {
-		n, err := parseNode(c.raw)
+		n, err := link.ParseNode(c.raw)
 		if err != nil {
 			t.Fatalf("%s: %v", c.raw, err)
 		}
@@ -226,7 +228,7 @@ func TestVPNTargetOfUDP(t *testing.T) {
 			t.Errorf("%s: %+v %v, want %+v %v", n.Name, got, ok, c.want, c.ok)
 		}
 	}
-	n, _ := parseNode("hysteria2://pw@hy.example.com:443?sni=hy.example.com#name")
+	n, _ := link.ParseNode("hysteria2://pw@hy.example.com:443?sni=hy.example.com#name")
 	if tg, ok := vpnTargetBeforeResolve(n); !ok || tg.Proto != q {
 		t.Error("a Hysteria2 server behind a name is not taken once resolved")
 	}
@@ -391,7 +393,7 @@ func TestVPNTargetsPassTheHelper(t *testing.T) {
 		"tuic://" + vlessUUID + ":pw@[2001:db8::5]:443?sni=t.example&alpn=h3#tuic",
 		"wireguard://cHJpdmF0ZWtleXByaXZhdGVrZXlwcml2YXRla2V5MDA%3D@162.159.192.1:2408?publickey=cHVibGlja2V5cHVibGlja2V5cHVibGlja2V5cHViMDA%3D&address=172.16.0.2%2F32&reserved=1,2,3#warp",
 	} {
-		n, err := parseNode(raw)
+		n, err := link.ParseNode(raw)
 		if err != nil {
 			t.Fatalf("%s: %v", raw, err)
 		}

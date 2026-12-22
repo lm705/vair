@@ -1,4 +1,4 @@
-package core
+package link
 
 import (
 	"strconv"
@@ -16,15 +16,15 @@ import (
 // entry: "shadow-tls;host=cloud.tencent.com;password=…;version=3", with fp=
 // for the uTLS fingerprint when the entry gave one.
 
-type shadowTLSOpts struct {
+type ShadowTLSOpts struct {
 	Host, Password, Fingerprint string
 	Version                     int
 }
 
-// parseShadowTLSOpts reads the plugin options. ok is false without a password,
+// ParseShadowTLSOpts reads the plugin options. ok is false without a password,
 // which every version needs past v1 and which a config cannot connect
 // without.
-func parseShadowTLSOpts(opts string) (o shadowTLSOpts, ok bool) {
+func ParseShadowTLSOpts(opts string) (o ShadowTLSOpts, ok bool) {
 	for _, kv := range strings.Split(opts, ";") {
 		k, v, _ := strings.Cut(strings.TrimSpace(kv), "=")
 		switch strings.ToLower(strings.TrimSpace(k)) {
@@ -45,6 +45,6 @@ func parseShadowTLSOpts(opts string) (o shadowTLSOpts, ok bool) {
 	return o, o.Password != ""
 }
 
-func isShadowTLSPlugin(name string) bool {
+func IsShadowTLSPlugin(name string) bool {
 	return strings.EqualFold(strings.TrimSpace(name), "shadow-tls")
 }

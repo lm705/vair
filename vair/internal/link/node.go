@@ -1,4 +1,4 @@
-package core
+package link
 
 import (
 	"fmt"
@@ -7,6 +7,11 @@ import (
 	"strconv"
 	"strings"
 )
+
+// Logf receives the few lines the parsing has to say (a subscription's entries
+// that were skipped, a value filled in for the user). Set once, at start, by the
+// program; nothing is written until then.
+var Logf = func(level, format string, args ...interface{}) {}
 
 // NodeKind identifies the proxy protocol of a single node. The kind drives
 // engine selection (xray for TCP-family, sing-box for UDP-family) and the
@@ -53,12 +58,12 @@ type Node struct {
 	JSON      *JSONParams // a raw outbound — see jsonconfig.go
 }
 
-// nodeSchemes lists the URL schemes Vair recognises as proxy node URLs. The
+// NodeSchemes lists the URL schemes Vair recognises as proxy node URLs. The
 // list is consulted by the fetch / parse path to decide whether a line is a
 // candidate node. Order doesn't matter for prefix matching, but for the
 // "earliest match in a line" scan it doesn't either — we pick whichever
 // scheme appears earliest.
-var nodeSchemes = []string{
+var NodeSchemes = []string{
 	jsonScheme,
 	"vless://",
 	"vmess://",
@@ -76,7 +81,7 @@ var nodeSchemes = []string{
 	"socks5://",
 	"socks://",
 	// http:// and https:// are here, but every match is put to
-	// looksLikeHTTPProxyLink before it is accepted — see splitConfigURLs. A
+	// looksLikeHTTPProxyLink before it is accepted — see SplitConfigURLs. A
 	// subscription link is the same scheme, and treating one as a node would turn
 	// a single paste into hundreds of imaginary proxies.
 	"https://",
@@ -118,10 +123,10 @@ func looseHostPort(s string) (host string, port int, ok bool) {
 	return h, p, true
 }
 
-// splitFragment splits a node URL into the part before the '#name' fragment and
+// SplitFragment splits a node URL into the part before the '#name' fragment and
 // the decoded name. Strip the fragment BEFORE url.Parse so a malformed name
 // (e.g. a bad percent-escape like "%2v" some feeds produce) can't fail the parse.
-func splitFragment(raw string) (base, name string) {
+func SplitFragment(raw string) (base, name string) {
 	if i := strings.IndexByte(raw, '#'); i >= 0 {
 		base = raw[:i]
 		if dec, err := url.QueryUnescape(raw[i+1:]); err == nil {
@@ -159,12 +164,12 @@ func base64Prefix(s string) string {
 	return s[:i]
 }
 
-// splitConfigURLs extracts every proxy URL from a line, even when several are
+// SplitConfigURLs extracts every proxy URL from a line, even when several are
 // concatenated without whitespace (e.g. "ss://...#namevmess://...ss://..."), by
 // splitting at each scheme boundary. "://" never appears inside a base64 vmess
 // payload (':' isn't a base64 char), so a vmess body is never sliced. Trailing
 // whitespace-delimited junk is trimmed from each segment.
-func splitConfigURLs(line string) []string {
+func SplitConfigURLs(line string) []string {
 	var starts []int
 	// Whether the scan is inside the QUERY of the config it is currently in —
 	// past its '?' and before its '#'. A scheme there is the value of a
@@ -178,7 +183,7 @@ func splitConfigURLs(line string) []string {
 	inQuery := false
 	for i := 0; i < len(line); {
 		matched := false
-		for _, s := range nodeSchemes {
+		for _, s := range NodeSchemes {
 			if strings.HasPrefix(line[i:], s) {
 				if inQuery && len(starts) > 0 {
 					i += len(s) // a parameter value: skip it, do not cut here
@@ -243,10 +248,10 @@ func splitConfigURLs(line string) []string {
 	return out
 }
 
-// looksLikeNodeURL reports whether the given (already trimmed) line starts
+// LooksLikeNodeURL reports whether the given (already trimmed) line starts
 // with any of the recognised proxy URL schemes.
-func looksLikeNodeURL(line string) bool {
-	for _, s := range nodeSchemes {
+func LooksLikeNodeURL(line string) bool {
+	for _, s := range NodeSchemes {
 		if strings.HasPrefix(line, s) {
 			return true
 		}
@@ -254,12 +259,12 @@ func looksLikeNodeURL(line string) bool {
 	return false
 }
 
-// schemeProtocol returns the protocol kind implied by a URL's scheme prefix
+// SchemeProtocol returns the protocol kind implied by a URL's scheme prefix
 // (e.g. "trojan://…" → "trojan"), independent of whether the rest of the URL
 // parses. Used to label configs that FAIL to parse: the scheme is still known,
 // so a broken trojan:// link is tagged "trojan" instead of falling back to the
 // UI's default ("vless"). Returns "" when no recognised scheme matches.
-func schemeProtocol(raw string) string {
+func SchemeProtocol(raw string) string {
 	raw = strings.TrimSpace(raw)
 	switch {
 	case strings.HasPrefix(raw, "vless://"):
@@ -286,11 +291,11 @@ func schemeProtocol(raw string) string {
 	return ""
 }
 
-// parseNode is the dispatcher: it picks the right per-protocol parser based
+// ParseNode is the dispatcher: it picks the right per-protocol parser based
 // on the URL scheme and returns a unified *Node. Stage 0 only implements
 // VLESS; other schemes return a "not implemented" error. Later stages fill
 // in the other parsers.
-func parseNode(raw string) (*Node, error) {
+func ParseNode(raw string) (*Node, error) {
 	raw = strings.TrimSpace(raw)
 	switch {
 	case strings.HasPrefix(raw, jsonScheme):
@@ -458,7 +463,7 @@ func parseNode(raw string) (*Node, error) {
 	return nil, fmt.Errorf("unsupported URL scheme")
 }
 
-// nodeBody returns the part of a node URL before the `#` fragment — i.e.
+// NodeBody returns the part of a node URL before the `#` fragment — i.e.
 // the connection details (uuid@host:port?params, base64 blob for vmess,
 // method:password@host:port for ss, …) without the human-readable name.
 // Two configs with identical bodies but different names are functionally
@@ -467,7 +472,7 @@ func parseNode(raw string) (*Node, error) {
 // Scheme-agnostic: works for vless/vmess/trojan/ss/hysteria2/tuic alike,
 // because the `#fragment` convention is preserved by every scheme Vair
 // supports.
-func nodeBody(raw string) string {
+func NodeBody(raw string) string {
 	// Use the LAST `#` since query strings can technically contain a `#`
 	// when malformed, and we want everything up to the fragment marker.
 	if i := strings.LastIndex(raw, "#"); i >= 0 {
@@ -476,16 +481,16 @@ func nodeBody(raw string) string {
 	return raw
 }
 
-// setNodeName replaces the URL fragment of a node URL with the given
+// SetNodeName replaces the URL fragment of a node URL with the given
 // (decoded) name, percent-encoding it as needed. Used by disambiguateNames
 // so that copying a row puts the disambiguated name on the clipboard
 // (otherwise "anycast - 3" reverts to plain "anycast" on paste).
 //
-// Scheme-agnostic, same caveats as nodeBody. Note: for vmess base64-JSON
+// Scheme-agnostic, same caveats as NodeBody. Note: for vmess base64-JSON
 // URLs the appended `#name` is honoured by the display layer (which reads
 // node.Name), but the inner JSON "ps" field is not rewritten — that's fine
 // for Vair's use because we never read the inner "ps" after parsing.
-func setNodeName(raw, name string) string {
+func SetNodeName(raw, name string) string {
 	encoded := url.PathEscape(name)
 	if i := strings.LastIndex(raw, "#"); i >= 0 {
 		return raw[:i+1] + encoded
@@ -493,8 +498,8 @@ func setNodeName(raw, name string) string {
 	return raw + "#" + encoded
 }
 
-// firstNonEmpty is the first of vals that is not "".
-func firstNonEmpty(vals ...string) string {
+// FirstNonEmpty is the first of vals that is not "".
+func FirstNonEmpty(vals ...string) string {
 	for _, v := range vals {
 		if v != "" {
 			return v
@@ -503,10 +508,10 @@ func firstNonEmpty(vals ...string) string {
 	return ""
 }
 
-// splitALPN turns a comma-separated ALPN list ("h3,h2") into a trimmed,
+// SplitALPN turns a comma-separated ALPN list ("h3,h2") into a trimmed,
 // empty-filtered slice. Returns nil for an empty/blank input so callers can
 // apply a protocol-appropriate default.
-func splitALPN(s string) []string {
+func SplitALPN(s string) []string {
 	s = strings.TrimSpace(s)
 	if s == "" {
 		return nil

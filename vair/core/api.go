@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"os"
 	"time"
+
+	"vair/internal/link"
 )
 
 // PreloadSettings loads just settings.json (fast) so the shell can size the
@@ -207,16 +209,16 @@ func Window(tabID, sort, filter string, proto []string, offset, limit int) ([]Ro
 	settingsMu.RUnlock()
 	favSet := make(map[string]struct{}, len(favs))
 	for _, f := range favs {
-		favSet[nodeBody(f)] = struct{}{}
+		favSet[link.NodeBody(f)] = struct{}{}
 	}
 	q := windowQuery{sort: sort, filter: filter, proto: proto, dedupHide: tabDedupHide(tabID), exclude: tabExcludeFilter(tabID), offset: offset, limit: limit, favorites: favs}
 	entries, total, _ := memWindow(tabID, q, favs, false)
 	rows := make([]Row, len(entries))
 	for i, e := range entries {
-		_, fav := favSet[nodeBody(e.Raw)]
+		_, fav := favSet[link.NodeBody(e.Raw)]
 		rows[i] = Row{
 			Index: e.Index, Raw: e.Raw, Name: e.Name, Host: e.Host, Port: e.Port,
-			Net: shownNetwork(e.Network), Sec: e.Security, Proto: e.Protocol,
+			Net: link.ShownNetwork(e.Network), Sec: e.Security, Proto: e.Protocol,
 			Ping: int(e.Delay), Speed: e.SpeedMBps, SpeedLive: e.SpeedLive,
 			PingSt: string(e.PingStatus), SpeedSt: string(e.SpeedStatus),
 			PingErr: e.PingErr, SpeedErr: e.SpeedErr, Fav: fav,
@@ -278,12 +280,12 @@ func ToggleFavorite(idx int) bool {
 	if !ok {
 		return false
 	}
-	body := nodeBody(e.Raw)
+	body := link.NodeBody(e.Raw)
 	settingsMu.Lock()
 	favs := appSettings.Favorites
 	found := -1
 	for i, f := range favs {
-		if nodeBody(f) == body {
+		if link.NodeBody(f) == body {
 			found = i
 			break
 		}
@@ -408,6 +410,6 @@ type entryEvent struct {
 // added.
 func entryPayload(e ConfigEntry) entryEvent {
 	// The row a result updates shows its transport the way the table does.
-	e.Network = shownNetwork(e.Network)
+	e.Network = link.ShownNetwork(e.Network)
 	return entryEvent{ConfigEntry: e, Stab: stabilityFor(hashBody(e.Raw))}
 }

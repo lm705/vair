@@ -1,4 +1,4 @@
-package core
+package link
 
 import (
 	"reflect"
@@ -104,15 +104,15 @@ func TestConfigFormRoundTrip(t *testing.T) {
 
 	for _, in := range cases {
 		t.Run(in.Protocol+"/"+in.Name, func(t *testing.T) {
-			u, err := formToURL(in)
+			u, err := FormToURL(in)
 			if err != nil {
 				t.Fatalf("formToURL: %v", err)
 			}
-			n, err := parseNode(u)
+			n, err := ParseNode(u)
 			if err != nil {
 				t.Fatalf("parseNode(%q): %v", u, err)
 			}
-			got := configToForm(n)
+			got := ConfigToForm(n)
 			if !reflect.DeepEqual(in, got) {
 				t.Fatalf("round-trip mismatch for %s\n  url:  %s\n  want: %+v\n  got:  %+v", in.Protocol, u, in, got)
 			}
@@ -122,16 +122,16 @@ func TestConfigFormRoundTrip(t *testing.T) {
 
 // TestFormToURLValidation checks the required-field guards.
 func TestFormToURLValidation(t *testing.T) {
-	if _, err := formToURL(ConfigForm{Protocol: "vless", Address: "", Port: 443}); err == nil {
+	if _, err := FormToURL(ConfigForm{Protocol: "vless", Address: "", Port: 443}); err == nil {
 		t.Fatal("expected error for empty address")
 	}
-	if _, err := formToURL(ConfigForm{Protocol: "vless", Address: "x", Port: 0, UUID: "u"}); err == nil {
+	if _, err := FormToURL(ConfigForm{Protocol: "vless", Address: "x", Port: 0, UUID: "u"}); err == nil {
 		t.Fatal("expected error for bad port")
 	}
-	if _, err := formToURL(ConfigForm{Protocol: "vless", Address: "x", Port: 443, UUID: ""}); err == nil {
+	if _, err := FormToURL(ConfigForm{Protocol: "vless", Address: "x", Port: 443, UUID: ""}); err == nil {
 		t.Fatal("expected error for empty uuid")
 	}
-	if _, err := formToURL(ConfigForm{Protocol: "nope", Address: "x", Port: 443}); err == nil {
+	if _, err := FormToURL(ConfigForm{Protocol: "nope", Address: "x", Port: 443}); err == nil {
 		t.Fatal("expected error for unknown protocol")
 	}
 	// The two JSON boxes take an object, as xray does; the reason is the form's
@@ -140,7 +140,7 @@ func TestFormToURLValidation(t *testing.T) {
 		{Protocol: "vless", Address: "x", Port: 443, UUID: "u", Network: "xhttp", XHTTPExtra: "not json"},
 		{Protocol: "trojan", Address: "x", Port: 443, Password: "p", FinalMask: "[1]"},
 	} {
-		_, err := formToURL(f)
+		_, err := FormToURL(f)
 		if err == nil || !strings.HasSuffix(err.Error(), ": expected a JSON object") {
 			t.Errorf("%+v: err = %v, want the JSON-object refusal", f, err)
 		}
@@ -150,7 +150,7 @@ func TestFormToURLValidation(t *testing.T) {
 // What the form writes is what the engines read: a form with the new boxes
 // filled in builds a link whose node carries them through to the builders.
 func TestConfigFormNewBoxesReachTheNode(t *testing.T) {
-	u, err := formToURL(ConfigForm{
+	u, err := FormToURL(ConfigForm{
 		Protocol: "vless", Address: "1.2.3.4", Port: 443, UUID: "b831e9b6-1f2a-4c3d-8e5f-0a1b2c3d4e5f",
 		Network: "grpc", ServiceName: "g", Authority: "a.example.com", Security: "tls", SNI: "a.example.com",
 		ECH: "AAAA", VerifyCertName: "b.example.com", VLESSEncryption: "mlkem768x25519plus.native.0rtt.K",
@@ -160,11 +160,11 @@ func TestConfigFormNewBoxesReachTheNode(t *testing.T) {
 		t.Fatal(err)
 	}
 	p := mustNode(t, u).Vless
-	if p.Authority != "a.example.com" || p.ECH != "AAAA" || p.VerifyCertName != "b.example.com" || !p.hasVlessEncryption() || jsonObject(p.FinalMask) == nil {
+	if p.Authority != "a.example.com" || p.ECH != "AAAA" || p.VerifyCertName != "b.example.com" || !p.HasEncryption() || JSONObject(p.FinalMask) == nil {
 		t.Fatalf("%s\n  parsed: %+v", u, p.StreamParams)
 	}
 	// A vmess link keeps mKCP's disguise in "type" and its seed in "path".
-	u, err = formToURL(ConfigForm{
+	u, err = FormToURL(ConfigForm{
 		Protocol: "vmess", Address: "1.2.3.4", Port: 443, UUID: "b831e9b6-1f2a-4c3d-8e5f-0a1b2c3d4e5f",
 		Network: "kcp", Security: "none", Encryption: "auto", HeaderTypeKCP: "wechat-video", Seed: "s33d",
 	})
@@ -173,30 +173,5 @@ func TestConfigFormNewBoxesReachTheNode(t *testing.T) {
 	}
 	if v := mustNode(t, u).Vmess; v.HeaderType != "wechat-video" || v.Seed != "s33d" {
 		t.Fatalf("vmess kcp: %+v", v.StreamParams)
-	}
-}
-
-// Opening a configuration in the form and saving it changes nothing about how
-// it connects: the link written back is the same configuration (dedupKey —
-// the identity with every field that changes the connection in it).
-func TestEditingAConfigKeepsIt(t *testing.T) {
-	links := e26Links("") // no xray here: the list without the generated pqv key
-	links = append(links,
-		"vless://"+e26UUID+"@1.2.3.4:443?type=tcp&security=reality&pbk=k&sid=ab&sni=a.com&pqv=PQ#pqv",
-		"vless://"+e26UUID+"@1.2.3.4:443?type=grpc&security=tls&serviceName=g&authority=a.com&vcn=b.com&ech=AAAA#grpc-all",
-	)
-	for _, raw := range links {
-		n := mustNode(t, raw)
-		if n.Kind == KindHysteria2 || n.Kind == KindTUIC {
-			continue // their identity is not the stream's; covered by the round trip above
-		}
-		u, err := formToURL(configToForm(n))
-		if err != nil {
-			t.Errorf("%s: %v", n.Name, err)
-			continue
-		}
-		if dedupKey(u) != dedupKey(raw) {
-			t.Errorf("%s: the edit changed the configuration\n  was: %s\n  now: %s", n.Name, raw, u)
-		}
 	}
 }

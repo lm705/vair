@@ -9,6 +9,8 @@ import (
 	"strconv"
 	"sync/atomic"
 	"testing"
+
+	"vair/internal/link"
 )
 
 func shadowTLSLink(port int, opts string) string {
@@ -35,7 +37,7 @@ func TestShadowTLSConfig(t *testing.T) {
 		t.Errorf("the config has %d outbounds, want proxy + direct + shadowtls", len(outs))
 	}
 	// Version left out: 2, as mihomo's example; no password: nothing to run.
-	if o, ok := parseShadowTLSOpts("host=a.com;password=p"); !ok || o.Version != 2 {
+	if o, ok := link.ParseShadowTLSOpts("host=a.com;password=p"); !ok || o.Version != 2 {
 		t.Errorf("default version: %+v", o)
 	}
 	if singboxOutboundForNode(mustNode(t, shadowTLSLink(443, "shadow-tls;host=a.com"))) != nil {
@@ -43,14 +45,14 @@ func TestShadowTLSConfig(t *testing.T) {
 	}
 	// Its detour is taken: it cannot be a hop of a chain.
 	vless := mustNode(t, "vless://"+e26UUID+"@1.2.3.4:443?type=ws&security=tls&sni=a.com&allowInsecure=1")
-	if e, why := chainEngine([]*Node{n, vless}); e != "" {
+	if e, why := chainEngine([]*link.Node{n, vless}); e != "" {
 		t.Errorf("chain with a ShadowTLS hop: engine %q (%s)", e, why)
 	}
 	if engineForChainHop(n) != "" {
 		t.Error("a ShadowTLS hop was given an engine")
 	}
 	// From a Clash entry.
-	links, ok := clashConfigsInText("proxies:\n  - name: st\n    type: ss\n    server: 1.2.3.4\n    port: 443\n    cipher: aes-128-gcm\n    password: pw\n" +
+	links, ok := link.ClashConfigsInText("proxies:\n  - name: st\n    type: ss\n    server: 1.2.3.4\n    port: 443\n    cipher: aes-128-gcm\n    password: pw\n" +
 		"    plugin: shadow-tls\n    client-fingerprint: chrome\n    plugin-opts: {host: cloud.example.com, password: stpw, version: 3}\n")
 	if !ok || len(links) != 1 {
 		t.Fatalf("clash: %v %v", links, ok)

@@ -85,7 +85,7 @@ const STANDALONE_AUTO = new URLSearchParams(window.location.search).get('view') 
 // A toast's button — the "Undo" after a delete.
 type ToastAction = { label: string; run: () => void }
 
-// The most a QR code holds (core QRMaxBytes).
+// The most a QR code holds (internal/link QRMaxBytes).
 const QR_MAX_BYTES = 2953
 
 // No column is ever given up for room (see the columns, in App).

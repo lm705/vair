@@ -1,7 +1,7 @@
 package shell
 
 // Scanning a QR from an image FILE is the same work on every platform: a native
-// open dialog, a file read, and core's decoder. It used to live in
+// open dialog, a file read, and link's decoder. It used to live in
 // qrscan_windows.go, which meant Linux answered "not supported" for a feature
 // with nothing platform-specific in it — and Capabilities said QR-from-file was
 // available, because that is what the code should have been doing.
@@ -12,7 +12,7 @@ package shell
 import (
 	"os"
 
-	"vair/core"
+	"vair/internal/link"
 )
 
 func ScanQRFromFile() (string, error) {
@@ -29,5 +29,5 @@ func ScanQRFromFile() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return core.DecodeQRBytes(data)
+	return link.DecodeQRBytes(data)
 }

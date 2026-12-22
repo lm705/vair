@@ -3,11 +3,13 @@ package core
 import (
 	"encoding/json"
 	"testing"
+
+	"vair/internal/link"
 )
 
-func mustNode(t *testing.T, raw string) *Node {
+func mustNode(t *testing.T, raw string) *link.Node {
 	t.Helper()
-	n, err := parseNode(raw)
+	n, err := link.ParseNode(raw)
 	if err != nil {
 		t.Fatalf("parse %.20s: %v", raw, err)
 	}
@@ -36,7 +38,7 @@ func TestChainSplitsByWhatEachEngineCanDial(t *testing.T) {
 		{name: "two boundaries refused", raws: []string{rawVless, rawHy2, rawVless}, wrong: "more than once"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			var nodes []*Node
+			var nodes []*link.Node
 			for _, r := range tc.raws {
 				nodes = append(nodes, mustNode(t, r))
 			}
@@ -66,7 +68,7 @@ func TestChainSplitsByWhatEachEngineCanDial(t *testing.T) {
 // entry hop dials through it. Getting either side backwards produces a chain
 // that connects and goes nowhere.
 func TestSplitChainHalvesAreJoined(t *testing.T) {
-	segs, reason := splitChain([]*Node{mustNode(t, rawHy2), mustNode(t, rawVless)})
+	segs, reason := splitChain([]*link.Node{mustNode(t, rawHy2), mustNode(t, rawVless)})
 	if reason != "" {
 		t.Fatal(reason)
 	}
@@ -140,7 +142,7 @@ func TestTheUpstreamHalfIgnoresTheUsersRouting(t *testing.T) {
 		{"xray upstream", []string{rawVless, rawWG}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			var nodes []*Node
+			var nodes []*link.Node
 			for _, r := range tc.raws {
 				nodes = append(nodes, mustNode(t, r))
 			}

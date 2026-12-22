@@ -12,6 +12,8 @@ import (
 	"time"
 
 	_ "modernc.org/sqlite"
+
+	"vair/internal/link"
 )
 
 // configStore is the SQLite-backed store for tab configs. It replaces the
@@ -99,13 +101,13 @@ CREATE INDEX IF NOT EXISTS idx_configs_tab_bodyhash ON configs(tab_id, body_hash
 `
 
 // hashBody is the dedup key: a 64-bit FNV-1a hash of the node's CANONICAL
-// identity (see dedupKey — parameter order, transport aliases and omitted
+// identity (see link.DedupKey — parameter order, transport aliases and omitted
 // defaults are normalised away, so the same server written two ways hashes
 // alike). Stored as INTEGER. Collisions are astronomically unlikely and would at
 // worst hide one non-duplicate row in the dedup view.
 func hashBody(raw string) int64 {
 	h := fnv.New64a()
-	h.Write([]byte(dedupKey(raw)))
+	h.Write([]byte(link.DedupKey(raw)))
 	return int64(h.Sum64())
 }
 
@@ -324,12 +326,12 @@ func migrateBodyHash(db *sql.DB) (migrated bool) {
 	return true
 }
 
-// dedupKeyVersion is bumped whenever dedupKey's output changes, so an existing
+// dedupKeyVersion is bumped whenever link.DedupKey's output changes, so an existing
 // DB's stored body_hash values (computed by the OLD algorithm) get recomputed
 // once at startup. Without this, dedup would silently keep using stale hashes.
 //
 //	1 — pre-2.2: FNV of the raw body (URL minus "#name")
-//	2 — 2.2.0:   FNV of the canonical identity (see core/dedup.go)
+//	2 — 2.2.0:   FNV of the canonical identity (see internal/link/dedup.go)
 //	3 — 3.0.0:   + VLESS Encryption, xhttp extra=, fm=, ech=, pqv=, gRPC
 //	             authority=, vmess insecure/pcs/vcn; security=false read as
 //	             none. Only links carrying one of them get another key.

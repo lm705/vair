@@ -10,6 +10,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"vair/internal/link"
 )
 
 // ─────────────────────────── log store ───────────────────────────
@@ -309,6 +311,9 @@ func vlog(level, format string, args ...interface{}) {
 	logs.add("vair", level, msg)
 }
 
+// The link package has a line to say now and then; it goes where vlog's do.
+func init() { link.Logf = vlog }
+
 // logTestsEnabled reports whether the "Log speed/ping tests" setting is on.
 func logTestsEnabled() bool {
 	settingsMu.RLock()
@@ -318,7 +323,7 @@ func logTestsEnabled() bool {
 
 // nodeLogLabel is a short human label for a node used to prefix its test-core
 // log lines, so interleaved output from concurrent probes stays attributable.
-func nodeLogLabel(n *Node) string {
+func nodeLogLabel(n *link.Node) string {
 	if n == nil {
 		return "?"
 	}

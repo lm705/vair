@@ -7,6 +7,8 @@ import (
 	"testing"
 
 	"vair/helper/validate"
+
+	"vair/internal/link"
 )
 
 // windowsHelperOptions are the limits the Windows helper service passes: its
@@ -24,11 +26,11 @@ var windowsHelperOptions = validate.Options{
 // the configurations the app really generates are put through the service's
 // judgement here.
 func TestGeneratedTUNConfigPassesTheWindowsHelperValidator(t *testing.T) {
-	hy2, err := parseNode("hysteria2://letmein@example.org:443?sni=example.org#udp-test")
+	hy2, err := link.ParseNode("hysteria2://letmein@example.org:443?sni=example.org#udp-test")
 	if err != nil {
 		t.Fatalf("parse hysteria2: %v", err)
 	}
-	hy2b, err := parseNode("hysteria2://letmein@example.net:443?sni=example.net#udp-exit")
+	hy2b, err := link.ParseNode("hysteria2://letmein@example.net:443?sni=example.net#udp-exit")
 	if err != nil {
 		t.Fatalf("parse hysteria2: %v", err)
 	}
@@ -39,7 +41,7 @@ func TestGeneratedTUNConfigPassesTheWindowsHelperValidator(t *testing.T) {
 		{"pure sing-box", buildSingboxTUNConfig(hy2, tunIfaceName())},
 		{"hybrid with xray", buildHybridTUNConfig(tunIfaceName(), "203.0.113.139", 10819, 10818, false)},
 	}
-	if chain := buildSingboxChainTUNConfig([]*Node{hy2, hy2b}, tunIfaceName()); chain != nil {
+	if chain := buildSingboxChainTUNConfig([]*link.Node{hy2, hy2b}, tunIfaceName()); chain != nil {
 		cases = append(cases, struct {
 			name string
 			cfg  map[string]interface{}

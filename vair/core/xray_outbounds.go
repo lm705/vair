@@ -1,14 +1,16 @@
 package core
 
+import "vair/internal/link"
+
 // xrayOutboundProxy builds the xray outbound. Both protocols take the same
 // shape: one server, one optional account.
-func xrayOutboundProxy(p *ProxyParams) map[string]interface{} {
+func xrayOutboundProxy(p *link.ProxyParams) map[string]interface{} {
 	server := map[string]interface{}{"address": p.Host, "port": p.Port}
 	if p.User != "" || p.Password != "" {
 		server["users"] = []interface{}{map[string]interface{}{"user": p.User, "pass": p.Password}}
 	}
 	proto := "socks"
-	if p.Kind == KindHTTP {
+	if p.Kind == link.KindHTTP {
 		proto = "http"
 	}
 	out := map[string]interface{}{

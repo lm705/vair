@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"vair/internal/link"
 )
 
 func withIPv6Mode(t *testing.T, mode string) {
@@ -35,7 +37,7 @@ func withHostIPv6Off(t *testing.T, off bool) {
 // and only there, the tunnel takes IPv4 alone, whatever the IPv6 choice; with
 // IPv6 on, blocked and tunnel keep their address.
 func TestTunnelTakesNoIPv6WhenTheSystemHasNone(t *testing.T) {
-	hy2, err := parseNode("hysteria2://pw@203.0.113.139:443?sni=a.example#hy2")
+	hy2, err := link.ParseNode("hysteria2://pw@203.0.113.139:443?sni=a.example#hy2")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -163,7 +165,7 @@ func TestSingboxAcceptsEveryIPv6Mode(t *testing.T) {
 	if sb == "" {
 		t.Skip("sing-box binary not next to the tests")
 	}
-	hy2, err := parseNode("hysteria2://letmein@example.org:443?sni=example.org#udp")
+	hy2, err := link.ParseNode("hysteria2://letmein@example.org:443?sni=example.org#udp")
 	if err != nil {
 		t.Fatalf("parse: %v", err)
 	}

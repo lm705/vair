@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+
+	"vair/internal/link"
 )
 
 // Custom rules as JSON, the way xray and v2rayN write them.
@@ -105,11 +107,11 @@ func parseRulesJSONAll(text string) (rules []jsonRoutingRule, bad []int, warning
 			continue
 		}
 		name := fmt.Sprintf("rule %d", i+1)
-		if r := strings.TrimSpace(jsonStr(m["remarks"])); r != "" {
+		if r := strings.TrimSpace(link.JSONStr(m["remarks"])); r != "" {
 			name += " (" + r + ")"
 		}
 		e, set := m["enabled"]
-		off := set && !jsonBool(e)
+		off := set && !link.JSONBool(e)
 		warn := func(w string) {
 			bad = append(bad, i+1)
 			if !off {
@@ -127,7 +129,7 @@ func parseRulesJSONAll(text string) (rules []jsonRoutingRule, bad []int, warning
 			continue
 		}
 		r := jsonRoutingRule{Name: name, Num: i + 1, Off: off}
-		switch out := strings.ToLower(strings.TrimSpace(jsonStr(m["outboundTag"]))); out {
+		switch out := strings.ToLower(strings.TrimSpace(link.JSONStr(m["outboundTag"]))); out {
 		case "proxy", "direct", "block":
 			r.Outbound = out
 		default:
@@ -147,7 +149,7 @@ func parseRulesJSONAll(text string) (rules []jsonRoutingRule, bad []int, warning
 			warn(fmt.Sprintf("%s: sourcePort: %v, left out", name, perr))
 			continue
 		}
-		switch n := strings.ToLower(strings.ReplaceAll(jsonStr(m["network"]), " ", "")); n {
+		switch n := strings.ToLower(strings.ReplaceAll(link.JSONStr(m["network"]), " ", "")); n {
 		case "", "tcp", "udp", "tcp,udp", "udp,tcp":
 			r.Network = n
 		default:
@@ -173,7 +175,7 @@ func jsonStrings(v interface{}) []string {
 	switch x := v.(type) {
 	case []interface{}:
 		for _, e := range x {
-			if s := strings.TrimSpace(jsonStr(e)); s != "" {
+			if s := strings.TrimSpace(link.JSONStr(e)); s != "" {
 				out = append(out, s)
 			}
 		}

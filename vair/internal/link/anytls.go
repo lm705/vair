@@ -1,4 +1,4 @@
-package core
+package link
 
 import (
 	"fmt"
@@ -40,7 +40,7 @@ func parseAnyTLS(raw string) (*AnyTLSParams, error) {
 	if !strings.HasPrefix(raw, "anytls://") {
 		return nil, fmt.Errorf("not an anytls URL")
 	}
-	base, name := splitFragment(raw)
+	base, name := SplitFragment(raw)
 	u, err := url.Parse(base)
 	if err != nil {
 		return nil, fmt.Errorf("url.Parse: %w", err)
@@ -73,10 +73,10 @@ func parseAnyTLS(raw string) (*AnyTLSParams, error) {
 	}
 	q := u.Query()
 	get := func(k string) string { return strings.TrimSpace(q.Get(k)) }
-	p.SNI = firstNonEmpty(get("sni"), get("peer"))
+	p.SNI = FirstNonEmpty(get("sni"), get("peer"))
 	p.ALPN = get("alpn")
-	p.Fingerprint = firstNonEmpty(get("fp"), get("fingerprint"))
-	switch strings.ToLower(firstNonEmpty(get("insecure"), get("allowInsecure"))) {
+	p.Fingerprint = FirstNonEmpty(get("fp"), get("fingerprint"))
+	switch strings.ToLower(FirstNonEmpty(get("insecure"), get("allowInsecure"))) {
 	case "1", "true":
 		p.Insecure = true
 	}
@@ -96,6 +96,6 @@ func serializeAnyTLS(f ConfigForm) (string, error) {
 		q.Set("insecure", "1")
 	}
 	applyExtra(q, f.Extra)
-	u := url.URL{Scheme: "anytls", User: url.User(f.Password), Host: hostPort(f.Address, f.Port), Path: "/", RawQuery: q.Encode(), Fragment: f.Name}
+	u := url.URL{Scheme: "anytls", User: url.User(f.Password), Host: HostPort(f.Address, f.Port), Path: "/", RawQuery: q.Encode(), Fragment: f.Name}
 	return u.String(), nil
 }

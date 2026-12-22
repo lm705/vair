@@ -18,6 +18,8 @@ import (
 	"time"
 
 	"vair/helper/api"
+
+	"vair/internal/link"
 )
 
 // The diagnostics report. One button gathers what a diagnosis needs into a
@@ -698,7 +700,7 @@ func reportServerHosts() []string {
 	seen := map[string]bool{}
 	var out []string
 	note := func(raw string) {
-		n, err := parseNode(raw)
+		n, err := link.ParseNode(raw)
 		if err != nil || n == nil {
 			return
 		}

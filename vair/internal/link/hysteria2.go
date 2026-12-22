@@ -1,4 +1,4 @@
-package core
+package link
 
 import (
 	"fmt"
@@ -84,8 +84,8 @@ func parseHysteria2(raw string) (*Hysteria2Params, error) {
 	p.Insecure = get("insecure") == "1" || get("insecure") == "true" ||
 		get("allowInsecure") == "1" || get("allowInsecure") == "true"
 	p.ObfsType = get("obfs")
-	p.ObfsPassword = firstNonEmpty(get("obfs-password"), get("obfsParam"))
+	p.ObfsPassword = FirstNonEmpty(get("obfs-password"), get("obfsParam"))
 	p.PinSHA256 = get("pinSHA256")
-	p.Ports = strings.TrimSpace(firstNonEmpty(get("mport"), get("ports")))
+	p.Ports = strings.TrimSpace(FirstNonEmpty(get("mport"), get("ports")))
 	return p, nil
 }

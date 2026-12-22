@@ -1,6 +1,9 @@
 package core
 
-import "testing"
+import (
+	"testing"
+	"vair/internal/link"
+)
 
 // A star outlives the configuration it was put on, and until now nothing in the
 // program could see the ones left behind. The list has to tell the two apart:
@@ -17,7 +20,7 @@ func TestFavoritesShowWhatIsStillThereAndWhatIsNot(t *testing.T) {
 
 	settingsMu.Lock()
 	saved := appSettings.Favorites
-	appSettings.Favorites = []string{nodeBody(alive.snap().Raw), gone, gone}
+	appSettings.Favorites = []string{link.NodeBody(alive.snap().Raw), gone, gone}
 	settingsMu.Unlock()
 	t.Cleanup(func() { settingsMu.Lock(); appSettings.Favorites = saved; settingsMu.Unlock() })
 

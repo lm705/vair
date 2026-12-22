@@ -1,6 +1,9 @@
 package services
 
-import "vair/core"
+import (
+	"vair/core"
+	"vair/internal/link"
+)
 
 // ConfigService backs the config table — the REAL windowed store (core): rows are
 // parsed by the engine, windowed from SQLite/memstore, sorted/filtered server-side.
@@ -38,7 +41,7 @@ func (c *ConfigService) Reload(tabId string) {
 
 // BuildConfigURL serialises the add/edit form to a share-link URL (live preview
 // + validation). Errors come back in-band via ConfigURLResult.Error.
-func (c *ConfigService) BuildConfigURL(form core.ConfigForm) core.ConfigURLResult {
+func (c *ConfigService) BuildConfigURL(form link.ConfigForm) core.ConfigURLResult {
 	return core.BuildConfigURL(form)
 }
 
@@ -49,14 +52,14 @@ func (c *ConfigService) ConfigToForm(raw string) core.ConfigFormResult {
 
 // AddConfig appends a manually-built config to a user tab. Returns "" on success
 // or an error string.
-func (c *ConfigService) AddConfig(tabId string, form core.ConfigForm) string {
+func (c *ConfigService) AddConfig(tabId string, form link.ConfigForm) string {
 	return core.AddManualConfig(tabId, form)
 }
 
 // UpdateConfig replaces config idx in a user tab from the edited form; raw is
 // the configuration the form was opened on. Returns "" on success or an error
 // string.
-func (c *ConfigService) UpdateConfig(tabId string, idx int, raw string, form core.ConfigForm) string {
+func (c *ConfigService) UpdateConfig(tabId string, idx int, raw string, form link.ConfigForm) string {
 	return core.UpdateConfig(tabId, idx, raw, form)
 }
 

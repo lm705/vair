@@ -5,6 +5,8 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+
+	"vair/internal/link"
 )
 
 // DNS follows routing. A site the routing mode sends direct is looked up by
@@ -187,7 +189,7 @@ func TestLeakProtectionHoldsDNSInWithoutTheKillSwitch(t *testing.T) {
 		appSettings = prev
 		settingsMu.Unlock()
 	}()
-	hy2, err := parseNode("hysteria2://letmein@example.org:443?sni=example.org#udp")
+	hy2, err := link.ParseNode("hysteria2://letmein@example.org:443?sni=example.org#udp")
 	if err != nil {
 		t.Fatal(err)
 	}

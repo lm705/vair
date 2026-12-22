@@ -5,6 +5,8 @@ import (
 	"strings"
 	"sync/atomic"
 	"time"
+
+	"vair/internal/link"
 )
 
 // Bringing a connection back after the program was closed.
@@ -141,7 +143,7 @@ func restoreTargets(raw string, chain []string) (entries []*ConfigEntry, tabID, 
 // rawLabel is a configuration's name from its link, for a message about a
 // configuration that is no longer in any tab.
 func rawLabel(raw string) string {
-	if n, err := parseNode(raw); err == nil && n.Name != "" {
+	if n, err := link.ParseNode(raw); err == nil && n.Name != "" {
 		return n.Name
 	}
 	return "the last configuration"

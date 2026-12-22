@@ -3,6 +3,8 @@ package core
 import (
 	"net"
 	"strings"
+
+	"vair/internal/link"
 )
 
 // Configurations xray will not start.
@@ -23,11 +25,11 @@ import (
 // xrayRefusal returns why xray will not start a node as its link describes it
 // — the reason to show when sing-box cannot run it either, a fixed phrase the
 // window translates — or "" when xray runs it.
-func xrayRefusal(n *Node) string {
+func xrayRefusal(n *link.Node) string {
 	if n == nil {
 		return ""
 	}
-	if n.Kind == KindSS && n.SS != nil {
+	if n.Kind == link.KindSS && n.SS != nil {
 		if n.SS.PluginName != "" {
 			if ssPluginSupportedBySingbox(n.SS.PluginName) {
 				return ssCipherUnsupported // the plugin runs on sing-box; the cipher did not
@@ -39,11 +41,11 @@ func xrayRefusal(n *Node) string {
 		}
 		return ""
 	}
-	sp := n.stream()
+	sp := n.Stream()
 	if sp == nil {
 		return ""
 	}
-	switch sp.network() {
+	switch sp.TransportName() {
 	case "h2", "quic":
 		return transportRemoved
 	}
@@ -58,15 +60,15 @@ func xrayRefusal(n *Node) string {
 
 // xrayRefusesPlaintext reports whether xray refuses the node for carrying its
 // traffic unencrypted to a public address.
-func xrayRefusesPlaintext(n *Node) bool {
+func xrayRefusesPlaintext(n *link.Node) bool {
 	if n == nil {
 		return false
 	}
 	switch n.Kind {
-	case KindVLESS:
+	case link.KindVLESS:
 		p := n.Vless
-		return p != nil && !streamEncrypted(p.Security) && !p.hasVlessEncryption() && publicAddress(p.Host)
-	case KindTrojan:
+		return p != nil && !streamEncrypted(p.Security) && !p.HasEncryption() && publicAddress(p.Host)
+	case link.KindTrojan:
 		p := n.Trojan
 		return p != nil && !streamEncrypted(p.Security) && publicAddress(p.Host)
 	}

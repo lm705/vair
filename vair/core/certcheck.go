@@ -4,6 +4,8 @@ import (
 	"regexp"
 	"strings"
 	"sync"
+
+	"vair/internal/link"
 )
 
 // How a configuration has the server's certificate checked.
@@ -19,50 +21,50 @@ import (
 
 // certCheckLabel is how a node's certificate is checked, for the session
 // panel: "" for a node with no TLS of its own to check.
-func certCheckLabel(n *Node) string {
+func certCheckLabel(n *link.Node) string {
 	if n == nil {
 		return ""
 	}
 	pin, name, insecure, tls := "", "", false, false
 	switch n.Kind {
-	case KindVLESS:
+	case link.KindVLESS:
 		if p := n.Vless; p != nil {
 			if p.Security == "reality" {
 				return "REALITY key"
 			}
 			tls, insecure, pin, name = p.Security == "tls", p.AllowInsecure, p.PinnedCertSHA256, p.VerifyCertName
 		}
-	case KindTrojan:
+	case link.KindTrojan:
 		if p := n.Trojan; p != nil {
 			if p.Security == "reality" {
 				return "REALITY key"
 			}
 			tls, insecure, pin, name = p.Security == "tls", p.AllowInsecure, p.PinnedCertSHA256, p.VerifyCertName
 		}
-	case KindVMess:
+	case link.KindVMess:
 		if p := n.Vmess; p != nil {
 			tls, insecure, pin, name = p.Security == "tls", p.AllowInsecure, p.PinnedCertSHA256, p.VerifyCertName
 		}
-	case KindHTTP, KindSOCKS:
+	case link.KindHTTP, link.KindSOCKS:
 		if p := n.Proxy; p != nil {
 			tls, insecure = p.TLS, p.AllowInsecure
 		}
-	case KindHysteria2:
+	case link.KindHysteria2:
 		// Its pinSHA256 is read from the link but not handed to the engine
 		// (sing-box pins a public key, not a certificate), so it is not
 		// claimed here.
 		if p := n.Hysteria2; p != nil {
 			tls, insecure = true, p.Insecure
 		}
-	case KindTUIC:
+	case link.KindTUIC:
 		if p := n.TUIC; p != nil {
 			tls, insecure = true, p.Insecure
 		}
-	case KindAnyTLS:
+	case link.KindAnyTLS:
 		if p := n.AnyTLS; p != nil {
 			tls, insecure = true, p.Insecure
 		}
-	case KindHysteria:
+	case link.KindHysteria:
 		if p := n.Hysteria; p != nil {
 			tls, insecure = true, p.Insecure
 		}
@@ -88,8 +90,8 @@ func certCheckLabel(n *Node) string {
 // for no certificate check and is getting one anyway: sing-box cannot carry
 // its transport, and xray no longer skips the check. A server with a valid
 // certificate connects as before; a self-signed one fails the check.
-func noteCertCheckOnXray(n *Node) {
-	if skipsCertCheck(n) && engineForNode(n) == "xray" {
+func noteCertCheckOnXray(n *link.Node) {
+	if link.SkipsCertCheck(n) && engineForNode(n) == "xray" {
 		vlog("warning", "%s asks for no certificate check (allowInsecure), which xray no longer allows, and its transport runs only on xray — the server's certificate is checked; a self-signed server needs its certificate's SHA-256 in the link (pcs=)", n.Name)
 	}
 }

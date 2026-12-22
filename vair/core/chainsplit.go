@@ -1,6 +1,9 @@
 package core
 
-import "fmt"
+import (
+	"fmt"
+	"vair/internal/link"
+)
 
 // Chains that need both engines.
 //
@@ -25,7 +28,7 @@ import "fmt"
 // chainSegment is one run of consecutive hops that a single engine carries.
 type chainSegment struct {
 	Engine string // "xray" or "singbox"
-	Nodes  []*Node
+	Nodes  []*link.Node
 }
 
 // engineForChainHop picks the engine for one hop of a chain.
@@ -33,7 +36,7 @@ type chainSegment struct {
 // xray whenever it can: that is where the REALITY behaviour this program relies
 // on lives, and where every chain ran before. sing-box only for what xray
 // cannot dial at all.
-func engineForChainHop(n *Node) string {
+func engineForChainHop(n *link.Node) string {
 	if n == nil {
 		return ""
 	}
@@ -55,7 +58,7 @@ func engineForChainHop(n *Node) string {
 //
 // Returns a reason instead when no engine can carry a hop, or when the chain
 // changes engine more than once.
-func splitChain(nodes []*Node) ([]chainSegment, string) {
+func splitChain(nodes []*link.Node) ([]chainSegment, string) {
 	if len(nodes) < 2 {
 		return nil, "a chain needs at least 2 configs"
 	}
@@ -72,7 +75,7 @@ func splitChain(nodes []*Node) ([]chainSegment, string) {
 			segs[len(segs)-1].Nodes = append(segs[len(segs)-1].Nodes, n)
 			continue
 		}
-		segs = append(segs, chainSegment{Engine: eng, Nodes: []*Node{n}})
+		segs = append(segs, chainSegment{Engine: eng, Nodes: []*link.Node{n}})
 	}
 	if len(segs) > 2 {
 		return nil, "this chain changes engine more than once — reorder it so all the WireGuard/Hysteria2/TUIC hops sit together"

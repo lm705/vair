@@ -3,7 +3,7 @@
 package shell
 
 // "Scan QR from screen" — the GDI capture, ported verbatim from the 1.10
-// qr_windows.go. Decoding lives in core; the from-FILE half is platform-neutral
+// qr_windows.go. Decoding lives in internal/link; the from-FILE half is platform-neutral
 // and lives in qrscan.go.
 
 import (
@@ -13,7 +13,7 @@ import (
 	"time"
 	"unsafe"
 
-	"vair/core"
+	"vair/internal/link"
 )
 
 var (
@@ -143,5 +143,5 @@ func ScanQRFromScreen() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return core.DecodeQRImage(img)
+	return link.DecodeQRImage(img)
 }

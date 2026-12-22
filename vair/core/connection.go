@@ -16,11 +16,13 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"vair/internal/link"
 )
 
 // ─────────────────────────── xray lifecycle (testing) ────────────
 
-func withXray(n *Node, ttl time.Duration, fn func(httpPort int, tr *http.Transport) error) error {
+func withXray(n *link.Node, ttl time.Duration, fn func(httpPort int, tr *http.Transport) error) error {
 	// Through the accessor, not off the struct: a probe runs on its own
 	// goroutine, ten of them at a time, and is the one reader of these paths
 	// that does NOT hold state.mu — every other reader is inside a connect
@@ -104,7 +106,7 @@ func withXray(n *Node, ttl time.Duration, fn func(httpPort int, tr *http.Transpo
 // ttl. Used by the ping/speed runners for UDP-family nodes (Hysteria2/TUIC)
 // that xray can't dial. Same lifecycle contract as withXray — process is
 // killed and PID untracked on return regardless of outcome.
-func withSingbox(n *Node, ttl time.Duration, fn func(httpPort int, tr *http.Transport) error) error {
+func withSingbox(n *link.Node, ttl time.Duration, fn func(httpPort int, tr *http.Transport) error) error {
 	// Same as withXray: a probe is the reader that holds no lock.
 	_, singboxBin := engineBins()
 	if singboxBin == "" {
@@ -182,7 +184,7 @@ func withSingbox(n *Node, ttl time.Duration, fn func(httpPort int, tr *http.Tran
 // the node's protocol: xray for the TCP-family, sing-box for the UDP-family.
 // Ping/speed runners call this instead of withXray directly so a mixed list
 // (VLESS + Hysteria2 + …) just works without per-call-site branching.
-func withEngine(n *Node, ttl time.Duration, fn func(httpPort int, tr *http.Transport) error) error {
+func withEngine(n *link.Node, ttl time.Duration, fn func(httpPort int, tr *http.Transport) error) error {
 	// The server's name is asked the way a connection asks it — the bootstrap
 	// server, over DNS over HTTPS (lookupServerIP) — and not left to the engine,
 	// which hands it to the system's DNS client: with no connection, or in
@@ -236,7 +238,7 @@ func startProxyConnectionOnTab(entry *ConfigEntry, connTab string) {
 	// about to spawn. The barrier is the same one the TUN paths take.
 	awaitTUNReap()
 
-	n, err := parseNode(entry.Raw)
+	n, err := link.ParseNode(entry.Raw)
 	if err != nil {
 		setConnError(cm, entry, err.Error(), connTab)
 		return
@@ -320,11 +322,11 @@ func startChainOnTab(entries []*ConfigEntry, connTab string, mode ConnMode) {
 		return
 	}
 
-	nodes := make([]*Node, len(entries))
+	nodes := make([]*link.Node, len(entries))
 	labels := make([]string, len(entries))
 	raws := make([]string, len(entries))
 	for i, e := range entries {
-		n, err := parseNode(e.Raw)
+		n, err := link.ParseNode(e.Raw)
 		if err != nil {
 			setConnError(cm, e, "chain hop parse: "+err.Error(), connTab)
 			return
@@ -419,7 +421,7 @@ func startChainOnTab(entries []*ConfigEntry, connTab string, mode ConnMode) {
 // startProxyConnectionXray runs the xray-backed proxy path for a single node:
 // build the config and hand off to runXrayProxyConfig for the shared spawn/
 // wait/finalize sequence (also used by the chain path).
-func startProxyConnectionXray(cm *connManager, entry *ConfigEntry, n *Node, connTab string) {
+func startProxyConnectionXray(cm *connManager, entry *ConfigEntry, n *link.Node, connTab string) {
 	noteCertCheckOnXray(n)
 	runXrayProxyConfig(cm, entry, n.Name, connTab, nil, nil, func(intHTTPPort, intSOCKSPort int) map[string]interface{} {
 		// Proxy mode = user-facing HTTP+SOCKS → use the configured auth credentials
@@ -711,7 +713,7 @@ func finalizeProxyConnection(cm *connManager, entry *ConfigEntry, name, connTab 
 // HTTP port (or an early crash), then hand off to finalizeProxyConnection.
 // The byte counters work here exactly as in the xray path: proxy mode has a
 // real local HTTP/SOCKS hop to instrument (unlike pure-sing-box TUN).
-func startProxyConnectionSingbox(cm *connManager, entry *ConfigEntry, n *Node, connTab string) {
+func startProxyConnectionSingbox(cm *connManager, entry *ConfigEntry, n *link.Node, connTab string) {
 	runSingboxProxyConfig(cm, entry, n.Name, connTab, nil, nil,
 		func(intHTTPPort, intSOCKSPort int) map[string]interface{} {
 			return buildSingboxProxyConfig(n, intHTTPPort, intSOCKSPort)
@@ -875,7 +877,7 @@ func startTUNConnectionOnTab(entry *ConfigEntry, connTab string) {
 	// thing that could own one; and it holds the same barrier this connect takes,
 	// so it can never overlap the session being started here.
 
-	n, err := parseNode(entry.Raw)
+	n, err := link.ParseNode(entry.Raw)
 	if err != nil {
 		setConnError(cm, entry, err.Error())
 		return
@@ -938,7 +940,7 @@ func startTUNConnectionOnTab(entry *ConfigEntry, connTab string) {
 // identical — only the xray outbound topology differs — so the rest of the path
 // is unchanged. n is the ENTRY node (used for the host carve-out / QUIC block /
 // ConnState representative); for a single node it's the only node.
-func startTUNConnectionHybrid(cm *connManager, entry *ConfigEntry, n *Node, connTab, tunIface string, chainNodes []*Node, chainLabels, chainRaws []string) {
+func startTUNConnectionHybrid(cm *connManager, entry *ConfigEntry, n *link.Node, connTab, tunIface string, chainNodes []*link.Node, chainLabels, chainRaws []string) {
 
 	isChain := len(chainNodes) > 1
 	if !isChain {
@@ -1241,7 +1243,7 @@ func startTUNConnectionHybrid(cm *connManager, entry *ConfigEntry, n *Node, conn
 // no local SOCKS hop, so the byte counter cannot be inserted and traffic
 // stats are unavailable for the session (the UI surfaces this). cm.xrayCmd
 // stays nil; stopConnectionLocked already no-ops on a nil xrayCmd.
-func startTUNConnectionSingbox(cm *connManager, entry *ConfigEntry, n *Node, connTab, tunIface string) {
+func startTUNConnectionSingbox(cm *connManager, entry *ConfigEntry, n *link.Node, connTab, tunIface string) {
 	cfg := buildSingboxTUNConfig(n, tunIface)
 	if cfg == nil {
 		setConnError(cm, entry, fmt.Sprintf("sing-box: unsupported protocol %s", n.Kind))
@@ -1252,7 +1254,7 @@ func startTUNConnectionSingbox(cm *connManager, entry *ConfigEntry, n *Node, con
 
 // startTUNChainSingbox is the same for a chain sing-box carries — a WireGuard
 // exit behind a proxy hop being the case that needs it.
-func startTUNChainSingbox(cm *connManager, entry *ConfigEntry, nodes []*Node, name, connTab, tunIface string, chain, chainRaws []string) {
+func startTUNChainSingbox(cm *connManager, entry *ConfigEntry, nodes []*link.Node, name, connTab, tunIface string, chain, chainRaws []string) {
 	cfg := buildSingboxChainTUNConfig(nodes, tunIface)
 	if cfg == nil {
 		setConnError(cm, entry, "sing-box: this chain cannot be built")

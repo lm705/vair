@@ -7,6 +7,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"vair/internal/link"
 )
 
 // autoWant is the auto-supervisor's desired-state flag: true means "we
@@ -598,7 +600,7 @@ func autoCandidates(pool []string, excludeRaw string, cooldown map[string]time.T
 			if t, ok := cooldown[es.Raw]; ok && now.Before(t) {
 				continue
 			}
-			n, err := parseNode(es.Raw)
+			n, err := link.ParseNode(es.Raw)
 			if err != nil || nodeUnsupportedReason(n) != "" {
 				continue
 			}

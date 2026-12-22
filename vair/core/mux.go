@@ -1,5 +1,7 @@
 package core
 
+import "vair/internal/link"
+
 // Mux — many connections of the programs inside one connection to the server.
 //
 // Off by default: it is the server that has to unpack it, and only some can.
@@ -35,28 +37,28 @@ func currentMux() (bool, int) {
 
 // muxEligible reports whether a node's xray outbound can carry Mux.Cool (see
 // the list above).
-func muxEligible(n *Node) bool {
+func muxEligible(n *link.Node) bool {
 	if n == nil {
 		return false
 	}
 	switch n.Kind {
-	case KindVLESS:
+	case link.KindVLESS:
 		if n.Vless == nil || n.Vless.Flow != "" {
 			return false
 		}
-	case KindVMess:
+	case link.KindVMess:
 		if n.Vmess == nil {
 			return false
 		}
 	default:
 		return false
 	}
-	return n.stream().network() != "xhttp"
+	return n.Stream().TransportName() != "xhttp"
 }
 
 // applyXrayMux adds the mux block to a node's xray outbound when the setting
 // is on and the node can take it.
-func applyXrayMux(ob map[string]interface{}, n *Node) map[string]interface{} {
+func applyXrayMux(ob map[string]interface{}, n *link.Node) map[string]interface{} {
 	if ob == nil {
 		return nil
 	}

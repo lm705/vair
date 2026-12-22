@@ -16,6 +16,8 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"vair/internal/link"
 )
 
 // sourceHTTPClient is the client used to fetch subscription sources. When a
@@ -151,7 +153,7 @@ func fetchSources(kind sourcesFetch) {
 		// Check if any line actually contains a recognised proxy URL.
 		hasNode := false
 		for _, l := range lines {
-			for _, s := range nodeSchemes {
+			for _, s := range link.NodeSchemes {
 				if strings.Contains(l, s) {
 					hasNode = true
 					break
@@ -246,7 +248,7 @@ func fetchSources(kind sourcesFetch) {
 		if strings.TrimSpace(r) == "" {
 			continue
 		}
-		key := dedupKey(r) // canonical identity, not the literal body
+		key := link.DedupKey(r) // canonical identity, not the literal body
 		if seen[key] {
 			continue
 		}
@@ -257,12 +259,12 @@ func fetchSources(kind sourcesFetch) {
 	entries := make([]*ConfigEntry, 0, len(deduped))
 	for _, raw := range deduped {
 		e := &ConfigEntry{Raw: raw, PingStatus: StatusPending, Delay: -1, SpeedStatus: StatusPending}
-		n, parseErr := parseNode(raw)
+		n, parseErr := link.ParseNode(raw)
 		if parseErr != nil {
 			e.Name = brokenConfigName(raw)
 			// Label unparseable configs by their URL scheme so they don't fall
 			// back to the UI's "vless" default (e.g. a broken trojan:// link).
-			e.Protocol = internLow(schemeProtocol(raw))
+			e.Protocol = internLow(link.SchemeProtocol(raw))
 			e.PingStatus = StatusFailed
 			e.PingErr = parseErr.Error()
 			e.SpeedStatus = StatusFailed
@@ -466,7 +468,7 @@ func fetchURLMeta(u string) ([]string, *subMeta, error) {
 	var lines []string
 	for _, l := range strings.Split(text, "\n") {
 		l = strings.TrimSpace(l)
-		if looksLikeNodeURL(l) {
+		if link.LooksLikeNodeURL(l) {
 			lines = append(lines, l)
 		}
 	}
@@ -575,7 +577,7 @@ func parseCommentMeta(text string, meta *subMeta) {
 			continue
 		}
 		if !strings.HasPrefix(l, "#") {
-			if looksLikeNodeURL(l) {
+			if link.LooksLikeNodeURL(l) {
 				break // reached the configs — no more metadata above
 			}
 			continue
@@ -688,7 +690,7 @@ func fetchGitHubPATContent(owner, repo, file, pat string) ([]string, error) {
 	var lines []string
 	for _, l := range strings.Split(text, "\n") {
 		l = strings.TrimSpace(l)
-		if looksLikeNodeURL(l) {
+		if link.LooksLikeNodeURL(l) {
 			lines = append(lines, l)
 		}
 	}
@@ -734,7 +736,7 @@ func maybeDecodeBase64Blob(text string) string {
 // the name it carries, when its link has one, and the start of the link when
 // not. A JSON config the checks refused is a long run of base64 otherwise.
 func brokenConfigName(raw string) string {
-	if _, name := splitFragment(raw); strings.TrimSpace(name) != "" {
+	if _, name := link.SplitFragment(raw); strings.TrimSpace(name) != "" {
 		return name
 	}
 	return raw[:minInt(40, len(raw))]
@@ -751,12 +753,12 @@ func parseConfigLines(text string) []*ConfigEntry {
 // linksFromDocument turns a document that describes configurations without a
 // link on any line into links, one a line: a JSON outbound, a whole xray or
 // sing-box configuration or an array of them (vair-json:// links), or a Clash
-// document's proxies (clash.go). Anything else is returned as it was.
+// document's proxies (internal/link/clash.go). Anything else is returned as it was.
 func linksFromDocument(text string) string {
-	if links, ok := jsonConfigsInText(text); ok {
+	if links, ok := link.JSONConfigsInText(text); ok {
 		return strings.Join(links, "\n")
 	}
-	if links, ok := clashConfigsInText(text); ok {
+	if links, ok := link.ClashConfigsInText(text); ok {
 		return strings.Join(links, "\n")
 	}
 	return text
@@ -779,7 +781,7 @@ func parseConfigFile(path string) ([]*ConfigEntry, error) {
 	// So is a Clash file (a YAML document with a "proxies:" list), which can
 	// carry a long head of settings before the list and is recognised by those.
 	r := bufio.NewReaderSize(f, 64<<10)
-	if head, _ := r.Peek(32 << 10); isJSONStart(head) || looksLikeClashHead(head, path) {
+	if head, _ := r.Peek(32 << 10); isJSONStart(head) || link.LooksLikeClashHead(head, path) {
 		data, err := io.ReadAll(io.LimitReader(r, 64<<20))
 		if err != nil {
 			return nil, err
@@ -874,16 +876,16 @@ func parseConfigReader(r io.Reader) []*ConfigEntry {
 	for scanner.Scan() {
 		line := strings.TrimSpace(scanner.Text())
 		// One line may hold several configs glued together without whitespace
-		// (e.g. "ss://…#namevmess://…ss://…"); splitConfigURLs returns each one.
-		for _, cfg := range splitConfigURLs(line) {
+		// (e.g. "ss://…#namevmess://…ss://…"); link.SplitConfigURLs returns each one.
+		for _, cfg := range link.SplitConfigURLs(line) {
 			e := &ConfigEntry{Raw: cfg, PingStatus: StatusPending, Delay: -1, SpeedStatus: StatusPending}
-			n, parseErr := parseNode(cfg)
+			n, parseErr := link.ParseNode(cfg)
 			if parseErr != nil {
 				e.Name = brokenConfigName(cfg)
 				// Even when the body is unparseable, the scheme is known — label by
 				// it (e.g. a broken trojan:// link shows "trojan", not the UI's
 				// "vless" fallback for an empty protocol).
-				e.Protocol = internLow(schemeProtocol(cfg))
+				e.Protocol = internLow(link.SchemeProtocol(cfg))
 				e.PingStatus = StatusFailed
 				e.PingErr = parseErr.Error()
 				e.SpeedStatus = StatusFailed
@@ -904,7 +906,7 @@ func parseConfigReader(r io.Reader) []*ConfigEntry {
 }
 
 // dedupByBody removes duplicates — entries with the same canonical identity
-// (dedupKey) — keeping one of each, in input order. The one kept is the first
+// (link.DedupKey) — keeping one of each, in input order. The one kept is the first
 // copy the tab's exclude filter shows; only when every copy is hidden, the
 // first of them. Keeping the first in input order whatever the filter said
 // deleted the copy on screen whenever a hidden twin came before it: a server
@@ -922,7 +924,7 @@ func dedupByBody(entries []*ConfigEntry, exclude []string) []*ConfigEntry {
 		if e == nil || strings.TrimSpace(e.Raw) == "" {
 			continue
 		}
-		key := dedupKey(e.Raw) // canonical identity, not the literal body
+		key := link.DedupKey(e.Raw) // canonical identity, not the literal body
 		keys[i] = key
 		if _, ok := keep[key]; !ok {
 			keep[key] = e
@@ -1000,7 +1002,7 @@ func reloadDelta(tabID string, entries []*ConfigEntry) (added, removed int, adde
 const flashIdxCap = 20000
 
 // keepMeasured gives each freshly fetched entry the results of the entry it
-// replaces — the same server, by dedupKey, so a name the list renamed does not
+// replaces — the same server, by link.DedupKey, so a name the list renamed does not
 // lose them. Only finished results are carried: a test still running holds the
 // old entry and would never finish the new one, which would stay "testing".
 // Returns how many entries kept something.
@@ -1022,12 +1024,12 @@ func keepMeasured(tabID string, entries []*ConfigEntry) int {
 	byKey := make(map[string]measured, len(old))
 	for _, e := range old {
 		e.mu.Lock()
-		byKey[dedupKey(e.Raw)] = measured{e.PingStatus, e.Delay, e.PingErr, e.SpeedStatus, e.SpeedMBps, e.SpeedErr}
+		byKey[link.DedupKey(e.Raw)] = measured{e.PingStatus, e.Delay, e.PingErr, e.SpeedStatus, e.SpeedMBps, e.SpeedErr}
 		e.mu.Unlock()
 	}
 	n := 0
 	for _, e := range entries {
-		m, ok := byKey[dedupKey(e.Raw)]
+		m, ok := byKey[link.DedupKey(e.Raw)]
 		if !ok {
 			continue
 		}
@@ -1125,7 +1127,7 @@ func disambiguateNames(entries []*ConfigEntry) {
 			cand := fmt.Sprintf("%s - %d", base, n)
 			if taken[cand] == 0 {
 				e.Name = cand
-				e.Raw = setNodeName(e.Raw, cand)
+				e.Raw = link.SetNodeName(e.Raw, cand)
 				taken[cand] = 1
 				taken[base] = n + 1
 				break
@@ -1137,7 +1139,7 @@ func disambiguateNames(entries []*ConfigEntry) {
 // fillEntryFromNode copies the display fields off a parsed node. Shared by the
 // list scanner and by the manual add, so a hand-built config is indistinguishable
 // from an imported one in the table.
-func fillEntryFromNode(e *ConfigEntry, n *Node) {
+func fillEntryFromNode(e *ConfigEntry, n *link.Node) {
 	e.Name = n.Name
 	e.Host = n.Host
 	e.Port = n.Port

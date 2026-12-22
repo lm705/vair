@@ -1,4 +1,4 @@
-package core
+package link
 
 import (
 	"encoding/base64"
@@ -18,7 +18,7 @@ import (
 // server as a mapping — no share link anywhere in it, so every line was dropped
 // and the tab came up empty. Each entry is turned into the share link that
 // describes the same connection, through the same serializers the edit form
-// uses (ConfigForm → formToURL): from there it is an ordinary configuration —
+// uses (ConfigForm → FormToURL): from there it is an ordinary configuration —
 // the table, dedup, the form, the engine choice and the configs written for
 // the engines all treat it like one that came as a link. The groups, rules and
 // DNS of the document describe a Clash client's own routing and are not read.
@@ -36,11 +36,11 @@ var clashProxiesRe = regexp.MustCompile(`(?m)^proxies\s*:`)
 // list itself, or the client settings that usually come first.
 var clashHeadRe = regexp.MustCompile(`(?m)^(proxies|proxy-groups|proxy-providers|rules|port|socks-port|mixed-port|allow-lan|bind-address|mode|log-level|ipv6|external-controller|dns|tun|profile|sniffer)\s*:`)
 
-// looksLikeClashHead reports whether the start of a file is a Clash
+// LooksLikeClashHead reports whether the start of a file is a Clash
 // document's: a .yaml/.yml file, or one that opens with Clash's keys and has
 // no share link in it. A list of links is read a line at a time; this one is
 // read whole.
-func looksLikeClashHead(head []byte, path string) bool {
+func LooksLikeClashHead(head []byte, path string) bool {
 	if p := strings.ToLower(path); strings.HasSuffix(p, ".yaml") || strings.HasSuffix(p, ".yml") {
 		return true
 	}
@@ -50,17 +50,17 @@ func looksLikeClashHead(head []byte, path string) bool {
 	// A Clash document has URLs in it (DNS servers, rule providers), but never
 	// a line that is a share link.
 	for _, l := range strings.Split(string(head), "\n") {
-		if looksLikeNodeURL(strings.TrimSpace(l)) {
+		if LooksLikeNodeURL(strings.TrimSpace(l)) {
 			return false
 		}
 	}
 	return true
 }
 
-// clashConfigsInText turns a Clash document into share links. ok is false when
+// ClashConfigsInText turns a Clash document into share links. ok is false when
 // the text is not one, and the caller reads it as lines; a Clash document with
 // nothing usable in it gives ok with no links.
-func clashConfigsInText(text string) (links []string, ok bool) {
+func ClashConfigsInText(text string) (links []string, ok bool) {
 	t := strings.TrimPrefix(text, string(rune(0xFEFF)))
 	// A list of links is the common case and is looked at for a long time on a
 	// large paste: the substring test is what it pays.
@@ -83,7 +83,7 @@ func clashConfigsInText(text string) (links []string, ok bool) {
 		links = append(links, link)
 	}
 	if len(skipped) > 0 {
-		vlog("info", "Clash subscription: %d of %d proxies read, skipped %s", len(links), len(doc.Proxies), clashSkippedSummary(skipped))
+		Logf("info", "Clash subscription: %d of %d proxies read, skipped %s", len(links), len(doc.Proxies), clashSkippedSummary(skipped))
 	}
 	return links, true
 }
@@ -144,7 +144,7 @@ func clashProxyLink(p map[string]interface{}) (link, why string) {
 		return "", typ // a protocol nothing here runs
 	}
 	if err == nil {
-		link, err = formToURL(f)
+		link, err = FormToURL(f)
 	}
 	if err != nil {
 		return "", typ + " (" + err.Error() + ")"
@@ -164,14 +164,14 @@ func clashShadowsocks(f *ConfigForm, p map[string]interface{}) error {
 	switch plugin {
 	case "obfs", "obfs-local", "simple-obfs":
 		// SIP003: obfs-local;obfs=http|tls;obfs-host=…
-		parts := []string{"obfs-local", "obfs=" + firstNonEmpty(cStr(opts["mode"]), "http")}
+		parts := []string{"obfs-local", "obfs=" + FirstNonEmpty(cStr(opts["mode"]), "http")}
 		if h := cStr(opts["host"]); h != "" {
 			parts = append(parts, "obfs-host="+h)
 		}
 		f.SSPlugin = strings.Join(parts, ";")
 	case "v2ray-plugin":
 		// SIP003: v2ray-plugin;mode=websocket;tls;host=…;path=…
-		parts := []string{"v2ray-plugin", "mode=" + firstNonEmpty(cStr(opts["mode"]), "websocket")}
+		parts := []string{"v2ray-plugin", "mode=" + FirstNonEmpty(cStr(opts["mode"]), "websocket")}
 		if cBool(opts["tls"]) {
 			parts = append(parts, "tls")
 		}
@@ -218,7 +218,7 @@ func clashStream(f *ConfigForm, typ string, p map[string]interface{}) error {
 	case "vmess":
 		f.UUID = strings.TrimSpace(cStr(p["uuid"]))
 		f.AlterID = cInt(p["alterId"])
-		f.Encryption = firstNonEmpty(strings.ToLower(strings.TrimSpace(cStr(p["cipher"]))), "auto")
+		f.Encryption = FirstNonEmpty(strings.ToLower(strings.TrimSpace(cStr(p["cipher"]))), "auto")
 	case "vless":
 		f.UUID = strings.TrimSpace(cStr(p["uuid"]))
 		f.Flow = strings.TrimSpace(cStr(p["flow"]))
@@ -243,7 +243,7 @@ func clashStream(f *ConfigForm, typ string, p map[string]interface{}) error {
 		f.Security = "none"
 	}
 	if f.Security != "none" {
-		f.SNI = strings.TrimSpace(firstNonEmpty(cStr(p["servername"]), cStr(p["sni"])))
+		f.SNI = strings.TrimSpace(FirstNonEmpty(cStr(p["servername"]), cStr(p["sni"])))
 		f.ALPN = strings.Join(cStrings(p["alpn"]), ",")
 		f.Fingerprint = strings.ToLower(strings.TrimSpace(cStr(p["client-fingerprint"])))
 	}
@@ -251,7 +251,7 @@ func clashStream(f *ConfigForm, typ string, p map[string]interface{}) error {
 		f.AllowInsecure = cBool(p["skip-cert-verify"])
 		// mihomo's "fingerprint" is the SHA-256 of the server's certificate —
 		// what a link's pcs= is.
-		if fp := strings.TrimSpace(cStr(p["fingerprint"])); fp != "" && validCertPins(fp) {
+		if fp := strings.TrimSpace(cStr(p["fingerprint"])); fp != "" && ValidCertPins(fp) {
 			f.PinnedCert = fp
 		}
 		if ech := cMap(p["ech-opts"]); ech != nil && cBool(ech["enable"]) {
@@ -270,7 +270,7 @@ func clashStream(f *ConfigForm, typ string, p map[string]interface{}) error {
 		if cBool(ws["v2ray-http-upgrade"]) {
 			f.Network = "httpupgrade"
 		}
-		f.Path = firstNonEmpty(cStr(ws["path"]), "/")
+		f.Path = FirstNonEmpty(cStr(ws["path"]), "/")
 		f.HostHeader = clashHeader(ws["headers"], "Host")
 		// Early data the way xray reads it, off the path (?ed=N); the
 		// Sec-WebSocket-Protocol header is the one xray and sing-box use.
@@ -307,7 +307,7 @@ func clashStream(f *ConfigForm, typ string, p map[string]interface{}) error {
 	case "xhttp":
 		x := cMap(p["xhttp-opts"])
 		f.Network = "xhttp"
-		f.Path = firstNonEmpty(cStr(x["path"]), "/")
+		f.Path = FirstNonEmpty(cStr(x["path"]), "/")
 		f.HostHeader = cStr(x["host"])
 		f.GRPCMode = cStr(x["mode"])
 	default:
@@ -330,7 +330,7 @@ func clashHeader(v interface{}, name string) string {
 
 func clashHysteria2(f *ConfigForm, p map[string]interface{}) {
 	f.Protocol = "hysteria2"
-	f.Password = firstNonEmpty(cStr(p["password"]), cStr(p["auth"]))
+	f.Password = FirstNonEmpty(cStr(p["password"]), cStr(p["auth"]))
 	f.SNI = strings.TrimSpace(cStr(p["sni"]))
 	f.ALPN = strings.Join(cStrings(p["alpn"]), ",")
 	f.AllowInsecure = cBool(p["skip-cert-verify"])
@@ -390,7 +390,7 @@ func clashTUIC(f *ConfigForm, p map[string]interface{}) error {
 // udp is carried into the link, where the row says sing-box cannot run it.
 func clashHysteria(f *ConfigForm, p map[string]interface{}) {
 	f.Protocol = "hysteria"
-	f.Password = firstNonEmpty(cStr(p["auth-str"]), cStr(p["auth_str"]), cStr(p["auth"]))
+	f.Password = FirstNonEmpty(cStr(p["auth-str"]), cStr(p["auth_str"]), cStr(p["auth"]))
 	f.SNI = strings.TrimSpace(cStr(p["sni"]))
 	f.ALPN = strings.Join(cStrings(p["alpn"]), ",")
 	f.AllowInsecure = cBool(p["skip-cert-verify"])
@@ -410,7 +410,7 @@ func clashSSHLink(p map[string]interface{}, f ConfigForm) (link, why string) {
 	}
 	ob := map[string]interface{}{
 		"type": "ssh", "server": f.Address, "server_port": f.Port,
-		"user": firstNonEmpty(strings.TrimSpace(cStr(p["username"])), "root"),
+		"user": FirstNonEmpty(strings.TrimSpace(cStr(p["username"])), "root"),
 	}
 	if pw := cStr(p["password"]); pw != "" {
 		ob["password"] = pw
@@ -422,7 +422,7 @@ func clashSSHLink(p map[string]interface{}, f ConfigForm) (link, why string) {
 			ob["private_key_path"] = key
 		}
 	}
-	if pp := firstNonEmpty(cStr(p["private-key-passphrase"]), cStr(p["private_key_passphrase"])); pp != "" {
+	if pp := FirstNonEmpty(cStr(p["private-key-passphrase"]), cStr(p["private_key_passphrase"])); pp != "" {
 		ob["private_key_passphrase"] = pp
 	}
 	if keys := cStrings(p["host-key"]); len(keys) > 0 {
@@ -431,7 +431,7 @@ func clashSSHLink(p map[string]interface{}, f ConfigForm) (link, why string) {
 	if algs := cStrings(p["host-key-algorithms"]); len(algs) > 0 {
 		ob["host_key_algorithms"] = algs
 	}
-	n, err := parseNode(encodeJSONLink(ob, f.Name))
+	n, err := ParseNode(encodeJSONLink(ob, f.Name))
 	if err != nil {
 		return "", "ssh (" + err.Error() + ")"
 	}
@@ -463,7 +463,7 @@ func clashWireGuard(f *ConfigForm, p map[string]interface{}) error {
 		f.Address, f.Port = strings.TrimSpace(cStr(peer["server"])), cInt(peer["port"])
 	}
 	f.PeerPublicKey = strings.TrimSpace(cStr(peer["public-key"]))
-	f.PreSharedKey = strings.TrimSpace(firstNonEmpty(cStr(peer["pre-shared-key"]), cStr(peer["preshared-key"])))
+	f.PreSharedKey = strings.TrimSpace(FirstNonEmpty(cStr(peer["pre-shared-key"]), cStr(peer["preshared-key"])))
 	var addrs []string
 	for _, k := range []string{"ip", "ipv6"} {
 		if a := strings.TrimSpace(cStr(p[k])); a != "" {

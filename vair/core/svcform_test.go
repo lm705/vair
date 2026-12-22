@@ -5,6 +5,8 @@ import (
 	"net/http/httptest"
 	"testing"
 	"time"
+
+	"vair/internal/link"
 )
 
 // A redirect is followed and the page it ends on is judged. Stopping at the
@@ -65,11 +67,11 @@ func TestARenameThroughTheFormKeepsTheResults(t *testing.T) {
 	state.mu.Lock()
 	state.tabEntries[tab][0].Delay, state.tabEntries[tab][0].PingStatus = 98, StatusOK
 	state.mu.Unlock()
-	n, err := parseNode(raw)
+	n, err := link.ParseNode(raw)
 	if err != nil {
 		t.Fatal(err)
 	}
-	f := configToForm(n)
+	f := link.ConfigToForm(n)
 	f.Name = "AAA renamed"
 	if e := UpdateConfig(tab, idx, raw, f); e != "" {
 		t.Fatalf("UpdateConfig: %s", e)
@@ -205,5 +207,30 @@ func TestAnUndoWritesNothingBack(t *testing.T) {
 	}
 	if ids := tabsBeingDeleted(); len(ids) != 0 {
 		t.Errorf("still being deleted: %v", ids)
+	}
+}
+
+// Opening a configuration in the form and saving it changes nothing about how
+// it connects: the link written back is the same configuration (link.DedupKey —
+// the identity with every field that changes the connection in it).
+func TestEditingAConfigKeepsIt(t *testing.T) {
+	links := e26Links("") // no xray here: the list without the generated pqv key
+	links = append(links,
+		"vless://"+e26UUID+"@1.2.3.4:443?type=tcp&security=reality&pbk=k&sid=ab&sni=a.com&pqv=PQ#pqv",
+		"vless://"+e26UUID+"@1.2.3.4:443?type=grpc&security=tls&serviceName=g&authority=a.com&vcn=b.com&ech=AAAA#grpc-all",
+	)
+	for _, raw := range links {
+		n := mustNode(t, raw)
+		if n.Kind == link.KindHysteria2 || n.Kind == link.KindTUIC {
+			continue // their identity is not the stream's; covered by the round trip above
+		}
+		u, err := link.FormToURL(link.ConfigToForm(n))
+		if err != nil {
+			t.Errorf("%s: %v", n.Name, err)
+			continue
+		}
+		if link.DedupKey(u) != link.DedupKey(raw) {
+			t.Errorf("%s: the edit changed the configuration\n  was: %s\n  now: %s", n.Name, raw, u)
+		}
 	}
 }

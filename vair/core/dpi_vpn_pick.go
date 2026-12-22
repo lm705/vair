@@ -10,6 +10,8 @@ import (
 	"time"
 
 	"vair/helper/api"
+
+	"vair/internal/link"
 )
 
 // The strategy picker for the VPN servers' bypass (3.0.0; per kind of server
@@ -108,7 +110,7 @@ func vpnPickServers(kind string) []*ConfigEntry {
 		e.mu.Lock()
 		raw := e.Raw
 		e.mu.Unlock()
-		n, err := parseNode(raw)
+		n, err := link.ParseNode(raw)
 		if err != nil || nodeUnsupportedReason(n) != "" {
 			continue
 		}
@@ -325,7 +327,7 @@ func pingVPNServers(ctx context.Context, servers []*ConfigEntry) []int64 {
 		go func(i int, raw string) {
 			defer wg.Done()
 			defer func() { <-sem }()
-			n, err := parseNode(raw)
+			n, err := link.ParseNode(raw)
 			if err != nil {
 				return
 			}

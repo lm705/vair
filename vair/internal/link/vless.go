@@ -1,4 +1,4 @@
-package core
+package link
 
 import (
 	"fmt"
@@ -21,8 +21,8 @@ type VlessParams struct {
 	Encryption string
 }
 
-// hasVlessEncryption reports whether the link uses VLESS Encryption.
-func (p *VlessParams) hasVlessEncryption() bool {
+// HasEncryption reports whether the link uses VLESS Encryption.
+func (p *VlessParams) HasEncryption() bool {
 	return p != nil && p.Encryption != "" && !strings.EqualFold(p.Encryption, "none")
 }
 
@@ -31,7 +31,7 @@ func parseVless(raw string) (*VlessParams, error) {
 	if !strings.HasPrefix(raw, "vless://") {
 		return nil, fmt.Errorf("not a vless URL")
 	}
-	base, name := splitFragment(raw)
+	base, name := SplitFragment(raw)
 	u, err := url.Parse(base)
 	if err != nil {
 		return nil, fmt.Errorf("url.Parse: %w", err)

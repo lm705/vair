@@ -3,6 +3,8 @@ package core
 import (
 	"strings"
 	"unicode/utf8"
+
+	"vair/internal/link"
 )
 
 // RenameEntry renames config idx in the active tab (not the Sources tab). It
@@ -30,7 +32,7 @@ func RenameEntry(idx int, raw, name string) bool {
 	}
 	entry.mu.Lock()
 	oldRaw := entry.Raw
-	newRaw := setNodeName(oldRaw, name)
+	newRaw := link.SetNodeName(oldRaw, name)
 	entry.Raw = newRaw
 	entry.Name = name
 	entry.mu.Unlock()
@@ -161,7 +163,7 @@ func DeleteEntries(indices []int, raws []string) int {
 // DeleteDuplicatesOf removes every other copy of one configuration, keeping the
 // one the user pointed at.
 //
-// "Another copy" is dedupKey's answer, not string equality: the same server
+// "Another copy" is link.DedupKey's answer, not string equality: the same server
 // arrives from different sources with its parameters in a different order, a
 // transport spelled by an alias, defaults written out or left off, and a
 // different name after the #. All of those are one server, and the table's own
@@ -182,7 +184,7 @@ func DeleteDuplicatesOf(idx int, raw string) int {
 		return 0
 	}
 	idx = keep.snap().Index
-	want := dedupKey(keep.snap().Raw)
+	want := link.DedupKey(keep.snap().Raw)
 
 	state.mu.RLock()
 	entries := append([]*ConfigEntry(nil), state.tabEntries[tabID]...)
@@ -194,7 +196,7 @@ func DeleteDuplicatesOf(idx int, raw string) int {
 		if es.Index == idx {
 			continue
 		}
-		if dedupKey(es.Raw) == want {
+		if link.DedupKey(es.Raw) == want {
 			doomed = append(doomed, es.Index)
 		}
 	}

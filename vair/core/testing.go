@@ -12,6 +12,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"vair/internal/link"
 )
 
 // round2 trims a MB/s value to 2 decimals — the UI only shows 2, so storing more
@@ -347,7 +349,7 @@ func runPingForEntry(entry *ConfigEntry, cancel <-chan struct{}) {
 			entry.mu.Unlock()
 		}
 	}()
-	n, err := parseNode(entry.Raw)
+	n, err := link.ParseNode(entry.Raw)
 	if err != nil {
 		entry.mu.Lock()
 		entry.PingStatus = StatusFailed
@@ -430,7 +432,7 @@ func runExitForEntry(entry *ConfigEntry, cancel chan struct{}) {
 		entry.ExitIP, entry.ExitCC, entry.ExitCountry, entry.ExitCity, entry.ExitISP = "", "", "", "", ""
 		entry.mu.Unlock()
 	}
-	n, err := parseNode(entry.Raw)
+	n, err := link.ParseNode(entry.Raw)
 	if err != nil {
 		fail(err.Error())
 		return
@@ -503,7 +505,7 @@ func runSpeedForEntry(entry *ConfigEntry, tabID string, cancel <-chan struct{}) 
 			entry.mu.Unlock()
 		}
 	}()
-	n, err := parseNode(entry.Raw)
+	n, err := link.ParseNode(entry.Raw)
 	if err != nil {
 		entry.mu.Lock()
 		entry.SpeedStatus = StatusFailed

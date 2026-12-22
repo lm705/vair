@@ -1,4 +1,4 @@
-package core
+package link
 
 import (
 	"encoding/base64"
@@ -13,9 +13,9 @@ import (
 // ConfigForm is the flat DTO the "add/edit config" UI edits. It's a superset of
 // every protocol's fields; only the ones relevant to Form.Protocol are used when
 // serialising. It's the bridge between the modal and the share-link URL: the form
-// is turned into a standard `vless://` / `vmess://` / … URL via formToURL, then
-// fed through the normal parseNode path so a manual config is indistinguishable
-// from an imported one. configToForm is the inverse, for edit/view prefill.
+// is turned into a standard `vless://` / `vmess://` / … URL via FormToURL, then
+// fed through the normal ParseNode path so a manual config is indistinguishable
+// from an imported one. ConfigToForm is the inverse, for edit/view prefill.
 type ConfigForm struct {
 	Protocol string `json:"protocol"` // vless | vmess | trojan | ss | hysteria2 | tuic | anytls | …
 	Name     string `json:"name"`
@@ -114,11 +114,11 @@ type ConfigForm struct {
 	JSON string `json:"json,omitempty"`
 }
 
-// linkQuery returns the query parameters of a share link, flattened. Written by
+// LinkQuery returns the query parameters of a share link, flattened. Written by
 // hand rather than with url.Parse because half of these links are not valid URLs
 // — an ss:// body is base64, a password can carry a "/" — and all that is wanted
 // is the part between "?" and "#".
-func linkQuery(raw string) map[string]string {
+func LinkQuery(raw string) map[string]string {
 	raw = strings.TrimSpace(raw)
 	if i := strings.Index(raw, "#"); i >= 0 {
 		raw = raw[:i]
@@ -153,8 +153,8 @@ func applyExtra(q url.Values, extra map[string]string) {
 	}
 }
 
-// hostPort renders "host:port", bracketing IPv6 literals.
-func hostPort(host string, port int) string {
+// HostPort renders "host:port", bracketing IPv6 literals.
+func HostPort(host string, port int) string {
 	if strings.Contains(host, ":") && !strings.HasPrefix(host, "[") {
 		host = "[" + host + "]"
 	}
@@ -168,10 +168,10 @@ func setNonEmpty(q url.Values, k, v string) {
 	}
 }
 
-// formToURL serialises a ConfigForm into the protocol's standard share-link URL.
-// It's the inverse of parseNode; a round-trip (parse→form→url→parse) is covered
+// FormToURL serialises a ConfigForm into the protocol's standard share-link URL.
+// It's the inverse of ParseNode; a round-trip (parse→form→url→parse) is covered
 // by TestConfigFormRoundTrip.
-func formToURL(f ConfigForm) (string, error) {
+func FormToURL(f ConfigForm) (string, error) {
 	f.Name = strings.TrimSpace(f.Name)
 	if f.Protocol == "json" {
 		return jsonFormToURL(f)
@@ -244,7 +244,7 @@ func serializeVless(f ConfigForm) (string, error) {
 		return "", err
 	}
 	applyExtra(q, f.Extra)
-	u := url.URL{Scheme: "vless", User: url.User(f.UUID), Host: hostPort(f.Address, f.Port), RawQuery: q.Encode(), Fragment: f.Name}
+	u := url.URL{Scheme: "vless", User: url.User(f.UUID), Host: HostPort(f.Address, f.Port), RawQuery: q.Encode(), Fragment: f.Name}
 	return u.String(), nil
 }
 
@@ -282,7 +282,7 @@ func serializeTrojan(f ConfigForm) (string, error) {
 	b.WriteString("trojan://")
 	b.WriteString(f.Password)
 	b.WriteString("@")
-	b.WriteString(hostPort(f.Address, f.Port))
+	b.WriteString(HostPort(f.Address, f.Port))
 	if enc := q.Encode(); enc != "" {
 		b.WriteString("?")
 		b.WriteString(enc)
@@ -312,7 +312,7 @@ func serializeVmess(f ConfigForm) (string, error) {
 	// parser reads them (tryParseVmessBase64): mKCP's disguise and seed, the
 	// gRPC/xhttp mode, the gRPC service name and :authority. The form has a box
 	// for each; written where a vmess link keeps it.
-	switch streamNetwork(f.Network) {
+	switch StreamNetwork(f.Network) {
 	// Exactly the box, no fallback to Path or Host: those are not shown for
 	// these transports, and an emptied box has to empty the field.
 	case "kcp":
@@ -331,7 +331,7 @@ func serializeVmess(f ConfigForm) (string, error) {
 			l.Insecure = "1"
 		}
 		if pin := strings.TrimSpace(f.PinnedCert); pin != "" {
-			if !validCertPins(pin) {
+			if !ValidCertPins(pin) {
 				return "", fmt.Errorf("certificate SHA-256: expected 64 hexadecimal characters")
 			}
 			l.PCS = pin
@@ -359,7 +359,7 @@ func serializeSS(f ConfigForm) (string, error) {
 	b.WriteString("ss://")
 	b.WriteString(userinfo)
 	b.WriteString("@")
-	b.WriteString(hostPort(f.Address, f.Port))
+	b.WriteString(HostPort(f.Address, f.Port))
 	// The plugin (obfs-local, v2ray-plugin, …) lives in the query, and this is
 	// the one serializer with no query of its own — so dropping it produced a
 	// link that parsed cleanly and could not connect.
@@ -394,7 +394,7 @@ func serializeHysteria2(f ConfigForm) (string, error) {
 		q.Set("insecure", "1")
 	}
 	applyExtra(q, f.Extra)
-	u := url.URL{Scheme: "hysteria2", User: url.User(f.Password), Host: hostPort(f.Address, f.Port), RawQuery: q.Encode(), Fragment: f.Name}
+	u := url.URL{Scheme: "hysteria2", User: url.User(f.Password), Host: HostPort(f.Address, f.Port), RawQuery: q.Encode(), Fragment: f.Name}
 	return u.String(), nil
 }
 
@@ -411,12 +411,12 @@ func serializeTuic(f ConfigForm) (string, error) {
 		q.Set("allow_insecure", "1")
 	}
 	applyExtra(q, f.Extra)
-	u := url.URL{Scheme: "tuic", User: url.UserPassword(f.UUID, f.Password), Host: hostPort(f.Address, f.Port), RawQuery: q.Encode(), Fragment: f.Name}
+	u := url.URL{Scheme: "tuic", User: url.UserPassword(f.UUID, f.Password), Host: HostPort(f.Address, f.Port), RawQuery: q.Encode(), Fragment: f.Name}
 	return u.String(), nil
 }
 
-// configToForm maps a parsed Node back into the flat form (edit/view prefill).
-func configToForm(n *Node) ConfigForm {
+// ConfigToForm maps a parsed Node back into the flat form (edit/view prefill).
+func ConfigToForm(n *Node) ConfigForm {
 	if n.Kind == KindJSON && n.JSON != nil {
 		return ConfigForm{Protocol: "json", Name: n.Name, JSON: prettyJSON(n.JSON.Outbound)}
 	}
@@ -424,7 +424,7 @@ func configToForm(n *Node) ConfigForm {
 	// Parameters the parsers do not keep but the form now edits, read straight
 	// off the link. Anything still not named here stays in Extra and survives
 	// untouched — the two together are why an edit can no longer lose anything.
-	q := linkQuery(n.Raw)
+	q := LinkQuery(n.Raw)
 	f.GRPCMode = q["mode"]
 	f.Seed = q["seed"]
 	// vmess spells its TCP obfuscation "type" and keeps it in the JSON body; the
@@ -441,7 +441,7 @@ func configToForm(n *Node) ConfigForm {
 	case n.Vless != nil:
 		p := n.Vless
 		f.Protocol, f.UUID = "vless", p.UUID
-		f.Network, f.Security = shownNetwork(p.Network), p.Security
+		f.Network, f.Security = ShownNetwork(p.Network), p.Security
 		f.Path, f.HostHeader, f.ServiceName = p.Path, p.Host2, p.ServiceName
 		f.SNI, f.ALPN, f.Fingerprint, f.AllowInsecure = p.SNI, p.ALPN, p.Fingerprint, p.AllowInsecure
 		f.PinnedCert = p.PinnedCertSHA256
@@ -451,7 +451,7 @@ func configToForm(n *Node) ConfigForm {
 	case n.Trojan != nil:
 		p := n.Trojan
 		f.Protocol, f.Password = "trojan", p.Password
-		f.Network, f.Security = shownNetwork(p.Network), p.Security
+		f.Network, f.Security = ShownNetwork(p.Network), p.Security
 		f.Path, f.HostHeader, f.ServiceName = p.Path, p.Host2, p.ServiceName
 		f.SNI, f.ALPN, f.Fingerprint, f.AllowInsecure = p.SNI, p.ALPN, p.Fingerprint, p.AllowInsecure
 		f.PinnedCert = p.PinnedCertSHA256
@@ -460,7 +460,7 @@ func configToForm(n *Node) ConfigForm {
 	case n.Vmess != nil:
 		p := n.Vmess
 		f.Protocol, f.UUID = "vmess", p.UUID
-		f.Network, f.Security = shownNetwork(p.Network), p.Security
+		f.Network, f.Security = ShownNetwork(p.Network), p.Security
 		f.Path, f.HostHeader = p.Path, p.Host2
 		f.SNI, f.ALPN, f.Fingerprint = p.SNI, p.ALPN, p.Fingerprint
 		f.AllowInsecure, f.PinnedCert, f.VerifyCertName = p.AllowInsecure, p.PinnedCertSHA256, p.VerifyCertName
@@ -470,7 +470,7 @@ func configToForm(n *Node) ConfigForm {
 		// the gRPC/xhttp mode, gRPC's service name and :authority.
 		// The raw "type", "path" and "host" they came from are cleared where
 		// they mean nothing else, so the form holds each value once.
-		switch streamNetwork(p.Network) {
+		switch StreamNetwork(p.Network) {
 		case "kcp":
 			f.HeaderTypeKCP, f.Seed = p.HeaderType, p.Seed
 			f.HeaderType, f.Path = "", ""
@@ -552,7 +552,7 @@ func setStreamExtras(q url.Values, f ConfigForm) error {
 		if v == "" {
 			continue
 		}
-		if jsonObject(v) == nil {
+		if JSONObject(v) == nil {
 			return fmt.Errorf("%s: expected a JSON object", j.what)
 		}
 		q.Set(j.key, v)
@@ -571,18 +571,18 @@ func setStreamExtras(q url.Values, f ConfigForm) error {
 // original is what would be lost. A list would be right the day it was written
 // and wrong the first time a field was added.
 func unmodelledParams(raw string, f ConfigForm) map[string]string {
-	orig := linkQuery(raw)
+	orig := LinkQuery(raw)
 	if len(orig) == 0 {
 		return nil
 	}
 	f.Extra = nil
-	out, err := formToURL(f)
+	out, err := FormToURL(f)
 	if err != nil {
 		// The form cannot be serialised (a required field is missing in the
 		// original). Keeping everything beats keeping nothing.
 		return orig
 	}
-	modelled := linkQuery(out)
+	modelled := LinkQuery(out)
 	rest := make(map[string]string, len(orig))
 	for k, v := range orig {
 		if _, ours := modelled[k]; !ours {
@@ -641,7 +641,7 @@ func setCertPin(q url.Values, pin string) error {
 	if pin == "" {
 		return nil
 	}
-	if !validCertPins(pin) {
+	if !ValidCertPins(pin) {
 		return fmt.Errorf("certificate SHA-256: expected 64 hexadecimal characters")
 	}
 	q.Set("pcs", pin)

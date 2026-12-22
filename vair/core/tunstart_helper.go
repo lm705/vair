@@ -9,6 +9,8 @@ import (
 	"time"
 
 	"vair/helper/api"
+
+	"vair/internal/link"
 )
 
 // The TUN connect when the engine runs in the privileged helper: always on
@@ -123,7 +125,7 @@ func afterHelperTunnelUp(cm *connManager, entry *ConfigEntry, connTab, tunIface 
 // binaries by path (which works here, since the unit grants CAP_SYS_PTRACE)
 // and, as the backstop that actually carries the weight, a direct route for
 // the server's IP.
-func startHybridTUNViaHelper(cm *connManager, entry *ConfigEntry, n *Node, connTab, tunIface string, cfg map[string]interface{}, parts hybridParts) {
+func startHybridTUNViaHelper(cm *connManager, entry *ConfigEntry, n *link.Node, connTab, tunIface string, cfg map[string]interface{}, parts hybridParts) {
 	if data, err := json.MarshalIndent(cfg, "", "  "); err == nil {
 		os.WriteFile(runtimePath("last-singbox-hybrid.json"), data, 0o600) //nolint:errcheck
 	}

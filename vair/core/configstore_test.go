@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"reflect"
 	"testing"
+
+	"vair/internal/link"
 )
 
 // TestMigrateBodyHash builds a legacy (body TEXT + body index) DB by hand and
@@ -31,7 +33,7 @@ func TestMigrateBodyHash(t *testing.T) {
 	}
 	ins := func(idx int, raw string) {
 		db.Exec(`INSERT INTO configs (tab_id,idx,raw,body,name,host,port,network,security,protocol)
-			VALUES ('t',?,?,?,?,?,?,?,?,?)`, idx, raw, nodeBody(raw), "n", "h", 443, "tcp", "reality", "vless")
+			VALUES ('t',?,?,?,?,?,?,?,?,?)`, idx, raw, link.NodeBody(raw), "n", "h", 443, "tcp", "reality", "vless")
 	}
 	ins(0, "vless://u@h:443?type=tcp#a")
 	ins(1, "vless://u@h:443?type=tcp#b") // same body as 0

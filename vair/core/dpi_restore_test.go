@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+
+	"vair/internal/link"
 )
 
 const insecureVless = "vless://11111111-2222-3333-4444-555555555555@203.0.113.7:443?security=tls&sni=dpi.test&type=tcp&encryption=none&allowInsecure=1#insecure"
@@ -58,13 +60,13 @@ func TestACertificatePinIsChecked(t *testing.T) {
 		strings.Repeat("0", 64) + "," + strings.Repeat("f", 64),
 	}
 	for _, g := range good {
-		if !validCertPins(g) {
+		if !link.ValidCertPins(g) {
 			t.Errorf("%q refused", g)
 		}
 	}
 	bad := []string{"", "zz", strings.Repeat("a", 63), "/4i+HARSavrPZy0WcdNT0000000000000000000000=", strings.Repeat("a", 64) + ",zz"}
 	for _, b := range bad {
-		if validCertPins(b) {
+		if link.ValidCertPins(b) {
 			t.Errorf("%q accepted", b)
 		}
 	}
@@ -72,15 +74,15 @@ func TestACertificatePinIsChecked(t *testing.T) {
 	if r := nodeUnsupportedReason(n); !strings.Contains(r, "pcs=") {
 		t.Errorf("reason %q, want one about pcs=", r)
 	}
-	if _, err := formToURL(ConfigForm{Protocol: "vless", Address: "203.0.113.7", Port: 443, UUID: "11111111-2222-3333-4444-555555555555", Security: "tls", PinnedCert: "zz"}); err == nil {
+	if _, err := link.FormToURL(link.ConfigForm{Protocol: "vless", Address: "203.0.113.7", Port: 443, UUID: "11111111-2222-3333-4444-555555555555", Security: "tls", PinnedCert: "zz"}); err == nil {
 		t.Error("the form saved a pin xray cannot read")
 	}
-	u, err := formToURL(ConfigForm{Protocol: "trojan", Address: "203.0.113.7", Port: 443, Password: "p", Security: "tls", PinnedCert: strings.Repeat("ab", 32)})
+	u, err := link.FormToURL(link.ConfigForm{Protocol: "trojan", Address: "203.0.113.7", Port: 443, Password: "p", Security: "tls", PinnedCert: strings.Repeat("ab", 32)})
 	if err != nil || !strings.Contains(u, "pcs="+strings.Repeat("ab", 32)) {
 		t.Errorf("trojan form: %q %v", u, err)
 	}
 	// And back: the form shows the pin of a link it edits.
-	if f := configToForm(mustNode(t, u)); f.PinnedCert != strings.Repeat("ab", 32) {
+	if f := link.ConfigToForm(mustNode(t, u)); f.PinnedCert != strings.Repeat("ab", 32) {
 		t.Errorf("form from link: pin %q", f.PinnedCert)
 	}
 }

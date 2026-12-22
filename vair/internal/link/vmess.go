@@ -1,4 +1,4 @@
-package core
+package link
 
 import (
 	"encoding/base64"
@@ -77,7 +77,7 @@ func parseVmess(raw string) (*VmessParams, error) {
 	// Strip scheme + optional fragment (some producers append #name after
 	// the base64 blob; that fragment is decorative — the inner JSON's "ps"
 	// is authoritative for links of this form).
-	body := nodeBody(raw[len("vmess://"):])
+	body := NodeBody(raw[len("vmess://"):])
 	body = strings.TrimSpace(body)
 	frag := ""
 	if i := strings.LastIndex(raw, "#"); i >= 0 {
@@ -150,7 +150,7 @@ func tryParseVmessBase64(raw, body, fragName string) (*VmessParams, error) {
 	// and gRPC "type" is the mode, and for gRPC "host" is the :authority. Path,
 	// Host2 and HeaderType keep what the link wrote — the identity of a link
 	// (dedup.go) was built from them before these were read.
-	switch streamNetwork(p.Network) {
+	switch StreamNetwork(p.Network) {
 	case "kcp":
 		p.Seed = l.Path
 	case "xhttp":

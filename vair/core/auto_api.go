@@ -1,5 +1,7 @@
 package core
 
+import "vair/internal/link"
+
 // AutoEnabled reports whether the auto-connect master toggle is on.
 func AutoEnabled() bool {
 	settingsMu.RLock()
@@ -106,7 +108,7 @@ func AutoCandidates() []AutoCandDTO {
 		// fragment (e.g. "USA - 2" → "USA - 3"), so raw equality silently loses
 		// the highlight after every refresh. The body (uuid@host:port?...) is
 		// what actually identifies the connection.
-		connBody = nodeBody(cs.ConnRaw)
+		connBody = link.NodeBody(cs.ConnRaw)
 	}
 	out := []AutoCandDTO{}
 	for _, c := range autoCandidates(autoPool(), "", nil) {
@@ -120,7 +122,7 @@ func AutoCandidates() []AutoCandDTO {
 			Delay:       es.Delay,
 			Status:      es.PingStatus,
 			Speed:       c.speed,
-			Current:     connBody != "" && nodeBody(es.Raw) == connBody,
+			Current:     connBody != "" && link.NodeBody(es.Raw) == connBody,
 			Stable:      c.stable,
 			CooldownSec: int(cooldownLeft(es.Raw).Seconds()),
 		})

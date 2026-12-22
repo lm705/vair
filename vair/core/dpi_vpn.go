@@ -10,6 +10,8 @@ import (
 	"time"
 
 	"vair/helper/api"
+
+	"vair/internal/link"
 )
 
 // The bypass for the VPN servers' own handshake (3.0.0; UDP servers 3.1.0):
@@ -116,19 +118,19 @@ func (k vpnKinds) onlyWith(ts []api.DPIVPNTarget) vpnKinds {
 // vpnTargetOf is the target a node's handshake would be, once preResolveHost
 // has put an address in place of its name; false when it has no handshake the
 // bypass works on, or no address.
-func vpnTargetOf(n *Node) (api.DPIVPNTarget, bool) {
+func vpnTargetOf(n *link.Node) (api.DPIVPNTarget, bool) {
 	if n == nil {
 		return api.DPIVPNTarget{}, false
 	}
 	var host, sni, security, proto, hops string
 	port := n.Port
 	switch n.Kind {
-	case KindVLESS:
+	case link.KindVLESS:
 		if n.Vless == nil {
 			return api.DPIVPNTarget{}, false
 		}
 		host, sni, security, port = n.Vless.Host, n.Vless.SNI, n.Vless.Security, n.Vless.Port
-	case KindTrojan:
+	case link.KindTrojan:
 		if n.Trojan == nil {
 			return api.DPIVPNTarget{}, false
 		}
@@ -136,48 +138,48 @@ func vpnTargetOf(n *Node) (api.DPIVPNTarget, bool) {
 		if security == "" {
 			security = "tls" // Trojan is TLS unless it says otherwise
 		}
-	case KindVMess:
+	case link.KindVMess:
 		if n.Vmess == nil {
 			return api.DPIVPNTarget{}, false
 		}
 		host, sni, security, port = n.Vmess.Host, n.Vmess.SNI, n.Vmess.Security, n.Vmess.Port
-	case KindHTTP:
+	case link.KindHTTP:
 		if n.Proxy == nil || !n.Proxy.TLS {
 			return api.DPIVPNTarget{}, false
 		}
 		host, sni, security, port = n.Proxy.Host, n.Proxy.SNI, "tls", n.Proxy.Port
-	case KindAnyTLS:
+	case link.KindAnyTLS:
 		// One TLS connection over TCP, like the others here.
 		if n.AnyTLS == nil {
 			return api.DPIVPNTarget{}, false
 		}
 		host, sni, security, port = n.AnyTLS.Host, n.AnyTLS.SNI, "tls", n.AnyTLS.Port
-	case KindJSON:
+	case link.KindJSON:
 		if n.JSON == nil {
 			return api.DPIVPNTarget{}, false
 		}
 		// A raw configuration names its server name deep in its own JSON; it is
 		// matched by its address alone.
 		host, security, port = n.JSON.Host, n.JSON.Security, n.JSON.Port
-	case KindHysteria2:
+	case link.KindHysteria2:
 		// Salamander makes every packet noise: no QUIC Initial to act on.
 		if n.Hysteria2 == nil || n.Hysteria2.ObfsType != "" {
 			return api.DPIVPNTarget{}, false
 		}
 		host, port, proto, hops = n.Hysteria2.Host, n.Hysteria2.Port, api.VPNProtoQUIC, n.Hysteria2.Ports
-	case KindHysteria:
+	case link.KindHysteria:
 		// Hysteria 1 over plain UDP only: xplus obfuscation hides the Initial,
 		// and its other transports are not QUIC on the wire.
 		if n.Hysteria == nil || n.Hysteria.Obfs != "" || (n.Hysteria.Protocol != "" && n.Hysteria.Protocol != "udp") {
 			return api.DPIVPNTarget{}, false
 		}
 		host, port, proto, hops = n.Hysteria.Host, n.Hysteria.Port, api.VPNProtoQUIC, n.Hysteria.Ports
-	case KindTUIC:
+	case link.KindTUIC:
 		if n.TUIC == nil {
 			return api.DPIVPNTarget{}, false
 		}
 		host, port, proto = n.TUIC.Host, n.TUIC.Port, api.VPNProtoQUIC
-	case KindWireGuard:
+	case link.KindWireGuard:
 		if n.WireGuard == nil {
 			return api.DPIVPNTarget{}, false
 		}
@@ -468,7 +470,7 @@ func collectVPNTargets(entries []*ConfigEntry, budget time.Duration) bool {
 		go func(raw string) {
 			defer wg.Done()
 			defer func() { <-sem }()
-			n, err := parseNode(raw)
+			n, err := link.ParseNode(raw)
 			if err != nil || nodeUnsupportedReason(n) != "" {
 				return
 			}
@@ -497,73 +499,73 @@ func collectVPNTargets(entries []*ConfigEntry, budget time.Duration) bool {
 
 // vpnTargetBeforeResolve says whether a node would be a target once its name is
 // resolved — so a lookup is made only for a server the bypass would take.
-func vpnTargetBeforeResolve(n *Node) (api.DPIVPNTarget, bool) {
+func vpnTargetBeforeResolve(n *link.Node) (api.DPIVPNTarget, bool) {
 	c := *n
 	switch n.Kind {
-	case KindVLESS:
+	case link.KindVLESS:
 		if n.Vless == nil {
 			return api.DPIVPNTarget{}, false
 		}
 		v := *n.Vless
 		v.Host = "192.0.2.1"
 		c.Vless = &v
-	case KindTrojan:
+	case link.KindTrojan:
 		if n.Trojan == nil {
 			return api.DPIVPNTarget{}, false
 		}
 		v := *n.Trojan
 		v.Host = "192.0.2.1"
 		c.Trojan = &v
-	case KindVMess:
+	case link.KindVMess:
 		if n.Vmess == nil {
 			return api.DPIVPNTarget{}, false
 		}
 		v := *n.Vmess
 		v.Host = "192.0.2.1"
 		c.Vmess = &v
-	case KindHTTP:
+	case link.KindHTTP:
 		if n.Proxy == nil {
 			return api.DPIVPNTarget{}, false
 		}
 		v := *n.Proxy
 		v.Host = "192.0.2.1"
 		c.Proxy = &v
-	case KindAnyTLS:
+	case link.KindAnyTLS:
 		if n.AnyTLS == nil {
 			return api.DPIVPNTarget{}, false
 		}
 		v := *n.AnyTLS
 		v.Host = "192.0.2.1"
 		c.AnyTLS = &v
-	case KindJSON:
+	case link.KindJSON:
 		if n.JSON == nil {
 			return api.DPIVPNTarget{}, false
 		}
 		v := *n.JSON
 		v.Host = "192.0.2.1"
 		c.JSON = &v
-	case KindHysteria2:
+	case link.KindHysteria2:
 		if n.Hysteria2 == nil {
 			return api.DPIVPNTarget{}, false
 		}
 		v := *n.Hysteria2
 		v.Host = "192.0.2.1"
 		c.Hysteria2 = &v
-	case KindHysteria:
+	case link.KindHysteria:
 		if n.Hysteria == nil {
 			return api.DPIVPNTarget{}, false
 		}
 		v := *n.Hysteria
 		v.Host = "192.0.2.1"
 		c.Hysteria = &v
-	case KindTUIC:
+	case link.KindTUIC:
 		if n.TUIC == nil {
 			return api.DPIVPNTarget{}, false
 		}
 		v := *n.TUIC
 		v.Host = "192.0.2.1"
 		c.TUIC = &v
-	case KindWireGuard:
+	case link.KindWireGuard:
 		if n.WireGuard == nil {
 			return api.DPIVPNTarget{}, false
 		}
@@ -616,14 +618,14 @@ func vpnTargetSent(ip string) bool {
 // ensureVPNTarget records the server a test is about to dial and, when the
 // engine runs the VPN bypass for its kind and did not know it, has the engine
 // take it — waiting up to wait. n has been through preResolveHost.
-func ensureVPNTarget(n *Node, wait time.Duration) { ensureVPNTargetFor(n, wait, false) }
+func ensureVPNTarget(n *link.Node, wait time.Duration) { ensureVPNTargetFor(n, wait, false) }
 
 // ensureVPNConnTarget is ensureVPNTarget for the server a connection dials:
 // it goes first in the list, and is taken even when it was known already but
 // left out — of the UDP servers, only so many fit in the engine.
-func ensureVPNConnTarget(n *Node) { ensureVPNTargetFor(n, vpnConnectWait, true) }
+func ensureVPNConnTarget(n *link.Node) { ensureVPNTargetFor(n, vpnConnectWait, true) }
 
-func ensureVPNTargetFor(n *Node, wait time.Duration, conn bool) {
+func ensureVPNTargetFor(n *link.Node, wait time.Duration, conn bool) {
 	t, ok := vpnTargetOf(n)
 	if !ok {
 		return

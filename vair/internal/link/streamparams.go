@@ -1,4 +1,4 @@
-package core
+package link
 
 import (
 	"encoding/json"
@@ -17,7 +17,7 @@ import (
 // "no TLS" seen in feeds (security=false, 0, off, no) read as "none". The
 // transport's aliases (raw/tcp, splithttp/xhttp, http/h2, mkcp/kcp) are left
 // as written — the table and the edit form show what the link says — and
-// folded where a config is built (streamNetwork).
+// folded where a config is built (StreamNetwork).
 
 type StreamParams struct {
 	Network     string // as written: tcp/raw, ws, grpc, xhttp/splithttp, httpupgrade, kcp/mkcp, http/h2, quic
@@ -37,7 +37,7 @@ type StreamParams struct {
 	Fingerprint string
 	// AllowInsecure asks for the server's certificate not to be checked. xray
 	// refuses to start with that set, so such a configuration runs on sing-box
-	// when sing-box can carry it (certcheck.go).
+	// when sing-box can carry it (core engineForNode).
 	AllowInsecure bool
 	// PinnedCertSHA256 (pcs=) is the SHA-256 of the server's certificate: the
 	// connection is accepted from a server with exactly that certificate,
@@ -105,9 +105,9 @@ func linkSecurity(s, def string) string {
 	return s
 }
 
-// streamNetwork folds a transport's spellings into the one name the config
+// StreamNetwork folds a transport's spellings into the one name the config
 // builders switch on: tcp, ws, grpc, h2, httpupgrade, xhttp, kcp, quic.
-func streamNetwork(network string) string {
+func StreamNetwork(network string) string {
 	switch n := strings.ToLower(strings.TrimSpace(network)); n {
 	case "", "tcp", "raw", "none":
 		return "tcp"
@@ -126,20 +126,20 @@ func streamNetwork(network string) string {
 	}
 }
 
-// network is the link's transport under its one name (streamNetwork).
-func (sp *StreamParams) network() string { return streamNetwork(sp.Network) }
+// network is the link's transport under its one name (StreamNetwork).
+func (sp *StreamParams) TransportName() string { return StreamNetwork(sp.Network) }
 
-// tlsServerName is the name a TLS handshake presents. Like v2rayN: without an
+// TLSServerName is the name a TLS handshake presents. Like v2rayN: without an
 // sni= it is the Host header's — for a CDN configuration dialled by IP that is
 // the only name the edge answers to — and only then the server's own address,
 // which the caller supplies (preResolveHost writes it into SNI).
-func (sp *StreamParams) tlsServerName() string {
-	return firstNonEmpty(sp.SNI, firstHost(sp.Host2))
+func (sp *StreamParams) TLSServerName() string {
+	return FirstNonEmpty(sp.SNI, firstHost(sp.Host2))
 }
 
 // stream is the transport and TLS half of a VLESS, Trojan or VMess node; nil
 // for every other kind.
-func (n *Node) stream() *StreamParams {
+func (n *Node) Stream() *StreamParams {
 	if n == nil {
 		return nil
 	}
@@ -162,8 +162,8 @@ func firstHost(s string) string {
 	return strings.TrimSpace(s)
 }
 
-// jsonObject parses s as a JSON object; nil when it is not one.
-func jsonObject(s string) map[string]interface{} {
+// JSONObject parses s as a JSON object; nil when it is not one.
+func JSONObject(s string) map[string]interface{} {
 	s = strings.TrimSpace(s)
 	if s == "" || s[0] != '{' {
 		return nil

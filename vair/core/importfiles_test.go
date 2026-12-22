@@ -115,3 +115,5 @@ func TestAddTabSourcesNoFetch(t *testing.T) {
 		t.Errorf("main must be rejected")
 	}
 }
+
+const uuid = "b1a0ca85-1e1c-4b7a-9c3e-2f5d6a7b8c9d"

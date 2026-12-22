@@ -1,4 +1,4 @@
-package core
+package link
 
 import (
 	"encoding/base64"
@@ -169,11 +169,11 @@ func fillWARPDefaults(p *WireGuardParams) {
 	}
 	if p.PublicKey == "" {
 		p.PublicKey = warpPeerKey
-		vlog("info", "WireGuard: link has no peer key — using Cloudflare WARP's")
+		Logf("info", "WireGuard: link has no peer key — using Cloudflare WARP's")
 	}
 	if len(p.Addresses) == 0 {
 		p.Addresses = []string{warpInterfaceV4}
-		vlog("info", "WireGuard: link has no interface address — using WARP's %s", warpInterfaceV4)
+		Logf("info", "WireGuard: link has no interface address — using WARP's %s", warpInterfaceV4)
 	}
 }
 
@@ -296,7 +296,7 @@ func serializeWireGuardForm(f ConfigForm) (string, error) {
 	b.WriteString("wireguard://")
 	b.WriteString(strings.TrimSpace(f.UUID))
 	b.WriteString("@")
-	b.WriteString(hostPort(f.Address, f.Port))
+	b.WriteString(HostPort(f.Address, f.Port))
 	if enc := q.Encode(); enc != "" {
 		b.WriteString("?")
 		b.WriteString(enc)

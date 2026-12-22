@@ -3,6 +3,8 @@ package core
 import (
 	"math"
 	"time"
+
+	"vair/internal/link"
 )
 
 // The measurement history of one configuration, in full.
@@ -116,7 +118,7 @@ func historyOf(entry *ConfigEntry) *HistoryDTO {
 	es := entry.snap()
 	d := &HistoryDTO{
 		Name:            es.Name,
-		Host:            hostPort(es.Host, es.Port),
+		Host:            link.HostPort(es.Host, es.Port),
 		Percent:         -1,
 		MinSamples:      statsMinSamples,
 		RecentMax:       statsRecentMax,

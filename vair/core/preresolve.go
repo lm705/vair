@@ -8,6 +8,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"vair/internal/link"
 )
 
 // Resolving a server's name before the engine starts.
@@ -33,18 +35,18 @@ import (
 // preResolveHost dispatches by Node.Kind to mutate the right discriminated
 // union's Host/SNI fields. Each protocol's params carry their own copies,
 // so the dispatcher writes through whichever pointer the parser populated.
-func preResolveHost(n *Node) error {
+func preResolveHost(n *link.Node) error {
 	if n == nil {
 		return nil
 	}
 	// A TLS link without sni= presents the Host header's name, as v2rayN does
-	// (StreamParams.tlsServerName) — before the server's address can be put
+	// (StreamParams.TLSServerName) — before the server's address can be put
 	// there below, which would otherwise win.
-	if sp := n.stream(); sp != nil && sp.Security == "tls" && sp.SNI == "" {
-		sp.SNI = sp.tlsServerName()
+	if sp := n.Stream(); sp != nil && sp.Security == "tls" && sp.SNI == "" {
+		sp.SNI = sp.TLSServerName()
 	}
 	switch n.Kind {
-	case KindVLESS:
+	case link.KindVLESS:
 		if n.Vless == nil {
 			return nil
 		}
@@ -52,7 +54,7 @@ func preResolveHost(n *Node) error {
 			return err
 		}
 		n.Host = n.Vless.Host
-	case KindTrojan:
+	case link.KindTrojan:
 		if n.Trojan == nil {
 			return nil
 		}
@@ -60,7 +62,7 @@ func preResolveHost(n *Node) error {
 			return err
 		}
 		n.Host = n.Trojan.Host
-	case KindVMess:
+	case link.KindVMess:
 		if n.Vmess == nil {
 			return nil
 		}
@@ -68,7 +70,7 @@ func preResolveHost(n *Node) error {
 			return err
 		}
 		n.Host = n.Vmess.Host
-	case KindSS:
+	case link.KindSS:
 		if n.SS == nil {
 			return nil
 		}
@@ -78,7 +80,7 @@ func preResolveHost(n *Node) error {
 			return err
 		}
 		n.Host = n.SS.Host
-	case KindHysteria2:
+	case link.KindHysteria2:
 		if n.Hysteria2 == nil {
 			return nil
 		}
@@ -89,7 +91,7 @@ func preResolveHost(n *Node) error {
 			return err
 		}
 		n.Host = n.Hysteria2.Host
-	case KindTUIC:
+	case link.KindTUIC:
 		if n.TUIC == nil {
 			return nil
 		}
@@ -98,7 +100,7 @@ func preResolveHost(n *Node) error {
 			return err
 		}
 		n.Host = n.TUIC.Host
-	case KindAnyTLS:
+	case link.KindAnyTLS:
 		if n.AnyTLS == nil {
 			return nil
 		}
@@ -107,7 +109,7 @@ func preResolveHost(n *Node) error {
 			return err
 		}
 		n.Host = n.AnyTLS.Host
-	case KindHysteria:
+	case link.KindHysteria:
 		if n.Hysteria == nil {
 			return nil
 		}
@@ -116,7 +118,7 @@ func preResolveHost(n *Node) error {
 			return err
 		}
 		n.Host = n.Hysteria.Host
-	case KindJSON:
+	case link.KindJSON:
 		if n.JSON == nil {
 			return nil
 		}
@@ -286,9 +288,9 @@ func bootstrapResolver(server string) *net.Resolver {
 // so the engine never has to look it up — under a standing block its lookups
 // would not get out. With TLS, the name moves into the server name the
 // certificate is checked against, unless one is already set.
-func preResolveJSON(p *JSONParams) error {
+func preResolveJSON(p *link.JSONParams) error {
 	host := p.Host
-	sni := jsonSNI(p)
+	sni := link.JSONSNI(p)
 	before := sni
 	if err := resolveHostIntoSNI(&host, &sni); err != nil {
 		return err
@@ -296,9 +298,9 @@ func preResolveJSON(p *JSONParams) error {
 	if host == p.Host {
 		return nil
 	}
-	setJSONServer(p, host)
-	if sni != before && jsonUsesTLS(p) {
-		setJSONSNI(p, sni)
+	link.SetJSONServer(p, host)
+	if sni != before && link.JSONUsesTLS(p) {
+		link.SetJSONSNI(p, sni)
 	}
 	p.Host = host
 	return nil

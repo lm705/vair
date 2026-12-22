@@ -4,24 +4,26 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+
+	"vair/internal/link"
 )
 
 // sing-box outbounds and endpoints of the protocols that have a file of their own.
 
 // singboxOutboundAnyTLS builds the sing-box "anytls" outbound. TLS is not
 // optional for it. The idle-session settings keep sing-box's defaults.
-func singboxOutboundAnyTLS(p *AnyTLSParams) map[string]interface{} {
+func singboxOutboundAnyTLS(p *link.AnyTLSParams) map[string]interface{} {
 	if p == nil {
 		return nil
 	}
 	tls := map[string]interface{}{"enabled": true}
-	if sni := firstNonEmpty(p.SNI, p.Host); sni != "" {
+	if sni := link.FirstNonEmpty(p.SNI, p.Host); sni != "" {
 		tls["server_name"] = sni
 	}
 	if p.Insecure {
 		tls["insecure"] = true
 	}
-	if a := splitALPN(p.ALPN); len(a) > 0 {
+	if a := link.SplitALPN(p.ALPN); len(a) > 0 {
 		tls["alpn"] = a
 	}
 	// A browser's ClientHello, as for every other TLS configuration here: the
@@ -41,17 +43,17 @@ func singboxOutboundAnyTLS(p *AnyTLSParams) map[string]interface{} {
 	}
 }
 
-func singboxOutboundHysteria(p *HysteriaParams) map[string]interface{} {
+func singboxOutboundHysteria(p *link.HysteriaParams) map[string]interface{} {
 	if p == nil || p.Protocol != "udp" {
 		return nil
 	}
-	alpn := splitALPN(p.ALPN)
+	alpn := link.SplitALPN(p.ALPN)
 	if len(alpn) == 0 {
 		alpn = []string{"hysteria"} // v1's own default
 	}
 	// No uTLS: the handshake is QUIC's own, as for Hysteria2.
 	tls := map[string]interface{}{"enabled": true, "alpn": alpn}
-	if sni := firstNonEmpty(p.SNI, p.Host); sni != "" {
+	if sni := link.FirstNonEmpty(p.SNI, p.Host); sni != "" {
 		tls["server_name"] = sni
 	}
 	if p.Insecure {
@@ -108,7 +110,7 @@ const shadowTLSTag = "proxy-shadowtls"
 
 // singboxShadowTLSOutbound is the outbound the Shadowsocks one dials through:
 // the TLS handshake with the camouflage site, to the server's own address.
-func singboxShadowTLSOutbound(p *SSParams, o shadowTLSOpts) map[string]interface{} {
+func singboxShadowTLSOutbound(p *link.SSParams, o link.ShadowTLSOpts) map[string]interface{} {
 	fp := o.Fingerprint
 	if !singboxFingerprints[fp] {
 		fp = currentTLSFingerprint()
@@ -134,11 +136,11 @@ func singboxShadowTLSOutbound(p *SSParams, o shadowTLSOpts) map[string]interface
 // singboxCompanions are the outbounds a node's own outbound dials through and
 // that have to be in the config beside it — a Shadowsocks node behind
 // ShadowTLS has one. Nil for every other node.
-func singboxCompanions(n *Node) []interface{} {
-	if n == nil || n.Kind != KindSS || n.SS == nil || !isShadowTLSPlugin(n.SS.PluginName) {
+func singboxCompanions(n *link.Node) []interface{} {
+	if n == nil || n.Kind != link.KindSS || n.SS == nil || !link.IsShadowTLSPlugin(n.SS.PluginName) {
 		return nil
 	}
-	o, ok := parseShadowTLSOpts(n.SS.PluginOpts)
+	o, ok := link.ParseShadowTLSOpts(n.SS.PluginOpts)
 	if !ok {
 		return nil
 	}
@@ -150,7 +152,7 @@ func singboxCompanions(n *Node) []interface{} {
 // An endpoint rather than an outbound because that is what sing-box calls a
 // thing that owns an interface; the tag is the same "proxy" every other egress
 // here uses, so the routing rules do not need to know the difference.
-func singboxEndpointWireGuard(p *WireGuardParams) map[string]interface{} {
+func singboxEndpointWireGuard(p *link.WireGuardParams) map[string]interface{} {
 	if p == nil {
 		return nil
 	}
@@ -195,9 +197,9 @@ func singboxEndpointWireGuard(p *WireGuardParams) map[string]interface{} {
 }
 
 // singboxOutboundProxy is the same for sing-box, which the TUN path needs.
-func singboxOutboundProxy(p *ProxyParams, tag string) map[string]interface{} {
+func singboxOutboundProxy(p *link.ProxyParams, tag string) map[string]interface{} {
 	typ := "socks"
-	if p.Kind == KindHTTP {
+	if p.Kind == link.KindHTTP {
 		typ = "http"
 	}
 	// sing-box's socks outbound has no TLS (its http one has): a SOCKS5 proxy

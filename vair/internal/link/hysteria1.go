@@ -1,4 +1,4 @@
-package core
+package link
 
 import (
 	"fmt"
@@ -43,8 +43,8 @@ type HysteriaParams struct {
 // refuses to start without them; a link without them is still a server
 // someone published, and these are low enough not to flood a slow line.
 const (
-	hysteriaDefaultUp   = 10
-	hysteriaDefaultDown = 50
+	HysteriaDefaultUp   = 10
+	HysteriaDefaultDown = 50
 )
 
 func parseHysteria(raw string) (*HysteriaParams, error) {
@@ -52,7 +52,7 @@ func parseHysteria(raw string) (*HysteriaParams, error) {
 	if !strings.HasPrefix(raw, "hysteria://") {
 		return nil, fmt.Errorf("not a hysteria URL")
 	}
-	base, name := splitFragment(raw)
+	base, name := SplitFragment(raw)
 	u, err := url.Parse(base)
 	if err != nil {
 		return nil, fmt.Errorf("url.Parse: %w", err)
@@ -73,27 +73,27 @@ func parseHysteria(raw string) (*HysteriaParams, error) {
 	}
 	q := u.Query()
 	get := func(k string) string { return strings.TrimSpace(q.Get(k)) }
-	p.Auth = firstNonEmpty(q.Get("auth"), q.Get("auth_str"))
+	p.Auth = FirstNonEmpty(q.Get("auth"), q.Get("auth_str"))
 	if p.Auth == "" && u.User != nil {
 		p.Auth = u.User.Username()
 		if pw, has := u.User.Password(); has {
 			p.Auth += ":" + pw
 		}
 	}
-	p.SNI = firstNonEmpty(get("peer"), get("sni"))
+	p.SNI = FirstNonEmpty(get("peer"), get("sni"))
 	p.ALPN = get("alpn")
 	switch strings.ToLower(get("insecure")) {
 	case "1", "true":
 		p.Insecure = true
 	}
-	p.UpMbps = hysteriaMbps(firstNonEmpty(get("upmbps"), get("up")), hysteriaDefaultUp)
-	p.DownMbps = hysteriaMbps(firstNonEmpty(get("downmbps"), get("down")), hysteriaDefaultDown)
-	p.Obfs = firstNonEmpty(q.Get("obfsParam"), q.Get("obfs-password"))
+	p.UpMbps = hysteriaMbps(FirstNonEmpty(get("upmbps"), get("up")), HysteriaDefaultUp)
+	p.DownMbps = hysteriaMbps(FirstNonEmpty(get("downmbps"), get("down")), HysteriaDefaultDown)
+	p.Obfs = FirstNonEmpty(q.Get("obfsParam"), q.Get("obfs-password"))
 	p.Protocol = strings.ToLower(get("protocol"))
 	if p.Protocol == "" {
 		p.Protocol = "udp"
 	}
-	p.Ports = firstNonEmpty(get("mport"), get("ports"))
+	p.Ports = FirstNonEmpty(get("mport"), get("ports"))
 	return p, nil
 }
 
@@ -106,9 +106,9 @@ func hysteriaMbps(s string, def int) int {
 	return def
 }
 
-// hysteriaProtocolUnsupported is why a Hysteria v1 link over faketcp or
+// HysteriaProtocolUnsupported is why a Hysteria v1 link over faketcp or
 // wechat-video is refused. A fixed phrase: the window translates it.
-const hysteriaProtocolUnsupported = "sing-box runs Hysteria v1 over UDP only, not faketcp or wechat-video"
+const HysteriaProtocolUnsupported = "sing-box runs Hysteria v1 over UDP only, not faketcp or wechat-video"
 
 // serializeHysteria1 writes the form as a hysteria:// (v1) link.
 func serializeHysteria1(f ConfigForm) (string, error) {
@@ -116,8 +116,8 @@ func serializeHysteria1(f ConfigForm) (string, error) {
 	setNonEmpty(q, "auth", f.Password)
 	setNonEmpty(q, "peer", strings.TrimSpace(f.SNI))
 	setNonEmpty(q, "alpn", strings.TrimSpace(f.ALPN))
-	q.Set("upmbps", strconv.Itoa(hysteriaMbps(f.UpMbps, hysteriaDefaultUp)))
-	q.Set("downmbps", strconv.Itoa(hysteriaMbps(f.DownMbps, hysteriaDefaultDown)))
+	q.Set("upmbps", strconv.Itoa(hysteriaMbps(f.UpMbps, HysteriaDefaultUp)))
+	q.Set("downmbps", strconv.Itoa(hysteriaMbps(f.DownMbps, HysteriaDefaultDown)))
 	if pw := f.ObfsPassword; pw != "" {
 		q.Set("obfs", "xplus")
 		q.Set("obfsParam", pw)
@@ -127,6 +127,6 @@ func serializeHysteria1(f ConfigForm) (string, error) {
 		q.Set("insecure", "1")
 	}
 	applyExtra(q, f.Extra)
-	u := url.URL{Scheme: "hysteria", Host: hostPort(f.Address, f.Port), RawQuery: q.Encode(), Fragment: f.Name}
+	u := url.URL{Scheme: "hysteria", Host: HostPort(f.Address, f.Port), RawQuery: q.Encode(), Fragment: f.Name}
 	return u.String(), nil
 }
