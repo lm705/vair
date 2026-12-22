@@ -113,6 +113,12 @@ func clashProxyLink(p map[string]interface{}) (link, why string) {
 	if typ == "" {
 		return "", "an entry without a type"
 	}
+	// Reached through another proxy of the document. Read as an ordinary server
+	// it would be dialled directly, and see the address the chain is there to
+	// hide; raw JSON outbounds are refused for the same reason (chainedThrough).
+	if via := strings.TrimSpace(cStr(p["dialer-proxy"])); via != "" {
+		return "", typ + " (goes through another proxy: dialer-proxy)"
+	}
 	f := ConfigForm{
 		Name:    strings.TrimSpace(cStr(p["name"])),
 		Address: strings.TrimSpace(cStr(p["server"])),

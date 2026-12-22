@@ -1,6 +1,9 @@
 package link
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestClashBandwidth(t *testing.T) {
 	for in, want := range map[interface{}]string{
@@ -29,5 +32,16 @@ func TestClashOnlyForClashDocuments(t *testing.T) {
 	links, ok := ClashConfigsInText("proxies:\n  - {name: s, type: snell, server: a.example.com, port: 1}\n")
 	if !ok || len(links) != 0 {
 		t.Errorf("snell-only document: %v %v", links, ok)
+	}
+}
+
+// An entry that is reached through another proxy is left out: on its own it
+// would be dialled directly, past the proxy that is there to hide it.
+func TestClashChainedEntryIsLeftOut(t *testing.T) {
+	links, ok := ClashConfigsInText("proxies:\n" +
+		"  - {name: a, type: trojan, server: a.example.com, port: 443, password: pw, dialer-proxy: b}\n" +
+		"  - {name: b, type: trojan, server: b.example.com, port: 443, password: pw}\n")
+	if !ok || len(links) != 1 || !strings.Contains(links[0], "b.example.com") {
+		t.Fatalf("read %v", links)
 	}
 }

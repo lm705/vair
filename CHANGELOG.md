@@ -32,6 +32,7 @@
 - Веб-интерфейс после обрыва связи (телефон уснул, сменилась сеть) переподключается и показывает текущее состояние, а не то, что было до обрыва.
 - Имя VPN-сервера больше не запрашивается открытым DNS у серверов Bootstrap DNS из списка и у своего сервера, который уже отвечал по DNS over HTTPS: раньше для этого хватало одного неудачного запроса.
 - Снятая галочка **Allow insecure** действительно включает проверку сертификата. Раньше она не срабатывала, если ссылка Hysteria2, TUIC или AnyTLS записывала этот параметр другим именем.
+- Прокси из файла Clash с `dialer-proxy` больше не импортируются: такой сервер подключался напрямую, в обход прокси, через который должен идти.
 - Сервер, у имени которого есть только адрес IPv6, больше не считается несуществующим.
 - Ссылка с портом вне 1–65535 или VLESS без UUID показывается в списке как ошибочная.
 - Новая ссылка в **Свои правила — через VPN (по ссылке)** в режиме **Только заблокированное в РФ** действует с первого подключения к серверу Hysteria2, TUIC или WireGuard, а не со второго.
@@ -166,6 +167,7 @@
 - After a lost connection (the phone slept, the network changed) the web interface reconnects and shows the current state rather than the one from before.
 - The VPN server's name is no longer asked in plain DNS at the Bootstrap DNS servers from the list, or at your own server once it has answered over DNS over HTTPS; one failed request used to be enough for that.
 - Clearing **Allow insecure** really turns the certificate check on. It had no effect when a Hysteria2, TUIC or AnyTLS link wrote that parameter under another name.
+- Clash proxies with `dialer-proxy` are no longer imported: such a server was connected to directly, past the proxy it is meant to be reached through.
 - A server whose name has only an IPv6 address is no longer reported as not existing.
 - A link with a port outside 1–65535, or VLESS without a UUID, is shown in the list as broken.
 - A new link in **Custom rules — through VPN (URL)** in the **Only blocked-in-Russia resources** mode takes effect from the first connection to a Hysteria2, TUIC or WireGuard server, not from the second.
