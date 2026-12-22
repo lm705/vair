@@ -44,13 +44,11 @@ func ReplaceAndRelaunch(newExe string, stop func()) error {
 	if err := cmd.Start(); err != nil {
 		return err
 	}
-	// Tear down the tunnel cleanly, then exit so the helper can replace the
-	// file and the new instance can start fresh.
-	go func() {
-		time.Sleep(200 * time.Millisecond)
-		stop()
-		os.Exit(0)
-	}()
+	// End the way a quit does, then exit so the helper can replace the file and
+	// the new instance can start fresh. The pause lets the window draw "ready".
+	time.Sleep(200 * time.Millisecond)
+	stop()
+	os.Exit(0)
 	return nil
 }
 

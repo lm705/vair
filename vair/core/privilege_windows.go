@@ -3,6 +3,7 @@
 package core
 
 import (
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -41,13 +42,8 @@ func EnsurePrivilege() string {
 	if err != nil {
 		return err.Error()
 	}
-	dir := filepath.Dir(exe)
 
-	esc := func(s string) string { return strings.ReplaceAll(s, "'", "''") }
-	script := "Start-Sleep -Milliseconds 900; " +
-		"Start-Process -FilePath '" + esc(exe) + "'" +
-		" -WorkingDirectory '" + esc(dir) + "' -Verb RunAs"
-
+	script := elevateScript(os.Getpid(), exe)
 	cmd := exec.Command("powershell.exe", winsys.PSArgs(script)...)
 	cmd.Env = winsys.PSEnv()
 	cmd.SysProcAttr = &syscall.SysProcAttr{
@@ -59,10 +55,23 @@ func EnsurePrivilege() string {
 		// why instead of leaving the chip looking inert.
 		return "could not start the elevation helper: " + err.Error()
 	}
-	// Clear the tunnel/system proxy before handing over to the elevated copy.
-	stopConnection()
+	// The tunnel and the system proxy are put back, and what is waiting to be
+	// written is, before the elevated copy starts.
+	shutdownForRestart()
 	os.Exit(0)
 	return ""
+}
+
+// elevateScript is the PowerShell that starts exe as administrator once process
+// pid has gone — a copy still running would send the new one away — and starts
+// it as before when the user says no.
+func elevateScript(pid int, exe string) string {
+	esc := func(s string) string { return strings.ReplaceAll(s, "'", "''") }
+	return fmt.Sprintf("$vpid=%d; $exe='%s'; $dir='%s'; "+
+		"for($i=0;$i -lt 100;$i++){ if(-not (Get-Process -Id $vpid -ErrorAction SilentlyContinue)){break}; Start-Sleep -Milliseconds 150 }; "+
+		"try{ Start-Process -FilePath $exe -WorkingDirectory $dir -Verb RunAs -ErrorAction Stop }"+
+		"catch{ Start-Process -FilePath $exe -WorkingDirectory $dir }",
+		pid, esc(exe), esc(filepath.Dir(exe)))
 }
 
 // ensureService brings the helper service back: started when it is only

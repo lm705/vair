@@ -3,6 +3,7 @@ package core
 import (
 	"errors"
 	"os"
+	"sync/atomic"
 	"time"
 
 	"vair/internal/selfupdate"
@@ -85,18 +86,17 @@ func broadcastUpdate(stateStr, msg string, pct int) {
 }
 
 // updateRunning guards against two concurrent update attempts.
-var updateRunning bool
+var updateRunning atomic.Bool
 
 // RunUpdate re-checks the manifest, downloads the new exe (through the tunnel
 // when connected), verifies its SHA-256, and hands off to the platform
 // replace-and-relaunch. Progress streams via "update_status" events. Run in a
 // goroutine. The SHA check is mandatory.
 func RunUpdate() {
-	if updateRunning {
+	if !updateRunning.CompareAndSwap(false, true) {
 		return
 	}
-	updateRunning = true
-	defer func() { updateRunning = false }()
+	defer updateRunning.Store(false)
 
 	// Refuse before downloading anything on a platform that cannot install it.
 	// Without this the Linux path downloaded a WINDOWS .exe, wrote it next to
@@ -130,13 +130,13 @@ func RunUpdate() {
 	newPath := exe + ".new"
 
 	progress := func(stage string, pct int) { broadcastUpdate(stage, info.Latest, pct) }
-	if err := selfupdate.Download(ownHTTPClient(20*time.Minute), info.asset, newPath, progress); err != nil {
+	if err := selfupdate.Download(ownHTTPClient(3*time.Hour), info.asset, newPath, progress); err != nil {
 		broadcastUpdate("error", err.Error(), 0)
 		return
 	}
 
 	broadcastUpdate("ready", info.Latest, 100)
-	if err := selfupdate.ReplaceAndRelaunch(newPath, stopConnection); err != nil {
+	if err := selfupdate.ReplaceAndRelaunch(newPath, shutdownForRestart); err != nil {
 		os.Remove(newPath)
 		broadcastUpdate("error", "could not apply update: "+err.Error(), 0)
 		return

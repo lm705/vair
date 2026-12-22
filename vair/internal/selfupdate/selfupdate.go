@@ -6,6 +6,7 @@
 package selfupdate
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -17,6 +18,7 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // Logf receives the few lines the updater has to say; core sets it.
@@ -178,38 +180,74 @@ func FetchBounded(client *http.Client, u string, max int64) ([]byte, error) {
 	return io.ReadAll(io.LimitReader(resp.Body, max))
 }
 
+// maxDownload is more than any build of the program: past it the file is not
+// ours, and the disk is not filled to find that out from the checksum.
+var maxDownload int64 = 1 << 30
+
+// stallLimit ends a download nothing has arrived for. The time the whole of it
+// takes is the connection's: 160 MB through a slow server used to run into a
+// limit of 20 minutes.
+var stallLimit = time.Minute
+
+var errStalled = errors.New("the server stopped sending")
+
 // Download fetches a into path and checks it against its SHA-256, telling
 // progress about "downloading" with its percent and "verifying". A file that
 // cannot be trusted is not left behind.
-func Download(client *http.Client, a File, path string, progress func(stage string, pct int)) error {
+func Download(client *http.Client, a File, path string, progress func(stage string, pct int)) (err error) {
 	progress("downloading", 0)
-	resp, err := client.Get(a.URL)
+	ctx, cancel := context.WithCancelCause(context.Background())
+	defer cancel(nil)
+	stall := time.AfterFunc(stallLimit, func() { cancel(errStalled) })
+	defer stall.Stop()
+	why := func(err error) error {
+		if errors.Is(context.Cause(ctx), errStalled) {
+			return errStalled
+		}
+		return err
+	}
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, a.URL, nil)
 	if err != nil {
 		return fmt.Errorf("download failed: %w", err)
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		return fmt.Errorf("download failed: %w", why(err))
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != 200 {
 		return fmt.Errorf("download HTTP %d", resp.StatusCode)
 	}
+	total := resp.ContentLength
+	if total > maxDownload {
+		return fmt.Errorf("download is %d MB — too large to be an update", total>>20)
+	}
 	out, err := os.Create(path)
 	if err != nil {
 		return err
 	}
+	defer func() {
+		if err != nil {
+			out.Close()
+			os.Remove(path)
+		}
+	}()
 	h := sha256.New()
 	buf := make([]byte, 256*1024)
-	total := resp.ContentLength
 	var done int64
 	lastPct := -1
 	for {
 		n, rerr := resp.Body.Read(buf)
 		if n > 0 {
+			stall.Reset(stallLimit)
+			if done += int64(n); done > maxDownload {
+				return errors.New("download is too large to be an update")
+			}
 			if _, werr := out.Write(buf[:n]); werr != nil {
-				out.Close()
-				os.Remove(path)
 				return fmt.Errorf("write: %w", werr)
 			}
 			h.Write(buf[:n])
-			done += int64(n)
 			if total > 0 {
 				if pct := int(done * 100 / total); pct != lastPct {
 					lastPct = pct
@@ -221,16 +259,16 @@ func Download(client *http.Client, a File, path string, progress func(stage stri
 			break
 		}
 		if rerr != nil {
-			out.Close()
-			os.Remove(path)
-			return fmt.Errorf("download: %w", rerr)
+			return fmt.Errorf("download: %w", why(rerr))
 		}
 	}
-	out.Close()
+	// On a full disk the last of it can fail only here.
+	if err := out.Close(); err != nil {
+		return fmt.Errorf("write: %w", err)
+	}
 
 	progress("verifying", 100)
 	if !strings.EqualFold(hex.EncodeToString(h.Sum(nil)), a.SHA256) {
-		os.Remove(path)
 		return errors.New("checksum mismatch — download rejected")
 	}
 	return nil

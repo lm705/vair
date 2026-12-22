@@ -144,6 +144,15 @@ var unattendedExit atomic.Bool
 func ShutdownUnattended() {
 	unattendedExit.Store(true)
 	sessionEnding.Store(true)
+	shutdownWithin(unattendedShutdownBudget)
+}
+
+// shutdownForRestart is Shutdown for a copy that is about to take this one's
+// place — an update, or Vair started again as administrator — and waits for
+// this process to end.
+func shutdownForRestart() { shutdownWithin(10 * time.Second) }
+
+func shutdownWithin(budget time.Duration) {
 	done := make(chan struct{})
 	go func() {
 		Shutdown()
@@ -151,8 +160,8 @@ func ShutdownUnattended() {
 	}()
 	select {
 	case <-done:
-	case <-time.After(unattendedShutdownBudget):
-		vlog("warning", "exit: the teardown is still running after %s — the rest is left to the next start", unattendedShutdownBudget)
+	case <-time.After(budget):
+		vlog("warning", "exit: the teardown is still running after %s — the rest is left to the next start", budget)
 	}
 }
 
