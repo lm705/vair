@@ -6,6 +6,7 @@ import type { ReactNode } from 'react'
 import { Events } from '@wailsio/runtime'
 import { SettingsService, UpdateService, QRService, LogService, ConnService } from '../bindings/vair/internal/services'
 import { t10 } from './i18n'
+import { fmtBytes } from './format'
 import { updErrText } from './reasons'
 import Select from './Select'
 import { useChipSelect } from './chipselect'
@@ -114,19 +115,6 @@ const RULE_LIST_NAME: Record<string, string> = {
   proxy: tt0('Through VPN'),
 }
 
-function fmtBytes(n: number): string {
-  if (!n || n < 0) return '0 B'
-  if (n < 1024) return n + ' B'
-  const units = ['KB', 'MB', 'GB', 'TB']
-  let v = n / 1024
-  let i = 0
-  while (v >= 1024 && i < units.length - 1) {
-    v /= 1024
-    i++
-  }
-  const s = v >= 100 ? v.toFixed(0) : v >= 10 ? v.toFixed(1) : v.toFixed(2)
-  return s + ' ' + units[i]
-}
 function socksRandHex(n: number): string {
   const b = new Uint8Array(Math.ceil(n / 2))
   crypto.getRandomValues(b)

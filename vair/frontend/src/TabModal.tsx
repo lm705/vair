@@ -18,13 +18,13 @@ import {
   SubInfoSection,
   emptyExInput,
   emptyExMap,
-  fmtBytes,
   mapToRules,
   rulesToMap,
   type ExInput,
   type ExMap,
 } from './tabshared'
 import CloseX from './closex'
+import { fmtBytes } from './format'
 import { srcErrText } from './reasons'
 
 type UrlRow = { url: string; disabled: boolean }

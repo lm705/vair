@@ -7,6 +7,7 @@ import Group, { DepPanel, needsOnNote } from './setgroup'
 import Toggle from './Toggle'
 import Select from './Select'
 import { Hint, opt, whenOn, whenOff } from './hints'
+import { fmtBytes } from './format'
 import { srcErrText } from './reasons'
 
 export const EXCLUDE_COLS = ['name', 'type', 'host', 'transport', 'security'] as const
@@ -23,19 +24,6 @@ export type ExInput = Record<ExCol, string>
 export const emptyExMap = (): ExMap => ({ name: [], type: [], host: [], transport: [], security: [] })
 export const emptyExInput = (): ExInput => ({ name: '', type: '', host: '', transport: '', security: '' })
 
-export function fmtBytes(n: number): string {
-  if (!n || n < 0) return '0 B'
-  if (n < 1024) return n + ' B'
-  const units = ['KB', 'MB', 'GB', 'TB']
-  let v = n / 1024
-  let i = 0
-  while (v >= 1024 && i < units.length - 1) {
-    v /= 1024
-    i++
-  }
-  const s = v >= 100 ? v.toFixed(0) : v >= 10 ? v.toFixed(1) : v.toFixed(2)
-  return s + ' ' + units[i]
-}
 export function fmtDateDM(unixSec: number): string {
   const d = new Date(unixSec * 1000)
   const p = (n: number) => (n < 10 ? '0' : '') + n

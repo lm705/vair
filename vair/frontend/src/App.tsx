@@ -29,39 +29,13 @@ import SettingsModal from './SettingsModal'
 import ModeInfo from './ModeInfo'
 import Inspector, { type InspTab } from './Inspector'
 import ReportModal from './ReportModal'
-
-// routeOf reads the routing mode the way the engines do: the pre-2.1 name and
-// the older "Russian sites directly" switch are the country mode.
-function routeOf(raw: string | undefined, ruDirect?: boolean): string {
-  switch (raw) {
-    case 'proxy_all':
-    case 'only_blocked':
-    case 'only_blocked_cn':
-    case 'only_selected':
-    case 'bypass_countries':
-      return raw
-    case 'bypass_ru':
-      return 'bypass_countries'
-  }
-  return ruDirect ? 'bypass_countries' : 'proxy_all'
-}
-
-// What the connection bar's routing chip says for each routing mode of a TUN
-// session that does not send everything through the tunnel.
-const ROUTE_CHIP: Record<string, string> = {
-  proxy_all: 'by the routing rules',
-  bypass_countries: 'all but the chosen countries',
-  only_blocked: 'only blocked sites',
-  only_blocked_cn: 'only blocked sites',
-  only_selected: 'only selected sites',
-}
 import TabModal from './TabModal'
 import SourcesModal from './SourcesModal'
 import AutoModal from './AutoModal'
 import ConfigModal from './ConfigModal'
 import ConnectionsPanel from './ConnectionsPanel'
 import ColumnsMenu from './ColumnsMenu'
-import { applyAppearance } from './theme'
+import { applyAppearance, setFontVar } from './theme'
 import { applyBackgroundLook, lookOf, setBackgroundPicture, validPicture } from './background'
 import { COL_MAX_CH, COL_MIN_CH, orderColumns, hiddenColumns, loadColWidths, saveColWidths, type ColWidths } from './tablecols'
 import LinkConfirm from './LinkConfirm'
@@ -70,22 +44,18 @@ import UnlockModal from './UnlockModal'
 import Select from './Select'
 import CloseX from './closex'
 import { dialogOpen } from './dialogkeys'
-import { HintHost, InfoDot, ex } from './hints'
-import type { Desc } from './hints'
+import { HintHost, InfoDot } from './hints'
 import { endReasonText, chainErrText, srcErrText } from './reasons'
-
-// WebKitGTK — the WebView of the Linux build — segfaults in native code when a
-// View Transition is composited (seen on Ubuntu 24.04, WebKitGTK 2.52.6, opening
-// a config tab: the crossfade runs startViewTransition and the renderer crashes).
-// The API is present there, so the feature test alone let it through; the tab
-// crossfade is turned off here so it is never called. Its user agent is the
-// WebKitGTK shape — AppleWebKit on Linux, with no Chromium — which the web UI
-// (opened in a real browser) does not match, so the crossfade still runs there.
-const isWebKitGTK =
-  typeof navigator !== 'undefined' &&
-  /\bAppleWebKit\b/.test(navigator.userAgent) &&
-  /\bLinux\b/.test(navigator.userAgent) &&
-  !/\bChrom(e|ium)\b/.test(navigator.userAgent)
+import FloatingMenu, { openMenuFromKeyboard } from './FloatingMenu'
+import BlockedChip from './BlockedChip'
+import { fmtBytes, fmtSpeed, fmtUptime, protoLabel, shortReason, stabTitle } from './format'
+import { fmtLogTime, isImp } from './logline'
+import { NOTHING_TO_PASTE, pasteworthy, subURLsHadExtra, subURLsIn } from './paste'
+import { useCoarsePointer } from './pointer'
+import { rawKey } from './rawkey'
+import { ROUTE_CHIP, routeOf } from './routing'
+import { FILTER_HELP, FILTER_TITLE, PROTOS } from './tablefilter'
+import { isWebKitGTK } from './webkit'
 
 type Row = NonNullable<Awaited<ReturnType<typeof ConfigService.Window>>>[number]
 // Sort is "idx" (original order) or "<column>" / "<column>:desc" — the table
@@ -103,387 +73,20 @@ const ROW_H = 33 // measured 1.10 row: act-cell button 22px + td padding 10 + bo
 // row grows by the difference.
 const ROW_TOUCH_EXTRA = 10
 
-// useCoarsePointer follows the same media query the stylesheet uses, live: the
-// row height has to change at the moment the buttons inside it do, or they
-// stand out of their rows (a tablet folding its keyboard away, a page whose
-// touch emulation is switched on after it loaded).
-function useCoarsePointer(): boolean {
-  const q = '(pointer: coarse)'
-  const [coarse, setCoarse] = useState(() => typeof window !== 'undefined' && !!window.matchMedia?.(q).matches)
-  useEffect(() => {
-    const m = window.matchMedia?.(q)
-    if (!m) return
-    const update = () => setCoarse(m.matches)
-    update()
-    m.addEventListener('change', update)
-    return () => m.removeEventListener('change', update)
-  }, [])
-  return coarse
-}
 // Tab bar → dropdown thresholds: more than this many rows, or a row that can no
 // longer fit this many tabs.
 const TAB_MAX_ROWS = 5
 const TAB_MIN_PER_ROW = 3
 const WINDOW = 200 // rows fetched per Go call (windowed read from the memstore)
-// TYPE pills: [label, protocol value] — exact 1.10 set/order.
-const PROTOS: [string, string][] = [
-  ['vless', 'vless'],
-  ['vmess', 'vmess'],
-  ['trojan', 'trojan'],
-  ['ss', 'ss'],
-  ['ss2022', 'ss2022'],
-  ['hy2', 'hysteria2'],
-  ['hy1', 'hysteria'],
-  ['tuic', 'tuic'],
-  ['anytls', 'anytls'],
-  ['wg', 'wireguard'],
-  ['socks', 'socks'],
-  ['http', 'http'],
-  ['json', 'json'],
-]
 // The detached AUTO window loads the same app at /?view=auto; the 1.10
 // body.auto-standalone CSS then hides everything except the titlebar + panel.
 const STANDALONE_AUTO = new URLSearchParams(window.location.search).get('view') === 'auto'
 
-const FILTER_TITLE =
-  'Filter by name, host, type, transport or security. + combines conditions: germany+ws+tls needs all three (name, transport, security); germany+poland matches either (same column). Use field: to target a column, e.g. name:russia. unlock:chatgpt keeps the servers the last service check found it open on.'
-// The same thing said properly, for the mark beside the box. The tooltip above
-// is one line by necessity; a filter with three ways to combine words earns
-// worked examples, and those are the part people copy. The examples themselves
-// are left in English — they are what you type.
-const FILTER_HELP: Desc = {
-  en: 'Hides every row that does not match what you type. One word is searched for everywhere at once: the name, the address, the type, the transport and the security. To search one column only, put its name and a colon in front — name:, host:, type:, transport:, security:. Conditions are joined with a plus. Conditions about different columns must all match; two conditions about the same column mean either of them. Case does not matter and part of a word is enough — except the codes of a type, a transport or a security (vless, ss, hy2, ws, tls, reality…), which are compared whole, so ss does not find vless. The figure beside the box counts the rows left against the tab total.',
-  mono: true,
-  opts: [
-    ex('germany', 'Anywhere: the name, the address or the type.'),
-    ex('name:germany', 'The name only — an address that happens to contain it is left out.'),
-    ex('germany+ws+tls', 'All three at once: the name, the ws transport and TLS security.'),
-    ex('name:germany+host:185.', 'Two columns at once: the name contains germany AND the address contains 185. Spaces around the plus are allowed.'),
-    ex('germany+poland', 'Either of them — two words for the same column widen the search instead of narrowing it.'),
-    ex('host:185.', 'Every server whose address contains it — 185.1.2.3 and 10.185.0.1 alike.'),
-    ex('type:vless', 'One protocol. Bare vless, ss, hy2, wg, ws, reality and the like are recognised without the prefix.'),
-    ex('unlock:chatgpt', 'The servers the last service check found ChatGPT open on. Servers nobody checked are left out — the honest answer for them is unknown.'),
-  ],
-}
-
-// FloatingMenu positions a fixed pop-up at (x, y) but never outside the window.
-//
-// A menu opened by right-clicking near the right or bottom edge used to be drawn
-// past the frame, and the further into the corner the click was, the more of the
-// menu went with it — the last items, which are the destructive ones, ended up
-// unreachable. Measured after mount rather than guessed from a fixed width,
-// because the menus differ in size and the row menu grows with the selection.
-//
-// useLayoutEffect, not useEffect: it runs before the browser paints, so the
-// corrected position is the first one drawn and there is no visible jump.
 // A toast's button — the "Undo" after a delete.
 type ToastAction = { label: string; run: () => void }
 
 // The most a QR code holds (core QRMaxBytes).
 const QR_MAX_BYTES = 2953
-
-const NOTHING_TO_PASTE = 'The clipboard has no configs or subscription links'
-
-// menuFromKeyboard is set by whatever opens a menu from a key press, so the
-// menu that opens puts the first item under the keyboard. Read once, on mount.
-let menuFromKeyboard = false
-const openMenuFromKeyboard = (yes: boolean) => {
-  menuFromKeyboard = yes
-}
-
-// The items a keyboard walks: every kind of menu entry, less the ones that are
-// switched off.
-const MENU_ITEMS = '.ctx-menu-item, .tab-dd-item'
-const menuItems = (root: HTMLElement | null) =>
-  [...(root?.querySelectorAll<HTMLElement>(MENU_ITEMS) ?? [])].filter(
-    (el) => !el.classList.contains('disabled') && el.getAttribute('aria-disabled') !== 'true',
-  )
-
-function FloatingMenu({
-  x,
-  y,
-  className,
-  children,
-  onClose,
-}: {
-  x: number
-  y: number
-  className: string
-  children: React.ReactNode
-  onClose?: () => void
-}) {
-  const ref = useRef<HTMLDivElement | null>(null)
-  const [pos, setPos] = useState({ left: x, top: y })
-  useLayoutEffect(() => {
-    const el = ref.current
-    if (!el) return
-    const gap = 6 // never flush against the frame
-    const { width, height } = el.getBoundingClientRect()
-    setPos({
-      left: Math.max(gap, Math.min(x, window.innerWidth - width - gap)),
-      top: Math.max(gap, Math.min(y, window.innerHeight - height - gap)),
-    })
-  }, [x, y])
-  // Menus were mouse-only: the items were plain divs no key could reach. Each
-  // render marks them as menu items a script can focus, the menu takes the
-  // focus when it opens, and gives it back to where it was when it closes —
-  // unless whatever the item opened has taken it.
-  useLayoutEffect(() => {
-    for (const el of menuItems(ref.current)) {
-      if (!el.hasAttribute('role')) el.setAttribute('role', 'menuitem')
-      if (!el.hasAttribute('tabindex')) el.tabIndex = -1
-    }
-  })
-  useEffect(() => {
-    const back = document.activeElement as HTMLElement | null
-    const first = menuFromKeyboard ? menuItems(ref.current)[0] : null
-    menuFromKeyboard = false
-    ;(first || ref.current)?.focus({ preventScroll: true })
-    return () => {
-      const now = document.activeElement
-      if ((!now || now === document.body) && back?.isConnected) back.focus({ preventScroll: true })
-    }
-  }, [])
-  const onKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
-    const list = menuItems(ref.current)
-    const i = list.indexOf(document.activeElement as HTMLElement)
-    let next = -1
-    switch (e.key) {
-      case 'ArrowDown':
-        next = i < 0 ? 0 : (i + 1) % list.length
-        break
-      case 'ArrowUp':
-        next = i < 0 ? list.length - 1 : (i - 1 + list.length) % list.length
-        break
-      case 'Home':
-        next = 0
-        break
-      case 'End':
-        next = list.length - 1
-        break
-      case 'Enter':
-      case ' ':
-        if (i >= 0) {
-          e.preventDefault()
-          list[i].click()
-        }
-        return
-      case 'Escape':
-      case 'Tab':
-        if (e.key === 'Escape') e.preventDefault()
-        onClose?.()
-        return
-      default:
-        return
-    }
-    if (!list.length) return
-    e.preventDefault()
-    e.stopPropagation()
-    list[next].focus({ preventScroll: true })
-  }
-  return (
-    <div
-      ref={ref}
-      role="menu"
-      tabIndex={-1}
-      className={className}
-      style={{ left: pos.left, top: pos.top }}
-      onKeyDown={onKeyDown}
-    >
-      {children}
-    </div>
-  )
-}
-
-// ── exact 1.10 helpers ──────────────────────────────────────────────
-function fmtBytes(n: number): string {
-  if (!n || n < 0) return '0 B'
-  if (n < 1024) return n + ' B'
-  const units = ['KB', 'MB', 'GB', 'TB']
-  let v = n / 1024
-  let i = 0
-  while (v >= 1024 && i < units.length - 1) {
-    v /= 1024
-    i++
-  }
-  const s = v >= 100 ? v.toFixed(0) : v >= 10 ? v.toFixed(1) : v.toFixed(2)
-  return s + ' ' + units[i]
-}
-function fmtUptime(s: number): string {
-  if (!s || s < 0) return ''
-  const h = Math.floor(s / 3600)
-  const m = Math.floor((s % 3600) / 60)
-  const ss = s % 60
-  return h > 0 ? h + 'h ' + m + 'm' : m > 0 ? m + 'm ' + ss + 's' : ss + 's'
-}
-function rawBody(raw: string): string {
-  const i = (raw || '').lastIndexOf('#')
-  return i >= 0 ? raw.slice(0, i) : raw || ''
-}
-// rawKey is what "the same configuration" means when two rows are compared.
-//
-// The name is already out of it (rawBody drops the #fragment), which is why a
-// server renamed by its subscription still lights up. What was left in was the
-// spelling of the query: the same configuration pasted twice can arrive as
-// `path=%2F` and as `path=/`, or with its parameters in another order, and the
-// row on the second tab then stayed unlit while the first one was connected.
-//
-// Percent-decoded and sorted, both spellings are one key. Nothing else is
-// touched — no lowercasing, because a UUID is case-insensitive but a
-// Shadowsocks key is not.
-function rawKey(raw: string): string {
-  const body = rawBody(raw)
-  const q = body.indexOf('?')
-  const dec = (v: string) => {
-    try {
-      return decodeURIComponent(v)
-    } catch {
-      return v // a stray % is not ours to fix — compare it as written
-    }
-  }
-  if (q < 0) return dec(body)
-  const head = dec(body.slice(0, q))
-  const params = body
-    .slice(q + 1)
-    .split('&')
-    .filter(Boolean)
-    .map((p) => {
-      const e = p.indexOf('=')
-      return e < 0 ? dec(p) : dec(p.slice(0, e)) + '=' + dec(p.slice(e + 1))
-    })
-    .sort()
-  return head + '?' + params.join('&')
-}
-// stabTitle is the same history in words, for the hover.
-function stabTitle(tt: (s: string) => string, st: any): string {
-  const parts = [
-    `${tt('Checks')}: ${st.samples}`,
-    `${tt('Average')}: ${st.avg} ms`,
-    `${tt('Jitter')}: ±${st.jitter} ms`,
-  ]
-  if (st.percent >= 0) parts.push(`${tt('Answered')}: ${st.percent}%`)
-  else parts.push(tt('Too few checks to judge'))
-  return parts.join('\n')
-}
-
-function protoLabel(pr: string): string {
-  if (pr === 'hysteria2') return 'hy2'
-  if (pr === 'hysteria') return 'hy1'
-  if (pr === 'wireguard') return 'wg'
-  return pr
-}
-function fmtLogTime(ms: number): string {
-  const d = new Date(ms)
-  const p = (n: number) => (n < 10 ? '0' + n : '' + n)
-  return p(d.getHours()) + ':' + p(d.getMinutes()) + ':' + p(d.getSeconds())
-}
-// isImp mirrors core.isImportant — everything except the engines' [Info]
-// narration. Both sides must agree, or the live stream and the buffer fetched
-// on open would disagree about what belongs in the "important" view.
-function isImp(l: any): boolean {
-  return l.lvl !== 'info' || l.src === 'vair' || l.src === 'test'
-}
-function containsNodeURL(text: string): boolean {
-  if (!text) return false
-  // socks5 before socks so the alternation cannot match the shorter one first.
-  // http(s) is absent on purpose: a pasted subscription link is a source, not a
-  // node, and subURLsIn below is what handles those.
-  return /(vair-json|vless|vmess|trojan|ss|hysteria2|hysteria|hy2|tuic|anytls|wireguard|wg|socks5|socks):\/\//i.test(text)
-}
-// subURLsIn returns every http(s) link in the text, one per line — so pasting a
-// whole list of subscriptions adds them all. Every non-blank line has to BEGIN
-// with a link, and the answer is [] otherwise: mixed content is configs, not a
-// source list, so a config body that merely contains a URL never lands here.
-//
-// What follows the link on its line is ignored rather than fatal. Lists are
-// copied out of chats and READMEs with a comment, a count or a stray word after
-// the address, and refusing the whole paste over one of them threw away
-// nineteen good links to punish the twentieth — silently, because a paste that
-// yields neither sources nor configs does nothing at all.
-function subURLsIn(text: string): string[] {
-  const lines = sourceLines(text)
-  if (lines.length === 0) return []
-  const urls: string[] = []
-  for (const l of lines) {
-    const link = l.split(/\s+/)[0]
-    if (!/^https?:\/\/\S+$/i.test(link)) return []
-    if (!urls.includes(link)) urls.push(link)
-  }
-  return urls
-}
-function sourceLines(text: string): string[] {
-  return (text || '')
-    .split(/[\r\n]+/)
-    .map((l) => l.trim())
-    .filter(Boolean)
-}
-// Whether any of those lines carried something after the link, so a paste can
-// say what it left out instead of quietly keeping half of what was written.
-function subURLsHadExtra(text: string): boolean {
-  return sourceLines(text).some((l) => /\s/.test(l))
-}
-function pasteworthy(text: string): boolean {
-  if (!text) return false
-  if (containsNodeURL(text)) return true
-  if (subURLsIn(text).length > 0) return true
-  // A JSON configuration: an outbound, a whole xray / sing-box config, or an
-  // array of them. The backend decides what in it is a server.
-  if (/^\s*[[{]/.test(text) && /"(protocol|type|outbounds)"\s*:/.test(text)) return true
-  // A Clash / mihomo document: a top-level "proxies:" list (core clash.go).
-  if (/^proxies\s*:/m.test(text)) return true
-  // base64-encoded subscription body
-  const t = text.trim()
-  return t.length > 50 && /^[A-Za-z0-9+/=\r\n]+$/.test(t)
-}
-
-// A speed reading in at most ten characters: two decimals under 100 MB/s,
-// one above it, none above a thousand. The speed chip is sized to the longest
-// of these, so the cap is what keeps the column from growing for a number
-// nobody has.
-function fmtSpeed(v: number) {
-  const d = v >= 1000 ? 0 : v >= 100 ? 1 : 2
-  return v.toFixed(d) + ' MB/s'
-}
-
-// setFontVar writes one of the two text-size variables. The tab buttons carry
-// `transition:all`, so their text size arrives 150ms after the others — that is
-// the transition doing its job, not a missed repaint.
-function setFontVar(name: string, px: number) {
-  document.documentElement.style.setProperty(name, px + 'px')
-}
-
-// The red chip that stands in for a disconnect when there is nothing to
-// disconnect from.
-//
-// It says "releasing" while it works, and that is not decoration: opening the
-// firewall is a PowerShell run of a second or more, and with the chip sitting
-// there unchanged the first click read as a click that did nothing. The second
-// one then arrived while the first was still working.
-function BlockedChip({ tt }: { tt: (s: string) => string }) {
-  const [busy, setBusy] = useState(false)
-  return (
-    <button
-      className="pchip blocked-chip"
-      disabled={busy}
-      title={tt('Traffic is blocked by the kill-switch. Click to release it.')}
-      onClick={() => {
-        setBusy(true)
-        Promise.resolve(ConnService.ReleaseBlock()).finally(() => setBusy(false))
-      }}
-    >
-      {busy ? tt('releasing…') : tt('traffic blocked ✕')}
-    </button>
-  )
-}
-
-// shortReason is the last part of an error — "…: EOF" says EOF — as a test's
-// chip shows it; the whole message goes in the title.
-function shortReason(s?: string): string {
-  if (!s) return ''
-  const i = s.lastIndexOf(': ')
-  const tail = i >= 0 && i < s.length - 2 ? s.slice(i + 2) : s
-  return /deadline|timeout/i.test(s) && tail.length > 24 ? 'timeout' : tail
-}
 
 // No column is ever given up for room (see the columns, in App).
 const NO_COLUMNS_DROPPED: Set<string> = new Set()

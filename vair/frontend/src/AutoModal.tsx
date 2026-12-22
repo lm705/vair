@@ -15,6 +15,7 @@ import type { HintOpt } from './hints'
 import { IS_REMOTE } from './remote'
 import Select from './Select'
 import HistoryModal from './HistoryModal'
+import { fmtLogTime } from './logline'
 import { endReasonText } from './reasons'
 import CloseX from './closex'
 import Group from './setgroup'
@@ -22,11 +23,6 @@ import { copyText } from './clipboard'
 import { checkExit, exitChecking } from './exitcheck'
 import type { ExitView } from './exitcheck'
 
-function fmtLogTime(ms: number): string {
-  const d = new Date(ms)
-  const p = (n: number) => (n < 10 ? '0' + n : '' + n)
-  return p(d.getHours()) + ':' + p(d.getMinutes()) + ':' + p(d.getSeconds())
-}
 
 // A session's start: the day only when it was not today, because most of the
 // log is today and repeating the date on every line hides the time.
