@@ -12,6 +12,8 @@ import (
 
 	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/registry"
+
+	"vair/internal/sysproxy"
 )
 
 // network.txt on Windows: where the system sends traffic, and who decides.
@@ -303,16 +305,23 @@ func reportSystemProxy(c Connection) string {
 	on, _, _ := k.GetIntegerValue("ProxyEnable")
 	server, _, _ := k.GetStringValue("ProxyServer")
 	pac, _, _ := k.GetStringValue("AutoConfigURL")
-	fmt.Fprintf(&b, "  %-14s %s\n", "switched on", yesNo(on != 0))
-	if server != "" {
-		owner := ""
-		if c.SystemProxy && c.HTTPPort > 0 && strings.HasSuffix(server, fmt.Sprintf(":%d", c.HTTPPort)) {
-			owner = " (Vair's, this session)"
+	line := func(on bool, server, pac string) {
+		fmt.Fprintf(&b, "  %-14s %s\n", "switched on", yesNo(on))
+		if server != "" {
+			owner := ""
+			if c.SystemProxy && c.HTTPPort > 0 && strings.HasSuffix(server, fmt.Sprintf(":%d", c.HTTPPort)) {
+				owner = " (Vair's, this session)"
+			}
+			fmt.Fprintf(&b, "  %-14s %s%s\n", "server", server, owner)
 		}
-		fmt.Fprintf(&b, "  %-14s %s%s\n", "server", server, owner)
+		if pac != "" {
+			fmt.Fprintf(&b, "  %-14s %s\n", "PAC script", pac)
+		}
 	}
-	if pac != "" {
-		fmt.Fprintf(&b, "  %-14s %s\n", "PAC script", pac)
+	line(on != 0, server, pac)
+	for _, conn := range sysproxy.ActiveConnections() {
+		b.WriteString("  A dial-up, PPPoE or VPN connection of Windows is up; programs go by its setting:\n")
+		line(conn.On, conn.Server, conn.PAC)
 	}
 	return b.String()
 }

@@ -1,7 +1,10 @@
 package sysproxy
 
 import (
+	"encoding/json"
+	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -25,13 +28,27 @@ const wininetKey = `Software\Microsoft\Windows\CurrentVersion\Internet Settings`
 
 func (wininetProxy) read() snapshot {
 	snap := readWininet()
-	if cur, err := queryPerConn(); err == nil {
+	if cur, err := queryPerConn(lan); err == nil {
 		snap["flags"] = strconv.FormatUint(uint64(cur.flags), 10)
 		snap["pac"] = cur.pac
 		snap["pcserver"] = cur.server
 		snap["pcbypass"] = cur.bypass
 	}
+	for _, name := range rasEntries() {
+		if cur, err := queryPerConn(name); err == nil {
+			data, _ := json.Marshal(savedConn{cur.flags, cur.server, cur.bypass, cur.pac})
+			snap[connKey+name] = string(data)
+		}
+	}
 	return snap
+}
+
+// savedConn is a dial-up, PPPoE or VPN connection's setting in a snapshot.
+type savedConn struct {
+	Flags  uint32 `json:"flags"`
+	Server string `json:"server,omitempty"`
+	Bypass string `json:"bypass,omitempty"`
+	PAC    string `json:"pac,omitempty"`
 }
 
 func (wininetProxy) set(host string, port int, sites []string) error {
@@ -50,9 +67,14 @@ func (wininetProxy) set(host string, port int, sites []string) error {
 	// someone on it — does the same with a proxy of its choosing. For the
 	// session both are switched off; what they were is in the snapshot, and
 	// revert puts them back.
-	if err := setPerConn(perConnSettings{flags: proxyTypeDirect | proxyTypeProxy, server: addr, bypass: over}); err == nil {
+	//
+	// The LAN is written last: Windows copies what was written last, of whatever
+	// connection, into the three values, and many programs read only those.
+	ours := perConnSettings{flags: proxyTypeDirect | proxyTypeProxy, server: addr, bypass: over}
+	connErr := setConnections(ours)
+	if err := setPerConn(lan, ours); err == nil {
 		notifyWininet()
-		return nil
+		return connErr
 	}
 	// The API refused: the registry values are what is left.
 	k, err := registry.OpenKey(registry.CURRENT_USER, wininetKey, registry.SET_VALUE)
@@ -70,7 +92,43 @@ func (wininetProxy) set(host string, port int, sites []string) error {
 		return fmt.Errorf("ProxyOverride: %w", err)
 	}
 	notifyWininet()
-	return nil
+	return connErr
+}
+
+// setConnections gives the dial-up, PPPoE and VPN connections the same setting
+// (see ras_windows.go) — those not connected too, since one can be connected at
+// any moment. One that is connected and does not take it is an error: what
+// programs send goes by it.
+func setConnections(s perConnSettings) error {
+	active := rasActive()
+	var errs []error
+	for _, name := range rasEntries() {
+		// One that cannot be read is not in the snapshot, and could not be put
+		// back.
+		_, err := queryPerConn(name)
+		if err == nil {
+			err = setPerConn(name, s)
+		}
+		if err != nil && slices.Contains(active, name) {
+			errs = append(errs, fmt.Errorf("the connection %q: %w", name, err))
+		}
+	}
+	return errors.Join(errs...)
+}
+
+// revertConnections puts back what they had.
+func revertConnections(snap snapshot) error {
+	var errs []error
+	for _, name := range rasEntries() {
+		var was savedConn
+		if json.Unmarshal([]byte(snap[connKey+name]), &was) != nil {
+			continue // made since, and never touched
+		}
+		if err := setPerConn(name, perConnSettings{was.Flags, was.Server, was.Bypass, was.PAC}); err != nil {
+			errs = append(errs, fmt.Errorf("the connection %q: %w", name, err))
+		}
+	}
+	return errors.Join(errs...)
 }
 
 // revert restores what read found, rather than merely switching the proxy off.
@@ -85,10 +143,11 @@ func (wininetProxy) revert(snap snapshot) error {
 	// way: automatic detection and the PAC script included.
 	if f, ok := snap["flags"]; ok {
 		if flags, err := strconv.ParseUint(f, 10, 32); err == nil {
-			err := setPerConn(perConnSettings{flags: uint32(flags), server: snap["pcserver"], bypass: snap["pcbypass"], pac: snap["pac"]})
+			connErr := revertConnections(snap) // the LAN last, as in set
+			err := setPerConn(lan, perConnSettings{flags: uint32(flags), server: snap["pcserver"], bypass: snap["pcbypass"], pac: snap["pac"]})
 			if err == nil {
 				notifyWininet()
-				return nil
+				return connErr
 			}
 		}
 	}
@@ -129,9 +188,18 @@ func (wininetProxy) pointsAt(host string, port int) (bool, error) {
 	// whether a PAC script or automatic detection has been switched back on —
 	// either takes the traffic away from the address while the registry values
 	// alone still read as ours.
-	if cur, err := queryPerConn(); err == nil {
-		auto := cur.flags&(proxyTypeAutoProxyURL|proxyTypeAutoDetect) != 0
-		return cur.flags&proxyTypeProxy != 0 && !auto && strings.Contains(cur.server, fmt.Sprintf("%s:%d", host, port)), nil
+	addr := fmt.Sprintf("%s:%d", host, port)
+	if cur, err := queryPerConn(lan); err == nil {
+		if !cur.at(addr) {
+			return false, nil
+		}
+		// And the connection that is up in its place, if one is.
+		for _, name := range rasActive() {
+			if cur, err := queryPerConn(name); err == nil && !cur.at(addr) {
+				return false, nil
+			}
+		}
+		return true, nil
 	}
 	snap := readWininet()
 	if snap["enable"] != "1" {
@@ -140,7 +208,14 @@ func (wininetProxy) pointsAt(host string, port int) (bool, error) {
 	// ProxyServer is either "host:port" or a per-protocol list
 	// ("http=h:p;https=h:p"); ours is always the plain form, so a substring
 	// match is both sufficient and tolerant of a list somebody else wrote.
-	return strings.Contains(snap["server"], fmt.Sprintf("%s:%d", host, port)), nil
+	return strings.Contains(snap["server"], addr), nil
+}
+
+// at says whether these settings send programs to addr, and nothing comes
+// before it.
+func (s perConnSettings) at(addr string) bool {
+	return s.flags&proxyTypeProxy != 0 && s.flags&(proxyTypeAutoProxyURL|proxyTypeAutoDetect) == 0 &&
+		strings.Contains(s.server, addr)
 }
 
 // readWininet captures the three registry values. Read through the registry API

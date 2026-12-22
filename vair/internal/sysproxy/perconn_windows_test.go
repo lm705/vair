@@ -18,7 +18,7 @@ func TestPerConnectionOptionsMatchWinINET(t *testing.T) {
 	if got := unsafe.Sizeof(perConnOption{}); got != want[1] {
 		t.Errorf("option is %d bytes, want %d", got, want[1])
 	}
-	cur, err := queryPerConn()
+	cur, err := queryPerConn(lan)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -102,24 +102,37 @@ func TestTheSiteListIsBounded(t *testing.T) {
 
 // fakeBackend is a desktop's proxy setting in memory.
 type fakeBackend struct {
-	now       string // host:port, or whatever the user had
-	refuses   bool   // takes the write, stays as it was (a policy)
+	now       string   // host:port, or whatever the user had
+	refuses   bool     // takes the write, stays as it was (a policy)
+	conns     snapshot // the settings of connections that have their own
 	setErr    error
 	revertErr error
 }
 
 func (f *fakeBackend) name() string    { return "fake" }
 func (f *fakeBackend) available() bool { return true }
-func (f *fakeBackend) read() snapshot  { return snapshot{"now": f.now} }
+func (f *fakeBackend) read() snapshot {
+	s := snapshot{"now": f.now}
+	for name, v := range f.conns {
+		s[connKey+name] = v
+	}
+	return s
+}
 func (f *fakeBackend) set(host string, port int, _ []string) error {
 	if !f.refuses {
 		f.now = net.JoinHostPort(host, strconv.Itoa(port))
+		for name := range f.conns {
+			f.conns[name] = f.now
+		}
 	}
 	return f.setErr
 }
 func (f *fakeBackend) revert(s snapshot) error {
 	if f.revertErr == nil {
 		f.now = s["now"]
+		for name := range f.conns {
+			f.conns[name] = s[connKey+name]
+		}
 	}
 	return f.revertErr
 }
@@ -160,6 +173,32 @@ func TestTheUsersProxyComesBack(t *testing.T) {
 	}
 	if f.now != "proxy.corp.example:3128" || Port() != 0 || hasLock() {
 		t.Errorf("after Unset: now %q, port %d, lock %v", f.now, Port(), hasLock())
+	}
+}
+
+// A connection made while the proxy is ours gets back what it had, and what
+// another program wrote over ours meanwhile is still not taken for the user's.
+func TestAConnectionMadeSinceIsPutBackToo(t *testing.T) {
+	f := withFake(t)
+	f.conns = snapshot{"office": "direct"}
+	if err := Set(18080, nil); err != nil {
+		t.Fatal(err)
+	}
+	f.now, f.conns["home"] = "hijacker.example:80", "auto"
+	if err := Reapply(18080, nil); err != nil {
+		t.Fatal(err)
+	}
+	if f.now != "127.0.0.1:18080" || f.conns["home"] != "127.0.0.1:18080" {
+		t.Errorf("after Reapply: now %q, home %q", f.now, f.conns["home"])
+	}
+	// As after a crash: the file is all there is.
+	applied.Store(0)
+	inForce = lock{}
+	if _, err := ClearStale(); err != nil {
+		t.Fatal(err)
+	}
+	if f.now != "proxy.corp.example:3128" || f.conns["office"] != "direct" || f.conns["home"] != "auto" {
+		t.Errorf("after the restore: now %q, connections %v", f.now, f.conns)
 	}
 }
 

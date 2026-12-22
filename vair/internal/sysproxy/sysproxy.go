@@ -18,6 +18,7 @@ import (
 	"net"
 	"os"
 	"strconv"
+	"strings"
 	"sync/atomic"
 
 	"vair/internal/osutil"
@@ -62,6 +63,22 @@ var current = platform
 // they have no reason to connect its loss to a VPN client they disconnected. So
 // every backend records what it overwrote and puts that back.
 type snapshot map[string]string
+
+// connKey begins the entries of a snapshot that describe a network connection
+// with a proxy setting of its own, the connection's name after it. New ones
+// can appear while the proxy is ours (Reapply).
+const connKey = "conn:"
+
+// addConnections takes from now the connections s does not know, and reports
+// whether there were any.
+func (s snapshot) addConnections(now snapshot) (added bool) {
+	for k, v := range now {
+		if _, known := s[k]; !known && strings.HasPrefix(k, connKey) {
+			s[k], added = v, true
+		}
+	}
+	return added
+}
 
 // proxyBypass is what must never go through the proxy. Each rule carries both
 // renderings on one line rather than being translated at runtime, because the
@@ -178,6 +195,13 @@ func readLock() (lock, bool) {
 	return l, true
 }
 
+func writeLock(l lock) {
+	inForce = l
+	if data, err := json.Marshal(l); err == nil {
+		osutil.WriteFileDurable(lockPath(), data, 0o600) //nolint:errcheck
+	}
+}
+
 // applied is the local port the system proxy currently points at, or 0 when we
 // haven't set it. Skipping a redundant re-apply is what makes switching between
 // configs on the same port feel instant: on Windows it avoids three registry
@@ -202,6 +226,7 @@ func Set(port int, sites []string) error {
 	// machine as we found it.
 	l := lock{Backend: b.name(), Addr: fmt.Sprintf("127.0.0.1:%d", port), Snapshot: b.read()}
 	if prev, had := readLock(); had && prev.Backend == l.Backend && len(prev.Snapshot) > 0 {
+		prev.Snapshot.addConnections(l.Snapshot)
 		l.Snapshot = prev.Snapshot
 	}
 	// Recorded before the setting is touched, so a dirty shutdown at any moment
@@ -210,10 +235,7 @@ func Set(port int, sites []string) error {
 	// torn copy would leave the machine pointing at a listener that no longer
 	// exists. A disk that takes no file is no reason to leave the traffic outside
 	// the proxy: the record in memory serves this session.
-	inForce = l
-	if data, err := json.Marshal(l); err == nil {
-		osutil.WriteFileDurable(lockPath(), data, 0o600) //nolint:errcheck
-	}
+	writeLock(l)
 	err := b.set("127.0.0.1", port, sites)
 	if err == nil {
 		// Written is not the same as in force: a policy may keep the setting
@@ -253,11 +275,17 @@ func undo(b backend, l lock) error {
 // Deliberately not Set: that one snapshots what it finds so the user's settings
 // can be restored later, and what it would find here is the hijacker's value.
 // The original snapshot — the machine as we first found it — stays in the lock
-// file untouched, which is the whole point.
+// file as it is, which is the whole point; only a connection that was not there
+// then is added to it.
 func Reapply(port int, sites []string) error {
 	b := current()
 	if !b.available() {
 		return nil
+	}
+	if l, had := readLock(); had && len(l.Snapshot) > 0 {
+		if l.Snapshot.addConnections(b.read()) {
+			writeLock(l)
+		}
 	}
 	return b.set("127.0.0.1", port, sites)
 }

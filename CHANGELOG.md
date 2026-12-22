@@ -147,6 +147,7 @@
 - Цепочка, где первый сервер работает на xray, а за ним стоит Hysteria2, TUIC или WireGuard с адресом домашней сети (`192.168.…`, `10.…`), подключается.
 #### Windows
 - Настройки сохраняются и тогда, когда их файл на мгновение занят другой программой — антивирусом или резервным копированием.
+- Системный прокси включается и для подключений PPPoE, модемных и VPN, созданных в самой Windows. Раньше он включался только для локальной сети, и при интернете через такое подключение программы шли в обход Vair.
 - Команды PowerShell, которые запускает Vair, работают и тогда, когда программа запущена из окна PowerShell 7. Раньше Windows PowerShell 5.1 пытался загрузить модули версии 7 и не находил команды из них.
 - Обновление портативной версии не обрывается на медленном подключении: раньше на загрузку отводилось 20 минут.
 - Если отказать в правах администратора при перезапуске Vair, программа открывается снова без них. Раньше она просто закрывалась.
@@ -295,6 +296,7 @@
 - A chain connects when its first server runs on xray and a Hysteria2, TUIC or WireGuard server with a private address (`192.168.…`, `10.…`) stands behind it.
 #### Windows
 - Settings are saved even when another program — an antivirus or a backup — holds their file for a moment.
+- The system proxy is also set for PPPoE, dial-up and VPN connections made in Windows itself. It used to be set for the local network only, and with the Internet coming through such a connection programs went around Vair.
 - The PowerShell commands Vair runs also work when the program was started from a PowerShell 7 window. Windows PowerShell 5.1 used to try to load version 7's modules and did not find the commands in them.
 - Updating the portable version is not cut off on a slow connection: the download used to be limited to 20 minutes.
 - When you refuse administrator rights on a restart of Vair, the program opens again without them. Before, it just closed.
