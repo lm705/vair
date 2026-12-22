@@ -360,7 +360,7 @@ func (w *lineSink) Write(p []byte) (int, error) {
 			break
 		}
 		raw := w.buf[:i]
-		keep := logs.gate(levelErrWarnBytes(raw))
+		keep := !emptyHTTPConnection(w.engine, raw) && logs.gate(levelErrWarnBytes(raw))
 		var line string
 		if keep {
 			line = strings.TrimRight(string(raw), "\r")
@@ -403,6 +403,29 @@ func offerToCounters(src string, raw []byte) {
 // the test is only asked of sing-box output.
 var debugToken = []byte(" DEBUG ")
 
+// emptyHTTPConnection reports a line sing-box's HTTP inbound prints, at ERROR,
+// when a program opens a connection to the local HTTP proxy and closes it
+// without sending a request:
+//
+//	… ERROR [3579582791 26ms] inbound/http[http-in]: process connection from 127.0.0.1:54529: read http request: EOF
+//
+// Vair does that itself on every start (waitForPort checks that the port is
+// up), and browsers do it when they close a connection they opened ahead of
+// time and never used. Nothing failed: the SOCKS and mixed inbounds and xray
+// say nothing in the same case. Kept, the line only sent people looking for a
+// fault in a connection that works. A request that does fail is printed
+// differently and stays.
+func emptyHTTPConnection(src string, raw []byte) bool {
+	return src == "singbox" &&
+		bytes.HasSuffix(bytes.TrimRight(raw, "\r"), emptyHTTPConnTail) &&
+		bytes.Contains(raw, emptyHTTPConnInbound)
+}
+
+var (
+	emptyHTTPConnTail    = []byte(": read http request: EOF")
+	emptyHTTPConnInbound = []byte(" inbound/http[")
+)
+
 // engineLineWanted reports whether a line of engine output belongs in the log
 // at all — the panel, the file, the SSE stream.
 //
@@ -413,9 +436,13 @@ var debugToken = []byte(" DEBUG ")
 // logs" sat switched off and looked broken. The counters read the line first
 // (offerToCounters, always), so nothing is lost by refusing to store it.
 //
-// Errors and warnings are never dropped here; the caller has already asked the
-// gate about those separately.
+// Errors and warnings are not dropped here, the caller has already asked the
+// gate about those separately — except the one error that reports no fault,
+// see emptyHTTPConnection.
 func engineLineWanted(src string, raw []byte) bool {
+	if emptyHTTPConnection(src, raw) {
+		return false
+	}
 	if src != "singbox" || !bytes.Contains(raw, debugToken) {
 		return true
 	}
