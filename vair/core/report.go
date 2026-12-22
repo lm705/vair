@@ -338,16 +338,12 @@ func logToFileOn() bool {
 // Logs panel's, and says so on its first line.
 func reportLog() string {
 	if logToFileOn() {
-		logs.mu.Lock()
-		if logs.fw != nil {
-			logs.fw.Flush() //nolint:errcheck
-		}
-		logs.mu.Unlock()
+		logs.FlushFile()
 		return tailFile(logFilePath(), reportLogLines)
 	}
 	var b strings.Builder
 	b.WriteString("# \"Save logs to a file\" is off: this is the log of this launch only, from memory (the last lines the Logs panel holds). Earlier launches are not here.\n")
-	for _, ln := range logs.snapshot() {
+	for _, ln := range logs.Snapshot() {
 		b.WriteString(time.UnixMilli(ln.T).Format("2006-01-02 15:04:05.000") + " [" + ln.Lvl + "] " + ln.Src + ": " + ln.Msg + "\n")
 	}
 	return b.String()

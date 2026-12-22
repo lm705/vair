@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"vair/internal/enginecfg"
+	"vair/internal/logbuf"
 )
 
 // Rule-hit statistics.
@@ -427,7 +428,7 @@ func noteEngineLine(src, line string) {
 	// connections panel was handed the coloured line, found no connection id on
 	// it and recorded nothing at all in TUN mode.
 	if src == "singbox" {
-		line = stripANSI(line)
+		line = logbuf.StripANSI(line)
 	}
 	// The live connections panel reads the same lines, and it may be open while
 	// the rule counters are off.

@@ -1,27 +1,19 @@
 package core
 
-// LogLine is one log entry sent to the frontend (exported DTO over the unexported
-// internal logLine).
-type LogLine struct {
-	N   int64  `json:"n"`   // counts up from 1 and is never given twice
-	T   int64  `json:"t"`   // unix millis
-	Lvl string `json:"lvl"` // error | warn | info | raw
-	Src string `json:"src"` // xray | singbox | vair
-	Msg string `json:"msg"`
-}
+import "vair/internal/logbuf"
 
-// GetLogs returns a snapshot of the in-memory log buffer (newest last).
-func GetLogs() []LogLine {
-	src := logs.snapshot()
-	out := make([]LogLine, len(src))
-	for i, l := range src {
-		out[i] = LogLine(l)
-	}
-	return out
-}
+// LogLine is one line of the log, as the interface gets it.
+type LogLine = logbuf.Line
+
+// GetLogs returns the log held in memory (newest last).
+func GetLogs() []LogLine { return logs.Snapshot() }
+
+// ImportantLogs returns the errors, warnings and Vair's own messages, which a
+// verbose flood does not push out.
+func ImportantLogs() []LogLine { return logs.Important() }
 
 // ClearLogs empties the log buffer.
-func ClearLogs() { logs.clear() }
+func ClearLogs() { logs.Clear() }
 
 // LogEvent writes a line to the program's log from outside core — the place
 // the user reads, which stderr is not.

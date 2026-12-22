@@ -87,7 +87,7 @@ func TestEmptyHTTPConnectionIsNotLogged(t *testing.T) {
 	w := &lineSink{engine: "singbox", name: label}
 	io.WriteString(w, drop[0]+"\n"+keep[0]+"\n") //nolint:errcheck
 	var got []string
-	for _, ln := range logs.snapshot() {
+	for _, ln := range logs.Snapshot() {
 		if strings.Contains(ln.Msg, "["+label+"]") {
 			got = append(got, ln.Msg)
 		}

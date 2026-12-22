@@ -69,6 +69,7 @@ VPN-клиент для Windows и Linux на **Wails v3** (Go) и **React 19 + 
 | `remote/` | Веб-интерфейс: HTTP-сервер, SSE, вход по ключу |
 | `link/` | Конфигурация как её передают друг другу: ссылки всех протоколов (`node.go` и по файлу на протокол), форма правки ↔ ссылка (`serialize.go`), импорт Clash YAML (`clash.go`), свои JSON-конфигурации (`jsonconfig.go`), сравнение серверов (`dedup.go`), проверка сертификата (`certpin.go`), QR (`qr_*.go`). Настроек и состояния программы не знает |
 | `enginecfg/` | Конфигурации, с которыми запускаются xray и sing-box. Функция от серверов и снимка настроек (`options.go`: `Options`, `Session`), который снимает `core`; сама ни настроек, ни состояния не читает. Выбор движка (`engines.go`, `plaintext.go`), сервер (`xray.go`, `singbox_outbounds.go`, `mux.go`), сессия и туннель (`singbox.go`, `tunaddr.go`), маршрутизация (`xrayroute.go`, `singboxroute.go`, `lists.go`, `probe.go`), DNS (`singboxdns.go`, `xraydns.go`), цепочки на двух движках (`chains.go`), свои правила (`routing_rules.go`, `rule_order.go`, `rules_json.go` — правила в формате xray, `rules_convert.go`) |
+| `logbuf/` | Журнал: последние строки в памяти, отдельно — важные (ошибки, предупреждения, сообщения самой программы), запись в файл с ограничением размера, уровень строки по выводу xray и sing-box |
 
 > Wails вычисляет идентификаторы биндингов из **пути пакета** и имени метода.
 > Перенос сервиса в другой пакет меняет их все: привязки нужно сгенерировать
@@ -88,7 +89,7 @@ VPN-клиент для Windows и Linux на **Wails v3** (Go) и **React 19 + 
 | Хранилище и таблица | `configstore.go` (SQLite без cgo), `memstore.go` (сортировка, фильтр, окно выдачи), `dbrecover.go`, `entry_move.go`, `entry_undo.go`, `tab_undo.go`, `excludefilter.go`, `tablecols.go`, `types.go`, `settings.go`, `tab_settings.go`, `importfiles.go` |
 | Источники | `fetch.go` (подписки и списки, base64, сведения о подписке), `srcfetch.go`, `revname.go` |
 | Тесты и АВТО | `testing.go` (пинг и скорость), `autoconnect.go` (выбор и переключение сервера), `nodestats.go` (история измерений), `unlock.go` (открывает ли сервер нужный сайт) |
-| Диагностика и журналы | `report*.go` (отчёт для диагностики; адреса и имена заменяются метками), `logging.go`, `sessionlog.go` |
+| Диагностика и журналы | `report*.go` (отчёт для диагностики; адреса и имена заменяются метками), `logging.go` (сообщения программы и вывод движков; хранение — в `internal/logbuf`), `sessionlog.go` |
 | Обновления | `selfupdate*.go`: подписанный `version.json`, проверка SHA-256, замена exe портативной копии. Копию от установщика обновляет новый установщик |
 | Прочее | `bridge.go` (версия, пути к движкам), `emit.go` (`core.Events`), `paths*.go`, `process*.go`, `notify*.go`, `theme.go`, `background.go`, `uninstall_*` |
 | Фасады для сервисов | `*_api.go` |

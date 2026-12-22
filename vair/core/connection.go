@@ -17,9 +17,9 @@ import (
 	"sync/atomic"
 	"time"
 
-	"vair/internal/link"
-
 	"vair/internal/enginecfg"
+	"vair/internal/link"
+	"vair/internal/logbuf"
 )
 
 // ─────────────────────────── xray lifecycle (testing) ────────────
@@ -1108,7 +1108,7 @@ func startTUNConnectionHybrid(cm *connManager, entry *ConfigEntry, n *link.Node,
 			if !engineLineWanted("singbox", scanner.Bytes()) {
 				continue
 			}
-			if !logs.gate(levelErrWarnBytes(scanner.Bytes())) {
+			if !logs.Gate(logbuf.IsErrWarn(scanner.Bytes())) {
 				continue
 			}
 			line := scanner.Text()
@@ -1121,7 +1121,7 @@ func startTUNConnectionHybrid(cm *connManager, entry *ConfigEntry, n *link.Node,
 			if logFile != nil {
 				fmt.Fprintln(logFile, line)
 			}
-			logs.add("singbox", parseLevel("singbox", line), line)
+			logs.Add("singbox", logbuf.ParseLevel("singbox", line), line)
 		}
 		if logFile != nil {
 			logFile.Close()
@@ -1301,7 +1301,7 @@ func startTUNSingboxCfg(cm *connManager, entry *ConfigEntry, cfg map[string]inte
 			if !engineLineWanted("singbox", scanner.Bytes()) {
 				continue
 			}
-			if !logs.gate(levelErrWarnBytes(scanner.Bytes())) {
+			if !logs.Gate(logbuf.IsErrWarn(scanner.Bytes())) {
 				continue
 			}
 			line := scanner.Text()
@@ -1314,7 +1314,7 @@ func startTUNSingboxCfg(cm *connManager, entry *ConfigEntry, cfg map[string]inte
 			if logFile != nil {
 				fmt.Fprintln(logFile, line)
 			}
-			logs.add("singbox", parseLevel("singbox", line), line)
+			logs.Add("singbox", logbuf.ParseLevel("singbox", line), line)
 		}
 		if logFile != nil {
 			logFile.Close()
@@ -1604,7 +1604,7 @@ func stopConnectionLocked(cm *connManager, keepProxy, sweepGhosts bool) {
 func setConnError(cm *connManager, entry *ConfigEntry, msg string, tab ...string) {
 	// Engine output arrives with its terminal colours: "ESC[31mFATAL ESC[0m…"
 	// is what the connection bar showed.
-	msg = stripANSI(msg)
+	msg = logbuf.StripANSI(msg)
 	name := entry.Name
 	if name == "" {
 		name = fmt.Sprintf("#%d", entry.Index)

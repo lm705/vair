@@ -125,7 +125,7 @@ func (h *helperClient) readLoop() {
 				if ruleStatsEnabled() || connectionsWatched() {
 					noteEngineLine(resp.Log.Src, resp.Log.Text)
 				}
-				logs.add(resp.Log.Src, resp.Log.Lvl, resp.Log.Text)
+				logs.Add(resp.Log.Src, resp.Log.Lvl, resp.Log.Text)
 			}
 			// An unsolicited status means the helper's own view changed without
 			// us asking — today, an engine that died. Acting on it is what keeps

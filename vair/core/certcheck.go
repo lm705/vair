@@ -6,6 +6,7 @@ import (
 	"sync"
 
 	"vair/internal/link"
+	"vair/internal/logbuf"
 
 	"vair/internal/enginecfg"
 )
@@ -153,7 +154,7 @@ var engineLogPrefixRe = regexp.MustCompile(`^(\d{4}/\d\d/\d\d \d\d:\d\d:\d\d(\.\
 // anyone reading it. sing-box colours its level word even into a pipe.
 // The removed-allowInsecure line is kept whole: engineErrorText recognises it.
 func engineFailure(out string) string {
-	out = stripANSI(strings.ReplaceAll(out, "\r", ""))
+	out = logbuf.StripANSI(strings.ReplaceAll(out, "\r", ""))
 	lines := strings.Split(out, "\n")
 	pick := ""
 	for i := len(lines) - 1; i >= 0; i-- {
