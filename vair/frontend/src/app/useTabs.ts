@@ -3,6 +3,7 @@ import { TabService } from '../../bindings/vair/internal/services'
 import { srcErrText } from '../reasons'
 import { tabCrossfade } from './crossfade'
 import type { ShowToast, TT } from './types'
+import { useAnswers } from './useAnswers'
 import { useEvent, useWailsEvent } from './useEvent'
 
 // The tabs, the active one, and whether its rows are being loaded.
@@ -24,8 +25,9 @@ export function useTabs(tt: TT, showToast: ShowToast, countedTab: () => string, 
   // ask again.
   const dedupKey = useRef('')
 
+  const listAnswer = useAnswers(null)
   const refreshTabs = useEvent(() =>
-    TabService.List().then((ts) => {
+    listAnswer(TabService.List(), (ts) => {
       const list = ts ?? []
       setTabs(list)
       const act = list.find((t) => t.id === active.current)
@@ -42,8 +44,12 @@ export function useTabs(tt: TT, showToast: ShowToast, countedTab: () => string, 
     active.current = id
     setActiveTab(id)
   })
+  // A tab clicked while the answer was on its way stays.
   const showActive = useEvent(() => {
-    TabService.Active().then(show)
+    const was = active.current
+    TabService.Active().then((id) => {
+      if (active.current === was) show(id)
+    })
   })
   const load = useEvent(() => {
     refreshTabs()
@@ -63,6 +69,20 @@ export function useTabs(tt: TT, showToast: ShowToast, countedTab: () => string, 
         if (fetching && active.current === id) setLoading({})
       })
     })
+  })
+  // catchUp is for an active tab that is not in the list this window has. As a
+  // rule the list is behind: a tab made in another window (the web interface
+  // open beside the program) is named active before the list with it is in. So
+  // both are asked for, the active tab first, and only a tab the program does
+  // not know either is left for another one. Leaving at once moved every window
+  // to the first tab, off the one just made.
+  const catchUp = useEvent(async () => {
+    const id = await TabService.Active()
+    const list = (await TabService.List()) ?? []
+    setTabs(list)
+    if (!list.length || list.some((tb) => tb.id === active.current)) return
+    if (list.some((tb) => tb.id === id)) show(id)
+    else switchTab(list[0].id)
   })
   // follow takes the program's word for which tab is active. A switch it made
   // itself (a deleted tab, an import) crossfades like a click; the echo of a
@@ -137,6 +157,6 @@ export function useTabs(tt: TT, showToast: ShowToast, countedTab: () => string, 
     srcErr[activeTab] !== undefined ? srcErr[activeTab] : actTab?.source_error || undefined
   return {
     tabs, setTabs, activeTab, active, actTab, srcErrNow, loading, setLoading,
-    refreshTabs, load, show, follow, switchTab, createTab, sourceLoaded,
+    refreshTabs, load, show, follow, switchTab, catchUp, createTab, sourceLoaded,
   }
 }

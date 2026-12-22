@@ -204,13 +204,14 @@ export default function App() {
 
   // SOURCES can be hidden by a setting, and it is the tab the program starts on.
   // Hidden and still active, it left the window showing a table nobody could
-  // navigate away from — no tab looked selected and the list was empty. Whenever
-  // the active tab is not one of the visible ones, move to the first that is.
+  // navigate away from — no tab looked selected and the list was empty: move to
+  // the first tab that is visible.
   const sourcesOff = stg?.sources_enabled === false
   const visibleTabs = useMemo(() => tabs.filter((tb) => !(tb.id === 'main' && sourcesOff)), [tabs, sourcesOff])
   useEffect(() => {
-    if (!visibleTabs.length || visibleTabs.some((tb) => tb.id === activeTab)) return
-    t.switchTab(visibleTabs[0].id)
+    if (!activeTab || !visibleTabs.length || visibleTabs.some((tb) => tb.id === activeTab)) return
+    if (activeTab === 'main') t.switchTab(visibleTabs[0].id)
+    else t.catchUp()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [visibleTabs, activeTab])
 
