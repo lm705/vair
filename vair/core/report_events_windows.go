@@ -11,6 +11,8 @@ import (
 	"unsafe"
 
 	"golang.org/x/sys/windows"
+
+	"vair/internal/netprobe"
 )
 
 // events.txt: what Windows recorded about Vair's programs in the last 30
@@ -204,7 +206,7 @@ func reportEvents() string {
 		b.WriteString("\n── " + title + " ──\n")
 		evs, err := queryEvents(channel, xpath, keep)
 		if err != nil && len(evs) == 0 {
-			b.WriteString("  not readable: " + shortErr(err.Error()) + "\n")
+			b.WriteString("  not readable: " + netprobe.Short(err.Error()) + "\n")
 			return
 		}
 		if len(evs) == 0 {

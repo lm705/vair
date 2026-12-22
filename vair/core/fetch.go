@@ -18,6 +18,8 @@ import (
 	"unicode/utf8"
 
 	"vair/internal/link"
+
+	"vair/internal/netprobe"
 )
 
 // sourceHTTPClient is the client used to fetch subscription sources. When a
@@ -147,7 +149,7 @@ func fetchSources(kind sourcesFetch) {
 		lines, meta, err := fetchURLMeta(src.URL)
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "⚠  fetch %s: %s\n", sourceForLog(src.URL), fetchErrText(err))
-			failed = append(failed, failedMeta(prevSubs, src.URL, shortErr(fetchErrText(err))))
+			failed = append(failed, failedMeta(prevSubs, src.URL, netprobe.Short(fetchErrText(err))))
 			continue
 		}
 		// Check if any line actually contains a recognised proxy URL.

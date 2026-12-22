@@ -13,6 +13,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"vair/internal/netprobe"
 )
 
 // checks.txt: what the report checks at the moment it is saved. The rest of
@@ -176,7 +178,7 @@ func lookupErr(err error) string {
 		}
 		return de.Err
 	}
-	return shortErr(err.Error())
+	return netprobe.Short(err.Error())
 }
 
 // reportDNSDirect asks public DNS servers over plain UDP for the default
@@ -193,9 +195,9 @@ func reportDNSDirect() string {
 			took, addrs, err := reportDNSQuery(srv, "www.gstatic.com", reportCheckLimit)
 			switch {
 			case err != nil && took > 0:
-				lines[i] = fmt.Sprintf("  %-12s %s: %s\n", srv, secs(took), shortErr(err.Error()))
+				lines[i] = fmt.Sprintf("  %-12s %s: %s\n", srv, secs(took), netprobe.Short(err.Error()))
 			case err != nil:
-				lines[i] = fmt.Sprintf("  %-12s %s\n", srv, shortErr(err.Error()))
+				lines[i] = fmt.Sprintf("  %-12s %s\n", srv, netprobe.Short(err.Error()))
 			default:
 				lines[i] = fmt.Sprintf("  %-12s %s: %s\n", srv, secs(took), describeAddrs(addrs))
 			}
@@ -205,10 +207,10 @@ func reportDNSDirect() string {
 	return strings.Join(lines, "")
 }
 
-// reportDNSQuery sends one A query over UDP (dnsQueryA, with an id of its
-// own) and reads the answer (dnsAnswersA).
+// reportDNSQuery sends one A query over UDP (netprobe.QueryA, with an id of its
+// own) and reads the answer (netprobe.AnswersA).
 func reportDNSQuery(server, name string, limit time.Duration) (time.Duration, []netip.Addr, error) {
-	q, err := dnsQueryA(name)
+	q, err := netprobe.QueryA(name)
 	if err != nil {
 		return 0, nil, err
 	}
@@ -237,7 +239,7 @@ func reportDNSQuery(server, name string, limit time.Duration) (time.Duration, []
 			continue // not ours
 		}
 		took := time.Since(start)
-		ips, err := dnsAnswersA(buf[:n])
+		ips, err := netprobe.AnswersA(buf[:n])
 		var addrs []netip.Addr
 		for _, ip := range ips {
 			if a, ok := netip.AddrFromSlice(ip); ok {
@@ -260,7 +262,7 @@ func reportTCP() string {
 			start := time.Now()
 			c, err := net.DialTimeout("tcp", t, reportCheckLimit)
 			if err != nil {
-				lines[i] = fmt.Sprintf("  %-30s failed after %s: %s\n", t, secs(time.Since(start)), shortErr(err.Error()))
+				lines[i] = fmt.Sprintf("  %-30s failed after %s: %s\n", t, secs(time.Since(start)), netprobe.Short(err.Error()))
 				return
 			}
 			c.Close()
@@ -325,18 +327,18 @@ func reportOneCheck(tr *http.Transport, viaProxy bool, checkURL string) (line, d
 	}
 	req, err := http.NewRequest("GET", checkURL, nil)
 	if err != nil {
-		return shortErr(err.Error()), ""
+		return netprobe.Short(err.Error()), ""
 	}
-	pt := &probeTrace{viaProxy: viaProxy}
-	req = req.WithContext(httptrace.WithClientTrace(req.Context(), pt.clientTrace()))
+	pt := &netprobe.Trace{ViaProxy: viaProxy}
+	req = req.WithContext(httptrace.WithClientTrace(req.Context(), pt.ClientTrace()))
 	start := time.Now()
 	resp, err := client.Do(req)
 	if err != nil {
-		return pt.why(err, client.Timeout), ""
+		return pt.Why(err, client.Timeout), ""
 	}
 	io.Copy(io.Discard, io.LimitReader(resp.Body, 4096)) //nolint:errcheck
 	resp.Body.Close()
-	return pt.succeeded(fmt.Sprintf("HTTP %d, %s in all", resp.StatusCode, secs(time.Since(start)))), resp.Header.Get("Date")
+	return pt.Succeeded(fmt.Sprintf("HTTP %d, %s in all", resp.StatusCode, secs(time.Since(start)))), resp.Header.Get("Date")
 }
 
 // reportClock compares this machine's clock with the time an answer carried.

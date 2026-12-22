@@ -2,9 +2,7 @@ package core
 
 import (
 	"context"
-	"crypto/tls"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -12,14 +10,14 @@ import (
 	"net/http/httptrace"
 	"net/url"
 	"os"
-	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"vair/internal/enginecfg"
 
 	"vair/internal/osutil"
+
+	"vair/internal/netprobe"
 )
 
 // bootstrapDNSIP returns just the IP component of the bootstrap DNS
@@ -132,7 +130,7 @@ func liveCheckURL(cm *connManager) string {
 }
 
 // probeLiveTunnelWhy is probeLiveTunnel with the reason a failed check failed:
-// how far its last request got (probeTrace.why). Empty when it passed.
+// how far its last request got (netprobe.Trace.why). Empty when it passed.
 func probeLiveTunnelWhy(cm *connManager) (bool, time.Duration, string) {
 	cs := cm.snap()
 	if cs.Status != ConnConnected {
@@ -177,15 +175,15 @@ func probeLiveTunnelWhy(cm *connManager) (bool, time.Duration, string) {
 	do := func() (bool, time.Duration, error) {
 		req, err := http.NewRequest("GET", probeURL, nil)
 		if err != nil {
-			why = shortErr(err.Error())
+			why = netprobe.Short(err.Error())
 			return false, 0, err
 		}
-		pt := &probeTrace{viaProxy: cs.Mode == ModeProxy}
-		req = req.WithContext(httptrace.WithClientTrace(req.Context(), pt.clientTrace()))
+		pt := &netprobe.Trace{ViaProxy: cs.Mode == ModeProxy}
+		req = req.WithContext(httptrace.WithClientTrace(req.Context(), pt.ClientTrace()))
 		start := time.Now()
 		resp, err := client.Do(req)
 		if err != nil {
-			why = pt.why(err, client.Timeout)
+			why = pt.Why(err, client.Timeout)
 			return false, 0, err
 		}
 		rtt := time.Since(start)
@@ -222,178 +220,6 @@ func probeLiveTunnelWhy(cm *connManager) (bool, time.Duration, string) {
 		why = ""
 	}
 	return ok, rtt, why
-}
-
-// probeTrace follows one check request through its steps, so that a failure
-// can say where it stopped. "No traffic" covered four different faults: a name
-// that never resolves (a DNS client or a DNS filter that holds the query), a
-// connection that never completes (something that drops it before it reaches
-// the tunnel), a TLS handshake nobody answers, and a server that answers with
-// an error. Each has a different culprit, and the log could not tell them
-// apart.
-//
-// The callbacks run on the transport's goroutines — the dial is one of its
-// own, and several connection attempts can overlap — hence the lock.
-type probeTrace struct {
-	// viaProxy: the request goes to a local proxy, so the connection the trace
-	// sees is the one to that proxy, not to the check address.
-	viaProxy bool
-
-	mu                 sync.Mutex
-	host               string
-	dnsStart, dnsDone  time.Time
-	dnsAddr            string
-	dnsErr             error
-	connAddr           string
-	connStart, connEnd time.Time
-	connErr            error
-	tlsStart, tlsEnd   time.Time
-	tlsErr             error
-	reused             bool
-	wrote              bool
-}
-
-func (p *probeTrace) clientTrace() *httptrace.ClientTrace {
-	at := func(f func(now time.Time)) {
-		now := time.Now()
-		p.mu.Lock()
-		f(now)
-		p.mu.Unlock()
-	}
-	return &httptrace.ClientTrace{
-		DNSStart: func(i httptrace.DNSStartInfo) {
-			at(func(now time.Time) { p.host, p.dnsStart = i.Host, now })
-		},
-		DNSDone: func(i httptrace.DNSDoneInfo) {
-			at(func(now time.Time) {
-				p.dnsDone, p.dnsErr = now, i.Err
-				if len(i.Addrs) > 0 {
-					p.dnsAddr = i.Addrs[0].String()
-				}
-			})
-		},
-		ConnectStart: func(_, addr string) {
-			at(func(now time.Time) {
-				if p.connStart.IsZero() {
-					p.connStart = now
-				}
-				p.connAddr = addr
-			})
-		},
-		ConnectDone: func(_, addr string, err error) {
-			at(func(now time.Time) { p.connAddr, p.connEnd, p.connErr = addr, now, err })
-		},
-		TLSHandshakeStart: func() { at(func(now time.Time) { p.tlsStart = now }) },
-		TLSHandshakeDone: func(_ tls.ConnectionState, err error) {
-			at(func(now time.Time) { p.tlsEnd, p.tlsErr = now, err })
-		},
-		GotConn: func(i httptrace.GotConnInfo) {
-			at(func(time.Time) { p.reused = i.Reused })
-		},
-		WroteRequest: func(i httptrace.WroteRequestInfo) {
-			at(func(time.Time) { p.wrote = i.Err == nil })
-		},
-	}
-}
-
-// why says how far the request got before err, in one line for the log:
-//
-//	www.gstatic.com → 142.250.74.3 (0.0 s); connecting to 142.250.74.3:443: no answer within 4 s
-//
-// The address is the check host's, not anything of the user's.
-func (p *probeTrace) why(err error, limit time.Duration) string {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	timedOut := false
-	var ne net.Error
-	if errors.As(err, &ne) && ne.Timeout() {
-		timedOut = true
-	}
-	noAnswer := "no answer"
-	if timedOut {
-		noAnswer = "no answer within " + strconv.FormatFloat(limit.Seconds(), 'f', -1, 64) + " s"
-	}
-	took := func(a, b time.Time) string { return fmt.Sprintf("%.1f s", b.Sub(a).Seconds()) }
-	failed := func(e error) string { return "failed: " + shortErr(e.Error()) }
-	var steps []string
-	say := func(last string) string { return strings.Join(append(steps, last), "; ") }
-
-	if !p.dnsStart.IsZero() {
-		switch {
-		case p.dnsDone.IsZero():
-			return say("looking up " + p.host + ": " + noAnswer)
-		case p.dnsErr != nil:
-			return say("looking up " + p.host + " " + failed(p.dnsErr))
-		default:
-			steps = append(steps, fmt.Sprintf("%s → %s (%s)", p.host, p.dnsAddr, took(p.dnsStart, p.dnsDone)))
-		}
-	}
-	where := p.connAddr
-	if p.viaProxy {
-		where = "the local proxy " + where
-	}
-	switch {
-	case p.reused:
-		steps = append(steps, "the open connection")
-	case !p.connStart.IsZero() && p.connEnd.IsZero():
-		return say("connecting to " + where + ": " + noAnswer)
-	case p.connErr != nil:
-		return say("connecting to " + where + " " + failed(p.connErr))
-	case !p.connEnd.IsZero():
-		steps = append(steps, fmt.Sprintf("connected to %s (%s)", where, took(p.connStart, p.connEnd)))
-	}
-	switch {
-	case !p.tlsStart.IsZero() && p.tlsEnd.IsZero():
-		return say("TLS handshake: " + noAnswer)
-	case p.tlsErr != nil:
-		return say("TLS handshake " + failed(p.tlsErr))
-	case !p.tlsEnd.IsZero():
-		steps = append(steps, fmt.Sprintf("TLS (%s)", took(p.tlsStart, p.tlsEnd)))
-	}
-	if p.wrote {
-		if timedOut {
-			return say("request sent: " + noAnswer)
-		}
-		return say("request sent: " + shortErr(err.Error()))
-	}
-	return say(shortErr(err.Error()))
-}
-
-// succeeded is the steps of a request that got its answer, ending in last.
-func (p *probeTrace) succeeded(last string) string {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	took := func(a, b time.Time) string { return fmt.Sprintf("%.2f s", b.Sub(a).Seconds()) }
-	var steps []string
-	if !p.dnsStart.IsZero() && !p.dnsDone.IsZero() {
-		steps = append(steps, fmt.Sprintf("%s → %s (%s)", p.host, p.dnsAddr, took(p.dnsStart, p.dnsDone)))
-	}
-	where := p.connAddr
-	if p.viaProxy {
-		where = "the local proxy " + where
-	}
-	switch {
-	case p.reused:
-		steps = append(steps, "the open connection")
-	case !p.connEnd.IsZero():
-		steps = append(steps, fmt.Sprintf("connected to %s (%s)", where, took(p.connStart, p.connEnd)))
-	}
-	if !p.tlsEnd.IsZero() {
-		steps = append(steps, fmt.Sprintf("TLS (%s)", took(p.tlsStart, p.tlsEnd)))
-	}
-	return strings.Join(append(steps, last), "; ")
-}
-
-func shortErr(s string) string {
-	if idx := strings.LastIndex(s, ": "); idx >= 0 && idx < len(s)-2 {
-		if tail := s[idx+2:]; len(tail) < 90 {
-			return tail
-		}
-	}
-	if len(s) > 90 {
-		return s[:90]
-	}
-	return s
 }
 
 func minInt(a, b int) int {

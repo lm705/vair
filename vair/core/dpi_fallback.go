@@ -19,6 +19,8 @@ import (
 	"vair/internal/enginecfg"
 
 	"vair/internal/killswitch"
+
+	"vair/internal/netprobe"
 )
 
 // The fallback to the VPN. While a VPN is connected and the bypass for sites
@@ -529,7 +531,7 @@ func (p *directProber) lookup(ctx context.Context, host string) ([]net.IP, error
 // doh asks endpoint for host's IPv4 addresses (RFC 8484 POST), over the direct
 // path. HTTP/2, which Quad9 requires.
 func (p *directProber) doh(ctx context.Context, endpoint, host string) ([]net.IP, error) {
-	q, err := dnsQueryA(host)
+	q, err := netprobe.QueryA(host)
 	if err != nil {
 		return nil, err
 	}
@@ -561,5 +563,5 @@ func (p *directProber) doh(ctx context.Context, endpoint, host string) ([]net.IP
 	if err != nil {
 		return nil, err
 	}
-	return dnsAnswersA(body)
+	return netprobe.AnswersA(body)
 }

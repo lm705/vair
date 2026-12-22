@@ -16,6 +16,8 @@ import (
 	"vair/internal/link"
 
 	"vair/internal/enginecfg"
+
+	"vair/internal/netprobe"
 )
 
 // round2 trims a MB/s value to 2 decimals — the UI only shows 2, so storing more
@@ -394,7 +396,7 @@ func runPingForEntry(entry *ConfigEntry, cancel <-chan struct{}) {
 		entry.mu.Lock()
 		entry.PingStatus = StatusFailed
 		entry.Delay = -1
-		entry.PingErr = shortErr(err.Error())
+		entry.PingErr = netprobe.Short(err.Error())
 		entry.mu.Unlock()
 	}
 	entry.mu.Lock()
@@ -595,7 +597,7 @@ func runSpeedForEntry(entry *ConfigEntry, tabID string, cancel <-chan struct{}) 
 		} else if e != nil {
 			entry.SpeedStatus = StatusFailed
 			entry.SpeedMBps = 0
-			entry.SpeedErr = shortErr(e.Error())
+			entry.SpeedErr = netprobe.Short(e.Error())
 		} else {
 			entry.SpeedStatus = StatusOK
 			entry.SpeedMBps = mbps
@@ -612,12 +614,12 @@ func runSpeedForEntry(entry *ConfigEntry, tabID string, cancel <-chan struct{}) 
 		if entry.PingStatus == StatusTestingPing {
 			entry.PingStatus = StatusFailed
 			entry.Delay = -1
-			entry.PingErr = shortErr(err.Error())
+			entry.PingErr = netprobe.Short(err.Error())
 		}
 		entry.SpeedStatus = StatusFailed
 		entry.SpeedMBps = 0
 		entry.SpeedLive = 0
-		entry.SpeedErr = shortErr(err.Error())
+		entry.SpeedErr = netprobe.Short(err.Error())
 		entry.mu.Unlock()
 	}
 	logTestResult(entry)
@@ -659,7 +661,7 @@ func cleanPingErr(e error) string {
 	if strings.Contains(s, "context deadline") || strings.Contains(s, "timeout") {
 		return "timeout"
 	}
-	return shortErr(s)
+	return netprobe.Short(s)
 }
 
 // ─────────────────────────── bulk runners ────────────────────────

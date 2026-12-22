@@ -13,6 +13,8 @@ import (
 	"time"
 
 	"vair/internal/link"
+
+	"vair/internal/netprobe"
 )
 
 // The VPN server's name is asked over DNS over HTTPS; a server that has
@@ -80,29 +82,6 @@ func TestTheBootstrapLookupIsEncrypted(t *testing.T) {
 	time.Sleep(200 * time.Millisecond)
 	if n := plain.Load(); n != 0 {
 		t.Fatalf("%d plain DNS queries — the name went out in the clear after DoH had worked", n)
-	}
-}
-
-func TestDNSAnswerParsing(t *testing.T) {
-	q, err := dnsQueryA("a.example.com")
-	if err != nil {
-		t.Fatal(err)
-	}
-	ans := append([]byte(nil), q...)
-	ans[2] |= 0x80
-	binary.BigEndian.PutUint16(ans[6:], 2)
-	// a CNAME first (skipped), then the address
-	ans = append(ans, 0xc0, 0x0c, 0, 5, 0, 1, 0, 0, 0, 60, 0, 2, 0xc0, 0x0c)
-	ans = append(ans, 0xc0, 0x0c, 0, 1, 0, 1, 0, 0, 0, 60, 0, 4, 192, 0, 2, 1)
-	ips, err := dnsAnswersA(ans)
-	if err != nil || len(ips) != 1 || ips[0].String() != "192.0.2.1" {
-		t.Fatalf("%v %v", ips, err)
-	}
-	if _, err := dnsAnswersA(ans[:20]); err == nil {
-		t.Fatal("a truncated answer parsed")
-	}
-	if _, err := dnsQueryA("bad..name"); err == nil {
-		t.Fatal("an empty label was accepted")
 	}
 }
 
@@ -240,7 +219,7 @@ func TestANameThatDoesNotExistIsNotAskedElsewhere(t *testing.T) {
 	dohState.Unlock()
 
 	_, err = lookupServerIP(context.Background(), "no-such-server.example.test")
-	if !dnsNotFound(err) {
+	if !netprobe.NoSuchHost(err) {
 		t.Fatalf("err = %v, want the bootstrap server's 'no such host'", err)
 	}
 	if time.Now().Before(bootstrapUnreachableUntil.Load().(time.Time)) {

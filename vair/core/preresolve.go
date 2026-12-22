@@ -10,6 +10,8 @@ import (
 	"time"
 
 	"vair/internal/link"
+
+	"vair/internal/netprobe"
 )
 
 // Resolving a server's name before the engine starts.
@@ -240,7 +242,7 @@ func lookupServerIPUncached(ctx context.Context, host string) ([]net.IP, error) 
 	if err == nil && len(ips) > 0 {
 		return ips, nil
 	}
-	if dnsNotFound(err) {
+	if netprobe.NoSuchHost(err) {
 		// The bootstrap server answered: there is no such name. Not a reason
 		// to ask the system's resolver — the provider's — the same question.
 		return nil, err

@@ -7,6 +7,8 @@ import (
 
 	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/registry"
+
+	"vair/internal/netprobe"
 )
 
 // Tunnel adapters, the ones left behind included. Windows keeps a Wintun
@@ -164,7 +166,7 @@ func reportTunnelAdaptersText() string {
 	b.WriteString("\n── VPN adapters, the ones left behind included ──\n")
 	ads, err := reportTunnelAdapters()
 	if err != nil {
-		return b.String() + "  not readable: " + shortErr(err.Error()) + "\n"
+		return b.String() + "  not readable: " + netprobe.Short(err.Error()) + "\n"
 	}
 	if len(ads) == 0 {
 		return b.String() + "  none\n"

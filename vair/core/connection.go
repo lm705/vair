@@ -30,6 +30,8 @@ import (
 	"vair/internal/leakcheck"
 
 	"vair/internal/killswitch"
+
+	"vair/internal/netprobe"
 )
 
 // ─────────────────────────── xray lifecycle (testing) ────────────
@@ -2101,11 +2103,11 @@ func serverAnswersAround(cm *connManager) (answered, asked bool) {
 	if err != nil {
 		return false, false
 	}
-	pt := &probeTrace{viaProxy: true}
-	req = req.WithContext(httptrace.WithClientTrace(req.Context(), pt.clientTrace()))
+	pt := &netprobe.Trace{ViaProxy: true}
+	req = req.WithContext(httptrace.WithClientTrace(req.Context(), pt.ClientTrace()))
 	resp, err := client.Do(req)
 	if err != nil {
-		vlog("info", "the check through xray, around the tunnel, failed: %s", pt.why(err, client.Timeout))
+		vlog("info", "the check through xray, around the tunnel, failed: %s", pt.Why(err, client.Timeout))
 		return false, true
 	}
 	io.Copy(io.Discard, io.LimitReader(resp.Body, 4096)) //nolint:errcheck
