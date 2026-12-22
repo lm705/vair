@@ -105,6 +105,7 @@ export const RU: Record<string, string> = {
     "The text is not rules — nothing of it is applied": "Текст не является правилами — из него ничего не применяется",
     "Rules applied": "Применяется правил",
     "Not a port or a range of ports": "Не порт и не диапазон портов",
+    "No such category in xray’s databases": "Такой категории нет в базах xray",
     "Not a protocol the engines recognise": "Не протокол, который распознают движки",
     "Rule order": "Порядок правил",
     "Block": "Блокировать",

@@ -22,7 +22,7 @@ func TestRuleConditionsAreRead(t *testing.T) {
 		"protocol:BitTorrent": "protocol:bittorrent",
 		"protocol:quic":       "protocol:quic",
 	} {
-		cs := enginecfg.CheckRules([]string{in})
+		cs := enginecfg.CheckRules("", []string{in})
 		if len(cs) != 1 || cs[0].Error != "" || cs[0].Value != want {
 			t.Errorf("%q: %+v, want %q", in, cs, want)
 		}
@@ -31,7 +31,7 @@ func TestRuleConditionsAreRead(t *testing.T) {
 		"port:0": "port", "port:70000": "port", "port:20-10": "port", "port:x": "port", "udp:": "port",
 		"protocol:smtp": "protocol", "network:icmp": "protocol",
 	} {
-		if cs := enginecfg.CheckRules([]string{in}); len(cs) != 1 || cs[0].Error != code {
+		if cs := enginecfg.CheckRules("", []string{in}); len(cs) != 1 || cs[0].Error != code {
 			t.Errorf("%q: %+v, want error %q", in, cs, code)
 		}
 	}

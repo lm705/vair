@@ -235,7 +235,7 @@ func jsonRuleLines(r JSONRule) ([]string, bool) {
 				line = d
 			case strings.HasPrefix(lower, "keyword:"):
 				line = "regexp:" + regexp.QuoteMeta(strings.TrimSpace(d[len("keyword:"):]))
-			case strings.HasPrefix(lower, "ext:"):
+			case strings.HasPrefix(lower, "ext:"), strings.HasPrefix(lower, "ext-domain:"), strings.HasPrefix(lower, "dotless:"), strings.HasPrefix(lower, "!"):
 				return nil, false
 			default:
 				// xray reads a bare word as part of a name; the lists read

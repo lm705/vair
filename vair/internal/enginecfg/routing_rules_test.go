@@ -224,7 +224,7 @@ func TestARuleIsReadAsMeant(t *testing.T) {
 		{"example..com", "", "host"},
 		{"https://", "", "host"},
 	} {
-		got := CheckRules([]string{tc.in})
+		got := CheckRules("", []string{tc.in})
 		if len(got) != 1 {
 			t.Fatalf("%q: %d answers", tc.in, len(got))
 		}
@@ -232,7 +232,7 @@ func TestARuleIsReadAsMeant(t *testing.T) {
 			t.Errorf("%q → value %q error %q, want %q %q", tc.in, got[0].Value, got[0].Error, tc.want, tc.err)
 		}
 	}
-	if d := CheckRules([]string{"regexp:(unclosed"})[0].Detail; !strings.Contains(d, "missing closing )") {
+	if d := CheckRules("", []string{"regexp:(unclosed"})[0].Detail; !strings.Contains(d, "missing closing )") {
 		t.Errorf("the engine's own words are not passed on: %q", d)
 	}
 }

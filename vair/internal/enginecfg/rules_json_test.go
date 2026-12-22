@@ -80,11 +80,35 @@ func TestRulesJSONIsRead(t *testing.T) {
 		t.Errorf("routing section: %v %v", rs, err)
 	}
 	for _, bad := range []string{`{"a": 1}`, `[1,`, `"x"`} {
-		if c := CheckRulesJSON(bad); c.Error == "" {
+		if c := CheckRulesJSON("", bad); c.Error == "" {
 			t.Errorf("%s: no error", bad)
 		}
 	}
-	if c := CheckRulesJSON(text); c.Rules != 4 || len(c.Warnings) != 5 {
+	if c := CheckRulesJSON("", text); c.Rules != 4 || len(c.Warnings) != 5 {
 		t.Errorf("check: %+v", c)
+	}
+}
+
+// An entry neither engine starts on is left out of its rule, which stands
+// without it; a rule whose condition is gone goes with it, or it would match
+// everything.
+func TestRulesJSONLeavesOutBrokenEntries(t *testing.T) {
+	rules, warnings, err := ParseRulesJSON(`[
+	  {"domain": ["regexp:([", "a.com", "domain:", "domain:*.Example.com", "FULL:пример.рф", "regexp:^ok$", "Geosite:cn"], "outboundTag": "direct"},
+	  {"ip": ["1.2.3.999", "10.0.0.0/33", "[2001:db8::1]", "GeoIP:ru", "!10.0.0.0/8"], "outboundTag": "proxy"},
+	  {"ip": ["example.com"], "port": 443, "outboundTag": "block"},
+	  {"domain": ["regexp:(?!x)"], "outboundTag": "block"}
+	]`)
+	if err != nil || len(rules) != 2 {
+		t.Fatalf("rules %+v, err %v", rules, err)
+	}
+	if got := strings.Join(rules[0].Domains, " "); got != "a.com domain:example.com full:xn--e1afmkfd.xn--p1ai regexp:^ok$ geosite:cn" {
+		t.Errorf("domains: %s", got)
+	}
+	if got := strings.Join(rules[1].IPs, " "); got != "2001:db8::1 geoip:ru !10.0.0.0/8" {
+		t.Errorf("addresses: %s", got)
+	}
+	if len(warnings) != 6 {
+		t.Errorf("%d warnings: %s", len(warnings), strings.Join(warnings, "\n"))
 	}
 }

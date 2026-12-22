@@ -385,8 +385,9 @@ func punycode(label string) (string, error) {
 }
 
 // RuleCheck is the settings screen's answer for one typed line: the line as it
-// will be stored, or the kind of mistake in it ("host" or "regexp") and the
-// engine's own words for a regexp.
+// will be stored, or the kind of mistake in it ("host", "regexp", "port",
+// "protocol", or "category" for one xray's databases do not have) and the engine's
+// own words for a regexp.
 type RuleCheck struct {
 	Entry  string `json:"entry"`
 	Value  string `json:"value"`
@@ -397,8 +398,9 @@ type RuleCheck struct {
 // CheckRules reads typed lines the way the configuration will (ParseRule) and
 // returns each in the form to keep. Plain entries stay plain: "*.example.com"
 // comes back as "example.com", not "domain:example.com", which is what the
-// person would have written had they known.
-func CheckRules(entries []string) []RuleCheck {
+// person would have written had they known. dir is the folder of xray's
+// databases, where a geosite: or geoip: category is looked up.
+func CheckRules(dir string, entries []string) []RuleCheck {
 	out := make([]RuleCheck, 0, len(entries))
 	for _, e := range entries {
 		e = strings.TrimSpace(e)
@@ -419,6 +421,8 @@ func CheckRules(entries []string) []RuleCheck {
 			c.Error = "protocol"
 		case err != nil:
 			c.Error = "host"
+		case geoMissing(dir, m.xray):
+			c.Error = "category"
 		default:
 			c.Value = storedRuleForm(e, m)
 		}

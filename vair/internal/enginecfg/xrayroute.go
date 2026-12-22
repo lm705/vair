@@ -60,7 +60,8 @@ func (s *Session) xrayRouting() map[string]interface{} {
 
 	switch s.Mode {
 	case "only_blocked":
-		// Default direct; only blocked-in-RU resources go through the VPN.
+		// Default direct; only blocked-in-RU resources go through the VPN. A list
+		// that has not been downloaded is left out below (withoutMissingGeo).
 		// Mode's OWN proxy domains (the user's ProxyDomains are already emitted
 		// above). CheckIPHost forces "check IP" through the tunnel exit.
 		extra := append(s.listDomains(), s.CheckIPHost)
@@ -122,6 +123,6 @@ func (s *Session) xrayRouting() map[string]interface{} {
 	}
 	return map[string]interface{}{
 		"domainStrategy": "IPIfNonMatch",
-		"rules":          rules,
+		"rules":          s.withoutMissingGeo(rules),
 	}
 }

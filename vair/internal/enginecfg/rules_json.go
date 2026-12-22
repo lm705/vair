@@ -2,7 +2,9 @@ package enginecfg
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
+	"regexp"
 	"strconv"
 	"strings"
 
@@ -82,7 +84,7 @@ func ParseRulesJSON(text string) (rules []JSONRule, warnings []string, err error
 }
 
 // parseRulesJSONAll is ParseRulesJSON with the rules switched off kept, marked
-// Off. bad are the numbers of the rules that cannot be read, on or off; the
+// Off. bad are the numbers of the rules that cannot be read whole, on or off; the
 // warnings are for the ones that are on, as a connection reports them.
 func parseRulesJSONAll(text string) (rules []JSONRule, bad []int, warnings []string, err error) {
 	t := strings.TrimSpace(text)
@@ -137,8 +139,26 @@ func parseRulesJSONAll(text string) (rules []JSONRule, bad []int, warnings []str
 			warn(fmt.Sprintf("%s: outboundTag %q — only proxy, direct and block exist here, left out", name, out))
 			continue
 		}
-		r.Domains = jsonStrings(m["domain"])
-		r.IPs = jsonStrings(m["ip"])
+		// One entry that cannot be matched is left out, and the rule stands
+		// without it: narrower than written, never wider. xray does not start
+		// on such an entry, and neither does sing-box.
+		usable := func(field string, read func(string) (string, error)) []string {
+			var out []string
+			for _, v := range jsonStrings(m[field]) {
+				c, err := read(v)
+				if err != nil {
+					warn(fmt.Sprintf("%s: %s %q: %v, left out", name, field, v, err))
+					continue
+				}
+				out = append(out, c)
+			}
+			return out
+		}
+		r.Domains = usable("domain", jsonRuleDomain)
+		r.IPs = usable("ip", jsonRuleIP)
+		if len(r.Domains) == 0 && len(jsonStrings(m["domain"])) > 0 || len(r.IPs) == 0 && len(jsonStrings(m["ip"])) > 0 {
+			continue // a condition of its own is gone, and named above
+		}
 		r.Protocols = jsonStrings(m["protocol"])
 		r.Processes = jsonStrings(m["process"])
 		var perr error
@@ -169,6 +189,65 @@ func parseRulesJSONAll(text string) (rules []JSONRule, bad []int, warnings []str
 		rules = append(rules, r)
 	}
 	return rules, bad, warnings, nil
+}
+
+// jsonRulePrefixes are the kinds of a domain and of an address entry.
+var jsonRulePrefixes = []string{"domain:", "full:", "regexp:", "keyword:", "dotless:", "geosite:", "geoip:", "ext:", "ext-domain:", "ext-ip:"}
+
+// jsonRuleKind takes an entry apart into its kind, in the lower case xray reads
+// it in, and its value.
+func jsonRuleKind(v string) (kind, value string) {
+	for _, p := range jsonRulePrefixes {
+		if len(v) >= len(p) && strings.EqualFold(v[:len(p)], p) {
+			return p, strings.TrimSpace(v[len(p):])
+		}
+	}
+	return "", v
+}
+
+// jsonRuleDomain is one entry of a rule's domains as the engines get it, or what
+// is wrong with it. A site is cleaned the way the lists clean theirs, so a name
+// in other letters matches its form on the wire.
+func jsonRuleDomain(v string) (string, error) {
+	kind, value := jsonRuleKind(v)
+	if value == "" && kind != "dotless:" { // that one is "any name without dots"
+		return "", errors.New("empty") // it would match every name
+	}
+	switch kind {
+	case "regexp:":
+		if _, err := regexp.Compile(value); err != nil {
+			return "", err
+		}
+	case "domain:", "full:":
+		host, err := cleanRuleHost(value)
+		if err != nil {
+			return "", errors.New("not a domain name")
+		}
+		value = host
+	case "geoip:", "ext-ip:":
+		return "", errors.New("an address category")
+	}
+	return kind + value, nil
+}
+
+// jsonRuleIP is the same for one of a rule's addresses.
+func jsonRuleIP(v string) (string, error) {
+	not := ""
+	if strings.HasPrefix(v, "!") {
+		not, v = "!", strings.TrimSpace(v[1:])
+	}
+	kind, value := jsonRuleKind(v)
+	switch kind {
+	case "geoip:", "ext:", "ext-ip:":
+		if value == "" {
+			return "", errors.New("empty")
+		}
+		return not + kind + value, nil
+	}
+	if a := strings.Trim(v, "[]"); isIPOrCIDR(a) {
+		return not + a, nil
+	}
+	return "", errors.New("not an IP address or a CIDR")
 }
 
 func jsonStrings(v interface{}) []string {
@@ -264,7 +343,9 @@ func singboxJSONRule(r JSONRule) map[string]interface{} {
 			dom["domain_regex"] = append(dom["domain_regex"], d[len("regexp:"):])
 		case strings.HasPrefix(lower, "keyword:"):
 			dom["domain_keyword"] = append(dom["domain_keyword"], strings.TrimPrefix(lower, "keyword:"))
-		case strings.HasPrefix(lower, "geosite:"), strings.HasPrefix(lower, "ext:"):
+		case strings.HasPrefix(lower, "dotless:"): // a name without dots that holds this
+			dom["domain_regex"] = append(dom["domain_regex"], `^[^.]*`+regexp.QuoteMeta(strings.TrimPrefix(lower, "dotless:"))+`[^.]*$`)
+		case strings.HasPrefix(lower, "geosite:"), strings.HasPrefix(lower, "ext:"), strings.HasPrefix(lower, "ext-domain:"):
 			// xray's databases: not in sing-box's configuration.
 		default:
 			dom["domain_keyword"] = append(dom["domain_keyword"], lower) // xray: a bare word is a substring
@@ -398,11 +479,19 @@ type RulesJSONCheck struct {
 	Warnings []string `json:"warnings,omitempty"`
 }
 
-// CheckRulesJSON reads the text the way a connection will.
-func CheckRulesJSON(text string) RulesJSONCheck {
+// CheckRulesJSON reads the text the way a connection will; dir is the folder of
+// xray's databases.
+func CheckRulesJSON(dir, text string) RulesJSONCheck {
 	rules, warnings, err := ParseRulesJSON(text)
 	if err != nil {
 		return RulesJSONCheck{Error: err.Error()}
+	}
+	for _, r := range rules {
+		for _, v := range append(append([]string(nil), r.Domains...), r.IPs...) {
+			if geoMissing(dir, v) {
+				warnings = append(warnings, fmt.Sprintf("%s: %s is not in xray's databases, left out", r.Name, v))
+			}
+		}
 	}
 	return RulesJSONCheck{Rules: len(rules), Warnings: warnings}
 }

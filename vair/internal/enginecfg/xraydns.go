@@ -36,7 +36,8 @@ func (s *Session) xrayDNS() map[string]interface{} {
 		for _, r := range xrayRules(classifyRules(s.BypassSites), "direct") {
 			if m, ok := r.(map[string]interface{}); ok {
 				if d, ok := m["domain"].([]string); ok {
-					domains = append(domains, d...)
+					left, _ := s.splitMissingGeo(d)
+					domains = append(domains, left...)
 				}
 			}
 		}

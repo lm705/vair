@@ -357,6 +357,7 @@ function Chips({
     regexp: tt0('Not a valid regular expression'),
     port: tt0('Not a port or a range of ports'),
     protocol: tt0('Not a protocol the engines recognise'),
+    category: tt0('No such category in xray’s databases'),
   }
   const ruleError = (c: { entry: string; error?: string; detail?: string }) =>
     ((e: string) => tt?.(e) || e)(RULE_ERRORS[c.error || ''] || 'Not a domain name, IP address or CIDR') +

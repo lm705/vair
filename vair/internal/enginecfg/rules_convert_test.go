@@ -34,7 +34,7 @@ func TestRuleListsToJSONAndBack(t *testing.T) {
 		t.Errorf("the switched-off block list gave rules that are on:\n%s", text)
 	}
 	// What the connection makes of it: the block list stays out, as it did.
-	if c := CheckRulesJSON(text); c.Error != "" || len(c.Warnings) != 0 {
+	if c := CheckRulesJSON("", text); c.Error != "" || len(c.Warnings) != 0 {
 		t.Errorf("the written rules do not read back cleanly: %+v", c)
 	}
 

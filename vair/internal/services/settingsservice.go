@@ -162,13 +162,13 @@ func (s *SettingsService) RuleStats() core.RuleStatsDTO { return core.RuleStats(
 // CheckRules reads typed rule lines the way the configuration will: each comes
 // back in the form to keep, or with what is wrong with it.
 func (s *SettingsService) CheckRules(entries []string) []enginecfg.RuleCheck {
-	return enginecfg.CheckRules(entries)
+	return enginecfg.CheckRules(core.RuleSetRoot(), entries)
 }
 
 // CheckRulesJSON reads the JSON rules as typed, the way a connection will: how
 // many rules it takes, what is wrong, what it leaves out.
 func (s *SettingsService) CheckRulesJSON(text string) enginecfg.RulesJSONCheck {
-	return enginecfg.CheckRulesJSON(text)
+	return enginecfg.CheckRulesJSON(core.RuleSetRoot(), text)
 }
 
 // RulesToJSON writes the custom lists as JSON rules: what the JSON rules start

@@ -95,6 +95,10 @@ func ruleSetRoot() string {
 	return binDir
 }
 
+// RuleSetRoot is ruleSetRoot for the settings screen, which looks a typed
+// category up in xray's databases there.
+func RuleSetRoot() string { return ruleSetRoot() }
+
 // SetEngines records the on-disk paths of the extracted engine binaries so the
 // connect path can spawn them — and so the routing rules can name them.
 //
