@@ -30,6 +30,7 @@ const STASHED_TABS = 8
 export class RowStore {
   rows = new Map<number, HeldRow>() // position in the view → row
   seq = 0
+  gen = 0 // goes up whenever the data or the view changed
   // The tab whose row count has come back: until then the table can still be
   // showing the message of the tab being left ("This tab is empty").
   countedTab = ''
@@ -72,6 +73,7 @@ export class RowStore {
   // being left. For a switch of tab it answers with what was held of the
   // incoming one, or null when there is nothing to paint yet.
   enter(tab: string, viewKey: string, left: { total: number; stats: any }): { switched: boolean; kept: Stashed | null } {
+    this.gen++
     const leftKey = this.viewKey
     const leftSeq = this.seq
     if (this.viewKey !== viewKey) {

@@ -20,7 +20,9 @@ test('a window is asked for once', () => {
   assert.deepEqual(s.wanted(0, WINDOW + 5), [])
   s.land(0, s.seq, 'a', rows(0, 3))
   assert.deepEqual(s.wanted(0, 5), [])
+  const gen = s.gen
   s.enter('a', 'v1', left) // the data changed: asked for again
+  assert.notEqual(s.gen, gen)
   assert.deepEqual(s.wanted(0, 5), [0])
 })
 

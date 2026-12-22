@@ -16,35 +16,35 @@ export function useConnection(tt: TT, showToast: ShowToast, holdSetting: (patch:
   const [selectedMode, setSelectedMode] = useState<'proxy' | 'tun'>('proxy')
   const [lastKey, setLastKey] = useState('') // the row that last connected → "last" badge
   const [copied, setCopied] = useState(false) // brief ✓ after copying the connected config
-  const exitId = useRef('') // the connection the exit chip was measured on
+  // Which session this is. The chips belong to it: they go with it, and an
+  // answer to a check started in an earlier one is not shown for this one.
+  const session = useRef({ n: 0, id: '' }).current
+  const take = (cs: any) => {
+    const up = cs?.status === 'connected'
+    const id = up ? (cs.chain_raws?.length ? cs.chain_raws.join(',') : cs.conn_raw || '') + '|' + cs.mode : ''
+    if (session.id !== id) {
+      session.id = id
+      session.n++
+      setConnPing(null)
+      setExit(null)
+    }
+    setConn(cs)
+  }
 
   const load = useEvent(() => {
-    ConnService.State().then(setConn)
+    ConnService.State().then(take)
     ConnService.LastKey().then(setLastKey)
   })
   useWailsEvent('conn_update', (e: any) => {
     const cs = e?.data?.payload
-    if (!cs || cs.status !== 'connected' || cs.conn_raw !== conn?.conn_raw) setConnPing(null)
-    setConn(cs)
-    if (cs?.status === 'connected') {
-      // The badge marks what a restore would bring back, which the program
-      // records only once traffic has gone through. Moved on "connected"
-      // alone, it landed on a configuration whose check then failed, and
-      // jumped back to the real one when the window was next opened.
-      if (!cs.checking) {
-        if (cs.chain_keys?.length) setLastKey(cs.chain_keys[cs.chain_keys.length - 1])
-        else if (cs.conn_key) setLastKey(cs.conn_key)
-      }
-      // reset the exit chip when the connection identity changes
-      const idNow =
-        (cs.chain_raws?.length ? cs.chain_raws.join(',') : cs.conn_raw || '') + '|' + cs.mode
-      if (exitId.current !== idNow) {
-        exitId.current = idNow
-        setExit(null)
-      }
-    } else {
-      exitId.current = ''
-      setExit(null)
+    take(cs)
+    // The badge marks what a restore would bring back, which the program
+    // records only once traffic has gone through. Moved on "connected"
+    // alone, it landed on a configuration whose check then failed, and
+    // jumped back to the real one when the window was next opened.
+    if (cs?.status === 'connected' && !cs.checking) {
+      if (cs.chain_keys?.length) setLastKey(cs.chain_keys[cs.chain_keys.length - 1])
+      else if (cs.conn_key) setLastKey(cs.conn_key)
     }
   })
 
@@ -53,16 +53,23 @@ export function useConnection(tt: TT, showToast: ShowToast, holdSetting: (patch:
   // the server (and to the first server only, for a chain).
   const rePingConn = () => {
     if (connPing?.st === 'testing_ping') return
-    setConnPing({ st: 'testing_ping' })
+    const n = session.n
+    const say = (v: any) => {
+      if (n === session.n) setConnPing(v)
+    }
+    say({ st: 'testing_ping' })
     ConnService.PingLive()
-      .then((ms: number) => setConnPing(ms > 0 ? { st: 'ok', delay: ms } : { st: 'failed' }))
-      .catch(() => setConnPing({ st: 'failed' }))
+      .then((ms: number) => say(ms > 0 ? { st: 'ok', delay: ms } : { st: 'failed' }))
+      .catch(() => say({ st: 'failed' }))
   }
   const doCheckExit = () => {
     if (conn?.status !== 'connected') return
     if (exit?.cls === 'testing') return
     setExit(exitChecking(tt))
-    checkExit(tt).then(setExit)
+    const n = session.n
+    checkExit(tt).then((v) => {
+      if (n === session.n) setExit(v)
+    })
   }
 
   // copyConnected puts the ACTIVE connection's config URL on the clipboard —

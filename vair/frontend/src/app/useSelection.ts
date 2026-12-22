@@ -52,6 +52,16 @@ export function useSelection(store: RowStore, view: View, activeTab: () => strin
     anchor.current = r.index
   })
 
+  // An index names a configuration only while the view and the numbering of its
+  // tab stay as they are. stillSo() asked before a call says afterwards whether
+  // its answer still means these rows: one that came after a switch of tab used
+  // to select rows of the new tab by the numbers of the old one.
+  const numbering = useRef(0)
+  const stillSo = () => {
+    const seq = store.seq
+    const n = numbering.current
+    return () => seq === store.seq && n === numbering.current
+  }
   // withOrder runs cb with every index of the view in order — not only of the
   // rows that are here.
   const withOrder = (cb: (idxList: number[]) => void) => {
@@ -59,12 +69,19 @@ export function useSelection(store: RowStore, view: View, activeTab: () => strin
       cb(store.order)
       return
     }
+    const still = stillSo()
+    const gen = store.gen
     ConfigService.Indices(view.tab, view.sort, view.filter, view.protos)
       .then((idx) => {
-        store.setOrder(idx ?? [])
-        cb(store.order!)
+        if (!still()) return
+        const list = idx ?? []
+        // Sorted anew meanwhile: right for this click, not worth keeping.
+        if (gen === store.gen) store.setOrder(list)
+        cb(list)
       })
-      .catch(() => cb(store.order || []))
+      .catch(() => {
+        if (still()) cb([])
+      })
   }
   const click = useEvent((idx: number, e: MouseEvent) => {
     const r = store.find(idx)
@@ -74,10 +91,9 @@ export function useSelection(store: RowStore, view: View, activeTab: () => strin
       // between; their raws are fetched so copy is complete.
       const start = anchor.current
       withOrder((idxList) => {
-        const pos = store.place
-        const from = pos?.get(start)
-        const to = pos?.get(idx)
-        if (from === undefined || to === undefined) {
+        const from = idxList.indexOf(start)
+        const to = idxList.indexOf(idx)
+        if (from < 0 || to < 0) {
           setSelected((prev) => {
             const n = new Set(prev)
             n.add(idx)
@@ -96,8 +112,10 @@ export function useSelection(store: RowStore, view: View, activeTab: () => strin
         })
         // Pull raws for copy in the background (only the ones we don't hold).
         const need = range.filter((ix) => !raws.current.has(ix))
+        const still = stillSo()
         if (need.length)
           ConfigService.RawsFor(view.tab, need).then((got) => {
+            if (!still()) return
             got?.forEach((raw, i) => {
               if (raw) raws.current.set(need[i], raw)
             })
@@ -135,7 +153,9 @@ export function useSelection(store: RowStore, view: View, activeTab: () => strin
   // all selects every row of the view — not only the ones that are here — with
   // the configurations, for the copy.
   const all = useEvent(() => {
+    const still = stillSo()
     ConfigService.RawsAll(view.tab, view.sort, view.filter, view.protos).then((d: any) => {
+      if (!still()) return
       const idx: number[] = d?.idx ?? []
       const raw: string[] = d?.raw ?? []
       raws.current.clear()
@@ -152,7 +172,9 @@ export function useSelection(store: RowStore, view: View, activeTab: () => strin
   // one's place, and Delete removed that one. The selection follows its
   // configurations to where they are now, dropping the ones that are gone.
   const followReload = useEvent(() => {
+    numbering.current++
     if (now.current.size === 0) return
+    const still = stillSo()
     const tab = activeTab()
     const held = [...now.current].map((i) => [i, raws.current.get(i) || ''] as const).filter(([, r]) => r)
     const anchorRaw = raws.current.get(anchor.current ?? -1) || ''
@@ -160,7 +182,7 @@ export function useSelection(store: RowStore, view: View, activeTab: () => strin
       tab,
       held.map(([, r]) => r),
     ).then((now) => {
-      if (tab !== activeTab()) return
+      if (tab !== activeTab() || !still()) return
       const next = new Set<number>()
       raws.current.clear()
       now?.forEach((ni, k) => {
@@ -196,6 +218,7 @@ export function useSelection(store: RowStore, view: View, activeTab: () => strin
     const held = idxs.map((i) => raws.current.get(i))
     ConfigService.MoveEntries(tab, idxs, target, after).then((res: number[] | null) => {
       if (!res || !res.length || tab !== activeTab()) return
+      numbering.current++
       raws.current.clear()
       res.forEach((ni, k) => {
         const raw = held[k]

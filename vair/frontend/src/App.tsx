@@ -77,7 +77,7 @@ export default function App() {
   const [store] = useState(() => new RowStore())
   const t = useTabs(tt, showToast, () => store.countedTab, () => v.reload())
   const { tabs, activeTab, loading } = t
-  const v = useView(activeTab)
+  const v = useView(activeTab, (tab) => (store.countedTab = tab))
   const activeNow = useCallback(() => t.active.current, [t.active])
   const statsNow = useEvent(() => v.stats)
   const sel = useSelection(store, v.view, activeNow)
@@ -499,7 +499,6 @@ export default function App() {
             tabTotal={v.tabTotal}
             stats={statsNow}
             setTotal={v.setTotal}
-            setTabTotal={v.setTabTotal}
             setStats={v.setStats}
             onResult={v.statsSoon}
             reload={v.reload}

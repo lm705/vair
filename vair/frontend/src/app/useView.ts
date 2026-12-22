@@ -1,11 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { ConfigService } from '../../bindings/vair/internal/services'
 import type { Sort, View } from './types'
+import { useAnswers } from './useAnswers'
 import { useEvent } from './useEvent'
 
 // What the table shows of the active tab: the sort, the filter, the types, and
-// the figures that go with them. reload() asks for all of it again.
-export function useView(tab: string) {
+// the figures that go with them. reload() asks for all of it again. counted
+// hears of a tab once its row count is in.
+export function useView(tab: string, counted: (tab: string) => void) {
   const [total, setTotal] = useState(0) // rows in view
   const [tabTotal, setTabTotal] = useState(0) // rows in the tab
   const [stats, setStats] = useState<any>(null)
@@ -39,13 +41,27 @@ export function useView(tab: string) {
     setProtos([])
   })
 
+  const count = useAnswers(view)
+  const tabCount = useAnswers(view)
+  const figures = useAnswers(view)
+  useEffect(() => {
+    if (!tab) return
+    count(ConfigService.Count(tab, filter, protos), (n) => {
+      setTotal(n)
+      counted(tab)
+    })
+    tabCount(ConfigService.Count(tab, '', []), setTabTotal)
+    figures(ConfigService.Stats(tab, filter, protos), setStats)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [view, reloadKey])
+
   // Live header counters during a test: refetch Stats on a 1s debounce so
   // ping ok / failed / best climb as results arrive. Stats is a full scan of
   // the tab (with filter), so on 100k+ tabs anything more frequent burns CPU.
   const timer = useRef(0)
   const statsNow = useEvent(() => {
     timer.current = 0
-    ConfigService.Stats(tab, filter, protos).then(setStats)
+    figures(ConfigService.Stats(tab, filter, protos), setStats)
   })
   const statsSoon = useEvent(() => {
     if (!timer.current) timer.current = window.setTimeout(statsNow, 1000)

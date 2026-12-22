@@ -45,7 +45,6 @@ type Props = {
   tabTotal: number
   stats: () => any // the header's figures now, to put aside with a tab that is left
   setTotal: (n: number) => void
-  setTabTotal: (n: number) => void
   setStats: (s: any) => void
   onResult: () => void // a test's result landed on a row
   reload: () => void
@@ -130,12 +129,6 @@ function ConfigTable(p: Props) {
         fadeTimer.current = window.setTimeout(endTabFade, 600)
       }
     }
-    ConfigService.Count(tab, filter, protos).then((n) => {
-      p.setTotal(n)
-      store.countedTab = tab
-    })
-    ConfigService.Count(tab, '', []).then(p.setTabTotal)
-    ConfigService.Stats(tab, filter, protos).then(p.setStats)
     store.changed()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [view, reloadKey])

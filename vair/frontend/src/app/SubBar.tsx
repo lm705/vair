@@ -3,6 +3,7 @@ import { TabService } from '../../bindings/vair/internal/services'
 import { fmtBytes } from '../format'
 import { srcErrText } from '../reasons'
 import type { TT } from './types'
+import { useAnswers } from './useAnswers'
 import { useEvent, useWailsEvent } from './useEvent'
 
 const two = (n: number) => (n < 10 ? '0' : '') + n
@@ -22,9 +23,10 @@ function nameOf(sub: any, tt: TT): string {
 // asked for when it is shown or something changed in it.
 export default function SubBar({ tab, reloadKey, tt }: { tab: string; reloadKey: number; tt: TT }) {
   const [subs, setSubs] = useState<any[]>([])
+  const answer = useAnswers(tab)
   const refresh = useEvent(() => {
     if (!tab) return
-    TabService.Detail(tab).then((t: any) =>
+    answer(TabService.Detail(tab), (t: any) =>
       setSubs(((t?.subs || []) as any[]).filter((s) => s.title || s.total > 0 || s.expire > 0)),
     )
   })
