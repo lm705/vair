@@ -55,7 +55,6 @@ VPN-клиент для Windows и Linux на **Wails v3** (Go) и **React 19 + 
 | `embed_*.go` | `//go:embed` движков (`bin/`) и пакета стратегий обхода DPI (`bundle/embed/`). Лежат в корне: `//go:embed` не выходит за пределы своей папки |
 | `icon_*.go` | То же для иконки |
 | `Taskfile.yml`, `build/` | Сборка через `wails3 task …`: установщик Inno Setup (`build/windows/installer/vair.iss`), портативный exe, пакеты deb / rpm / pkg.tar.zst, юниты systemd, профиль AppArmor, правило polkit |
-| `download-engines.ps1` | Скачивает движки и списки маршрутизации в `bin/` (Windows); `scripts/download-engines.sh` — то же для Linux |
 
 ## internal/ — оболочка
 
@@ -120,7 +119,7 @@ VPN-клиент для Windows и Linux на **Wails v3** (Go) и **React 19 + 
 | `port-flowseal/`, `port-zapretgui/`, `port-igareck/` | Перенос стратегий и списков из сторонних сборок zapret |
 | `helper-probe/` | Ручная проверка службы: шаги протокола из командной строки |
 | `i18n/check.py` | Каждая видимая строка интерфейса есть в словаре `frontend/src/i18n.ts` |
-| `download-engines.sh` | Движки и списки для Linux, с проверкой SHA-256 |
+| `download-engines.ps1`, `download-engines.sh` | Движки и списки маршрутизации в `bin/` (Windows и Linux) с проверкой SHA-256 |
 
 ## frontend/ — интерфейс
 
@@ -137,7 +136,7 @@ VPN-клиент для Windows и Linux на **Wails v3** (Go) и **React 19 + 
 | `src/HistoryModal.tsx`, `FavoritesModal.tsx`, `UnlockModal.tsx`, `ReportModal.tsx` | История измерений, избранное, проверка доступа к сайтам, отчёт для диагностики |
 | `src/i18n.ts` | Словарь английский → русский. Главное окно не переводится |
 | `public/style.css` | Стили |
-| `bindings/` | Генерирует `wails3` из сервисов |
+| `bindings/` | Генерирует `wails3` из сервисов при сборке; в git не входят |
 
 ## События Go → интерфейс
 

@@ -21,7 +21,7 @@
 * Проверки из папки `vair/` (их же запускает GitHub Actions для каждого коммита в `dev` и каждого pull request):
   * `go test ./core/ ./helper/...`
   * `go vet -copylocks=false ./core/ ./helper/...`
-  * `cd frontend && npx tsc --noEmit`
+  * `wails3 generate bindings -clean=true -ts -i` (привязки фронтенда к Go не хранятся в git), затем `cd frontend && npx tsc --noEmit`
   * `python scripts/i18n/check.py` — должно быть `missing 0`.
 * Сообщение коммита — по-английски: `area: summary`, пустая строка, затем что изменилось и почему.
 * Заметное для пользователя изменение добавьте в раздел **Unreleased** файла [CHANGELOG.md](CHANGELOG.md), по-русски и по-английски.
@@ -57,7 +57,7 @@ Development happens in the open on the [`dev`](https://github.com/lm705/vair/tre
 * Checks, run from `vair/` (GitHub Actions runs the same for every commit on `dev` and every pull request):
   * `go test ./core/ ./helper/...`
   * `go vet -copylocks=false ./core/ ./helper/...`
-  * `cd frontend && npx tsc --noEmit`
+  * `wails3 generate bindings -clean=true -ts -i` (the frontend's bindings to Go are not kept in git), then `cd frontend && npx tsc --noEmit`
   * `python scripts/i18n/check.py` — it must say `missing 0`.
 * Commit messages are in English: `area: summary`, a blank line, then what changed and why.
 * Add a change users will notice to the **Unreleased** section of [CHANGELOG.md](CHANGELOG.md), in Russian and in English.

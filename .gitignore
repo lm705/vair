@@ -4,6 +4,10 @@ vair/bin/
 vair/.task/
 vair/frontend/dist/
 vair/frontend/node_modules/
+# Generated from the Go services by the build (wails3 generate bindings).
+vair/frontend/bindings/
+# Written by the installer build (wails3 generate webview2bootstrapper).
+vair/build/windows/installer/MicrosoftEdgeWebview2Setup.exe
 vair/bundle/out/
 *.syso
 *.log
