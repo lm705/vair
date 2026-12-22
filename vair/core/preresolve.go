@@ -14,27 +14,17 @@ import (
 
 // Resolving a server's name before the engine starts.
 
-// preResolveVPNHost replaces p.Host (a domain) with a resolved IPv4
-// address using Go's default resolver. The original hostname is moved
-// to p.SNI so TLS still uses the right server name in its handshake
-// — without this, certificate validation against an IP would fail.
+// preResolveHost replaces the server's name in a node with an IPv4 address,
+// and keeps the name as the SNI, so that TLS still asks for the right server
+// and checks its certificate against the name.
 //
-// Why we do this even when DNS leak protection is off:
-//   - Eliminates one DNS lookup that would happen inside xray, which
-//     is harder to control or surface errors from.
-//   - Makes the kill-switch / strict_route case actually startable —
-//     when strict_route is on, sing-box's WFP filter would block
-//     xray's UDP/53 probe to the OS resolver.
-//   - No behaviour change for IP-only servers — pre-resolve is a
-//     no-op.
-//   - No behaviour change for TLS — SNI keeps the original domain.
+// Done here, and not by the engine: it is one lookup whose resolver Vair
+// chooses (lookupServerIP) and whose failure it can explain, and under a
+// kill-switch or strict_route the engine's own question to the system's
+// resolver would not get out. A server given by its address is left alone.
 //
-// Static hosts take precedence over DNS. They're checked first so the
-// user can pin a VPN server IP even when DNS resolution is broken.
-//
-// preResolveHost dispatches by Node.Kind to mutate the right discriminated
-// union's Host/SNI fields. Each protocol's params carry their own copies,
-// so the dispatcher writes through whichever pointer the parser populated.
+// Static hosts come before DNS, so a server can be pinned to an address when
+// its name does not resolve.
 func preResolveHost(n *link.Node) error {
 	if n == nil {
 		return nil
@@ -130,6 +120,10 @@ func preResolveHost(n *link.Node) error {
 	return nil
 }
 
+// resolveHostIntoSNI is the protocol-agnostic core of preResolveHost: takes
+// pointers to a host and an SNI field, replaces the host in-place with an
+// IPv4 literal, and preserves the original hostname in SNI (only if SNI was
+// previously empty) so TLS still validates against the right cert.
 func resolveHostIntoSNI(host, sni *string) error {
 	if host == nil || *host == "" {
 		return nil
@@ -176,11 +170,7 @@ func resolveHostIntoSNI(host, sni *string) error {
 	return nil
 }
 
-// resolveHostIntoSNI is the protocol-agnostic core of preResolveHost: takes
-// pointers to a host and an SNI field, replaces the host in-place with an
-// IPv4 literal, and preserves the original hostname in SNI (only if SNI was
-// previously empty) so TLS still validates against the right cert.
-// serverResolver is the pure-Go resolver: see resolveHostIntoSNI.
+// serverResolver asks the system's DNS servers, from this process.
 var serverResolver = &net.Resolver{PreferGo: true}
 
 // lookupServerIP resolves a VPN server's name, the one lookup that has to

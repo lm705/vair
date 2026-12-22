@@ -19,8 +19,7 @@ import (
 	"time"
 )
 
-//
-// All xray config assembly lives in protocols.go now:
+// The configuration xray runs is put together in protocols.go:
 //   buildXrayConfigForNode(n, httpPort, socksPort) dispatches on n.Kind and
 //   stitches together xrayShell / xrayStreamSettings / xrayRoutingForProxy
 //   plus the per-protocol xrayOutboundXxx builder.
