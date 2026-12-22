@@ -15,6 +15,8 @@ import (
 	"vair/helper/api"
 
 	"vair/internal/enginecfg"
+
+	"vair/internal/tunclient"
 )
 
 // DPI-bypass control, the app's side (3.0.0). The engine (winws2 under the
@@ -31,7 +33,7 @@ import (
 
 var dpi struct {
 	sync.Mutex
-	h *helperClient // the kept connection that owns the engine; nil when none
+	h *tunclient.Client // the kept connection that owns the engine; nil when none
 	// run is what the engine was started with; the zero value while it is not
 	// running. Routing reads it: the sites it names leave around the VPN.
 	run dpiRun
@@ -144,12 +146,12 @@ type DPIUpdate struct {
 // dpiClient returns the kept DPI connection, dialling one if there is none or
 // the last has gone. The connection is deliberately long-lived: it is the lease
 // the helper reads to know the bypass still has an owner.
-func dpiClient() (*helperClient, error) {
+func dpiClient() (*tunclient.Client, error) {
 	dpi.Lock()
 	defer dpi.Unlock()
 	if dpi.h != nil {
 		select {
-		case <-dpi.h.done:
+		case <-dpi.h.Done():
 			dpi.h = nil
 		default:
 			return dpi.h, nil
@@ -167,8 +169,8 @@ func dpiClient() (*helperClient, error) {
 // watchDPIConn waits for the kept connection to end. When it ends without
 // having been closed here, the helper has stopped the engine with it — its
 // owner is gone — and the window must stop showing the bypass as on.
-func watchDPIConn(h *helperClient) {
-	<-h.done
+func watchDPIConn(h *tunclient.Client) {
+	<-h.Done()
 	dpi.Lock()
 	mine := dpi.h == h
 	if mine {
@@ -1075,7 +1077,7 @@ var dpiManifestURLs = []string{
 // staged first — it needs no network and is what a fresh install runs — and the
 // signed channel is the fallback for a build that carries none. The helper
 // verifies the signature either way before it unpacks.
-func ensureBundleStaged(h *helperClient) error {
+func ensureBundleStaged(h *tunclient.Client) error {
 	staged := ""
 	if st, err := h.DPIStatus(); err == nil {
 		staged = st.BundleVersion
@@ -1200,7 +1202,7 @@ func UpdateDPIBundle() (DPIUpdate, error) {
 // archive URL is read from the manifest before it is verified — that only
 // decides what is downloaded; the helper rejects the bytes unless the signature
 // and checksums hold. Returns the staged version.
-func stageFromChannel(h *helperClient, manifest, sig []byte) (string, error) {
+func stageFromChannel(h *tunclient.Client, manifest, sig []byte) (string, error) {
 	var meta struct {
 		Version    string `json:"version"`
 		ArchiveURL string `json:"archive_url"`

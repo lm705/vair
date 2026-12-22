@@ -7,6 +7,8 @@ import (
 	"strings"
 
 	"vair/internal/sysproxy"
+
+	"vair/internal/tunclient"
 )
 
 // platformCaps is the Linux baseline. Several fields are false today because the
@@ -45,12 +47,12 @@ import (
 //     only "inplace" is implemented, and Linux is never that.
 func platformCaps() Capabilities {
 	return Capabilities{
-		TUN:            helperInstalled(),
+		TUN:            tunclient.Installed(),
 		CustomTitlebar: true, // frameless windows map fine; see window_chrome_linux.go
 		// gtk_window_begin_move_drag has no double-click gesture, so the
 		// frontend supplies one.
 		NativeTitlebarGestures: false,
-		SplitTunnel:            helperInstalled(),
+		SplitTunnel:            tunclient.Installed(),
 		ProcessPicker:          true,
 		SystemProxy:            sysproxy.Available(),
 		SystemProxyBackend:     sysproxy.Backend(),
@@ -82,7 +84,7 @@ func platformCaps() Capabilities {
 		// run — the helper is up, nft is here to build the capture table, and the
 		// engine binary the package installs beside sing-box is in place. Until
 		// the package ships nfqws2 this stays false and the section stays hidden.
-		DPIBypass:  helperInstalled() && nftAvailable() && nfqws2Installed(),
+		DPIBypass:  tunclient.Installed() && nftAvailable() && nfqws2Installed(),
 		SelfUpdate: installKind(),
 	}
 }
@@ -133,7 +135,7 @@ func tunUnavailableReason() string { return "no_helper" }
 // whether we can actually talk to it. Elevation is deliberately not part of the
 // answer — the app never becomes root.
 func tunNotReadyReason() string {
-	if ok, reason := helperReachable(); !ok {
+	if ok, reason := tunclient.Reachable(); !ok {
 		return reason
 	}
 	return ""

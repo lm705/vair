@@ -1,3 +1,5 @@
 package core
 
-func testWithoutService() { noServiceForTests = true }
+import "vair/internal/tunclient"
+
+func testWithoutService() { tunclient.SetInstalledForTest(false) }

@@ -24,6 +24,8 @@ import (
 	"vair/internal/osutil"
 
 	"vair/internal/sysproxy"
+
+	"vair/internal/tunclient"
 )
 
 // ─────────────────────────── xray lifecycle (testing) ────────────
@@ -1496,8 +1498,14 @@ func stopConnectionLocked(cm *connManager, keepProxy, sweepGhosts bool) {
 		// (handOverTunnelBlock below): most teardowns are a switch. A
 		// disconnect takes it down right after — stopConnection.
 		stop := tunRemote.Stop
-		if h, ok := tunRemote.(interface{ StopForHandover() error }); ok {
-			stop = h.StopForHandover
+		if h, ok := tunRemote.(*tunclient.Client); ok {
+			stop = func() error {
+				kept, err := h.StopForHandover()
+				if kept {
+					noteBlockKept()
+				}
+				return err
+			}
 		}
 		if err := stop(); err != nil {
 			vlog("warn", "helper stop: %v", err)

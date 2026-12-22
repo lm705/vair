@@ -13,6 +13,8 @@ import (
 
 	"vair/helper/api"
 	"vair/helper/dpirun"
+
+	"vair/internal/tunclient"
 )
 
 // The DPI bypass without the service: the portable Windows app runs winws2
@@ -74,9 +76,9 @@ func processElevated() bool {
 	return windows.GetCurrentProcessToken().IsElevated()
 }
 
-// dialLocalDPI is the portable copy's dialHelper for the DPI requests: a pipe to
+// dialLocalDPI is the portable copy's tunclient.Dial for the DPI requests: a pipe to
 // the in-process runtime.
-func dialLocalDPI() (*helperClient, error) {
+func dialLocalDPI() (*tunclient.Client, error) {
 	if !processElevated() {
 		return nil, errPortableDPINeedsAdmin
 	}
@@ -86,7 +88,7 @@ func dialLocalDPI() (*helperClient, error) {
 	}
 	client, server := net.Pipe()
 	go serveLocalDPI(w, server)
-	return newHelperClient(client)
+	return tunclient.New(client)
 }
 
 // serveLocalDPI answers the DPI requests on one connection, as the service's
@@ -180,9 +182,9 @@ func serveLocalDPI(w *dpirun.Win, nc net.Conn) {
 // dialDPI connects to whoever runs the DPI engine: the service when there is
 // one — or should be, in a copy the setup program installed — and the app
 // itself in a portable copy.
-func dialDPI() (*helperClient, error) {
-	if serviceMode() || installedBySetupHere() {
-		return dialHelper()
+func dialDPI() (*tunclient.Client, error) {
+	if tunclient.Installed() || installedBySetupHere() {
+		return tunclient.Dial()
 	}
 	return dialLocalDPI()
 }

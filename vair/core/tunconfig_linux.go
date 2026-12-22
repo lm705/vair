@@ -58,7 +58,7 @@ func adaptTUNConfig(cfg map[string]interface{}) {
 		in["auto_redirect"] = true
 	}
 
-	// Rule-set paths are left alone here — resolveRuleSets handles them, because
+	// Rule-set paths are left alone here — tunclient.ResolveRuleSets handles them, because
 	// choosing between the staged copy and the packaged one needs a helper
 	// connection and this function has none.
 }

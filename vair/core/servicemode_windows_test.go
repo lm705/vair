@@ -8,6 +8,8 @@ import (
 	"time"
 
 	"vair/helper/api"
+
+	"vair/internal/tunclient"
 )
 
 // fakeService stands in for the Windows helper service on the far end of a
@@ -87,19 +89,15 @@ func withFakeService(t *testing.T) *fakeService {
 	f := &fakeService{}
 	a, b := net.Pipe()
 	go f.serve(b)
-	h, err := newHelperClient(a)
+	h, err := tunclient.New(a)
 	if err != nil {
 		t.Fatal(err)
 	}
-	serviceForTests = true
-	control.Lock()
-	control.h = h
-	control.Unlock()
+	tunclient.SetInstalledForTest(true)
+	tunclient.SetControlForTest(h)
 	t.Cleanup(func() {
-		serviceForTests = false
-		control.Lock()
-		control.h = nil
-		control.Unlock()
+		tunclient.SetInstalledForTest(false)
+		tunclient.SetControlForTest(nil)
 		h.Close()
 		b.Close()
 		svcProxyBlock.Store(false)

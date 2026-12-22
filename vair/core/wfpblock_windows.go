@@ -4,6 +4,8 @@ import (
 	"os"
 
 	"vair/helper/wfp"
+
+	"vair/internal/tunclient"
 )
 
 // The kill-switch's filters are put up and taken down by helper/wfp, which the
@@ -23,10 +25,10 @@ var (
 )
 
 func installPersistentBlock(o blockOptions) error {
-	if !serviceMode() {
+	if !tunclient.Installed() {
 		return wfp.InstallPersistent(o)
 	}
-	h, err := controlHelper()
+	h, err := tunclient.Control()
 	if err != nil {
 		return err
 	}
@@ -40,10 +42,10 @@ func installPersistentBlock(o blockOptions) error {
 // removePersistentBlock takes our filters down — and, through the service,
 // a Windows Firewall block of a build before 2.7.0 with them.
 func removePersistentBlock() error {
-	if !serviceMode() {
+	if !tunclient.Installed() {
 		return wfp.RemovePersistent()
 	}
-	h, err := controlHelper()
+	h, err := tunclient.Control()
 	if err != nil {
 		return err
 	}
@@ -52,10 +54,10 @@ func removePersistentBlock() error {
 }
 
 func persistentBlockPresent() (present, known bool) {
-	if !serviceMode() {
+	if !tunclient.Installed() {
 		return wfp.PersistentPresent()
 	}
-	h, err := controlHelper()
+	h, err := tunclient.Control()
 	if err != nil {
 		return false, false
 	}

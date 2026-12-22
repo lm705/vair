@@ -16,3 +16,7 @@ func tunIfaceName() string { return fmt.Sprintf("vair-%d", time.Now().Unix()%100
 // adaptTUNConfig is a no-op here: the configuration is already shaped for the
 // platform that builds it.
 func adaptTUNConfig(map[string]interface{}) {}
+
+// packagedRuleSet: no fallback on Windows — the service reads rule-sets only
+// from its own directory, so a set that could not be staged is left out.
+func packagedRuleSet(string) string { return "" }

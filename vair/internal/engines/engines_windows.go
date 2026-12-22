@@ -12,6 +12,7 @@ import (
 
 	"vair/core"
 	"vair/helper/winsys"
+	"vair/internal/tunclient"
 )
 
 // Engine discovery on Windows. Two layouts, one search order, and the same
@@ -45,7 +46,7 @@ func installedBinDir() string {
 	// portable copy on a machine with an installed Vair uses them too.
 	// Then Program Files\Vair, where the setup program puts them whatever
 	// folder it put the program in — for a copy whose service is missing.
-	for _, dir := range []string{core.ServiceInstallDir(), core.DefaultServiceDir()} {
+	for _, dir := range []string{tunclient.InstallDir(), tunclient.DefaultDir()} {
 		if dir == "" {
 			continue
 		}

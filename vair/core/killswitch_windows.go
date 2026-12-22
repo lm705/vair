@@ -13,6 +13,8 @@ import (
 	"vair/helper/winsys"
 
 	"vair/internal/osutil"
+
+	"vair/internal/tunclient"
 )
 
 // The kill-switch that outlives the tunnel.
@@ -66,7 +68,7 @@ var (
 
 // blocksAvailable says whether the blocks can be put up and taken down: by the
 // helper service, or by this program when it runs as administrator.
-func blocksAvailable() bool { return serviceMode() || osutil.Privileged() }
+func blocksAvailable() bool { return tunclient.Installed() || osutil.Privileged() }
 
 var killSwitchMu sync.Mutex
 
@@ -156,7 +158,7 @@ func heldBlockMode() (ConnMode, bool) {
 // the program is gone.
 func releaseHint() string {
 	exe, _ := os.Executable()
-	if serviceMode() {
+	if tunclient.Installed() {
 		// The service takes it down for whoever asks; the script stays the
 		// way out for when the program is gone, and that one does need rights.
 		return fmt.Sprintf("\"%s\" --release-block  (or, as administrator, powershell -ExecutionPolicy Bypass -File \"%s\")", exe, releaseScriptPath())

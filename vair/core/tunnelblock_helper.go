@@ -5,6 +5,8 @@ import (
 	"time"
 
 	"vair/helper/api"
+
+	"vair/internal/tunclient"
 )
 
 // The tunnel's block when the helper runs the tunnel: the Linux helper's
@@ -21,10 +23,10 @@ import (
 // connection.go, which stops with keep_block).
 
 // liveHelper is the helper connection of the session that is up, if any.
-func liveHelper() *helperClient {
+func liveHelper() *tunclient.Client {
 	state.conn.mu.Lock()
 	defer state.conn.mu.Unlock()
-	h, _ := state.conn.tunRemote.(*helperClient)
+	h, _ := state.conn.tunRemote.(*tunclient.Client)
 	return h
 }
 
@@ -48,7 +50,7 @@ func helperEngageTunnelBlock() {
 	if h == nil || h.HoldsBlock() {
 		return
 	}
-	if err := h.SetKillSwitch(true); err != nil {
+	if err := h.SetKillSwitch(true, allowLANTraffic(), helperIPv6Around()); err != nil {
 		vlog("error", "kill-switch: could not put the block up for this session: %v", err)
 		return
 	}
@@ -58,7 +60,7 @@ func helperEngageTunnelBlock() {
 func helperReleaseTunnelBlock() {
 	if h := liveHelper(); h != nil {
 		if h.HoldsBlock() {
-			if err := h.SetKillSwitch(false); err != nil {
+			if err := h.SetKillSwitch(false, allowLANTraffic(), helperIPv6Around()); err != nil {
 				vlog("warn", "kill-switch: could not take the block down: %v", err)
 			}
 		}
@@ -71,12 +73,12 @@ func helperReleaseTunnelBlock() {
 	if !kept {
 		return
 	}
-	h, done, err := keptBlockClient()
+	h, done, err := tunclient.ForKeptBlock()
 	if err != nil {
 		return // the helper takes it down itself when the grace runs out
 	}
 	defer done()
-	if err := h.SetKillSwitch(false); err != nil {
+	if err := h.SetKillSwitch(false, allowLANTraffic(), helperIPv6Around()); err != nil {
 		vlog("warn", "kill-switch: could not take down the block kept for the next tunnel: %v", err)
 	}
 }

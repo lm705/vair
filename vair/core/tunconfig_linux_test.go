@@ -12,6 +12,8 @@ import (
 	"vair/helper/validate"
 
 	"vair/internal/link"
+
+	"vair/internal/tunclient"
 )
 
 // helperOptions are the limits the helper really passes — see allowedPaths in
@@ -107,10 +109,10 @@ func TestResolveRuleSetsStagesTheAppsOwnCopy(t *testing.T) {
 	}
 
 	staged := map[string]int{}
-	resolveRuleSets(cfg, func(name string, data []byte) (string, error) {
+	tunclient.ResolveRuleSets(cfg, func(name string, data []byte) (string, error) {
 		staged[name] = len(data)
 		return api.RuleSetPath(name), nil
-	})
+	}, packagedRuleSet)
 
 	if staged["geosite-ru.srs"] != len("SRS-not-really") {
 		t.Errorf("the file was not staged with the helper: %v", staged)
@@ -143,7 +145,7 @@ func TestResolveRuleSetsDropsWhatItCannotProvide(t *testing.T) {
 	}
 
 	called := false
-	resolveRuleSets(cfg, func(name string, _ []byte) (string, error) { called = true; return api.RuleSetPath(name), nil })
+	tunclient.ResolveRuleSets(cfg, func(name string, _ []byte) (string, error) { called = true; return api.RuleSetPath(name), nil }, packagedRuleSet)
 
 	if called {
 		t.Error("nothing should be staged for a file that cannot be read")
@@ -177,7 +179,7 @@ func TestResolveRuleSetsFallsBackWhenStagingFails(t *testing.T) {
 		},
 	}
 
-	resolveRuleSets(cfg, func(string, []byte) (string, error) { return "", errors.New("helper said no") })
+	tunclient.ResolveRuleSets(cfg, func(string, []byte) (string, error) { return "", errors.New("helper said no") }, packagedRuleSet)
 
 	// No package on the machine running this test, so the set is dropped — the
 	// point being that it is dropped rather than left pointing into the user's

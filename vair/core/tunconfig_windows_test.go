@@ -9,6 +9,8 @@ import (
 	"vair/helper/validate"
 
 	"vair/internal/link"
+
+	"vair/internal/tunclient"
 )
 
 // windowsHelperOptions are the limits the Windows helper service passes: its
@@ -82,9 +84,9 @@ func TestRuleSetsAreHandedToTheWindowsService(t *testing.T) {
 			},
 		},
 	}
-	resolveRuleSets(cfg, func(name string, data []byte) (string, error) {
+	tunclient.ResolveRuleSets(cfg, func(name string, data []byte) (string, error) {
 		return `C:\ProgramData\Vair\rulesets\` + name, nil
-	})
+	}, packagedRuleSet)
 	sets := cfg["route"].(map[string]interface{})["rule_set"].([]interface{})
 	if len(sets) != 1 || sets[0].(map[string]interface{})["path"] != `C:\ProgramData\Vair\rulesets\geosite-ru.srs` {
 		t.Fatalf("rule sets after staging: %v", sets)

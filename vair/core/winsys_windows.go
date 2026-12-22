@@ -4,6 +4,8 @@ import (
 	"time"
 
 	"vair/helper/winsys"
+
+	"vair/internal/tunclient"
 )
 
 // The PowerShell runner and the Windows Firewall profile operations live in
@@ -35,19 +37,19 @@ type fwProfile = winsys.Profile
 // firewall's profiles anyway.
 var (
 	setOutboundActionFor = func(profile, action string) error {
-		if serviceMode() {
+		if tunclient.Installed() {
 			return nil
 		}
 		return winsys.SetOutboundFor(profile, action)
 	}
 	setOutboundAction = func(action string) error {
-		if serviceMode() {
+		if tunclient.Installed() {
 			return nil
 		}
 		return winsys.SetOutbound(action)
 	}
 	removeKillSwitchRules = func() {
-		if !serviceMode() {
+		if !tunclient.Installed() {
 			winsys.RemoveLegacyRules()
 		}
 	}

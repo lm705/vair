@@ -12,6 +12,8 @@ import (
 
 	"vair/helper/api"
 	"vair/helper/dpirun"
+
+	"vair/internal/tunclient"
 )
 
 // fakeRunner stands in for winws2.
@@ -55,7 +57,7 @@ func TestLocalDPIServesTheHelperProtocol(t *testing.T) {
 	client, server := net.Pipe()
 	done := make(chan struct{})
 	go func() { serveLocalDPI(w, server); close(done) }()
-	h, err := newHelperClient(client)
+	h, err := tunclient.New(client)
 	if err != nil {
 		t.Fatalf("handshake: %v", err)
 	}
@@ -69,7 +71,7 @@ func TestLocalDPIServesTheHelperProtocol(t *testing.T) {
 	if _, err := h.DPIStart("general", []string{"discord"}, nil, nil, false, nil, nil); err == nil || !strings.Contains(err.Error(), "no DPI bundle") {
 		t.Errorf("a start with no bundle: %v", err)
 	}
-	if _, err := h.call(&api.Request{Op: api.OpStartTUN}, 5*time.Second); err == nil {
+	if _, err := h.StartTUN(nil, false, false, false, nil); err == nil {
 		t.Error("a request only the service can answer was accepted")
 	}
 	h.Close()

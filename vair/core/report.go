@@ -20,6 +20,8 @@ import (
 	"vair/helper/api"
 
 	"vair/internal/link"
+
+	"vair/internal/tunclient"
 )
 
 // The diagnostics report. One button gathers what a diagnosis needs into a
@@ -232,7 +234,7 @@ func reportSummary(in TesterReportInput) string {
 
 // reportHelper is the helper as this copy sees it.
 func reportHelper() string {
-	v, _ := lastHelperVersion.Load().(string)
+	v := tunclient.LastVersion()
 	st := reportHelperState()
 	if v != "" {
 		return st + ", version " + v

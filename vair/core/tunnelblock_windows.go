@@ -7,6 +7,8 @@ import (
 	"time"
 
 	"vair/helper/wfp"
+
+	"vair/internal/tunclient"
 )
 
 // The tunnel's own block: the kill-switch's filters, held for the length of one
@@ -64,7 +66,7 @@ var wfpOpenTunnelBlock = wfp.OpenSession
 // the tunnel strict_route alone gave — and the log and the leak check both say
 // what it lacks.
 func engageTunnelBlock(iface string) {
-	if serviceMode() {
+	if tunclient.Installed() {
 		if !killSwitchEnabled() {
 			releaseTunnelBlock()
 			return
@@ -95,8 +97,8 @@ const proxyBlockIsSessions = true
 // and this program, loopback (the proxy itself), DHCP and, unless blocked, the
 // local network. Handed over and let go exactly like the tunnel's.
 func engageProxySessionBlock() (bool, error) {
-	if serviceMode() {
-		h, err := controlHelper()
+	if tunclient.Installed() {
+		h, err := tunclient.Control()
 		if err == nil {
 			err = h.SetSessionBlock(true, allowLANTraffic(), false)
 		}
@@ -146,7 +148,7 @@ func engageSessionBlock(iface string) error {
 // over: a block that stood before this start (a switch) is handed over again,
 // as the teardown left it; one this start put up comes down, as there was none.
 func engageStartBlock() (undo func()) {
-	if serviceMode() || !killSwitchEnabled() {
+	if tunclient.Installed() || !killSwitchEnabled() {
 		return func() {}
 	}
 	tunnelBlock.Lock()
@@ -193,10 +195,10 @@ func replaceTunnelBlock(o blockOptions) error {
 // releaseTunnelBlock takes it down now: the user's disconnect, or a session
 // that is not a tunnel taking over.
 func releaseTunnelBlock() {
-	if serviceMode() {
+	if tunclient.Installed() {
 		helperReleaseTunnelBlock()
 		if svcProxyBlock.Swap(false) {
-			if h, err := controlHelper(); err == nil {
+			if h, err := tunclient.Control(); err == nil {
 				if err := h.SetSessionBlock(false, false, false); err != nil {
 					vlog("warn", "kill-switch (proxy): could not take the block down: %v", err)
 				}
@@ -220,11 +222,11 @@ func releaseTunnelBlock() {
 // the grace period. Every teardown renews the period, so a string of
 // candidates keeps it up for as long as they keep coming.
 func handOverTunnelBlock() {
-	if serviceMode() {
+	if tunclient.Installed() {
 		// The tunnel's block was handed over by the stop itself
 		// (StopForHandover); the proxy's is the control connection's to hand.
 		if svcProxyBlock.Swap(false) {
-			if h, err := controlHelper(); err == nil {
+			if h, err := tunclient.Control(); err == nil {
 				if h.SetSessionBlock(false, false, true) == nil {
 					noteBlockKept()
 				}
@@ -264,7 +266,7 @@ func stopTunnelGraceLocked() {
 
 // tunnelBlockHeld reports whether the tunnel's block is standing.
 func tunnelBlockHeld() bool {
-	if serviceMode() {
+	if tunclient.Installed() {
 		return helperTunnelBlockHeld() || svcProxyBlock.Load() || blockKeptRecently()
 	}
 	tunnelBlock.Lock()

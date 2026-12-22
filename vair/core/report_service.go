@@ -6,9 +6,10 @@ import (
 	"fmt"
 	"runtime"
 	"strings"
-	"time"
 
 	"vair/helper/api"
+
+	"vair/internal/tunclient"
 )
 
 // reportService asks the Vair service for what only it can see: the end of
@@ -19,19 +20,16 @@ func reportService() (*api.Diagnostics, string) {
 	if why := reportServiceAbsent(); why != "" {
 		return nil, why
 	}
-	h, err := dialHelper()
+	h, err := tunclient.Dial()
 	if err != nil {
 		return nil, "not reachable: " + err.Error()
 	}
 	defer h.Close()
-	resp, err := h.call(&api.Request{Op: api.OpDiagnostics}, 20*time.Second)
+	d, err := h.Diagnostics()
 	if err != nil {
 		return nil, err.Error()
 	}
-	if resp.Diagnostics == nil {
-		return nil, "the service sent nothing"
-	}
-	return resp.Diagnostics, ""
+	return d, ""
 }
 
 // reportHelperLog is helper.log: the end of the service's log as it sent it.

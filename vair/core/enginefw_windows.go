@@ -2,7 +2,10 @@
 
 package core
 
-import "vair/helper/winsys"
+import (
+	"vair/helper/winsys"
+	"vair/internal/tunclient"
+)
 
 // The inbound door for the engine when the tunnel is not carrying its own TCP.
 //
@@ -39,7 +42,7 @@ import "vair/helper/winsys"
 // and PowerShell simply refuse, and TUN mode does not run without elevation
 // anyway.
 func ensureEngineFirewallRule(iface string) {
-	if serviceMode() {
+	if tunclient.Installed() {
 		return // the service opens it with the tunnel it runs
 	}
 	singbox := SingboxPath()
@@ -54,7 +57,7 @@ func ensureEngineFirewallRule(iface string) {
 // removeEngineFirewallRule closes it again, with the rule sing-box registered
 // for Vair's binary. Idempotent.
 func removeEngineFirewallRule() {
-	if serviceMode() {
+	if tunclient.Installed() {
 		return
 	}
 	winsys.RemoveEngineRule(SingboxPath())

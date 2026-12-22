@@ -8,6 +8,8 @@ import (
 	"golang.org/x/sys/windows/registry"
 
 	"vair/internal/osutil"
+
+	"vair/internal/tunclient"
 )
 
 // platformCaps — everything Vair does on Windows, it does. This is the baseline
@@ -124,8 +126,8 @@ func tunUnavailableReason() string { return "unsupported" }
 // comes with the service, so for one without it the answer is the service, not
 // administrator rights.
 func tunNotReadyReason() string {
-	if serviceMode() {
-		code, _ := helperProblem()
+	if tunclient.Installed() {
+		code, _ := tunclient.Problem()
 		return code
 	}
 	if installedBySetupHere() {
@@ -147,4 +149,22 @@ func installedBySetupHere() bool {
 		exe = p
 	}
 	return installedBySetup(filepath.Dir(exe))
+}
+
+// helperServiceState is the service as the settings show it: "running" or
+// "stopped" when it is registered; "missing" when this copy was installed by
+// the setup program, which installs the service, and it is not there — a
+// repair puts it back; "absent" for a portable copy on a machine without one,
+// which then works as administrator instead.
+func helperServiceState() string {
+	if !tunclient.Installed() {
+		if installedBySetupHere() {
+			return "missing"
+		}
+		return "absent"
+	}
+	if pid, _ := tunclient.PID(); pid != 0 {
+		return "running"
+	}
+	return "stopped"
 }

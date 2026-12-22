@@ -8,6 +8,8 @@ import (
 	"strings"
 
 	"vair/helper/api"
+
+	"vair/internal/tunclient"
 )
 
 // reportDir is the desktop as xdg-user-dir names it, else ~/Desktop when it
@@ -56,7 +58,7 @@ func reportBuild() string {
 
 // reportHelperState: installed or not.
 func reportHelperState() string {
-	if helperInstalled() {
+	if tunclient.Installed() {
 		return "installed"
 	}
 	return "absent"
@@ -64,7 +66,7 @@ func reportHelperState() string {
 
 // reportServiceAbsent says why there is no helper to ask, "" if there is one.
 func reportServiceAbsent() string {
-	if !helperInstalled() {
+	if !tunclient.Installed() {
 		return "is not installed"
 	}
 	return ""

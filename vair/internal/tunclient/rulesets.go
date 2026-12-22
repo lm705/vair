@@ -1,4 +1,4 @@
-package core
+package tunclient
 
 import (
 	"os"
@@ -8,7 +8,7 @@ import (
 	"vair/helper/api"
 )
 
-// resolveRuleSets rewrites every rule_set path to one the helper will accept.
+// ResolveRuleSets rewrites every rule_set path to one the helper will accept.
 //
 // For each set, in order of preference: hand the app's own (refreshed) file to
 // the helper via stage and point at where the helper put it; fall back to the
@@ -16,7 +16,10 @@ import (
 // path that does not resolve as FATAL, so a missing file would turn a stale
 // country list into a tunnel that refuses to start. A dropped country simply
 // takes the default route, which is what already happens when a refresh fails.
-func resolveRuleSets(cfg map[string]interface{}, stage func(name string, data []byte) (string, error)) {
+//
+// packaged names the copy that shipped with the program, "" when there is none
+// the helper would read.
+func ResolveRuleSets(cfg map[string]interface{}, stage func(name string, data []byte) (string, error), packaged func(name string) string) {
 	route, _ := cfg["route"].(map[string]interface{})
 	if route == nil {
 		return
@@ -44,15 +47,15 @@ func resolveRuleSets(cfg map[string]interface{}, stage func(name string, data []
 				// Worth a line: the tunnel will still come up on the packaged
 				// rules, so this would otherwise be a silent downgrade to
 				// whatever shipped with the release.
-				vlog("warn", "rule-set %s could not be staged (%v) — using the packaged copy", name, err)
+				Logf("warn", "rule-set %s could not be staged (%v) — using the packaged copy", name, err)
 			}
 		}
 
-		packaged := packagedRuleSet(name)
-		if packaged == "" {
+		shipped := packaged(name)
+		if shipped == "" {
 			continue
 		}
-		set["path"] = packaged
+		set["path"] = shipped
 		kept = append(kept, set)
 	}
 	if len(kept) == 0 {

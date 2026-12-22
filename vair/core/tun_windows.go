@@ -8,6 +8,8 @@ import (
 	"time"
 
 	"vair/helper/winsys"
+
+	"vair/internal/tunclient"
 )
 
 // removeTUNAdapter reaps leftover TUN adapters by name so they don't linger in
@@ -18,7 +20,7 @@ import (
 // interface name carries a timestamp, hence the wildcards; xc-tun-* is from the
 // 1.10 releases and is swept too, for users upgrading.
 func removeTUNAdapter() {
-	if serviceMode() {
+	if tunclient.Installed() {
 		return // the service sweeps after its own engine
 	}
 	winsys.Reap(liveTUNIface())
@@ -44,7 +46,7 @@ func removeTUNAdapter() {
 // what comes back is the ordinary route table of a machine that is not
 // connected to anything — which is the true state of it.
 func sweepGhostTunnelAtStart() {
-	if serviceMode() {
+	if tunclient.Installed() {
 		return // the service sweeps when it starts
 	}
 	state.mu.RLock()
@@ -84,7 +86,7 @@ var hiddenRun sync.Mutex
 // a connect names its adapter under it (claimTUNIface), so the removal skips
 // the name it picked. The service does this itself.
 func removeHiddenTUNAdapters(after time.Duration) {
-	if serviceMode() || !hiddenRun.TryLock() {
+	if tunclient.Installed() || !hiddenRun.TryLock() {
 		return
 	}
 	defer hiddenRun.Unlock()

@@ -10,6 +10,8 @@ import (
 
 	"vair/helper/api"
 	"vair/helper/wfp"
+
+	"vair/internal/tunclient"
 )
 
 // reportDir is the desktop — where the shell puts it, OneDrive or not — or the
@@ -55,10 +57,10 @@ func reportHelperState() string { return helperServiceState() }
 
 // reportServiceAbsent says why there is no service to ask, "" if there is one.
 func reportServiceAbsent() string {
-	if !serviceMode() {
+	if !tunclient.Installed() {
 		return "is not installed (this copy works without it)"
 	}
-	if pid, _ := servicePID(); pid == 0 {
+	if pid, _ := tunclient.PID(); pid == 0 {
 		return "is stopped"
 	}
 	return ""

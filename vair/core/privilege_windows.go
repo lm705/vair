@@ -13,6 +13,8 @@ import (
 	"vair/helper/winsys"
 
 	"vair/internal/osutil"
+
+	"vair/internal/tunclient"
 )
 
 // EnsurePrivilege acquires whatever TUN mode needs on this platform, or returns
@@ -32,7 +34,7 @@ func EnsurePrivilege() string {
 	// With the helper service — or in a copy the setup program installed,
 	// which comes with one — the answer is the service, never relaunching the
 	// app as administrator.
-	if serviceMode() || installedBySetupHere() {
+	if tunclient.Installed() || installedBySetupHere() {
 		return ensureService()
 	}
 	exe, err := os.Executable()
@@ -68,12 +70,12 @@ func EnsurePrivilege() string {
 // one administrator prompt when it is missing or will not start — the setup
 // program's own "vair-helper -repair", from the installation.
 func ensureService() string {
-	if ok, _ := helperReachable(); ok {
+	if ok, _ := tunclient.Reachable(); ok {
 		return ""
 	}
-	helper := repairableHelper()
+	helper := tunclient.RepairProgram()
 	if helper == "" {
-		return "the Vair helper service is missing from " + defaultServiceDir() + " — reinstall Vair"
+		return "the Vair helper service is missing from " + tunclient.DefaultDir() + " — reinstall Vair"
 	}
 	// It runs as administrator: not from a folder others can change. A release
 	// up to 3.0.1 may have put it beside the program, wherever that was.
@@ -85,11 +87,9 @@ func ensureService() string {
 	if _, err := psOutputFor(script, 5*time.Minute); err != nil {
 		return "the Vair helper service could not be repaired: " + err.Error()
 	}
-	serviceState.Lock()
-	serviceState.at = time.Time{} // ask the service manager again
-	serviceState.Unlock()
-	if ok, _ := helperReachable(); !ok {
-		_, msg := helperProblem()
+	tunclient.ForgetState()
+	if ok, _ := tunclient.Reachable(); !ok {
+		_, msg := tunclient.Problem()
 		return msg
 	}
 	vlog("info", "the Vair helper service is running again")

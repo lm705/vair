@@ -13,6 +13,8 @@ import (
 	"vair/internal/link"
 
 	"vair/internal/osutil"
+
+	"vair/internal/tunclient"
 )
 
 // The TUN connect when the engine runs in the privileged helper: always on
@@ -26,7 +28,7 @@ import (
 // helper validates before it starts anything and answers with the reason, which
 // is a better diagnostic than the last three lines of somebody's stderr.
 func startTUNInHelper(cfg map[string]interface{}, block bool) (tunStopper, error) {
-	h, err := dialHelper()
+	h, err := tunclient.Dial()
 	if err != nil {
 		return nil, err
 	}
@@ -34,7 +36,7 @@ func startTUNInHelper(cfg map[string]interface{}, block bool) (tunStopper, error
 	// must be handed a document that already points at the files the helper
 	// holds. Staging is per connection — the helper drops a session's files when
 	// the session ends, so this is not a cache that can go stale.
-	resolveRuleSets(cfg, h.PutRuleSet)
+	tunclient.ResolveRuleSets(cfg, h.PutRuleSet, packagedRuleSet)
 
 	raw, err := json.Marshal(cfg)
 	if err != nil {

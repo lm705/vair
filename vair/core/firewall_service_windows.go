@@ -1,6 +1,9 @@
 package core
 
-import "sync"
+import (
+	"sync"
+	"vair/internal/tunclient"
+)
 
 // The inbound rules for the web interface and the LAN-shared proxy, through
 // the helper service: the service takes the whole set at once (the remote
@@ -31,7 +34,7 @@ func sendServiceFirewall() {
 	svcFirewall.Lock()
 	r, h, s := svcFirewall.remote, svcFirewall.lanHTTP, svcFirewall.lanSocks
 	svcFirewall.Unlock()
-	c, err := controlHelper()
+	c, err := tunclient.Control()
 	if err == nil {
 		err = c.Firewall(r, h, s)
 	}
