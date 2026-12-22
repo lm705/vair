@@ -107,6 +107,7 @@ jobs:
           name: windows
           path: out/
           if-no-files-found: error
+          retention-days: 1  # only for the next job: vair-release has them all
 
   linux:
     name: Linux
@@ -159,6 +160,7 @@ jobs:
           name: linux
           path: out/
           if-no-files-found: error
+          retention-days: 1  # only for the next job: vair-release has them all
 
   attest:
     name: Checksums and provenance
