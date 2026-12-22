@@ -22,7 +22,7 @@ import (
 // Public addresses become tokens, the same token each time; the machine's own
 // (private, the tunnel's, loopback) and the log's timestamps stay as they are.
 func TestReportMasksPublicAddresses(t *testing.T) {
-	m := &reportMasker{tokens: map[string]string{}, hosts: strings.NewReplacer("vps.example.org", "‹server-1›")}
+	m := newReportMasker([]string{"vps.example.org"})
 	in := "02:33:59.889 dial 93.184.216.34:443 from 192.168.1.130 via 172.19.0.1; again 93.184.216.34, 8.8.9.9, " +
 		"[2a01:4f8:c17:1::1]:443, fdfe:dcba:9876::1, 127.0.0.1, vps.example.org; resolvers 8.8.8.8, 1.1.1.1, 2606:4700:4700::1111"
 	out := m.text(in)
@@ -49,12 +49,8 @@ func TestReportMasksPublicAddresses(t *testing.T) {
 // files, versions and Go names are not hosts and stay; the home folder is
 // written as such.
 func TestReportMasksSites(t *testing.T) {
-	m := &reportMasker{
-		tokens: map[string]string{},
-		hosts:  strings.NewReplacer(),
-		keep:   map[string]bool{"www.gstatic.com": true, "discord.com": true},
-		home:   []string{`C:\Users\Alice`},
-	}
+	m := newReportMasker(nil)
+	m.keep, m.home = map[string]bool{"www.gstatic.com": true, "discord.com": true}, []string{`C:\Users\Alice`}
 	in := "inbound connection to meduza.io:443; dns: exchanged meduza.io IN A; to www.gstatic.com/generate_204; " +
 		"check discord.com; loaded lists/zapretgui/discord.txt and lua/vair.lua; xray.exe 26.3.27; bundle 2026.11.22-dev18; " +
 		"core.StartDPIPick; saved " + `C:\users\alice\Desktop\vair-report.zip` + "; mail.private-host.lan"
@@ -77,7 +73,8 @@ func TestReportMasksSites(t *testing.T) {
 // Another account's home folder loses its name, however the path is written;
 // the shared folders keep theirs.
 func TestReportMasksOtherAccounts(t *testing.T) {
-	m := &reportMasker{tokens: map[string]string{}, hosts: strings.NewReplacer(), keep: map[string]bool{}, home: []string{`C:\Users\Alice`}}
+	m := newReportMasker(nil)
+	m.home = []string{`C:\Users\Alice`}
 	in := `C:\Users\Bob Smith\AppData\Local\Happ\happ.exe; "C:\\Users\\carol\\x.json"; D:/users/dave/vpn; ` +
 		`/home/erin/.config; C:\Users\Public\Desktop; C:\Users\Alice\Desktop`
 	out := m.text(in)
@@ -139,7 +136,7 @@ func TestReportCollectorsRun(t *testing.T) {
 // A home network's unique-local prefix and link-local addresses are masked
 // like a hardware address would be; Vair's and Tailscale's ranges are not.
 func TestReportMasksNetworkIDs(t *testing.T) {
-	m := &reportMasker{tokens: map[string]string{}, hosts: strings.NewReplacer(), keep: map[string]bool{}}
+	m := newReportMasker(nil)
 	out := m.text("dns fd99:838f:f55d::1 gw fe80::1a2b:3cff:fe4d:5e6f, fe80::1; tunnel fdfe:dcba:9876::1, ts fd7a:115c:a1e0::53; again fd99:838f:f55d::1")
 	for _, gone := range []string{"fd99:838f:f55d::1", "fe80::1a2b:3cff:fe4d:5e6f"} {
 		if strings.Contains(out, gone) {
@@ -221,7 +218,7 @@ func TestReportWritesTheZip(t *testing.T) {
 // What follows a host is hidden unless the host is Vair's own or the path is
 // everyone's: subscription tokens, a private DNS account, a local panel's key.
 func TestReportMasksURLPaths(t *testing.T) {
-	m := &reportMasker{tokens: map[string]string{}, hosts: strings.NewReplacer(), keep: reportKeptHosts()}
+	m := newReportMasker(nil)
 	in := "sub https://sub.example.com/api/v1/client/subscribe?token=Zx81kQ dns https://dns.nextdns.io/ab12cd " +
 		"panel http://127.0.0.1:19876/?key=s3cr3t local http://localhost:19876/?key=s3cr3t " +
 		"doh https://dns.example.net/dns-query probe https://1.1.1.1/cdn-cgi/trace update https://github.com/lm705/vair/releases/latest"

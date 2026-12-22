@@ -45,7 +45,7 @@ var keepOutbound = keepSpec{
 		"utls": keepSpec{"enabled": true, "fingerprint": true}, "reality": keepSpec{"enabled": true},
 		"ech": keepSpec{"enabled": true},
 	},
-	"transport": keepSpec{"type": true, "service_name": true},
+	"transport": keepSpec{"type": true},
 	"peers":     keepSpec{"address": true, "port": true},
 	// xray
 	"protocol": true,
@@ -136,6 +136,9 @@ func redactValue(key string, v any) any {
 		}
 		return hidden
 	}
+	if siteList.MatchString(key) {
+		return hideWords(key, v)
+	}
 	switch x := v.(type) {
 	case map[string]any:
 		for k, val := range x {
@@ -154,6 +157,31 @@ func redactValue(key string, v any) any {
 		return x
 	}
 	return v
+}
+
+// siteList matches the names of the lists of sites, in the settings and in both
+// engines' rules.
+var siteList = regexp.MustCompile(`(?:^|_)(?:domains?|sites)(?:_keyword|_regex)?$`)
+
+// hideWords hides the entries of a list of sites that name one without being a
+// host name: a word to look for, a regular expression. Host names are masked
+// with the rest of the text; an ending ("ru") and a category stay.
+func hideWords(key string, v any) any {
+	list, ok := v.([]any)
+	if !ok {
+		list = []any{v}
+	}
+	part := strings.HasSuffix(key, "_keyword") || strings.HasSuffix(key, "_regex")
+	for i, e := range list {
+		w, _ := e.(string)
+		if w != "" && (part || !strings.ContainsAny(w, ".:") && !topLevel[strings.ToLower(w)]) {
+			list[i] = hidden
+		}
+	}
+	if ok {
+		return list
+	}
+	return list[0]
 }
 
 // redactDNS hides the paths of DNS-over-HTTPS servers but the standard one.

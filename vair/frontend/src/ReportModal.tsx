@@ -96,7 +96,7 @@ export default function ReportModal({
                 <li>{tt('from the Windows event log, the last 30 days: crashes and hangs of Vair\'s programs, failures of its service and drivers, antivirus detections of its files — and nothing else')}</li>
               </ul>
               <div>
-                {tt('Public IP addresses, the host names of the VPN servers, the names of sites, the part of addresses after the host and the names of other accounts on this computer are replaced with tokens in every file; only the names Vair itself uses (its updates and checks) and the public DNS services stay, and the test sites of the picker in its results. From the service\'s log, the lines about other accounts are left out. Not collected: hardware addresses, Wi-Fi network names, the computer\'s name, the rest of the running programs. You can open the file and check it before sending.')}
+                {tt('Public IP addresses, the host names of the VPN servers, the names of sites, the part of addresses after the host and the names of other accounts on this computer are replaced with tokens in every file; only the names Vair itself uses (its updates and checks) and the public DNS services stay, and the test sites of the picker in its results. From the service\'s log, the lines about other accounts are left out. Not collected: hardware addresses, Wi-Fi network names, the computer\'s name, the time zone, the rest of the running programs. The names of your configurations stay as you see them in the list. You can open the file and check it before sending.')}
               </div>
             </div>
             <Check checked={withLog} onChange={setWithLog} label={tt('Include the end of Vair\'s log and of its service\'s log')} />

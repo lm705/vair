@@ -16,6 +16,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strings"
 	"time"
@@ -226,11 +227,11 @@ func Write(dir string, in Input, take func() Snapshot) (string, error) {
 		add("events.txt", []byte(m.text(ev)))
 	}
 	addJSON("settings.json", redactedSettings(now.Settings))
-	addJSON("session.json", now.Session)
+	addJSON("session.json", localTimes(now.Session))
 	for _, c := range now.Configs {
 		addJSON("engines/last-"+c.Name+".json", reportConfig(c))
 	}
-	addJSON("dpi.json", now.DPI, reportCheckHosts(now.DPIChecks))
+	addJSON("dpi.json", localTimes(now.DPI), reportCheckHosts(now.DPIChecks))
 	if in.WithLog {
 		add("vair.log", []byte(m.text(reportLog(now))))
 		if h := reportHelperLog(svc, svcWhy); h != "" {
@@ -251,6 +252,46 @@ func Write(dir string, in Input, take func() Snapshot) (string, error) {
 	return path, nil
 }
 
+// unixTime matches the names of fields that hold a moment.
+var unixTime = regexp.MustCompile(`(?i)(^|_)(since|checked|finished|started|at|time)$`)
+
+// localTimes is v as JSON sees it, its moments written the way the rest of the
+// report writes them: in this computer's time, without saying which that is. A
+// count of seconds since 1970 next to them would.
+func localTimes(v any) any {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return v
+	}
+	var out any
+	if json.Unmarshal(b, &out) != nil {
+		return v
+	}
+	var walk func(v any) any
+	walk = func(v any) any {
+		switch x := v.(type) {
+		case []any:
+			for i := range x {
+				x[i] = walk(x[i])
+			}
+		case map[string]any:
+			for k, e := range x {
+				n, ok := e.(float64)
+				switch {
+				case !ok || !unixTime.MatchString(k):
+					x[k] = walk(e)
+				case n > 1e12:
+					x[k] = time.UnixMilli(int64(n)).Format("2006-01-02 15:04:05")
+				case n > 1e9:
+					x[k] = time.Unix(int64(n), 0).Format("2006-01-02 15:04:05")
+				}
+			}
+		}
+		return v
+	}
+	return walk(out)
+}
+
 // reportSummary is report.txt: who, what, where, and the tester's words.
 func reportSummary(in Input, now Snapshot) string {
 	var b strings.Builder
@@ -260,7 +301,7 @@ func reportSummary(in Input, now Snapshot) string {
 		}
 		fmt.Fprintf(&b, "%-18s %s\n", k+":", v)
 	}
-	line("Made", time.Now().Format("2006-01-02 15:04:05 -0700"))
+	line("Made", time.Now().Format("2006-01-02 15:04:05"))
 	line("Vair", now.Version)
 	line("Build", now.Build)
 	line("System", reportOS()+" ("+runtime.GOOS+"/"+runtime.GOARCH+")")

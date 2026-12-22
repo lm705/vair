@@ -73,6 +73,7 @@
 - Локальный порт прокси продолжает работать после единичной ошибки приёма соединения. Раньше он переставал отвечать до следующего подключения.
 - Если системный прокси включить не удалось, прежняя настройка возвращается целиком, а программа показывает уведомление. Раньше об этом ничего не сообщалось.
 - Копии конфигураций, с которыми запускались движки, и журнал sing-box больше не остаются на диске. В них были адреса и ключи серверов, в том числе удалённых из программы. Оставшиеся от прежних версий и после сбоя файлы удаляются при запуске.
+- Отчёт для диагностики скрывает всё, что обещает его окно, как бы это ни было записано: имена серверов и сайтов с заглавными буквами и не латиницей, префиксы IPv6, логины и пароли в адресах, ссылки на конфигурации и правила `keyword:` и `regexp:` в журнале. Часового пояса и имени файла фона в отчёте больше нет.
 - Отчёт для диагностики берёт конец журнала и тогда, когда файл журнала только что начат заново: недостающие строки читаются из прошлого файла.
 - Строки, которые приходят в момент открытия журнала, не теряются и не показываются дважды.
 - Веб-интерфейс сообщает, если связь с Vair пропала или ключ доступа изменён. Раньше страница молча показывала старые данные.
@@ -218,6 +219,7 @@
 - The local proxy port goes on working after one failed accept. Before, it stopped answering until the next connection.
 - When the system proxy cannot be set, the previous setting is put back in full and a notification says so. Before, nothing did.
 - Copies of the configurations the engines were started with, and a sing-box log, are no longer left on disk. They held server addresses and keys, also of servers deleted from the program. Files left by earlier versions or by a crash are removed at start.
+- The diagnostics report hides all that its window says it does, however it is written: server and site names with capital letters or not in Latin script, IPv6 prefixes, logins and passwords in addresses, configuration links and `keyword:` and `regexp:` rules in the log. The time zone and the name of the background picture are no longer in it.
 - The diagnostics report has the end of the log also right after the log file is started anew: the missing lines are read from the previous file.
 - Log lines that come while the log is being opened are neither lost nor shown twice.
 - The web interface says when Vair is out of reach or the access key was changed. Before, the page silently went on showing old data.

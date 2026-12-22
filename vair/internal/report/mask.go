@@ -14,26 +14,30 @@ import (
 
 // What is taken out of every file of the report, and what stays.
 
-// reportMasker replaces public addresses, the VPN servers' host names and the
-// names of sites with tokens, the same token for the same value.
+// reportMasker replaces public addresses, the VPN servers' host names, the names
+// of sites, links and credentials with tokens, the same token for the same value.
 type reportMasker struct {
-	tokens map[string]string
-	n4, n6 int
-	nULA   int
-	nLL    int
-	nSite  int
-	hosts  *strings.Replacer
-	keep   map[string]bool // site names left as they are (reportKeptHosts)
-	home   []string        // the home folder, as paths may write it
+	tokens       map[string]string
+	count        map[string]int
+	servers      []string // the VPN servers' host names, longest first
+	serverTokens map[string]string
+	keep         map[string]bool // site names left as they are (reportKeptHosts)
+	home         []string        // the home folder, as paths may write it
+}
+
+// token is what stands for a value of one kind.
+func (m *reportMasker) token(kind, value string) string {
+	key := kind + " " + value
+	t := m.tokens[key]
+	if t == "" {
+		m.count[kind]++
+		t = fmt.Sprintf("‹%s-%d›", kind, m.count[kind])
+		m.tokens[key] = t
+	}
+	return t
 }
 
 var (
-	reIPv4 = regexp.MustCompile(`\b(?:\d{1,3}\.){3}\d{1,3}\b`)
-	reIPv6 = regexp.MustCompile(`(?i)\b[0-9a-f]{0,4}(?::[0-9a-f]{0,4}){2,7}\b`)
-	// reHost is a host name: dot-separated labels, all lower case — the log and
-	// the settings write them so, and Go's identifiers (core.Foo) are not — the
-	// last one letters only, so versions (1.0.6, 2026.11.22-dev18) are not one.
-	reHost = regexp.MustCompile(`\b(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,24}\b`)
 	// reUserDir is another account's home folder — C:\Users\Name (as a path,
 	// escaped in JSON, or with forward slashes) and /home/name. The user's own
 	// is written %USERPROFILE% before this runs; another account's name is
@@ -44,7 +48,46 @@ var (
 // reURL is an address with a path or a query: what follows the host is where
 // a subscription's token, a private DNS service's account or a remote panel's
 // key is written.
-var reURL = regexp.MustCompile(`(?i)\b((?:https?|wss?|tls|quic|h3)://)([^\s/?#"'<>\\]+)([/?#][^\s"'<>\\]*)`)
+var reURL = regexp.MustCompile(`(?i)\b([a-z][a-z0-9+.-]*://)([^\s/?#"'<>\\]+)([/?#]` + inURL + `*)`)
+
+var (
+	// reLink is a configuration's link anywhere in a text (see shareLink).
+	reLink = regexp.MustCompile(`(?i)\b(vless|vmess|trojan|ssr?|socks[45]?h?|hysteria2?|hy2|tuic|anytls|wireguard|wg|shadowtls|ssh|vair-json)://(` + inURL + `+)`)
+	// reURLUser is a login in an address, reUser one before a host alone.
+	reURLUser = regexp.MustCompile(`(?i)\b([a-z][a-z0-9+.-]*://)(?:[^\s/?#"'<>\\]|\\u00[0-9a-f]{2})+@`)
+	reUser    = regexp.MustCompile(`[\p{L}\p{N}._%+:-]+@((?:[\p{L}\p{N}_-]+\.)+[\p{L}\p{N}_-]+|\[)`)
+	// reRule is a routing rule that names sites without writing a host.
+	reRule      = regexp.MustCompile(`(?i)\b(regexp|keyword):(?:[^\s"\\]|\\\\|\\[^"\\])*`)
+	reRuleInLog = regexp.MustCompile(`\b(domain_(?:keyword|regex))=(?:\[[^\]]*\]|\S+)`)
+	// reZone is the offset of the time zone, in sing-box's log and in JSON.
+	reZoneBefore = regexp.MustCompile(`[+-]\d{4} (\d{4}-\d{2}-\d{2} \d{2}:)`)
+	reZoneAfter  = regexp.MustCompile(`(\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}(?:\.\d+)?) ?[+-]\d{2}:?\d{2}\b`)
+	reVersionAt  = regexp.MustCompile(`@v\d|\.service$`)
+)
+
+// secrets hides links, logins, the rules that name sites by a part of them, and
+// the time zone.
+func (m *reportMasker) secrets(s string) string {
+	s = reLink.ReplaceAllStringFunc(s, func(x string) string {
+		sm := reLink.FindStringSubmatch(x)
+		scheme := strings.ToLower(sm[1])
+		if (strings.HasPrefix(scheme, "socks") || scheme == "ssh") && !strings.ContainsAny(sm[2], "@?#/") {
+			return x // a proxy's address, with nothing of a login in it
+		}
+		return scheme + "://‹config›"
+	})
+	s = reURLUser.ReplaceAllString(s, "$1‹hidden›@")
+	s = reUser.ReplaceAllStringFunc(s, func(x string) string {
+		if reVersionAt.MatchString(x) {
+			return x
+		}
+		return "‹hidden›" + x[strings.LastIndexByte(x, '@'):]
+	})
+	s = reRule.ReplaceAllString(s, "$1:‹hidden›")
+	s = reRuleInLog.ReplaceAllString(s, "$1=‹hidden›")
+	s = reZoneBefore.ReplaceAllString(s, "$1")
+	return reZoneAfter.ReplaceAllString(s, "$1")
+}
 
 // reportPlainPaths are paths that are the same for everyone.
 var reportPlainPaths = map[string]bool{
@@ -89,6 +132,7 @@ var reportFileExt = map[string]bool{
 	"png": true, "ico": true, "svg": true, "db": true, "tmp": true, "bak": true, "old": true, "dat": true,
 	"pem": true, "crt": true, "key": true, "ps1": true, "cmd": true, "bat": true, "sh": true, "srs": true,
 	"lnk": true, "msi": true, "deb": true, "rpm": true, "pid": true, "sock": true, "filter": true,
+	"service": true, "socket": true, "target": true, "slice": true, "scope": true, "desktop": true,
 }
 
 // reportOwnHosts are the names Vair itself talks to — its updates, the checks
@@ -139,24 +183,21 @@ func urlHost(u string) string {
 
 // newReportMasker makes one that knows the VPN servers by their host names.
 func newReportMasker(servers []string) *reportMasker {
-	m := &reportMasker{tokens: map[string]string{}, keep: reportKeptHosts()}
+	m := &reportMasker{tokens: map[string]string{}, count: map[string]int{}, serverTokens: map[string]string{}, keep: reportKeptHosts()}
 	if h, err := os.UserHomeDir(); err == nil && len(h) > 3 {
 		m.home = []string{h, filepath.ToSlash(h), strings.ReplaceAll(h, `\`, `\\`)}
 	}
-	seen := map[string]bool{}
-	var hosts []string
 	for _, h := range servers {
-		if !seen[h] {
-			seen[h] = true
-			hosts = append(hosts, h)
+		h = strings.ToLower(h)
+		if h != "" && m.serverTokens[h] == "" {
+			m.serverTokens[h] = "?"
+			m.servers = append(m.servers, h)
 		}
 	}
-	sort.Slice(hosts, func(i, j int) bool { return len(hosts[i]) > len(hosts[j]) })
-	var pairs []string
-	for i, h := range hosts {
-		pairs = append(pairs, h, fmt.Sprintf("‹server-%d›", i+1))
+	sort.SliceStable(m.servers, func(i, j int) bool { return len(m.servers[i]) > len(m.servers[j]) })
+	for i, h := range m.servers {
+		m.serverTokens[h] = fmt.Sprintf("‹server-%d›", i+1)
 	}
-	m.hosts = strings.NewReplacer(pairs...)
 	return m
 }
 
@@ -165,7 +206,7 @@ func (m *reportMasker) text(s string) string { return m.textKeeping(s) }
 
 // textKeeping masks one text, leaving the names in extra as well.
 func (m *reportMasker) textKeeping(s string, extra ...map[string]bool) string {
-	s = m.urlPaths(s, extra...)
+	s = m.urlPaths(m.secrets(s), extra...)
 	for _, h := range m.home {
 		s = replaceFold(s, h, "%USERPROFILE%")
 	}
@@ -176,70 +217,7 @@ func (m *reportMasker) textKeeping(s string, extra ...map[string]bool) string {
 		}
 		return sm[1] + "‹user›"
 	})
-	s = m.hosts.Replace(s)
-	s = reHost.ReplaceAllStringFunc(s, func(x string) string {
-		last := x[strings.LastIndexByte(x, '.')+1:]
-		if reportFileExt[last] || m.keep[x] {
-			return x
-		}
-		for _, k := range extra {
-			if k[x] {
-				return x
-			}
-		}
-		if t, ok := m.tokens[x]; ok {
-			return t
-		}
-		m.nSite++
-		t := fmt.Sprintf("‹site-%d›", m.nSite)
-		m.tokens[x] = t
-		return t
-	})
-	s = reIPv4.ReplaceAllStringFunc(s, func(x string) string {
-		a, err := netip.ParseAddr(x)
-		if err != nil || !reportPublic(a) || reportKnownResolver(a) {
-			return x
-		}
-		if t, ok := m.tokens[x]; ok {
-			return t
-		}
-		m.n4++
-		t := fmt.Sprintf("‹ip-%d›", m.n4)
-		m.tokens[x] = t
-		return t
-	})
-	return reIPv6.ReplaceAllStringFunc(s, func(x string) string {
-		a, err := netip.ParseAddr(x)
-		if err != nil || !a.Is6() || a.Is4In6() || reportKnownResolver(a) {
-			return x
-		}
-		var t string
-		switch {
-		case reportPublic(a):
-			if t = m.tokens[x]; t == "" {
-				m.n6++
-				t = fmt.Sprintf("‹ip6-%d›", m.n6)
-			}
-		case reportPrivateID(a):
-			// A home network's unique-local prefix is drawn at random and kept
-			// for good, and a link-local address can carry the adapter's
-			// hardware address: either names the network or the machine as
-			// well as a MAC address would, which the report leaves out.
-			if t = m.tokens[x]; t == "" {
-				if a.IsLinkLocalUnicast() {
-					m.nLL++
-					t = fmt.Sprintf("‹ll6-%d›", m.nLL)
-				} else {
-					m.nULA++
-					t = fmt.Sprintf("‹ula-%d›", m.nULA)
-				}
-			}
-		default:
-			return x
-		}
-		m.tokens[x] = t
-		return t
-	})
+	return m.addresses6(m.addresses4(m.names(s, extra...)))
 }
 
 // replaceFold replaces every occurrence of old in s, ignoring case — Windows
@@ -377,7 +355,11 @@ func redactedSettings(settings any) map[string]any {
 	}
 	_ = json.Unmarshal(b, &out)
 	for k, v := range out {
-		if !secretSetting.MatchString(k) {
+		if siteList.MatchString(k) {
+			out[k] = hideWords(k, v)
+			continue
+		}
+		if !secretSetting.MatchString(k) && k != "bg_image" { // a picture's name is the user's own words
 			continue
 		}
 		switch x := v.(type) {

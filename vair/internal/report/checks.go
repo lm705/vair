@@ -47,7 +47,7 @@ func reportChecks(now Snapshot) string {
 	c, checkURL := now.Connection, now.CheckURL
 
 	var b strings.Builder
-	fmt.Fprintf(&b, "Checked at %s, the connection %s", time.Now().Format("2006-01-02 15:04:05 -0700"), c.Status)
+	fmt.Fprintf(&b, "Checked at %s, the connection %s", time.Now().Format("2006-01-02 15:04:05"), c.Status)
 	if c.up() {
 		fmt.Fprintf(&b, " (%s)", c.Mode)
 	}
@@ -345,8 +345,7 @@ func reportClock(date string) string {
 		return "  The clock: the answer's time could not be read.\n"
 	}
 	off := time.Since(t).Round(time.Second)
-	zone, _ := time.Now().Zone()
-	s := fmt.Sprintf("  The clock: this computer is %s the check address's (to a second; time zone %s)", clockOffset(off), zone)
+	s := fmt.Sprintf("  The clock: this computer is %s the check address's (to a second)", clockOffset(off))
 	if off > 30*time.Second || off < -30*time.Second {
 		s += " — off by more than 30 s: Shadowsocks 2022 refuses that, VMess past 90 s"
 	}
