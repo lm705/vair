@@ -24,6 +24,7 @@
 - Список HTTP-прокси вида `http://user:pass@host:port` из буфера обмена добавляется как конфигурации, а не как подписки.
 - Подключённый сервер подсвечивается на всех вкладках, где он есть, даже если его ссылка записана иначе или имя vmess отличается.
 - Фильтр журнала **warn+** показывает все предупреждения Vair: раньше часть из них в него не попадала.
+- Скорость отдачи и загрузки в конфигурациях Hysteria2 передаётся движку: раньше поля формы и `up=`/`down=` в ссылке ни на что не влияли.
 - Ссылка с портом вне 1–65535 или VLESS без UUID показывается в списке как ошибочная.
 #### Windows
 - Команды PowerShell, которые запускает Vair, работают и тогда, когда программа запущена из окна PowerShell 7. Раньше Windows PowerShell 5.1 пытался загрузить модули версии 7 и не находил команды из них.
@@ -48,6 +49,7 @@
 - HTTP proxies pasted as `http://user:pass@host:port` are added as configurations, not as subscriptions.
 - The connected server is lit on every tab that has it, also when its link is written differently or its vmess name differs.
 - The log's **warn+** filter shows every warning of Vair's own; some were left out of it.
+- The upload and download speed of a Hysteria2 configuration reaches the engine; the form's fields and `up=`/`down=` in links had no effect.
 - A link with a port outside 1–65535, or VLESS without a UUID, is shown in the list as broken.
 #### Windows
 - The PowerShell commands Vair runs also work when the program was started from a PowerShell 7 window. Windows PowerShell 5.1 used to try to load version 7's modules and did not find the commands in them.

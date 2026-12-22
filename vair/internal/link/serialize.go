@@ -75,8 +75,8 @@ type ConfigForm struct {
 	MLDSA65Verify   string `json:"mldsa65_verify,omitempty"`   // pqv= — REALITY's ML-DSA-65 key
 	VerifyCertName  string `json:"verify_cert_name,omitempty"` // vcn= — the name the certificate is checked against
 	PinSHA256       string `json:"pin_sha256,omitempty"`       // hysteria2 certificate pin
-	UpMbps          string `json:"up_mbps,omitempty"`          // hysteria2 bandwidth hint
-	DownMbps        string `json:"down_mbps,omitempty"`        // hysteria2 bandwidth hint
+	UpMbps          string `json:"up_mbps,omitempty"`          // Hysteria's bandwidth
+	DownMbps        string `json:"down_mbps,omitempty"`        // Hysteria's bandwidth
 	// PortHopping is hysteria2's "try these ports too" range ("443-450,8443"),
 	// spelled mport by most producers and ports by the rest.
 	PortHopping string `json:"port_hopping,omitempty"`
@@ -370,8 +370,8 @@ func serializeHysteria2(f ConfigForm) (string, error) {
 	setNonEmpty(q, "obfs", f.ObfsType)
 	setNonEmpty(q, "obfs-password", f.ObfsPassword)
 	setNonEmpty(q, "pinSHA256", f.PinSHA256)
-	setNonEmpty(q, "up", f.UpMbps)
-	setNonEmpty(q, "down", f.DownMbps)
+	setNonEmpty(q, "up", clashMbps(f.UpMbps))
+	setNonEmpty(q, "down", clashMbps(f.DownMbps))
 	setNonEmpty(q, "mport", f.PortHopping)
 	if f.AllowInsecure {
 		q.Set("insecure", "1")
@@ -379,6 +379,14 @@ func serializeHysteria2(f ConfigForm) (string, error) {
 	applyExtra(q, f.Extra)
 	u := url.URL{Scheme: "hysteria2", User: url.User(f.Password), Host: HostPort(f.Address, f.Port), RawQuery: q.Encode()}
 	return withName(u.String(), f.Name), nil
+}
+
+// mbpsBox is a speed as its box shows it: empty when the link gives none.
+func mbpsBox(n int) string {
+	if n == 0 {
+		return ""
+	}
+	return strconv.Itoa(n)
 }
 
 func serializeTuic(f ConfigForm) (string, error) {
@@ -415,7 +423,6 @@ func ConfigToForm(n *Node) ConfigForm {
 	f.HeaderTypeKCP = q["headerType"]
 	f.SpiderX = q["spx"]
 	f.PinSHA256 = q["pinSHA256"]
-	f.UpMbps, f.DownMbps = q["up"], q["down"]
 	f.SSPlugin = q["plugin"]
 	switch {
 	case n.Vless != nil:
@@ -468,6 +475,7 @@ func ConfigToForm(n *Node) ConfigForm {
 		f.Protocol, f.Password = "hysteria2", p.Password
 		f.SNI, f.ALPN, f.AllowInsecure = p.SNI, p.ALPN, p.Insecure
 		f.ObfsType, f.ObfsPassword, f.PortHopping = p.ObfsType, p.ObfsPassword, p.Ports
+		f.UpMbps, f.DownMbps = mbpsBox(p.UpMbps), mbpsBox(p.DownMbps)
 	case n.TUIC != nil:
 		p := n.TUIC
 		f.Protocol, f.UUID, f.Password = "tuic", p.UUID, p.Password

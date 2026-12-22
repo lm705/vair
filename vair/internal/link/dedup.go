@@ -226,7 +226,7 @@ func DedupKey(raw string) string {
 		return f("hysteria2", host, port, p.Password,
 			strings.ToLower(strings.TrimSpace(p.SNI)), normALPN(p.ALPN),
 			strings.ToLower(strings.TrimSpace(p.ObfsType)), p.ObfsPassword,
-			strings.TrimSpace(p.PinSHA256), boolKey(p.Insecure)) + hopKey(p.Ports)
+			strings.TrimSpace(p.PinSHA256), boolKey(p.Insecure)) + hopKey(p.Ports) + speedKey(p.UpMbps, p.DownMbps)
 
 	case n.Hysteria != nil:
 		p := n.Hysteria
@@ -345,6 +345,15 @@ func vmessShapeKey(p *VmessParams) string {
 	}
 	sp.HeaderType = ""
 	return streamShapeKey(&sp)
+}
+
+// speedKey is Hysteria2's bandwidth, added only when a link gives it, so that
+// every other link keeps the key it had.
+func speedKey(up, down int) string {
+	if up == 0 && down == 0 {
+		return ""
+	}
+	return fmt.Sprintf("\x00mbps=%d/%d", up, down)
 }
 
 // hopKey is a port-hopping list as part of the identity, when there is one.

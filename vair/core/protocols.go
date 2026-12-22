@@ -1441,6 +1441,14 @@ func singboxOutboundHysteria2(p *link.Hysteria2Params) map[string]interface{} {
 	if ports := singboxServerPorts(p.Ports); len(ports) > 0 {
 		out["server_ports"] = ports
 	}
+	// With a speed given Hysteria2 sends at that rate (Brutal); without, it
+	// finds the rate itself (BBR).
+	if p.UpMbps > 0 {
+		out["up_mbps"] = p.UpMbps
+	}
+	if p.DownMbps > 0 {
+		out["down_mbps"] = p.DownMbps
+	}
 	return out
 }
 

@@ -53,6 +53,21 @@ func TestHysteriaV1Outbound(t *testing.T) {
 	if e26ToJSON(out["server_ports"]) != `["443:450"]` {
 		t.Errorf("hysteria2 server_ports: %s", e26ToJSON(out))
 	}
+	// So does its speed, in the boxes of the form and in the engine.
+	n := mustNode(t, "hysteria2://pw@1.2.3.4:443?sni=a.example.com&upmbps=20&down=100+Mbps")
+	if out = singboxOutboundForNode(n); out["up_mbps"] != 20 || out["down_mbps"] != 100 {
+		t.Errorf("hysteria2 speed: %s", e26ToJSON(out))
+	}
+	f := link.ConfigToForm(n)
+	if f.UpMbps != "20" || f.DownMbps != "100" {
+		t.Errorf("hysteria2 speed in the form: %q %q", f.UpMbps, f.DownMbps)
+	}
+	if out = singboxOutboundForNode(mustNode(t, "hysteria2://pw@1.2.3.4:443")); out["up_mbps"] != nil || out["down_mbps"] != nil {
+		t.Errorf("hysteria2 without a speed: %s", e26ToJSON(out))
+	}
+	if link.DedupKey("hysteria2://pw@1.2.3.4:443?up=20") == link.DedupKey("hysteria2://pw@1.2.3.4:443") {
+		t.Error("another speed is another config")
+	}
 	for in, want := range map[string]string{
 		"20000-30000,443": `["20000:30000","443:443"]`, "443:450": `["443:450"]`, "x,10-5,70000": "null", "": "null",
 	} {

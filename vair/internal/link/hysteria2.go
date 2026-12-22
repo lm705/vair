@@ -32,6 +32,8 @@ type Hysteria2Params struct {
 	ObfsPassword string
 	PinSHA256    string // certificate pin; parsed for completeness/display
 	Ports        string // port hopping (mport=, ports= or the address itself): "20000-30000,443"
+	UpMbps       int    // the line's speed (up=, down=): Brutal at this rate instead of BBR; 0 = not given
+	DownMbps     int
 	Network      string // UI display: always "quic"
 	Security     string // UI display: always "tls"
 }
@@ -88,6 +90,8 @@ func parseHysteria2(raw string) (*Hysteria2Params, error) {
 	p.ObfsType = get("obfs")
 	p.ObfsPassword = FirstNonEmpty(get("obfs-password"), get("obfsParam"))
 	p.PinSHA256 = get("pinSHA256")
+	p.UpMbps = hysteriaMbps(FirstNonEmpty(get("up"), get("upmbps")), 0)
+	p.DownMbps = hysteriaMbps(FirstNonEmpty(get("down"), get("downmbps")), 0)
 	p.Ports = strings.TrimSpace(FirstNonEmpty(get("mport"), get("ports"), hop))
 	return p, nil
 }
