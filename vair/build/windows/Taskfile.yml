@@ -153,7 +153,7 @@ tasks:
           The Inno Setup compiler (ISCC.exe) was not found. Install Inno Setup 6 or
           newer, or point ISCC at it:
             wails3 task windows:package ISCC="C:/path/to/ISCC.exe"
-      - sh: 'test -f "{{.ROOT_DIR}}/bin/sing-box.exe" && test -f "{{.ROOT_DIR}}/bin/xray.exe"'
+      - sh: 'for f in sing-box.exe xray.exe winws2.exe cygwin1.dll WinDivert.dll WinDivert64.sys; do test -f "{{.ROOT_DIR}}/bin/$f" || exit 1; done'
         msg: "The engines are missing from bin/. Run scripts/download-engines.ps1 first."
     cmds:
       # The WebView2 bootstrapper is fetched, not committed — the same rule the

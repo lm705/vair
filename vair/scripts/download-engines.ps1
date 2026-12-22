@@ -12,7 +12,8 @@
 # Xray-core it meant the newest release NOT marked pre-release, which could be
 # months behind the one carrying a security fix.
 #
-# Another version: -XrayVersion vX.Y.Z / -SingboxVersion vX.Y.Z. Its archive is
+# Another version: -XrayVersion vX.Y.Z / -SingboxVersion vX.Y.Z /
+# -ZapretVersion vX.Y.Z. Its archive is
 # checked against the SHA-256 GitHub lists for the release asset; when that
 # cannot be read the script stops. The geo/RU URLs mirror the ones the app
 # itself refreshes from at runtime (see core/ruleset.go); files already
@@ -22,10 +23,14 @@
 param(
     [string]$XrayVersion    = "",
     [string]$SingboxVersion = "",
+    [string]$ZapretVersion  = "",
     [switch]$RefreshGeo
 )
 
 $ErrorActionPreference = "Stop"
+# Windows PowerShell 5.1 redraws Invoke-WebRequest's progress bar for every
+# chunk, which slows a 30 MB download down several times over.
+$ProgressPreference = "SilentlyContinue"
 # The script lives in scripts\; everything below works from vair\.
 Set-Location (Split-Path -Parent $PSScriptRoot)
 
@@ -38,11 +43,24 @@ Set-Location (Split-Path -Parent $PSScriptRoot)
 # common in subscriptions; they run on sing-box (core/plaintext.go), so the
 # pin is no longer held below 26.9. 26.10.21 dropped root certificates whose
 # keys were broken, 26.10.31 turned MPTCP off by default.
+#
+# The same pins are in download-engines.sh; scripts/enginepins checks that the
+# two scripts agree.
 $PinnedXray    = "v26.11.9"
 $PinnedSingbox = "v1.14.10"
+# zapret2 (bol-van): winws2, the DPI engine, with its runtime.
+$PinnedZapret  = "v1.0.9"
 $PinnedSha256 = @{
     "XTLS/Xray-core/v26.11.9/Xray-windows-64.zip"                 = "1262522266337b824f07beb8e1375786b437683b3890105469088f8e17e0a69d"
     "SagerNet/sing-box/v1.14.10/sing-box-1.14.10-windows-amd64.zip" = "d7511909646e200c4e37ca518755d9c111d890eb41db7314e88c92c5f8005a77"
+    "bol-van/zapret2/v1.0.9/zapret2-v1.0.9.zip"                     = "e0c9bcc6044e285717bab15a2d32f9cb2ea1c266f51bcea03277d6509e47789f"
+}
+# The four files winws2 needs, each checked again after unpacking.
+$WinwsFiles = [ordered]@{
+    "winws2.exe"      = "9f03a077ddf22cc5704176bd5c2bcbf54246f83bf3f04d001301f91e2408ed2d"
+    "cygwin1.dll"     = "103104a52e5293ce418944725df19e2bf81ad9269b9a120d71d39028e821499b"
+    "WinDivert.dll"   = "16abd6a029e65557c6a309bea7b13bf81fff4e193567582e1cddbf6719f323e0"
+    "WinDivert64.sys" = "8da085332782708d8767bcace5327a6ec7283c17cfb85e40b03cd2323a90ddc2"
 }
 
 # GitHub's release CDN needs TLS 1.2+; Windows PowerShell 5.1 still negotiates
@@ -137,6 +155,30 @@ if (-not $sbExe) { Fail "sing-box.exe not found in the downloaded archive" }
 Copy-Item $sbExe.FullName "bin\sing-box.exe" -Force
 Remove-Item "bin\sb-tmp" -Recurse -Force; Remove-Item $zip -Force
 OK "bin\sing-box.exe"
+
+# -- winws2, the DPI engine (zip -> winws2.exe, cygwin1.dll, WinDivert) --------
+# One zapret2 zip carries every platform's binaries; the windows-x86_64 set is
+# taken. The zip's SHA-256 covers the download, and each extracted file is
+# checked again against its own pin.
+Step "winws2..."
+if (-not $ZapretVersion) { $ZapretVersion = $PinnedZapret }
+OK "zapret2 $ZapretVersion"
+$zip = "bin\zapret2.zip"
+Fetch-Verified "bol-van/zapret2" $ZapretVersion "zapret2-$ZapretVersion.zip" $zip
+Expand-Archive -Path $zip -DestinationPath "bin\zapret2-tmp" -Force
+$zdir = "bin\zapret2-tmp\zapret2-$ZapretVersion\binaries\windows-x86_64"
+foreach ($name in $WinwsFiles.Keys) {
+    $src = Join-Path $zdir $name
+    if (-not (Test-Path $src)) { Remove-Item "bin\zapret2-tmp" -Recurse -Force; Remove-Item $zip -Force; Fail "$name not found in the zapret2 archive" }
+    $got = (Get-FileHash -Algorithm SHA256 -Path $src).Hash.ToLowerInvariant()
+    if ($got -ne $WinwsFiles[$name]) {
+        Remove-Item "bin\zapret2-tmp" -Recurse -Force; Remove-Item $zip -Force
+        Fail "$name does not match its SHA-256 (expected $($WinwsFiles[$name]), got $got)"
+    }
+    Copy-Item $src "bin\$name" -Force
+}
+Remove-Item "bin\zapret2-tmp" -Recurse -Force; Remove-Item $zip -Force
+OK "bin\winws2.exe + cygwin1.dll + WinDivert.dll + WinDivert64.sys"
 
 # -- geo databases + RU rule-sets (URLs mirror core/ruleset.go) --------
 $files = @(

@@ -27,7 +27,9 @@ ZAPRET_VERSION=""
 
 # The versions a release ships with. Update with the hashes below, after testing.
 # From 26.9 xray refuses VLESS/Trojan without TLS to a public address; those
-# configurations run on sing-box — see download-engines.ps1.
+# configurations run on sing-box — see download-engines.ps1. The Windows pins
+# are also in download-engines.ps1; scripts/enginepins checks that the two
+# scripts agree.
 PINNED_XRAY=v26.11.9
 PINNED_SINGBOX=v1.14.10
 # zapret2 (bol-van): winws2, the Windows DPI engine, fetched only for --os windows.
