@@ -440,7 +440,7 @@ type Response struct {
 	// client falls back to RuleSetPath.
 	Path string `json:"path,omitempty"`
 
-	// Block answers block_status, and comes with status on Windows.
+	// Block answers block_status, and comes with status.
 	Block *BlockState `json:"block,omitempty"`
 
 	// DPI answers dpi_status and dpi_start (protocol 6).

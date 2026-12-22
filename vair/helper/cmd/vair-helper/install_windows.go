@@ -254,6 +254,11 @@ func uninstallService() error {
 		fmt.Println("service: did not stop:", err)
 	}
 
+	if down, err := wfp.TakeStanding(); err != nil {
+		fmt.Println("kill switch: a session's block could not be looked for:", err)
+	} else if down != nil {
+		down()
+	}
 	blockErr := wfp.RemovePersistent()
 	if blockErr == nil {
 		if present, known := wfp.PersistentPresent(); known && present {

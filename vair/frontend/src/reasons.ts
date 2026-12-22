@@ -53,6 +53,9 @@ export function endReasonText(r: string, tt: (s: string) => string): string {
     'the engine stopped': tt('the engine stopped'),
     'the tunnel interface is gone': tt('the tunnel interface is gone'),
     'the tunnel engine stopped unexpectedly': tt('the tunnel engine stopped unexpectedly'),
+    'the connection to the Vair service was lost, and the tunnel stopped with it': tt(
+      'the connection to the Vair service was lost, and the tunnel stopped with it',
+    ),
     'came up but carried no traffic': tt('came up but carried no traffic'),
     // Came up and carried nothing (core noTrafficMessageWith), the last three
     // with what the check found out.

@@ -195,9 +195,7 @@ func removeKillSwitch() {
 	exec.Command("nft", "delete", "table", "inet", killSwitchTable).Run() //nolint:errcheck
 }
 
-// killSwitchPresent reports whether our table is in the ruleset. Used by the
-// startup cleanup, which must not leave a machine cut off by a helper that was
-// killed while the block was up.
+// killSwitchPresent reports whether our table is in the ruleset.
 func killSwitchPresent() bool {
 	out, err := exec.Command("nft", "list", "tables", "inet").Output()
 	if err != nil {

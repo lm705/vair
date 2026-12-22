@@ -4,7 +4,6 @@ import (
 	"bufio"
 	"fmt"
 	"io"
-	"log"
 	"net"
 	"os"
 	"os/exec"
@@ -517,14 +516,8 @@ func cleanupLeftovers() error {
 		// that started it is gone.
 		removeRouteLeftovers("", nil)
 	}
-	// A block installed by a helper that was killed outlives it, and there is no
-	// tunnel left for it to allow — the machine would come back with no network
-	// and nothing on screen to explain it. This is the only code that will ever
-	// remove it.
-	if killSwitchPresent() {
-		log.Printf("removing a kill-switch left by a previous run")
-		removeKillSwitch()
-	}
+	// A kill-switch left standing by a helper that was killed is not removed
+	// here: the service takes it over as it starts (adoptBlock).
 	// The DPI engine's queue rules, left by a helper that was killed: they
 	// fail open (bypass), but they still send traffic to a queue nobody reads.
 	// systemd ends a stray nfqws2 itself — it is in the service's cgroup.

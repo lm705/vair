@@ -79,6 +79,7 @@ type fakeSystem struct {
 	persistent bool
 	legacy     bool
 	openErr    error
+	left       bool // a block of a service that died
 	ports      []string
 
 	hiddenGuard  *winsys.Guard
@@ -113,6 +114,15 @@ func (f *fakeSystem) wfpInventory() (*api.WFPInventory, error) {
 	return &api.WFPInventory{Sublayers: []api.WFPSublayer{{Name: "Vair kill-switch", Weight: 0xffff, Filters: 3}}}, nil
 }
 func (f *fakeSystem) standing() int { f.mu.Lock(); defer f.mu.Unlock(); return len(f.open) }
+func (f *fakeSystem) leftSessionBlock() (func(), error) {
+	f.mu.Lock()
+	left := f.left
+	f.mu.Unlock()
+	if !left {
+		return nil, nil
+	}
+	return f.openSessionBlock(wfp.BlockOptions{Tunnel: 7})
+}
 func (f *fakeSystem) installPersistent(wfp.BlockOptions) error {
 	f.mu.Lock()
 	f.persistent = true
@@ -361,6 +371,46 @@ func TestTheOwnerLeavingEndsTheTunnelAndHandsTheBlockOver(t *testing.T) {
 	time.Sleep(3 * handoverGrace)
 	if sys.standing() != 0 {
 		t.Error("the block outlived the grace with no session to take it over")
+	}
+}
+
+// The block of a service that died stands on when the service is back: for the
+// grace, or until the next tunnel's is up.
+func TestTheBlockOfAServiceThatDiedIsTakenOver(t *testing.T) {
+	srv, _, sys := testServer(t)
+	sys.left = true
+	srv.startup()
+	if sys.standing() != 1 || !srv.hasBlock() {
+		t.Fatal("not taken over")
+	}
+	time.Sleep(3 * handoverGrace)
+	if sys.standing() != 0 {
+		t.Error("it stands past the grace with no session")
+	}
+
+	srv, _, sys = testServer(t)
+	sys.left = true
+	srv.startup()
+	a := connect(t, srv, alice)
+	if r := a.do(t, srv, &api.Request{Op: api.OpStartTUN, Config: tunConfig("vair-51"), KillSwitch: true}); !r.OK {
+		t.Fatal(r.Error)
+	}
+	sys.mu.Lock()
+	var blocks []string
+	for _, e := range sys.events {
+		if strings.HasPrefix(e, "open:") || strings.HasPrefix(e, "close:") {
+			blocks = append(blocks, e)
+		}
+	}
+	sys.mu.Unlock()
+	if ev := strings.Join(blocks, " "); ev != "open:7 open:0 close:7 open:51 close:0" {
+		t.Errorf("block events %q", ev)
+	}
+
+	srv, _, sys = testServer(t)
+	srv.startup()
+	if sys.standing() != 0 || srv.hasBlock() {
+		t.Error("a block from nowhere")
 	}
 }
 

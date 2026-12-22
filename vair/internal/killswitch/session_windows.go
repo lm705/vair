@@ -37,8 +37,17 @@ import (
 // them, so the two never meet.
 
 // svcProxyBlock says the proxy kill-switch's block stands in the helper
-// service, held by the control connection.
-var svcProxyBlock atomic.Bool
+// service, held by the control connection. proxyBlock is held while that
+// changes, and lan is what the block was put up with.
+var (
+	svcProxyBlock atomic.Bool
+	proxyBlock    struct {
+		sync.Mutex
+		lan bool
+	}
+)
+
+func init() { tunclient.ControlLost = keepProxyBlock }
 
 var session struct {
 	sync.Mutex
@@ -80,6 +89,8 @@ const ProxyBlockIsSessions = true
 // local network. Handed over and let go exactly like the tunnel's.
 func EngageProxy(p Policy) (bool, error) {
 	if tunclient.Installed() {
+		proxyBlock.Lock()
+		defer proxyBlock.Unlock()
 		h, err := tunclient.Control()
 		if err == nil {
 			err = h.SetSessionBlock(true, p.LAN, false)
@@ -87,6 +98,7 @@ func EngageProxy(p Policy) (bool, error) {
 		if err != nil {
 			return true, fmt.Errorf("the block could not be put up — %w", err)
 		}
+		proxyBlock.lan = p.LAN
 		svcProxyBlock.Store(true)
 		Logf("info", "kill-switch (proxy): nothing leaves outside the proxy while the session is up — held by the Vair helper service")
 		return true, nil
@@ -195,24 +207,54 @@ func ReleaseSession() {
 
 // endServiceProxyBlock takes the proxy session's block down in the service, or
 // hands it to the next session, and reports whether the service did. A block it
-// refused to take down is still standing, and goes on being shown and released;
-// with no connection to the service there is none, since the block goes with
-// the connection that asked for it.
+// did not take down — it refused, or it is not there to ask — is still
+// standing, and goes on being shown and released.
 func endServiceProxyBlock(handOver bool) bool {
+	proxyBlock.Lock()
+	defer proxyBlock.Unlock()
 	if !svcProxyBlock.Load() {
 		return false
 	}
 	h, err := tunclient.Control()
-	if err != nil {
-		svcProxyBlock.Store(false)
-		return false
+	if err == nil {
+		err = h.SetSessionBlock(false, false, handOver)
 	}
-	if err := h.SetSessionBlock(false, false, handOver); err != nil {
+	if err != nil {
 		Logf("warn", "kill-switch (proxy): could not take the block down: %v", err)
 		return false
 	}
 	svcProxyBlock.Store(false)
 	return true
+}
+
+// keepProxyBlock is told that the service went away. Its block stands on, but
+// the service that comes back takes it for one whose session ended and lets it
+// go after the grace, with the proxy session still up. So it is asked for again,
+// until the service answers or the session ends.
+func keepProxyBlock() {
+	for ; ; time.Sleep(askEvery) {
+		done, err := askProxyBlockAgain()
+		if done {
+			return
+		}
+		if err == nil {
+			Logf("warn", "kill-switch (proxy): the Vair helper service was restarted; the block is held again")
+			return
+		}
+	}
+}
+
+func askProxyBlockAgain() (over bool, err error) {
+	proxyBlock.Lock()
+	defer proxyBlock.Unlock()
+	if !svcProxyBlock.Load() {
+		return true, nil
+	}
+	h, err := tunclient.Control()
+	if err != nil {
+		return false, err
+	}
+	return false, h.SetSessionBlock(true, proxyBlock.lan, false)
 }
 
 // HandOver keeps the block standing past the end of its session,

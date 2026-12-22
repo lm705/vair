@@ -133,9 +133,10 @@ func newServer(p paths, eng engine, sys system) *server {
 
 // startup clears what a service that never got to stop left behind: an engine
 // still running from this installation, the adapters, the engine's inbound
-// rule. The persistent block is left exactly as it is — that is the point of
-// it.
+// rule. Its session block is kept for the next session (adoptBlock), and the
+// persistent block is left exactly as it is — that is the point of it.
 func (srv *server) startup() {
+	srv.adoptBlock()
 	srv.sys.ghostSweep([]string{srv.p.engine, srv.p.winws2})
 	go srv.removeHiddenAdapters()
 	srv.sys.removeEngineRule(srv.p.engine)
@@ -149,6 +150,24 @@ func (srv *server) startup() {
 			savePersisted(srv.p.statePath, srv.persist)
 		}
 	}
+}
+
+// adoptBlock takes over the session block of a service that died with a session
+// up. It stands on for the grace a block kept by a teardown has: the program
+// comes back within it, or the block comes down.
+func (srv *server) adoptBlock() {
+	down, err := srv.sys.leftSessionBlock()
+	if err != nil {
+		log.Printf("looking for a block left standing: %v", err)
+	}
+	if down == nil {
+		return
+	}
+	srv.mu.Lock()
+	srv.block = down
+	srv.mu.Unlock()
+	srv.keepBlock()
+	log.Printf("the service ended with a session block up: it stands for %s more", handoverGrace)
 }
 
 // removeHiddenAdapters clears the records of the adapters killed engines left

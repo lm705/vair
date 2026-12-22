@@ -46,6 +46,9 @@ func SetControlForTest(h *Client) {
 	controlConn.Lock()
 	controlConn.h = h
 	controlConn.Unlock()
+	if h != nil {
+		go watchControl(h)
+	}
 }
 
 // serviceState caches whether the service is registered — asked of the
@@ -304,13 +307,25 @@ func Control() (*Client, error) {
 			return controlConn.h, nil
 		}
 	}
-	h, err := Dial()
+	h, err := dial()
 	if err != nil {
 		return nil, err
 	}
 	controlConn.h = h
+	go watchControl(h)
 	return h, nil
 }
+
+func watchControl(h *Client) {
+	<-h.done
+	if !h.closed.Load() {
+		ControlLost()
+	}
+}
+
+// ControlLost is told that the control connection ended, and not by Close: the
+// service stopped or crashed.
+var ControlLost = func() {}
 
 // ForKeptBlock is the control connection: a block kept for a successor
 // may be the proxy kill-switch's, which belongs to it.

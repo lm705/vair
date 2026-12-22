@@ -11,6 +11,7 @@ import (
 	"golang.org/x/sys/windows/svc"
 
 	"vair/helper/api"
+	"vair/helper/wfp"
 )
 
 // run is the Windows entry point: one of the setup program's commands, or the
@@ -60,6 +61,7 @@ func (*service) Execute(_ []string, r <-chan svc.ChangeRequest, status chan<- sv
 	useLogFile(p.logPath)
 	log.Printf("starting (protocol %d, version %s, installed in %s)", api.ProtocolVersion, version, p.installDir)
 
+	wfp.OnStandingFailure(func(err error) { log.Printf("the session block could not be taken down: %v", err) })
 	srv := newServer(p, &engineProc{path: p.engine, dir: p.dataDir, config: p.configPath}, realSystem{})
 	// Checked, not fixed: the setup program and the app's repair give the
 	// folder its permissions. One somebody can change runs nothing as SYSTEM.

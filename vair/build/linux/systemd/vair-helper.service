@@ -7,6 +7,9 @@ Documentation=https://github.com/lm705/vair
 # network target next to it is a cycle, which systemd breaks by dropping a job:
 # at times NetworkManager's, and the machine boots without a network.
 After=network.target
+# Started again however often it fails: a kill-switch left by a helper that was
+# killed is taken down by the one that starts after it, and by nothing else.
+StartLimitIntervalSec=0
 
 [Service]
 Type=simple

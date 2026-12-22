@@ -25,10 +25,17 @@ import (
 // of chasing symlinks — see helper/validate.
 var allowedPaths = []string{"/usr/lib/vair/rulesets", api.DirPath}
 
-func run(o options) error {
+func run(o options) (err error) {
 	if o.install || o.uninstall || o.repair || o.stop {
 		return errors.New("the service flags are for Windows; on Linux the package manages the helper")
 	}
+	// A block a killed helper left is taken over by the one that starts
+	// (adoptBlock). One that cannot start would leave the machine offline.
+	defer func() {
+		if err != nil {
+			removeKillSwitch()
+		}
+	}()
 	if o.cleanup {
 		return cleanupLeftovers()
 	}
@@ -92,6 +99,7 @@ func run(o options) error {
 	}
 	// Timestamps an earlier run turned on for a preset and never turned off.
 	srv.tcpts.Recover()
+	srv.adoptBlock()
 
 	// A signal must tear the tunnel down, not just stop the process. systemctl
 	// stop, a package upgrade, a reboot — all of them arrive here, and leaving
@@ -104,6 +112,7 @@ func run(o options) error {
 		log.Print("shutting down: tearing the tunnel and the DPI engine down first")
 		srv.turns.close(closeWait)
 		t.stop()
+		srv.dropBlock()     // nobody is left to take it down
 		srv.stopDPIEngine() // ends nfqws2 and drops its nft table
 		ln.Close()
 		os.Remove(api.SocketPath) //nolint:errcheck
@@ -198,6 +207,16 @@ func (srv *server) keepBlock() {
 		}
 	})
 	srv.kept = t
+}
+
+// adoptBlock takes over the kill-switch of a helper that was killed with a
+// tunnel up. It stands on for the grace a block kept by a teardown has: the app
+// comes back within it, or the block comes down.
+func (srv *server) adoptBlock() {
+	if killSwitchPresent() {
+		log.Printf("the helper ended with the kill-switch up: it stands for %ds more", api.BlockHandoverSec)
+		srv.keepBlock()
+	}
 }
 
 // session is one client connection.
@@ -347,7 +366,8 @@ func (srv *server) handle(s *session, req *api.Request) {
 		if left := s.leaseLeft(); left > 0 {
 			st.LeaseExpiresInSec = int(left.Seconds())
 		}
-		s.write(&api.Response{ID: req.ID, OK: true, Status: &st})
+		s.write(&api.Response{ID: req.ID, OK: true, Status: &st,
+			Block: &api.BlockState{Known: true, Session: killSwitchPresent()}})
 
 	case api.OpPing:
 		lease := leaseDuration(req.LeaseSec)

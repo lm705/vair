@@ -3,8 +3,10 @@ package wfp
 import (
 	"fmt"
 	"net/netip"
+	"slices"
 	"strings"
 	"sync"
+	"time"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
@@ -311,24 +313,35 @@ func PersistentPresent() (present, known bool) {
 // session is closed, or, if the process holding it dies, when the process
 // does. These filters take whatever keys the engine gives them, so they never
 // meet the persistent set at its fixed keys — the two can stand at once.
-func OpenSession(o BlockOptions) (func(), error) {
+func OpenSession(o BlockOptions) (func(), error) { return openLive(o, false) }
+
+// OpenStanding is OpenSession for the service: the filters stay when the
+// process holding them dies, until TakeStanding finds them or Windows restarts.
+// The service that dies has a tunnel behind its block, and is started again
+// within seconds; a dynamic block went with it at once, and until then
+// everything left with the machine's own address.
+func OpenStanding(o BlockOptions) (func(), error) { return openLive(o, true) }
+
+func openLive(o BlockOptions, standing bool) (func(), error) {
 	bypass.Lock()
 	defer bypass.Unlock()
 	o.Bypass = bypass.cur
-	closeFn, err := openSession(o)
-	if err != nil {
+	s := &liveSession{o: o, open: openSession}
+	if standing {
+		s.open = openStanding
+	}
+	var err error
+	if s.close, err = s.open(o); err != nil {
 		return nil, err
 	}
-	s := &liveSession{o: o, close: closeFn}
 	bypass.sessions[s] = struct{}{}
 	var once sync.Once
 	return func() {
 		once.Do(func() {
 			bypass.Lock()
+			defer bypass.Unlock()
 			delete(bypass.sessions, s)
-			c := s.close
-			bypass.Unlock()
-			c()
+			s.close()
 		})
 	}, nil
 }
@@ -345,17 +358,7 @@ func openSession(o BlockOptions) (func(), error) {
 		return nil, err
 	}
 	err = e.inTransaction(func() error {
-		if err := e.addSublayer(sublayer, nil, "Vair kill-switch (tunnel)", 0); err != nil {
-			return err
-		}
-		for _, s := range blockPolicy(o) {
-			s.key = windows.GUID{}
-			s.name = strings.Replace(s.name, "Vair: ", "Vair tunnel: ", 1)
-			if err := e.addFilter(s, nil, sublayer, 0); err != nil {
-				return err
-			}
-		}
-		return nil
+		return e.addTunnelBlock(o, sublayer, func(int) windows.GUID { return windows.GUID{} })
 	})
 	if err != nil {
 		e.close()
@@ -363,6 +366,154 @@ func openSession(o BlockOptions) (func(), error) {
 	}
 	var once sync.Once
 	return func() { once.Do(e.close) }, nil
+}
+
+// addTunnelBlock adds a sublayer and the policy for o in it, the filters under
+// the keys key gives them.
+func (e wfpEngine) addTunnelBlock(o BlockOptions, sublayer windows.GUID, key func(i int) windows.GUID) error {
+	if err := e.addSublayer(sublayer, nil, "Vair kill-switch (tunnel)", 0); err != nil {
+		return err
+	}
+	for i, s := range blockPolicy(o) {
+		s.key = key(i)
+		s.name = strings.Replace(s.name, "Vair: ", "Vair tunnel: ", 1)
+		if err := e.addFilter(s, nil, sublayer, 0); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// A standing block's filters have keys fixed in advance, like the persistent
+// set's, so that another run can take them down without knowing what they were.
+// A block is replaced by putting the new one up first, and the DPI bypass's
+// start replaces every block there is: hence more than one set of keys.
+const standingSets = 4
+
+// standingUsed says which sets this process has standing. Guarded by bypass.
+var standingUsed [standingSets]bool
+
+// standingKey is the key of a set's n-th filter; -1 is its sublayer's.
+func standingKey(set, n int) windows.GUID {
+	return windows.GUID{Data1: 0x9e4e6c5d, Data2: 0x7a3f, Data3: 0x4d0e, Data4: [8]byte{0x9b, 0x51, 0x2a, 0x6c, 0x87, 0x1d, byte(set), byte(n)}}
+}
+
+// openStanding is OpenStanding without the registry.
+func openStanding(o BlockOptions) (func(), error) {
+	set := slices.Index(standingUsed[:], false)
+	if set < 0 {
+		return nil, fmt.Errorf("%d blocks stand already", standingSets)
+	}
+	if n := len(blockPolicy(o)); n > MaxFilters {
+		return nil, fmt.Errorf("kill-switch policy has %d filters, more than the %d keys reserved", n, MaxFilters)
+	}
+	e, err := wfpOpen()
+	if err != nil {
+		return nil, err
+	}
+	defer e.close()
+	err = e.inTransaction(func() error {
+		if err := e.deleteStanding(set); err != nil {
+			return err
+		}
+		return e.addTunnelBlock(o, standingKey(set, -1), func(i int) windows.GUID { return standingKey(set, i) })
+	})
+	if err != nil {
+		return nil, err
+	}
+	standingUsed[set] = true
+	return func() { dropStanding(set) }, nil
+}
+
+// standingFailed is told of a block that could not be taken down, and
+// standingRetry is how long after that it is tried again: nothing but this
+// process takes it down, short of a restart.
+var standingFailed = func(error) {}
+
+const standingRetry = 5 * time.Second
+
+// dropStanding takes sets down. The caller holds bypass.
+func dropStanding(sets ...int) {
+	if err := removeStanding(sets...); err != nil {
+		standingFailed(err)
+		time.AfterFunc(standingRetry, func() {
+			bypass.Lock()
+			defer bypass.Unlock()
+			dropStanding(sets...)
+		})
+		return
+	}
+	for _, set := range sets {
+		standingUsed[set] = false
+	}
+}
+
+// OnStandingFailure sets what is told of a standing block that could not be
+// taken down.
+func OnStandingFailure(f func(error)) { standingFailed = f }
+
+func (e wfpEngine) deleteStanding(set int) error {
+	for i := 0; i < MaxFilters; i++ {
+		if err := e.deleteFilter(standingKey(set, i)); err != nil {
+			return err
+		}
+	}
+	return e.deleteSublayer(standingKey(set, -1))
+}
+
+func removeStanding(sets ...int) error {
+	e, err := wfpOpen()
+	if err != nil {
+		return err
+	}
+	defer e.close()
+	return e.inTransaction(func() error {
+		for _, set := range sets {
+			if err := e.deleteStanding(set); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
+// TakeStanding finds the blocks a run that died left standing. It returns what
+// takes them down, nil when there are none.
+func TakeStanding() (func(), error) {
+	bypass.Lock()
+	defer bypass.Unlock()
+	e, err := wfpOpen()
+	if err != nil {
+		return nil, err
+	}
+	defer e.close()
+	var left []int
+	for set := range standingUsed {
+		if standingUsed[set] {
+			continue
+		}
+		there, err := e.filterExists(standingKey(set, 0))
+		if err == nil && !there {
+			there, err = e.filterExists(standingKey(set, 1))
+		}
+		if err != nil {
+			return nil, err
+		}
+		if there {
+			left, standingUsed[set] = append(left, set), true
+		}
+	}
+	if left == nil {
+		return nil, nil
+	}
+	var once sync.Once
+	return func() {
+		once.Do(func() {
+			bypass.Lock()
+			defer bypass.Unlock()
+			dropStanding(left...)
+		})
+	}, nil
 }
 
 // InterfaceLUID finds the LUID of the adapter Windows calls alias — the TUN

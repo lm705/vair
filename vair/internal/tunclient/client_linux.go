@@ -27,7 +27,7 @@ func Installed() bool {
 // ForKeptBlock is a connection to take down a block kept for a successor
 // that is not coming: a fresh one, closed after.
 func ForKeptBlock() (*Client, func(), error) {
-	h, err := Dial()
+	h, err := dial()
 	if err != nil {
 		return nil, nil, err
 	}

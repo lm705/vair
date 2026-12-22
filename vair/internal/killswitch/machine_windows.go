@@ -94,8 +94,15 @@ func ChangeMachineForTest(change func(*Machine)) (restore func()) {
 func ForgetForTest() {
 	svcProxyBlock.Store(false)
 	keptBlock.Lock()
-	keptBlock.at = time.Time{}
+	keptBlock.at, keptBlock.asking = time.Time{}, false
 	keptBlock.Unlock()
+}
+
+// AskOftenForTest shortens the wait between questions to a service that is away.
+func AskOftenForTest() (restore func()) {
+	old := askEvery
+	askEvery = 5 * time.Millisecond
+	return func() { askEvery = old }
 }
 
 func installPersistentBlock(o wfp.BlockOptions) error {

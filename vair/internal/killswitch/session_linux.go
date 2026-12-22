@@ -4,7 +4,7 @@ package killswitch
 
 func EngageTunnel(_ string, p Policy) { helperEngage(p) }
 func ReleaseSession()                 { helperRelease() }
-func SessionHeld() bool               { return helperHeld() }
+func SessionHeld() bool               { return helperHeld() || keptRecently() }
 
 // HandOver has nothing left to do here: the teardown already asked
 // the helper to keep the block (StopForHandover), and the helper runs the grace.

@@ -108,3 +108,39 @@ func TestTheEngineStoppedNamesItsConnection(t *testing.T) {
 		t.Fatal("not told")
 	}
 }
+
+// A helper that went away is told; a connection closed here is not.
+func TestALostConnectionIsTold(t *testing.T) {
+	old := ConnectionLost
+	t.Cleanup(func() { ConnectionLost = old })
+	got := make(chan *Client, 2)
+	ConnectionLost = func(h *Client) { got <- h }
+	up := func() (*Client, *api.Conn) {
+		h, far := dialled(t, func(*api.Request) *api.Response { return &api.Response{OK: true} })
+		if _, err := h.StartTUN([]byte("{}"), true, false, false, nil); err != nil {
+			t.Fatal(err)
+		}
+		return h, far
+	}
+	ours, _ := up()
+	ours.Close()
+	lost, far := up()
+	far.Close()
+	select {
+	case h := <-got:
+		if h != lost {
+			t.Error("told of the connection closed here")
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("not told")
+	}
+	// The block is the helper's to take down, and it has not.
+	if kept, err := lost.StopForHandover(); err == nil || !kept {
+		t.Errorf("kept=%v err=%v", kept, err)
+	}
+	select {
+	case <-got:
+		t.Error("told twice")
+	case <-time.After(50 * time.Millisecond):
+	}
+}

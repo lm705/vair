@@ -1359,6 +1359,7 @@ export const RU: Record<string, string> = {
     "Not connected": "Не подключено",
     "the configuration is no longer in the tab": "конфигурации больше нет во вкладке",
     "the configuration is no longer among the candidates": "конфигурации больше нет среди кандидатов",
+    "the connection to the Vair service was lost, and the tunnel stopped with it": "связь со службой Vair потеряна, и туннель остановился вместе с ней",
     "came up but carried no traffic": "подключилось, но трафик не шёл",
     "Vair's service folder can be changed by other accounts": "Папку службы Vair могут изменять другие учётные записи",
     "The service does not run programs from it with system rights. Reinstall Vair: the setup puts the service in Program Files.": "Служба не запускает из неё программы с правами системы. Переустановите Vair: установщик поместит службу в Program Files.",

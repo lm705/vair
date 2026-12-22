@@ -30,10 +30,24 @@ var (
 	HelperLine = func(src, level, text string) {}
 	// EngineStopped is told that the engine of h's tunnel ended by itself.
 	EngineStopped = func(h *Client) {}
+	// ConnectionLost is told that the connection of h's tunnel ended, and not by
+	// Close: the helper stopped or crashed, and the tunnel went with it.
+	ConnectionLost = func(h *Client) {}
 	// DPIChanged is told the state of the DPI-bypass engine when it changed by
 	// itself.
 	DPIChanged = func(api.DPIState) {}
 )
+
+// dial opens the connections this package makes for itself.
+var dial = Dial
+
+// SetDialForTest puts a stand-in behind them; the returned function puts the
+// real one back.
+func SetDialForTest(f func() (*Client, error)) (restore func()) {
+	old := dial
+	dial = f
+	return func() { dial = old }
+}
 
 // Client is one connection to the helper, owning one tunnel.
 type Client struct {
@@ -49,6 +63,7 @@ type Client struct {
 	replies map[uint64]chan *api.Response
 
 	closeOnce sync.Once
+	closed    atomic.Bool // Close was called: the end is ours
 	done      chan struct{}
 
 	// The kill-switch as this connection last set it, and what it is built
@@ -83,11 +98,12 @@ func (h *Client) SetKillSwitch(on, allowLAN, ipv6Around bool) error {
 // StopForHandover stops the tunnel and leaves its block for the next one — the
 // teardown of a switch. The helper takes the block down itself if no tunnel
 // follows within BlockHandoverSec; a disconnect takes it down at once. kept
-// says there was a block to leave.
+// says there was a block to leave; it stands even when the helper did not
+// answer, since a block outlives the helper that put it up.
 func (h *Client) StopForHandover() (kept bool, err error) {
 	keep := h.HoldsBlock()
 	_, err = h.call(&api.Request{Op: api.OpStop, KeepBlock: keep}, 15*time.Second)
-	return err == nil && keep, err
+	return keep, err
 }
 
 // New completes the handshake on a connection the platform's
@@ -191,7 +207,7 @@ func (h *Client) call(req *api.Request, timeout time.Duration) (*api.Response, e
 	if err != nil {
 		// Half a request may be on its way, and nothing after it would be read
 		// right: the connection is over.
-		h.Close()
+		h.hangUp()
 		h.mu.Lock()
 		delete(h.replies, req.ID)
 		h.mu.Unlock()
@@ -278,6 +294,9 @@ func (h *Client) keepAlive() {
 	for {
 		select {
 		case <-h.done:
+			if !h.closed.Load() {
+				ConnectionLost(h)
+			}
 			return
 		case <-t.C:
 			// One that is not answered in time is no reason to stop: a helper
@@ -307,8 +326,11 @@ func (h *Client) Status() (api.Status, error) {
 }
 
 func (h *Client) Close() {
-	h.closeOnce.Do(func() { h.nc.Close() })
+	h.closed.Store(true)
+	h.hangUp()
 }
+
+func (h *Client) hangUp() { h.closeOnce.Do(func() { h.nc.Close() }) }
 
 // The Windows requests (protocol 5): the blocks and rules the app used to put
 // up itself with administrator rights.
@@ -349,10 +371,14 @@ func (h *Client) QuickBlockState() (api.BlockState, error) {
 		return api.BlockState{}, err
 	}
 	if resp.Block == nil {
-		return api.BlockState{}, errors.New("helper returned no block state")
+		return api.BlockState{}, ErrNoBlockState
 	}
 	return *resp.Block, nil
 }
+
+// ErrNoBlockState is QuickBlockState's answer from a helper of a version that
+// does not say.
+var ErrNoBlockState = errors.New("helper returned no block state")
 
 // BlockStatus says which blocks stand.
 func (h *Client) BlockStatus() (api.BlockState, error) {

@@ -3,6 +3,7 @@ package core
 import (
 	"vair/helper/api"
 	"vair/internal/dpi"
+	"vair/internal/killswitch"
 	"vair/internal/tunclient"
 )
 
@@ -19,6 +20,10 @@ func init() {
 		logs.Add(src, level, text)
 	}
 	tunclient.EngineStopped = func(h *tunclient.Client) { tunnelLost(h, "the tunnel engine stopped unexpectedly") }
+	tunclient.ConnectionLost = func(h *tunclient.Client) {
+		tunnelLost(h, "the connection to the Vair service was lost, and the tunnel stopped with it")
+		killswitch.ServiceLost(h)
+	}
 	tunclient.DPIChanged = func(st api.DPIState) {
 		if !st.Running {
 			dpi.Recheck()

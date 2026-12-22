@@ -42,10 +42,12 @@ func (b Bypass) equal(o Bypass) bool {
 	return slices.Equal(b.TCP, o.TCP) && slices.Equal(b.UDP, o.UDP)
 }
 
-// liveSession is one OpenSession block, as the registry re-applies it.
+// liveSession is one OpenSession or OpenStanding block, as the registry
+// re-applies it.
 type liveSession struct {
 	o     BlockOptions
-	close func() // closes the dynamic session holding its filters now
+	open  func(BlockOptions) (func(), error)
+	close func() // takes its filters down
 }
 
 var bypass = struct {
@@ -71,7 +73,7 @@ func SetBypass(b Bypass) error {
 	for s := range bypass.sessions {
 		o := s.o
 		o.Bypass = b
-		c, err := openSession(o)
+		c, err := s.open(o)
 		if err != nil {
 			errs = append(errs, err)
 			continue

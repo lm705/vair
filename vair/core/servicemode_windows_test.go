@@ -1,10 +1,12 @@
 package core
 
 import (
+	"errors"
 	"net"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"vair/helper/api"
 
@@ -21,6 +23,8 @@ type fakeService struct {
 	ops                 []string
 	persistent, session bool
 	refuse              bool // the next requests are turned down
+	down                bool // nobody answers
+	conns               []net.Conn
 }
 
 func (f *fakeService) record(r *api.Request) string {
@@ -95,22 +99,161 @@ func (f *fakeService) took() []string {
 func withFakeService(t *testing.T) *fakeService {
 	t.Helper()
 	f := &fakeService{}
-	a, b := net.Pipe()
-	go f.serve(b)
-	h, err := tunclient.New(a)
+	h, err := f.dial()
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Never the machine's own service.
+	restore := tunclient.SetDialForTest(f.dial)
 	tunclient.SetInstalledForTest(true)
 	tunclient.SetControlForTest(h)
 	t.Cleanup(func() {
+		killswitch.ForgetForTest()
+		f.mu.Lock()
+		f.down = true
+		f.mu.Unlock()
 		tunclient.SetInstalledForTest(false)
 		tunclient.SetControlForTest(nil)
-		h.Close()
-		b.Close()
-		killswitch.ForgetForTest()
+		f.hangUp()
+		restore()
 	})
 	return f
+}
+
+// dial is a new connection to the stand-in.
+func (f *fakeService) dial() (*tunclient.Client, error) {
+	f.mu.Lock()
+	if f.down {
+		f.mu.Unlock()
+		return nil, errors.New("the service is down")
+	}
+	a, b := net.Pipe()
+	f.conns = append(f.conns, b)
+	f.mu.Unlock()
+	go f.serve(b)
+	return tunclient.New(a)
+}
+
+func (f *fakeService) hangUp() {
+	f.mu.Lock()
+	conns := f.conns
+	f.conns = nil
+	f.mu.Unlock()
+	for _, c := range conns {
+		c.Close()
+	}
+}
+
+// crash ends every connection. The block stays, as the filters of a service that
+// died do; nobody answers until back.
+func (f *fakeService) crash() {
+	f.mu.Lock()
+	f.down = true
+	f.mu.Unlock()
+	f.hangUp()
+}
+
+func (f *fakeService) back() {
+	f.mu.Lock()
+	f.down = false
+	f.mu.Unlock()
+}
+
+func (f *fakeService) holds() bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.session
+}
+
+func eventually(t *testing.T, what string, ok func() bool) {
+	t.Helper()
+	for end := time.Now().Add(10 * time.Second); !ok(); time.Sleep(5 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatalf("not in time: %s", what)
+		}
+	}
+}
+
+// The service goes away under a tunnel: the session ends with the reason, and
+// its block is shown until the service, back again, says what became of it.
+func TestAServiceThatDiesEndsTheTunnel(t *testing.T) {
+	t.Cleanup(killswitch.AskOftenForTest())
+	lose := func(t *testing.T) *fakeService {
+		f := withFakeService(t)
+		connectedFixture(t, "")
+		h, err := f.dial()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := h.StartTUN([]byte("{}"), true, false, false, nil); err != nil {
+			t.Fatal(err)
+		}
+		f.mu.Lock()
+		f.session = true
+		f.mu.Unlock()
+		state.conn.mu.Lock()
+		state.conn.tunRemote = h
+		state.conn.mu.Unlock()
+		f.crash()
+		eventually(t, "the session ends", func() bool { return state.conn.snap().Status == ConnError })
+		if why := state.conn.snap().ErrMsg; !strings.Contains(why, "connection to the Vair service was lost") {
+			t.Errorf("the reason is %q", why)
+		}
+		if !killswitch.SessionHeld() {
+			t.Error("the block stands and is not shown")
+		}
+		return f
+	}
+	t.Run("released while the service is away", func(t *testing.T) {
+		f := lose(t)
+		killswitch.ReleaseSession()
+		if !killswitch.SessionHeld() {
+			t.Error("nobody took it down, and it is no longer shown")
+		}
+		f.back()
+		killswitch.ReleaseSession()
+		if killswitch.SessionHeld() || f.holds() {
+			t.Error("still there after the release")
+		}
+	})
+	t.Run("the service let it go", func(t *testing.T) {
+		f := lose(t)
+		f.mu.Lock()
+		f.session = false
+		f.mu.Unlock()
+		f.back()
+		eventually(t, "the block is no longer shown", func() bool { return !killswitch.SessionHeld() })
+	})
+}
+
+// Under a proxy session the block is asked for again as soon as the service is
+// back, with what it was put up with; not after the session has ended.
+func TestTheProxyBlockIsAskedForAgain(t *testing.T) {
+	t.Cleanup(killswitch.AskOftenForTest())
+	f := withFakeService(t)
+	if _, err := killswitch.EngageProxy(killswitch.Policy{LAN: true}); err != nil {
+		t.Fatal(err)
+	}
+	f.crash()
+	if !killswitch.SessionHeld() {
+		t.Error("not shown while the service is away")
+	}
+	f.back()
+	eventually(t, "asked again", func() bool { return len(f.took()) == 2 })
+	if got := strings.Join(f.took(), " "); got != "session_block:on:lan session_block:on:lan" {
+		t.Errorf("the service was asked %q", got)
+	}
+	killswitch.ReleaseSession()
+	if killswitch.SessionHeld() || f.holds() {
+		t.Error("still there after the release")
+	}
+	asked := len(f.took())
+	f.crash()
+	f.back()
+	time.Sleep(50 * time.Millisecond)
+	if n := len(f.took()); n != asked {
+		t.Errorf("asked %d more times with no session", n-asked)
+	}
 }
 
 // A proxy session's block the service did not take down still stands: the
@@ -202,6 +345,7 @@ func TestTheProxyBlockGoesThroughTheService(t *testing.T) {
 // what the app last asked for, both rules together.
 func TestFirewallRulesGoThroughTheService(t *testing.T) {
 	f := withFakeService(t)
+	t.Cleanup(func() { ServiceFirewallLAN(0, 0) })
 	ServiceFirewallRemote(19876)
 	ServiceFirewallLAN(10819, 10818)
 	ServiceFirewallRemote(0)
