@@ -119,6 +119,7 @@ func desktopNotify(title, body string) {
 	go func() {
 		ensureAUMID()
 		cmd := runHidden("powershell.exe", winsys.PSArgs(notifyScript(title, body))...)
+		cmd.Env = winsys.PSEnv()
 		if err := cmd.Start(); err != nil {
 			return
 		}

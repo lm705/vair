@@ -85,6 +85,7 @@ func GhostSweep(engines []string) {
 // from names we generate.
 func RunSweep(script string) {
 	cmd := exec.Command("powershell.exe", PSArgs(script)...)
+	cmd.Env = PSEnv()
 	Hide(cmd)
 	cmd.Run() //nolint:errcheck
 }

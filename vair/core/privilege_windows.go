@@ -45,6 +45,7 @@ func EnsurePrivilege() string {
 		" -WorkingDirectory '" + esc(dir) + "' -Verb RunAs"
 
 	cmd := exec.Command("powershell.exe", winsys.PSArgs(script)...)
+	cmd.Env = winsys.PSEnv()
 	cmd.SysProcAttr = &syscall.SysProcAttr{
 		HideWindow:    true,
 		CreationFlags: createBreakawayFromJob | createNoWindow,

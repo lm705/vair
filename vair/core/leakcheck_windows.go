@@ -114,6 +114,7 @@ func dnsLeakProbe(srcs []leakSource) ([]dnsLeakAsk, error) {
 		for _, t := range targets {
 			ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 			cmd := exec.CommandContext(ctx, ps, winsys.PSArgs(dnsProbeScript(s.addr, t, query))...)
+			cmd.Env = winsys.PSEnv()
 			prepareProc(cmd)
 			err := cmd.Run()
 			cancel()

@@ -36,6 +36,7 @@ func replaceAndRelaunch(newExe string) error {
 	script := updateHelperScript(os.Getpid(), exe, newExe, isPrivileged())
 
 	cmd := exec.Command("powershell.exe", winsys.PSArgs(script)...)
+	cmd.Env = winsys.PSEnv()
 	cmd.SysProcAttr = &syscall.SysProcAttr{
 		HideWindow:    true,
 		CreationFlags: createBreakawayFromJob | createNoWindow,

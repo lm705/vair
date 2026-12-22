@@ -3,6 +3,7 @@ package winsys
 import (
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
@@ -115,5 +116,34 @@ func TestPSArgsCarryNoEncodedCommandOrPolicyOverride(t *testing.T) {
 	out, err := cmd.CombinedOutput()
 	if err != nil || strings.TrimSpace(string(out)) != "ok" {
 		t.Fatalf("plain run: %v %q", err, out)
+	}
+}
+
+// A Vair started from a PowerShell 7 window inherits PSModulePath with 7's
+// module folders first. Here a folder of our own stands in for them, with a
+// Microsoft.PowerShell.Security that cannot load: the cmdlets must still come
+// from Windows PowerShell's own copy.
+func TestPSIgnoresAnInheritedModulePath(t *testing.T) {
+	dir := t.TempDir()
+	mod := filepath.Join(dir, "Microsoft.PowerShell.Security")
+	if err := os.MkdirAll(mod, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	manifest := "@{ ModuleVersion = '99.0'; RootModule = 'no-such.dll'; CmdletsToExport = @('Get-ExecutionPolicy') }"
+	if err := os.WriteFile(filepath.Join(mod, "Microsoft.PowerShell.Security.psd1"), []byte(manifest), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PSModulePath", dir)
+	for _, kv := range PSEnv() {
+		if strings.HasPrefix(strings.ToLower(kv), "psmodulepath=") {
+			t.Fatalf("PSEnv kept %q", kv)
+		}
+	}
+	out, err := PS("$ErrorActionPreference = 'Stop'" + NL + "\"policy=\" + (Get-ExecutionPolicy)")
+	if err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	if !strings.Contains(out, "policy=") {
+		t.Fatalf("no policy in the output:\n%s", out)
 	}
 }

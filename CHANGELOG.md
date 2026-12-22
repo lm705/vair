@@ -6,6 +6,16 @@
 
 ## [Unreleased]
 
+### Исправлено
+#### Windows
+- Команды PowerShell, которые запускает Vair, работают и тогда, когда программа запущена из окна PowerShell 7. Раньше Windows PowerShell 5.1 пытался загрузить модули версии 7 и не находил команды из них.
+
+---
+
+### Fixed
+#### Windows
+- The PowerShell commands Vair runs also work when the program was started from a PowerShell 7 window. Windows PowerShell 5.1 used to try to load version 7's modules and did not find the commands in them.
+
 ## [3.1.0] - 2026-12-21
 
 ### Добавлено

@@ -3,6 +3,7 @@ package winsys
 import (
 	"context"
 	"fmt"
+	"os"
 	"os/exec"
 	"strings"
 	"syscall"
@@ -72,6 +73,7 @@ func PSFor(script string, limit time.Duration) (string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), limit)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "powershell.exe", PSArgs("$ProgressPreference = 'SilentlyContinue'"+NL+script)...)
+	cmd.Env = PSEnv()
 	Hide(cmd)
 	out, err := cmd.CombinedOutput()
 	if ctx.Err() == context.DeadlineExceeded {
@@ -81,6 +83,25 @@ func PSFor(script string, limit time.Duration) (string, error) {
 		return string(out), fmt.Errorf("%v: %s", err, PSErrorText(string(out)))
 	}
 	return string(out), nil
+}
+
+// PSEnv is this process's environment for a powershell.exe child: all of it but
+// PSModulePath. PowerShell 7 puts its own module folders at the front of that
+// variable, and a Vair started from a PowerShell 7 window inherits it. Windows
+// PowerShell 5.1 then finds 7's copy of a module such as NetSecurity or
+// Microsoft.PowerShell.Security first, fails to load it, and every cmdlet from
+// it — the firewall's Get-/New-NetFirewall*, Get-ExecutionPolicy — is "not
+// found". Without the variable 5.1 builds its own default path.
+func PSEnv() []string {
+	env := os.Environ()
+	out := make([]string, 0, len(env))
+	for _, kv := range env {
+		if name, _, ok := strings.Cut(kv, "="); ok && strings.EqualFold(name, "PSModulePath") {
+			continue
+		}
+		out = append(out, kv)
+	}
+	return out
 }
 
 // PSErrorText pulls the readable part out of what PowerShell writes when its
