@@ -496,7 +496,15 @@ export function useColumnFit(p: FitInput) {
     const tw = document.querySelector('.tw')
     if (tw) tro.observe(tw)
     window.addEventListener('resize', schedule)
+    // The header and the toolbar ease into the padding of another width class
+    // (style.css), and the row's last icon and the columns button line up with
+    // them: measured on the way, both stayed several pixels off.
+    const settled = (e: TransitionEvent) => {
+      if (e.propertyName === 'padding-right' && (e.target as Element).matches('header,#toolbar')) schedule()
+    }
+    document.addEventListener('transitionend', settled)
     return () => {
+      document.removeEventListener('transitionend', settled)
       ro.disconnect()
       tro.disconnect()
       window.removeEventListener('resize', schedule)

@@ -38,6 +38,7 @@
 - Две настройки, изменённые одна сразу за другой, сохраняются обе.
 - Время сеанса в строке подключения не отстаёт, пока окно свёрнуто или закрыто другими.
 - Сообщения о перетащенных файлах и об установке службы Vair переведены на русский, а неудачная вставка конфигураций больше не проходит молча.
+- После разворачивания или сужения окна кнопка выбора колонок стоит ровно под фильтром по типу.
 #### Windows
 - Команды PowerShell, которые запускает Vair, работают и тогда, когда программа запущена из окна PowerShell 7. Раньше Windows PowerShell 5.1 пытался загрузить модули версии 7 и не находил команды из них.
 
@@ -75,6 +76,7 @@
 - Two settings changed one right after the other are both kept.
 - The session time in the connection bar no longer falls behind while the window is minimised or covered.
 - The messages about dropped files and about installing the Vair service are translated, and a paste that failed now says so.
+- After the window is maximised or narrowed, the columns button lines up with the type filter above it.
 #### Windows
 - The PowerShell commands Vair runs also work when the program was started from a PowerShell 7 window. Windows PowerShell 5.1 used to try to load version 7's modules and did not find the commands in them.
 
