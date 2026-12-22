@@ -133,6 +133,8 @@ sudo pacman -U ./vair-*-x86_64.pkg.tar.zst      # Arch
 
 Список бесплатных VLESS-конфигураций, работающих на территории России.
 
+Актуальные файлы: [vless_alive.txt](https://raw.githubusercontent.com/lm705/vair/main/vless_alive.txt), [all_alive.txt](https://raw.githubusercontent.com/lm705/vair/main/all_alive.txt).
+
 Предзагружен во вкладку **SOURCES** программы. Кнопка **RELOAD** подгружает свежую версию файла.
 
 `all_alive.txt` отличается тем, что в нём собраны конфигурации всех протоколов: VLESS, VMess, Trojan, Shadowsocks, Hysteria2 и TUIC.

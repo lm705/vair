@@ -137,6 +137,8 @@ sudo pacman -U ./vair-*-x86_64.pkg.tar.zst      # Arch
 
 一份可在俄罗斯境内正常使用的免费 VLESS 配置列表。
 
+最新文件：[vless_alive.txt](https://raw.githubusercontent.com/lm705/vair/main/vless_alive.txt)、[all_alive.txt](https://raw.githubusercontent.com/lm705/vair/main/all_alive.txt)。
+
 已预加载到程序的 **SOURCES** 标签页中。点击 **RELOAD** 按钮可获取该文件的最新版本。
 
 `all_alive.txt` 的区别在于，它包含所有协议的配置：VLESS、VMess、Trojan、Shadowsocks、Hysteria2 和 TUIC。

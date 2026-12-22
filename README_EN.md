@@ -137,6 +137,8 @@ The [**Wiki**](https://github.com/lm705/vair/wiki) is the full manual *(in Russi
 
 A list of free VLESS configurations that work within Russia.
 
+Up-to-date files: [vless_alive.txt](https://raw.githubusercontent.com/lm705/vair/main/vless_alive.txt), [all_alive.txt](https://raw.githubusercontent.com/lm705/vair/main/all_alive.txt).
+
 Preloaded in the **SOURCES** tab of the application. The **RELOAD** button fetches the latest version of the file.
 
 `all_alive.txt` differs in that it holds configurations of every protocol: VLESS, VMess, Trojan, Shadowsocks, Hysteria2 and TUIC.
