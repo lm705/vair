@@ -4,6 +4,8 @@ import (
 	"testing"
 
 	"vair/internal/link"
+
+	"vair/internal/enginecfg"
 )
 
 // The tests here set the settings and look at the configuration that comes out.
@@ -140,7 +142,7 @@ func taggedProxy(cfg map[string]interface{}, list string) map[string]interface{}
 // nothing else going through the VPN by rule.
 func checkRules(t *testing.T) (route, xray, dns map[string]interface{}) {
 	t.Helper()
-	bare := func(s *Session) *Session {
+	bare := func(s *enginecfg.Session) *enginecfg.Session {
 		s.Mode, s.Proxy, s.Direct, s.Block, s.JSON, s.BypassSites = "proxy_all", nil, nil, nil, false, nil
 		s.LeakProtection, s.FakeIP = true, false
 		return s

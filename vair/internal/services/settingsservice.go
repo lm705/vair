@@ -2,6 +2,7 @@ package services
 
 import (
 	"vair/core"
+	"vair/internal/enginecfg"
 	"vair/internal/remote"
 	"vair/internal/shell"
 )
@@ -160,25 +161,27 @@ func (s *SettingsService) RuleStats() core.RuleStatsDTO { return core.RuleStats(
 
 // CheckRules reads typed rule lines the way the configuration will: each comes
 // back in the form to keep, or with what is wrong with it.
-func (s *SettingsService) CheckRules(entries []string) []core.RuleCheck {
-	return core.CheckRules(entries)
+func (s *SettingsService) CheckRules(entries []string) []enginecfg.RuleCheck {
+	return enginecfg.CheckRules(entries)
 }
 
 // CheckRulesJSON reads the JSON rules as typed, the way a connection will: how
 // many rules it takes, what is wrong, what it leaves out.
-func (s *SettingsService) CheckRulesJSON(text string) core.RulesJSONCheck {
-	return core.CheckRulesJSON(text)
+func (s *SettingsService) CheckRulesJSON(text string) enginecfg.RulesJSONCheck {
+	return enginecfg.CheckRulesJSON(text)
 }
 
 // RulesToJSON writes the custom lists as JSON rules: what the JSON rules start
 // from when they are switched on.
-func (s *SettingsService) RulesToJSON(l core.RuleLists) string { return core.RuleListsToJSON(l) }
+func (s *SettingsService) RulesToJSON(l enginecfg.RuleLists) string {
+	return enginecfg.RuleListsToJSON(l)
+}
 
 // RulesFromJSON writes the JSON rules back into the custom lists, and says
 // which rules the lists cannot hold: what the lists get when the JSON rules
 // are switched off.
-func (s *SettingsService) RulesFromJSON(text string) core.RulesFromJSON {
-	return core.RuleListsFromJSON(text)
+func (s *SettingsService) RulesFromJSON(text string) enginecfg.RulesFromJSON {
+	return enginecfg.RuleListsFromJSON(text)
 }
 
 // OpenDataFolder shows the app's data directory in the file manager.

@@ -9,6 +9,8 @@ import (
 	"time"
 
 	"vair/internal/link"
+
+	"vair/internal/enginecfg"
 )
 
 // autoWant is the auto-supervisor's desired-state flag: true means "we
@@ -601,7 +603,7 @@ func autoCandidates(pool []string, excludeRaw string, cooldown map[string]time.T
 				continue
 			}
 			n, err := link.ParseNode(es.Raw)
-			if err != nil || UnsupportedReason(n) != "" {
+			if err != nil || enginecfg.UnsupportedReason(n) != "" {
 				continue
 			}
 			seen[es.Raw] = true

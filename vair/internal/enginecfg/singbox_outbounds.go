@@ -1,4 +1,4 @@
-package core
+package enginecfg
 
 import (
 	"fmt"
@@ -466,7 +466,7 @@ func singboxOutboundShadowsocks(p *link.SSParams) map[string]interface{} {
 // These began as the chain path only — a chain that ends in WireGuard has to be
 // carried by one engine, and only sing-box carries the WireGuard hop. Since
 // xray 26 they also carry what xray refuses and sing-box still runs: a link that
-// turns the certificate check off (certcheck.go), VLESS and Trojan without TLS
+// turns the certificate check off (EngineForNode), VLESS and Trojan without TLS
 // to a public address, the HTTP/2 and QUIC transports (plaintext.go). Everything
 // else keeps running on xray, where the years of REALITY/xtls behaviour this
 // program depends on already live.

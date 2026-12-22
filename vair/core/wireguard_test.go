@@ -5,6 +5,8 @@ import (
 	"testing"
 
 	"vair/internal/link"
+
+	"vair/internal/enginecfg"
 )
 
 // A key from the WireGuard test vectors: valid base64, 32 bytes, and not
@@ -102,7 +104,7 @@ func TestWireGuardChainIsBuiltForSingbox(t *testing.T) {
 	}
 	nodes := []*link.Node{entry, exit}
 
-	if eng, reason := ChainEngine(nodes); eng != "singbox" || reason != "" {
+	if eng, reason := enginecfg.ChainEngine(nodes); eng != "singbox" || reason != "" {
 		t.Fatalf("engine = %q (%s), want singbox", eng, reason)
 	}
 	cfg := buildSingboxChainProxyConfig(nodes, 10819, 10818)
@@ -137,18 +139,6 @@ func TestWireGuardChainIsBuiltForSingbox(t *testing.T) {
 	}
 }
 
-// Mixing engines is refused with a sentence rather than a broken tunnel.
-func TestChainRefusesWhatNoSingleEngineCarries(t *testing.T) {
-	wg, err := link.ParseNode("wireguard://" + wgPriv + "@162.159.195.230:1843")
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, reason := ChainEngine([]*link.Node{wg})
-	if reason == "" {
-		t.Error("a one-hop chain was accepted")
-	}
-}
-
 // The combinations the engine choice makes possible now. Before, a chain had to
 // be all-xray, so every one of these was refused.
 func TestChainCombinationsThatSingboxCarries(t *testing.T) {
@@ -178,7 +168,7 @@ func TestChainCombinationsThatSingboxCarries(t *testing.T) {
 		{"vless → vless", []*link.Node{vless(t), vless(t)}, "xray"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			eng, reason := ChainEngine(tc.nodes)
+			eng, reason := enginecfg.ChainEngine(tc.nodes)
 			if eng != tc.want {
 				t.Fatalf("engine = %q (%s), want %q", eng, reason, tc.want)
 			}

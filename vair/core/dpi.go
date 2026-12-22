@@ -13,6 +13,8 @@ import (
 	"time"
 
 	"vair/helper/api"
+
+	"vair/internal/enginecfg"
 )
 
 // DPI-bypass control, the app's side (3.0.0). The engine (winws2 under the
@@ -394,15 +396,15 @@ func dpiHosts(domains []string) []string {
 		if strings.TrimSpace(d) == "" {
 			continue
 		}
-		m, err := parseRule(d)
-		if err != nil || m.key != "domain_suffix" || seen[m.value] || !strings.Contains(m.value, ".") {
-			if err != nil || m.key != "domain_suffix" {
+		m, err := enginecfg.ParseRule(d)
+		if err != nil || m.Key != "domain_suffix" || seen[m.Value] || !strings.Contains(m.Value, ".") {
+			if err != nil || m.Key != "domain_suffix" {
 				vlog("warning", "DPI bypass: %q is not a site name and is left out", d)
 			}
 			continue
 		}
-		seen[m.value] = true
-		out = append(out, m.value)
+		seen[m.Value] = true
+		out = append(out, m.Value)
 	}
 	return out
 }

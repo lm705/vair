@@ -13,6 +13,8 @@ import (
 	"sync/atomic"
 	"time"
 	"unicode"
+
+	"vair/internal/enginecfg"
 )
 
 // trimBOM drops a leading UTF-8 byte-order mark.
@@ -514,16 +516,16 @@ type AppSettings struct {
 
 	// MuxEnabled packs the programs' connections into a few connections to the
 	// server (xray's Mux.Cool) for the configurations that can take it — see
-	// mux.go. MuxConcurrency is how many share one; 0 → 8.
+	// enginecfg mux.go. MuxConcurrency is how many share one; 0 → 8.
 	MuxEnabled     bool `json:"mux_enabled,omitempty"`
 	MuxConcurrency int  `json:"mux_concurrency,omitempty"`
 
 	// RuleOrder is the order the custom rule lists are checked in: "block",
-	// "direct", "proxy" in any order (rule_order.go). Empty → that order.
+	// "direct", "proxy" in any order (enginecfg rule_order.go). Empty → that order.
 	RuleOrder []string `json:"rule_order,omitempty"`
 
 	// RulesJSONEnabled puts the JSON rules (RulesJSON: an array of xray-style
-	// routing rules) in place of the three custom lists — rules_json.go.
+	// routing rules) in place of the three custom lists — enginecfg rules_json.go.
 	RulesJSONEnabled bool   `json:"rules_json_enabled,omitempty"`
 	RulesJSON        string `json:"rules_json,omitempty"`
 
@@ -974,7 +976,7 @@ func effectiveMTU(m int, v6mode string) int {
 	if m < 576 || m > 9000 {
 		return 9000
 	}
-	if m < 1280 && v6mode != IPv6Direct {
+	if m < 1280 && v6mode != enginecfg.IPv6Direct {
 		return 1280
 	}
 	return m
@@ -1254,6 +1256,17 @@ func dpiSelection() (preset string, services, domains []string, game bool) {
 }
 
 // blocklistURL returns the trimmed custom blocklist URL ("" = none).
+// trimList is a list without its blank lines and the spaces around the rest.
+func trimList(in []string) []string {
+	out := make([]string, 0, len(in))
+	for _, d := range in {
+		if d = strings.TrimSpace(d); d != "" {
+			out = append(out, d)
+		}
+	}
+	return out
+}
+
 // blocklistURLs returns the effective "through VPN (URL)" source list: nil when
 // toggled off; otherwise the trimmed BlocklistURLs, falling back to the legacy
 // single BlocklistURL while the user hasn't migrated it.
@@ -1604,7 +1617,7 @@ func ipv6Mode() string {
 // and the routes that come with it. True for both blocked and tunnel: blocking
 // is done by holding the route and refusing, not by leaving it to the physical
 // interface.
-func ipv6InTunnel() bool { return ipv6Mode() != IPv6Direct }
+func ipv6InTunnel() bool { return ipv6Mode() != enginecfg.IPv6Direct }
 
 // currentDPIDNS is the stored choice for the bypass sites' names: "" (the
 // default, Quad9), a preset's name (quad9, cloudflare, google, adguard),

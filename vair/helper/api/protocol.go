@@ -364,7 +364,7 @@ const BlockHandoverSec = 20
 const MaxServerIPs = 8
 
 // The tunnel interface's own prefixes — the app gives the TUN adapter an
-// address in each (core's tunAddress4 and ipv6TunAddress). A packet that
+// address in each (enginecfg's tunAddress4 and IPv6TunAddress). A packet that
 // carries one of their addresses is inside the tunnel: a program's connection
 // on its way into the engine's own network stack, or the engine's answer on its
 // way back. The DPI bypass must never change such a packet: the engine's stack

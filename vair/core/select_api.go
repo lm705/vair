@@ -1,6 +1,9 @@
 package core
 
-import "vair/internal/link"
+import (
+	"vair/internal/enginecfg"
+	"vair/internal/link"
+)
 
 // Selection / bulk helpers over the windowed store — ported from the 1.10
 // handlers (handleTabIndices / handleTabRaws / handleTabDeleteFailed /
@@ -143,7 +146,7 @@ func ConnectChain(idxs []int, raws []string, mode string) string {
 	}
 	// Validate engine compatibility up-front so the UI gets a clean rejection
 	// before we tear down any existing connection.
-	if _, reason := SplitChain(nodes); reason != "" {
+	if _, reason := enginecfg.SplitChain(nodes); reason != "" {
 		return reason
 	}
 	// User explicitly connected → arm auto-keepalive but mark user-owned so the

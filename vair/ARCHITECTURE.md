@@ -17,8 +17,9 @@ VPN-клиент для Windows и Linux на **Wails v3** (Go) и **React 19 + 
 │                      правила брандмауэра, список процессов   │
 │ internal/engines/    где лежат движки и куда их распаковать  │
 │ internal/remote/     веб-интерфейс (HTTP, SSE, ключ доступа) │
-│ internal/link/       ссылки и форматы конфигураций, без      │
-│                      состояния; его импортирует и core       │
+│ internal/link/       ссылки и форматы конфигураций           │
+│ internal/enginecfg/  конфигурации xray и sing-box            │
+│                      оба без состояния; их импортирует core  │
 ├──────────────────────────────────────────────────────────────┤
 │ core/   предметная область: конфигурации, подключение, TUN,  │
 │         маршрутизация, обход DPI, тесты, АВТО, источники,    │
@@ -67,6 +68,7 @@ VPN-клиент для Windows и Linux на **Wails v3** (Go) и **React 19 + 
 | `engines/` | На Windows распаковывает встроенные движки, на Linux только находит их: их ставит пакет |
 | `remote/` | Веб-интерфейс: HTTP-сервер, SSE, вход по ключу |
 | `link/` | Конфигурация как её передают друг другу: ссылки всех протоколов (`node.go` и по файлу на протокол), форма правки ↔ ссылка (`serialize.go`), импорт Clash YAML (`clash.go`), свои JSON-конфигурации (`jsonconfig.go`), сравнение серверов (`dedup.go`), проверка сертификата (`certpin.go`), QR (`qr_*.go`). Настроек и состояния программы не знает |
+| `enginecfg/` | Конфигурации, с которыми запускаются xray и sing-box. Функция от серверов и снимка настроек (`options.go`: `Options`, `Session`), который снимает `core`; сама ни настроек, ни состояния не читает. Выбор движка (`engines.go`, `plaintext.go`), сервер (`xray.go`, `singbox_outbounds.go`, `mux.go`), сессия и туннель (`singbox.go`, `tunaddr.go`), маршрутизация (`xrayroute.go`, `singboxroute.go`, `lists.go`, `probe.go`), DNS (`singboxdns.go`, `xraydns.go`), цепочки на двух движках (`chains.go`), свои правила (`routing_rules.go`, `rule_order.go`, `rules_json.go` — правила в формате xray, `rules_convert.go`) |
 
 > Wails вычисляет идентификаторы биндингов из **пути пакета** и имени метода.
 > Перенос сервиса в другой пакет меняет их все: привязки нужно сгенерировать
@@ -74,14 +76,14 @@ VPN-клиент для Windows и Linux на **Wails v3** (Go) и **React 19 + 
 
 ## core/ — предметная область
 
-Один пакет, около 46 000 строк в 176 файлах (и 20 000 строк тестов).
+Один пакет, около 41 000 строк в 166 файлах (и 19 500 строк тестов).
 
 | Область | Файлы |
 |---|---|
-| Конфигурации движков | `protocols.go` (сборка конфигураций xray и sing-box), `singbox_outbounds.go`, `xray_outbounds.go`, `preresolve.go` (адрес сервера до запуска движка), `plaintext.go`, `mux.go`, `xraydns.go`, `certcheck.go`. Разбор ссылок — в `internal/link` |
-| Подключение | `connection.go` (PROXY и TUN, цепочки, счётчики), `engine.go` (запуск и остановка движков, порты), `engineversion.go`, `enginejob_*`, `enginefw_*`, `chainsplit*.go` (цепочки на двух движках), `sysproxy*.go` (системный прокси), `watchdog.go`, `restore.go` (подключение после перезапуска), `sessionup.go` (собственные загрузки программы и когда они идут), `stats.go`, `socksudp.go`, `relayspy.go`, `connlist.go` (живой список соединений) |
+| Конфигурации движков | `engineconfig.go` (снимок настроек, из которого собирается конфигурация), `preresolve.go` (адрес сервера до запуска движка), `certcheck.go`. Сама сборка — в `internal/enginecfg`, разбор ссылок — в `internal/link` |
+| Подключение | `connection.go` (PROXY и TUN, цепочки, счётчики), `engine.go` (запуск и остановка движков, порты), `engineversion.go`, `enginejob_*`, `enginefw_*`, `chainsplit_run.go` (запуск цепочки на двух движках), `sysproxy*.go` (системный прокси), `watchdog.go`, `restore.go` (подключение после перезапуска), `sessionup.go` (собственные загрузки программы и когда они идут), `stats.go`, `socksudp.go`, `relayspy.go`, `connlist.go` (живой список соединений) |
 | TUN и служба | `tunhelper*.go` (клиент службы), `tunstart_*`, `tunconfig_*`, `tunroute*`, `tunremote.go`, `tunruleset_helper.go`, `tunnelblock_*`, `wfpblock_windows.go`, `killswitch*.go`, `leakcheck*.go` (проверка утечек), `bypasslist_*`, `caps*.go` (что доступно на этой машине), `privilege_*`, `ipv6off_*`, `ipv6reach.go` |
-| Маршрутизация и DNS | `routing_rules.go`, `rules_json.go` (правила в формате xray), `rules_convert.go`, `rule_order.go`, `ruleset.go` (обновление списков), `rulestats.go`, `bootstrapdoh.go`, `sysdns_*` |
+| Маршрутизация и DNS | `ruleset.go` (обновление списков), `rulestats.go`, `bootstrapdoh.go`, `sysdns_*` |
 | Обход DPI | `dpi.go` (пакет стратегий, выбор сайтов, запуск через службу), `dpi_vpn.go` (обход для самих VPN-серверов), `dpi_pick*.go` и `dpi_vpn_pick.go` (подбор стратегии), `dpi_fallback*.go`, `dpi_local_windows.go` |
 | Хранилище и таблица | `configstore.go` (SQLite без cgo), `memstore.go` (сортировка, фильтр, окно выдачи), `dbrecover.go`, `entry_move.go`, `entry_undo.go`, `tab_undo.go`, `excludefilter.go`, `tablecols.go`, `types.go`, `settings.go`, `tab_settings.go`, `importfiles.go` |
 | Источники | `fetch.go` (подписки и списки, base64, сведения о подписке), `srcfetch.go`, `revname.go` |

@@ -1,4 +1,4 @@
-package core
+package enginecfg
 
 import (
 	"path/filepath"
@@ -6,7 +6,7 @@ import (
 	"strings"
 )
 
-// processMatchRegex turns one line of the "apps without VPN" list into the
+// ProcessMatchRegex turns one line of the "apps without VPN" list into the
 // pattern the engine matches against a process's full path. Empty for a blank
 // line.
 //
@@ -27,7 +27,7 @@ import (
 // Case is ignored on Linux too, where file names are case-sensitive. This list
 // is a convenience for the person typing it, not a security boundary, and one
 // behaviour is easier to explain than two.
-func processMatchRegex(entry string) string {
+func ProcessMatchRegex(entry string) string {
 	e := strings.TrimSpace(entry)
 	if e == "" {
 		return ""
@@ -74,7 +74,7 @@ func isAbsProcessPath(e string) bool {
 // anyone can call their program, and the rule hands whoever matches it a route
 // around the tunnel — the one thing in the configuration that must not be
 // available for the asking. The paths are the binaries we spawn, and the same
-// regex the "apps without VPN" list uses (processMatchRegex) anchors them
+// regex the "apps without VPN" list uses (ProcessMatchRegex) anchors them
 // whole and ignores case, because Windows reports a path in whatever case it
 // is written on disk while ours comes from where we found it.
 //
@@ -85,7 +85,7 @@ func isAbsProcessPath(e string) bool {
 func (s *Session) engineCarveOut() map[string]interface{} {
 	var patterns []string
 	for _, bin := range s.Engines {
-		if p := processMatchRegex(bin); p != "" {
+		if p := ProcessMatchRegex(bin); p != "" {
 			patterns = append(patterns, p)
 		}
 	}
@@ -102,7 +102,7 @@ func (s *Session) engineCarveOut() map[string]interface{} {
 }
 
 // discordApps are the Discord desktop clients by file name — the app and its
-// two test channels. processMatchRegex adds the .exe and ignores case.
+// two test channels. ProcessMatchRegex adds the .exe and ignores case.
 var discordApps = []string{"Discord", "DiscordPTB", "DiscordCanary"}
 
 // discordVoiceRule sends the Discord app's voice around a full tunnel, with
@@ -130,7 +130,7 @@ func discordVoiceRule(dpiDomains []string) map[string]interface{} {
 	}
 	var patterns []string
 	for _, a := range discordApps {
-		patterns = append(patterns, processMatchRegex(a))
+		patterns = append(patterns, ProcessMatchRegex(a))
 	}
 	return map[string]interface{}{
 		"network":            "udp",
@@ -274,7 +274,7 @@ func (s *Session) singboxRules(tun bool) []interface{} {
 		if len(s.DirectApps) > 0 {
 			var appPatterns []string
 			for _, a := range s.DirectApps {
-				if p := processMatchRegex(a); p != "" {
+				if p := ProcessMatchRegex(a); p != "" {
 					appPatterns = append(appPatterns, p)
 				}
 			}
@@ -388,12 +388,12 @@ func (s *Session) singboxRules(tun bool) []interface{} {
 	// the rules did not claim is dialled from here — and on a link without IPv6
 	// every one of those dials fails on the spot while the application, which
 	// was told IPv6 works the moment the tunnel claimed ::/0, keeps retrying.
-	// See ipv6reach.go: what is refused here is traffic that had nowhere to go.
+	// See HostIPv6: what is refused here is traffic that had nowhere to go.
 	finalDirect := s.Mode == "only_blocked" || s.Mode == "only_blocked_cn" || s.Mode == "only_selected"
 	noRealV6 := finalDirect && s.IPv6 != IPv6Direct && !s.HostIPv6
 	if s.IPv6 == IPv6Blocked || noRealV6 {
 		if noRealV6 && s.IPv6 != IPv6Blocked {
-			vlog("info", "ipv6: this machine has no address of its own, so v6 that would go direct is refused (applications fall back to v4)")
+			Logf("info", "ipv6: this machine has no address of its own, so v6 that would go direct is refused (applications fall back to v4)")
 		}
 		rules = append(rules, map[string]interface{}{"ip_version": 6, "action": "reject"})
 	}
@@ -440,7 +440,7 @@ func (s *Session) singboxBlockedRuleSet() []interface{} {
 		// find its list should still connect and pass everything through, not
 		// refuse to start.
 		if !s.hasRuleSet(tag + ".srs") {
-			vlog("warning", "rule set %s is not on this machine — blocked-site routing runs without it", tag)
+			Logf("warning", "rule set %s is not on this machine — blocked-site routing runs without it", tag)
 			continue
 		}
 		out = append(out, map[string]interface{}{

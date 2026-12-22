@@ -12,6 +12,8 @@ import (
 	"vair/helper/api"
 
 	"vair/internal/link"
+
+	"vair/internal/enginecfg"
 )
 
 // The bypass for the VPN servers' own handshake (3.0.0; UDP servers 3.1.0):
@@ -471,7 +473,7 @@ func collectVPNTargets(entries []*ConfigEntry, budget time.Duration) bool {
 			defer wg.Done()
 			defer func() { <-sem }()
 			n, err := link.ParseNode(raw)
-			if err != nil || UnsupportedReason(n) != "" {
+			if err != nil || enginecfg.UnsupportedReason(n) != "" {
 				return
 			}
 			if t, ok := vpnTargetOf(n); ok { // an address already: no lookup

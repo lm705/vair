@@ -6,58 +6,6 @@ import (
 	"time"
 )
 
-// A DNS rule may only name a rule-set the route attaches. The two are decided
-// by different things — the rule by a setting, the sets by the routing mode —
-// and when they disagreed the engine refused to start at all:
-//
-//	FATAL start service: initialize DNS rule[0]: rule-set not found: geosite-ru
-func TestADNSRuleNeverNamesAnUnattachedRuleSet(t *testing.T) {
-	// The mode attaches nothing; the DNS block asks for geosite-ru anyway.
-	route := map[string]interface{}{}
-	dns := map[string]interface{}{"rules": []interface{}{
-		map[string]interface{}{"rule_set": "geosite-ru", "server": "dns-direct"},
-		map[string]interface{}{"domain_suffix": []string{"example.com"}, "server": "dns-direct"},
-	}}
-	new(Session).reconcileDNSRuleSets(route, dns)
-
-	rules, _ := dns["rules"].([]interface{})
-	sets, _ := route["rule_set"].([]interface{})
-	named := map[string]bool{}
-	for _, raw := range sets {
-		if m, ok := raw.(map[string]interface{}); ok {
-			named[m["tag"].(string)] = true
-		}
-	}
-	for _, raw := range rules {
-		m, ok := raw.(map[string]interface{})
-		if !ok {
-			continue
-		}
-		if tag, _ := m["rule_set"].(string); tag != "" && !named[tag] {
-			t.Errorf("DNS rule names %q, which nothing attaches", tag)
-		}
-	}
-	// Whatever happened to the rule-set rule, the plain one is untouched.
-	if len(rules) == 0 {
-		t.Fatal("every DNS rule was dropped")
-	}
-
-	// A set the route already attaches is left exactly as it was.
-	route = map[string]interface{}{"rule_set": []interface{}{
-		map[string]interface{}{"type": "local", "tag": "geosite-ru-blocked", "format": "binary", "path": "x.srs"},
-	}}
-	dns = map[string]interface{}{"rules": []interface{}{
-		map[string]interface{}{"rule_set": "geosite-ru-blocked", "server": "dns-remote"},
-	}}
-	new(Session).reconcileDNSRuleSets(route, dns)
-	if got, _ := route["rule_set"].([]interface{}); len(got) != 1 {
-		t.Errorf("attached sets = %d, want the one that was already there", len(got))
-	}
-	if got, _ := dns["rules"].([]interface{}); len(got) != 1 {
-		t.Errorf("DNS rules = %d, want the one that was already valid", len(got))
-	}
-}
-
 // IPv6 the machine cannot deliver. A tunnel with a v6 address tells every
 // program on the machine that IPv6 works; traffic the rules send DIRECT is
 // dialled from here, and on a link with no v6 of its own every one of those
@@ -177,7 +125,7 @@ func TestFakeIPLetsGoOfTheNamesItWouldBreak(t *testing.T) {
 	isFake := func(m map[string]interface{}) bool { return m["server"] == "dns-fakeip" }
 	isExcl := func(m map[string]interface{}) bool {
 		sfx, _ := m["domain_suffix"].([]string)
-		return len(sfx) > 0 && m["server"] == "dns-direct" && sfx[0] == fakeIPExcluded[0]
+		return len(sfx) > 0 && m["server"] == "dns-direct" && sfx[0] == "wpad"
 	}
 	// LAN names are not FakeIP's to exclude any more: the system resolver gets
 	// them ahead of every other rule, FakeIP or not.
@@ -206,9 +154,10 @@ func TestFakeIPLetsGoOfTheNamesItWouldBreak(t *testing.T) {
 	if local := indexOf(on, isLocal); local < 0 || local > fake {
 		t.Errorf("LAN names do not reach the system resolver ahead of the fake rule (%d, fake %d)", local, fake)
 	}
+	excluded := on["rules"].([]interface{})[excl].(map[string]interface{})["domain_suffix"].([]string)
 	for _, want := range []string{"wpad", "msftconnecttest.com", "ntp.org"} {
 		found := false
-		for _, s := range fakeIPExcluded {
+		for _, s := range excluded {
 			found = found || s == want
 		}
 		if !found {
@@ -216,7 +165,7 @@ func TestFakeIPLetsGoOfTheNamesItWouldBreak(t *testing.T) {
 		}
 	}
 	// The AUTO probe must NOT be here: it is supposed to go through the tunnel.
-	for _, s := range fakeIPExcluded {
+	for _, s := range excluded {
 		if strings.Contains(autoProbeURL, s) {
 			t.Errorf("%q excludes the host AUTO probes through the tunnel (%s)", s, autoProbeURL)
 		}

@@ -12,6 +12,8 @@ import (
 	"vair/helper/api"
 
 	"vair/internal/link"
+
+	"vair/internal/enginecfg"
 )
 
 // The strategy picker for the VPN servers' bypass (3.0.0; per kind of server
@@ -111,7 +113,7 @@ func vpnPickServers(kind string) []*ConfigEntry {
 		raw := e.Raw
 		e.mu.Unlock()
 		n, err := link.ParseNode(raw)
-		if err != nil || UnsupportedReason(n) != "" {
+		if err != nil || enginecfg.UnsupportedReason(n) != "" {
 			continue
 		}
 		if t, ok := vpnTargetOf(n); ok && t.Proto == kind {

@@ -1,4 +1,4 @@
-package core
+package enginecfg
 
 // countryGeositeXray maps a bypass country to its xray geosite tag; countries
 // absent here have no domain list (IP-only bypass — currently KZ).

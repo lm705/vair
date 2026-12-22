@@ -9,6 +9,8 @@ import (
 	"testing"
 
 	"vair/internal/link"
+
+	"vair/internal/enginecfg"
 )
 
 // The link of v1.hysteria.network/docs/uri-scheme/, read as it defines it.
@@ -22,8 +24,8 @@ func TestHysteriaV1Links(t *testing.T) {
 		p.ALPN != "hysteria" || p.Obfs != "ob" || p.Protocol != "udp" || p.Port != 36712 || n.Name != "Hy 1" {
 		t.Errorf("parsed: %+v name %q", p, n.Name)
 	}
-	if EngineForNode(n) != "singbox" || UnsupportedReason(n) != "" {
-		t.Errorf("engine %s, reason %q", EngineForNode(n), UnsupportedReason(n))
+	if enginecfg.EngineForNode(n) != "singbox" || enginecfg.UnsupportedReason(n) != "" {
+		t.Errorf("engine %s, reason %q", enginecfg.EngineForNode(n), enginecfg.UnsupportedReason(n))
 	}
 	// What others write: the auth in the userinfo, sni=, a port-hopping range,
 	// and no speeds at all (the defaults stand in).
@@ -33,7 +35,7 @@ func TestHysteriaV1Links(t *testing.T) {
 	}
 	// sing-box has udp only.
 	n = mustNode(t, "hysteria://1.2.3.4:443?protocol=faketcp&upmbps=10&downmbps=50")
-	if r := UnsupportedReason(n); r != link.HysteriaProtocolUnsupported || singboxOutboundForNode(n) != nil {
+	if r := enginecfg.UnsupportedReason(n); r != link.HysteriaProtocolUnsupported || singboxOutboundForNode(n) != nil {
 		t.Errorf("faketcp: reason %q", r)
 	}
 	// hysteria2:// is not hysteria://.
@@ -68,13 +70,6 @@ func TestHysteriaV1Outbound(t *testing.T) {
 	if link.DedupKey("hysteria2://pw@1.2.3.4:443?up=20") == link.DedupKey("hysteria2://pw@1.2.3.4:443") {
 		t.Error("another speed is another config")
 	}
-	for in, want := range map[string]string{
-		"20000-30000,443": `["20000:30000","443:443"]`, "443:450": `["443:450"]`, "x,10-5,70000": "null", "": "null",
-	} {
-		if got := e26ToJSON(singboxServerPorts(in)); got != want {
-			t.Errorf("singboxServerPorts(%q) = %s, want %s", in, got, want)
-		}
-	}
 }
 
 func TestHysteriaV1DedupFormClash(t *testing.T) {
@@ -103,7 +98,7 @@ func TestHysteriaV1DedupFormClash(t *testing.T) {
 	if p := mustNode(t, links[0]).Hysteria; p.Auth != "pw" || p.UpMbps != 30 || p.DownMbps != 200 || p.Obfs != "ob" || !p.Insecure || p.Ports != "1000-2000" {
 		t.Errorf("clash hysteria: %+v", p)
 	}
-	if r := UnsupportedReason(mustNode(t, links[1])); r != link.HysteriaProtocolUnsupported {
+	if r := enginecfg.UnsupportedReason(mustNode(t, links[1])); r != link.HysteriaProtocolUnsupported {
 		t.Errorf("clash faketcp: reason %q", r)
 	}
 }

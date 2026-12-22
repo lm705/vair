@@ -1,4 +1,4 @@
-package core
+package enginecfg
 
 import "net"
 
@@ -20,7 +20,7 @@ const (
 	IPv6Direct  = "direct"
 )
 
-// ipv6TunAddress is the tunnel's own v6 address. Unique-local (fc00::/7), so
+// IPv6TunAddress is the tunnel's own v6 address. Unique-local (fc00::/7), so
 // it cannot collide with anything routable, and a /126 for the same reason the
 // v4 side uses a /30: the interface needs an address, not a network.
 // tunAddress4 is the tunnel interface's own address, and tunSubnet4 the /30 it
@@ -33,7 +33,7 @@ const (
 // they were sent into, forever. See the reject rule in singboxRules.
 const (
 	tunAddress4    = "172.19.0.1/30"
-	ipv6TunAddress = "fdfe:dcba:9876::1/126"
+	IPv6TunAddress = "fdfe:dcba:9876::1/126"
 )
 
 // tunSelfAddresses lists the addresses inside the tunnel's own prefixes that
@@ -46,7 +46,7 @@ const (
 // refuses every name lookup on the machine along with the loop.
 func tunSelfAddresses() []string {
 	out := make([]string, 0, 4)
-	for _, prefix := range []string{tunAddress4, ipv6TunAddress} {
+	for _, prefix := range []string{tunAddress4, IPv6TunAddress} {
 		ip, _, err := net.ParseCIDR(prefix)
 		if err != nil {
 			continue
@@ -76,10 +76,10 @@ func nextIP(ip net.IP) net.IP {
 	return nil
 }
 
-// ipv6FakeRange is the FakeIP pool for AAAA answers, from the same unique-local
+// IPv6FakeRange is the FakeIP pool for AAAA answers, from the same unique-local
 // space. Only used when v6 is in the tunnel: a fake address the tunnel does not
 // route is an address nothing can connect to.
-const ipv6FakeRange = "fc00::/18"
+const IPv6FakeRange = "fc00::/18"
 
 // dnsStrategy is what the DNS block answers with. ipv4_only is not used
 // for the bootstrap server — the address of a v6-only VPN server has to be

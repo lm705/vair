@@ -9,6 +9,8 @@ import (
 	"testing"
 
 	"vair/internal/link"
+
+	"vair/internal/enginecfg"
 )
 
 func withIPv6Mode(t *testing.T, mode string) {
@@ -41,7 +43,7 @@ func TestTunnelTakesNoIPv6WhenTheSystemHasNone(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, mode := range []string{IPv6Blocked, IPv6Tunnel, IPv6Direct} {
+	for _, mode := range []string{enginecfg.IPv6Blocked, enginecfg.IPv6Tunnel, enginecfg.IPv6Direct} {
 		withIPv6Mode(t, mode)
 		withHostIPv6Off(t, true)
 		for name, cfg := range map[string]map[string]interface{}{
@@ -49,13 +51,13 @@ func TestTunnelTakesNoIPv6WhenTheSystemHasNone(t *testing.T) {
 			"pure":   buildSingboxTUNConfig(hy2, "vair-test"),
 		} {
 			addrs, _ := tunAddresses(t, cfg)
-			if hasV6(addrs) || len(addrs) != 1 || addrs[0] != tunAddress4 {
-				t.Errorf("%s, %s, IPv6 off: tunnel addresses %v, want only %s", mode, name, addrs, tunAddress4)
+			if hasV6(addrs) || len(addrs) != 1 || addrs[0] != "172.19.0.1/30" {
+				t.Errorf("%s, %s, IPv6 off: tunnel addresses %v, want only the IPv4 one", mode, name, addrs)
 			}
 		}
 		withHostIPv6Off(t, false)
 		addrs, _ := tunAddresses(t, buildHybridTUNConfig("vair-test", "203.0.113.139", 10818, false))
-		if hasV6(addrs) != (mode != IPv6Direct) {
+		if hasV6(addrs) != (mode != enginecfg.IPv6Direct) {
 			t.Errorf("%s, IPv6 on: tunnel addresses %v", mode, addrs)
 		}
 	}
@@ -102,7 +104,7 @@ func hasV6Reject(rules []interface{}) bool {
 // claim ::/0, and without that claim there is nothing to refuse — the traffic
 // simply leaves with the machine's own address on it.
 func TestBlockedIPv6HoldsTheRouteAndRefuses(t *testing.T) {
-	withIPv6Mode(t, IPv6Blocked)
+	withIPv6Mode(t, enginecfg.IPv6Blocked)
 	addrs, rules := tunAddresses(t, buildHybridTUNConfig("vair-test", "203.0.113.139", 10818, false))
 	if !hasV6(addrs) {
 		t.Errorf("no v6 address on the tunnel, so ::/0 is not ours: %v", addrs)
@@ -113,7 +115,7 @@ func TestBlockedIPv6HoldsTheRouteAndRefuses(t *testing.T) {
 }
 
 func TestTunnelledIPv6IsCarriedNotRefused(t *testing.T) {
-	withIPv6Mode(t, IPv6Tunnel)
+	withIPv6Mode(t, enginecfg.IPv6Tunnel)
 	addrs, rules := tunAddresses(t, buildHybridTUNConfig("vair-test", "203.0.113.139", 10818, false))
 	if !hasV6(addrs) {
 		t.Errorf("v6 cannot go through a tunnel with no v6 address: %v", addrs)
@@ -130,7 +132,7 @@ func TestTunnelledIPv6IsCarriedNotRefused(t *testing.T) {
 // and it is the only one where v6 leaves outside the tunnel. It has to be
 // exactly that and nothing else — no half-claimed route.
 func TestDirectIPv6LeavesTheTunnelAlone(t *testing.T) {
-	withIPv6Mode(t, IPv6Direct)
+	withIPv6Mode(t, enginecfg.IPv6Direct)
 	addrs, rules := tunAddresses(t, buildHybridTUNConfig("vair-test", "203.0.113.139", 10818, false))
 	if hasV6(addrs) {
 		t.Errorf("the tunnel claimed v6 in the one mode that must not: %v", addrs)
@@ -144,7 +146,7 @@ func TestDirectIPv6LeavesTheTunnelAlone(t *testing.T) {
 // traffic: ipv4_only applied to it would make a VPN server with only an AAAA
 // record unreachable, and the tunnel could not be built at all.
 func TestServerAddressResolvesEvenWhenIPv6IsBlocked(t *testing.T) {
-	withIPv6Mode(t, IPv6Blocked)
+	withIPv6Mode(t, enginecfg.IPv6Blocked)
 	cfg := buildHybridTUNConfig("vair-test", "203.0.113.139", 10818, false)
 	route, _ := cfg["route"].(map[string]interface{})
 	res, ok := route["default_domain_resolver"].(map[string]interface{})
@@ -169,7 +171,7 @@ func TestSingboxAcceptsEveryIPv6Mode(t *testing.T) {
 	if err != nil {
 		t.Fatalf("parse: %v", err)
 	}
-	for _, mode := range []string{IPv6Blocked, IPv6Tunnel, IPv6Direct} {
+	for _, mode := range []string{enginecfg.IPv6Blocked, enginecfg.IPv6Tunnel, enginecfg.IPv6Direct} {
 		for _, fake := range []bool{false, true} {
 			name := mode
 			if fake {

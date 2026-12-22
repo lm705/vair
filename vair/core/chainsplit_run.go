@@ -8,6 +8,8 @@ import (
 	"os"
 	"os/exec"
 	"time"
+
+	"vair/internal/enginecfg"
 )
 
 // startSplitChainProxy runs a chain that needs both engines.
@@ -22,7 +24,7 @@ import (
 // keeps sing-box in one and xray in the other), so teardown, crash handling and
 // the orphan reaper need no changes: whichever engine ends up in which slot,
 // both are killed together.
-func startSplitChainProxy(cm *connManager, entry *ConfigEntry, segs []ChainSegment, name, connTab string, chain, chainRaws []string) {
+func startSplitChainProxy(cm *connManager, entry *ConfigEntry, segs []enginecfg.ChainSegment, name, connTab string, chain, chainRaws []string) {
 	httpPort, socksPort, perr := claimProxyPorts()
 	if perr != nil {
 		setConnError(cm, entry, perr.Error())

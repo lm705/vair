@@ -14,6 +14,8 @@ import (
 	"time"
 
 	"vair/internal/link"
+
+	"vair/internal/enginecfg"
 )
 
 // round2 trims a MB/s value to 2 decimals — the UI only shows 2, so storing more
@@ -361,7 +363,7 @@ func runPingForEntry(entry *ConfigEntry, cancel <-chan struct{}) {
 	entry.mu.Lock()
 	entry.Protocol = string(n.Kind)
 	entry.mu.Unlock()
-	if reason := UnsupportedReason(n); reason != "" {
+	if reason := enginecfg.UnsupportedReason(n); reason != "" {
 		entry.mu.Lock()
 		entry.PingStatus = StatusFailed
 		entry.Delay = -1
@@ -437,7 +439,7 @@ func runExitForEntry(entry *ConfigEntry, cancel chan struct{}) {
 		fail(err.Error())
 		return
 	}
-	if reason := UnsupportedReason(n); reason != "" {
+	if reason := enginecfg.UnsupportedReason(n); reason != "" {
 		fail(reason)
 		return
 	}
@@ -517,7 +519,7 @@ func runSpeedForEntry(entry *ConfigEntry, tabID string, cancel <-chan struct{}) 
 	entry.mu.Lock()
 	entry.Protocol = string(n.Kind)
 	entry.mu.Unlock()
-	if reason := UnsupportedReason(n); reason != "" {
+	if reason := enginecfg.UnsupportedReason(n); reason != "" {
 		entry.mu.Lock()
 		entry.PingStatus = StatusFailed
 		entry.Delay = -1

@@ -6,12 +6,14 @@ import (
 	"strings"
 
 	"vair/internal/link"
+
+	"vair/internal/enginecfg"
 )
 
 // What the engines' configurations are built from: the settings as they were at
 // one moment, with every "unset", "switched off" and "not usable" already
 // answered, and what the machine and the running program say for themselves. A
-// builder reads nothing else (options.go).
+// builder reads nothing else (enginecfg.Session).
 //
 // The methods on *AppSettings below take no lock and write no log: they are
 // for a copy, or for a caller that holds settingsMu.
@@ -25,13 +27,13 @@ func settingsNow() AppSettings {
 }
 
 // dialOptions is how a server is dialled now, for a test's configuration.
-func dialOptions() *Options {
+func dialOptions() *enginecfg.Options {
 	s := settingsNow()
 	return s.dialOptions()
 }
 
-func (s *AppSettings) dialOptions() *Options {
-	return &Options{
+func (s *AppSettings) dialOptions() *enginecfg.Options {
+	return &enginecfg.Options{
 		Fingerprint: s.fingerprint(),
 		Mux:         s.mux(),
 		IPv6:        s.ipv6(),
@@ -45,16 +47,16 @@ func (s *AppSettings) dialOptions() *Options {
 // of the routing mode are brought up to date first, and the rule counters are
 // told which rules the engine is about to get, so that "never matched" can be
 // told apart from "edited since this connection started, not loaded yet".
-func proxySession(engine string) *Session { return newSession(engine, false) }
-func tunSession() *Session                { return newSession("singbox", true) }
+func proxySession(engine string) *enginecfg.Session { return newSession(engine, false) }
+func tunSession() *enginecfg.Session                { return newSession("singbox", true) }
 
-func newSession(engine string, tun bool) *Session {
+func newSession(engine string, tun bool) *enginecfg.Session {
 	set := settingsNow()
 	urls := set.blocklistURLs()
 	mode, countries := set.routingMode(), set.bypassCountries()
 	refreshRoutingLists(engine, mode, countries, urls)
 
-	s := &Session{
+	s := &enginecfg.Session{
 		Options:          *set.dialOptions(),
 		Mode:             mode,
 		Countries:        countries,
@@ -77,7 +79,7 @@ func newSession(engine string, tun bool) *Session {
 		Stack:            set.tunStack(),
 		HTTPLogin:        set.httpLogin(),
 		SOCKSLogin:       set.socksLogin(),
-		Hop:              Login{User: proxyAuthUser, Pass: proxyAuthPass},
+		Hop:              enginecfg.Login{User: proxyAuthUser, Pass: proxyAuthPass},
 	}
 	if !set.BlockDomainsDisabled {
 		s.Block = trimList(set.BlockDomains)
@@ -102,13 +104,13 @@ func newSession(engine string, tun bool) *Session {
 
 	if !tun {
 		s.XrayResolves = proxyBlockStopsSystemDNS && set.ProxyKillSwitch
-		if s.XrayResolves && strings.EqualFold(s.DirectDNS, DirectDNSSystem) {
+		if s.XrayResolves && strings.EqualFold(s.DirectDNS, enginecfg.DirectDNSSystem) {
 			s.SystemDNS = systemDNSAddrs()
 		}
 	} else {
 		s.TunnelIPv6 = tunTakesIPv6(s.IPv6)
 		if set.TunShareProxy {
-			s.Share = &Share{Bind: set.proxyBind()}
+			s.Share = &enginecfg.Share{Bind: set.proxyBind()}
 			s.Share.HTTPPort, s.Share.SOCKSPort, _ = set.proxyPorts()
 		}
 	}
@@ -123,8 +125,8 @@ func newSession(engine string, tun bool) *Session {
 }
 
 // readJSONRules reads the JSON rules and says in the log what is left out.
-func readJSONRules(text string) []JSONRule {
-	rules, warnings, err := ParseRulesJSON(text)
+func readJSONRules(text string) []enginecfg.JSONRule {
+	rules, warnings, err := enginecfg.ParseRulesJSON(text)
 	if err != nil {
 		vlog("warning", "routing: the JSON rules are not applied — %v", err)
 		return nil
@@ -140,7 +142,7 @@ func readJSONRules(text string) []JSONRule {
 // Windows; on Linux the interface name, auto_redirect and what the privileged
 // helper accepts). Doing it here rather than threading conditionals through the
 // builder keeps one shape to read. Nil when sing-box does not carry a node.
-func singboxTUNConfig(s *Session, nodes []*link.Node, iface string) map[string]interface{} {
+func singboxTUNConfig(s *enginecfg.Session, nodes []*link.Node, iface string) map[string]interface{} {
 	cfg := s.SingboxTUN(nodes, iface)
 	if cfg != nil {
 		adaptTUNConfig(cfg)
@@ -148,7 +150,7 @@ func singboxTUNConfig(s *Session, nodes []*link.Node, iface string) map[string]i
 	return cfg
 }
 
-func hybridTUNConfig(s *Session, iface, serverIP string, xraySOCKSPort int, blockQUIC bool) map[string]interface{} {
+func hybridTUNConfig(s *enginecfg.Session, iface, serverIP string, xraySOCKSPort int, blockQUIC bool) map[string]interface{} {
 	cfg := s.HybridTUN(iface, serverIP, xraySOCKSPort, blockQUIC)
 	adaptTUNConfig(cfg)
 	return cfg
@@ -179,9 +181,9 @@ func (s *AppSettings) mux() int {
 	case !s.MuxEnabled:
 		return 0
 	case n <= 0:
-		return DefaultMuxConcurrency
-	case n > MaxMuxConcurrency:
-		return MaxMuxConcurrency
+		return enginecfg.DefaultMuxConcurrency
+	case n > enginecfg.MaxMuxConcurrency:
+		return enginecfg.MaxMuxConcurrency
 	default:
 		return n
 	}
@@ -189,10 +191,10 @@ func (s *AppSettings) mux() int {
 
 func (s *AppSettings) ipv6() string {
 	switch s.IPv6Mode {
-	case IPv6Tunnel, IPv6Direct:
+	case enginecfg.IPv6Tunnel, enginecfg.IPv6Direct:
 		return s.IPv6Mode
 	}
-	return IPv6Blocked
+	return enginecfg.IPv6Blocked
 }
 
 // xrayLogLevel / singboxLogLevel are the log verbosity for generated configs.
@@ -247,14 +249,14 @@ func (s *AppSettings) directDNS() string {
 	if v := strings.TrimSpace(s.DirectDNS); v != "" {
 		return v
 	}
-	return DefaultDirectDNS
+	return enginecfg.DefaultDirectDNS
 }
 
 func (s *AppSettings) remoteDNS() string {
 	if v := strings.TrimSpace(s.RemoteDNS); v != "" {
 		return v
 	}
-	return DefaultRemoteDNS
+	return enginecfg.DefaultRemoteDNS
 }
 
 // staticHosts is the user-defined hosts map with the lines that are not an
@@ -296,21 +298,21 @@ func staticHostsOf(s *AppSettings) map[string]string {
 // when SOCKS auth is off — the listener then accepts connections without
 // credentials. When on, it is the user's own, with the per-launch random ones
 // in place of a field left blank.
-func (s *AppSettings) socksLogin() Login {
+func (s *AppSettings) socksLogin() enginecfg.Login {
 	return loginOf(s.SocksAuth, s.SocksUser, s.SocksPass)
 }
 
 // httpLogin is the same for the user-facing HTTP listener. It applies to both
 // the proxy-mode listener and the TUN "share proxy over LAN" one.
-func (s *AppSettings) httpLogin() Login {
+func (s *AppSettings) httpLogin() enginecfg.Login {
 	return loginOf(s.HttpAuth, s.HttpUser, s.HttpPass)
 }
 
-func loginOf(on bool, user, pass string) Login {
+func loginOf(on bool, user, pass string) enginecfg.Login {
 	if !on {
-		return Login{}
+		return enginecfg.Login{}
 	}
-	return Login{
+	return enginecfg.Login{
 		User: link.FirstNonEmpty(strings.TrimSpace(user), proxyAuthUser),
 		Pass: link.FirstNonEmpty(strings.TrimSpace(pass), proxyAuthPass),
 	}

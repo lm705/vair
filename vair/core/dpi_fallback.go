@@ -15,6 +15,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"vair/internal/enginecfg"
 )
 
 // The fallback to the VPN. While a VPN is connected and the bypass for sites
@@ -501,15 +503,15 @@ func (p *directProber) open(rawURL string) (ok, resolved bool) {
 // lookup resolves host the way the bypass's sites are resolved: over DoH at
 // the bypass resolver, or at Direct DNS when the user chose that.
 func (p *directProber) lookup(ctx context.Context, host string) ([]net.IP, error) {
-	if addr, port, path, ok := BypassDoH(currentDPIDNS()); ok {
+	if addr, port, path, ok := enginecfg.BypassDoH(currentDPIDNS()); ok {
 		if port == 0 {
 			port = 443
 		}
 		return p.doh(ctx, "https://"+net.JoinHostPort(addr, strconv.Itoa(port))+path, host)
 	}
 	server := ""
-	if v := currentDirectDNS(); !strings.EqualFold(v, DirectDNSSystem) {
-		server = DirectDNSAddress(v)
+	if v := currentDirectDNS(); !strings.EqualFold(v, enginecfg.DirectDNSSystem) {
+		server = enginecfg.DirectDNSAddress(v)
 	} else if len(p.dns) > 0 {
 		server = p.dns[0]
 	}

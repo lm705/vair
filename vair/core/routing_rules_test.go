@@ -1,92 +1,10 @@
 package core
 
 import (
-	"reflect"
 	"regexp"
 	"strings"
 	"testing"
 )
-
-func TestClassifyRules(t *testing.T) {
-	b := classifyRules([]string{
-		"youtube.com",            // plain domain
-		"1.2.3.4",                // IP
-		"10.0.0.0/8",             // CIDR
-		"full:exact.example.com", // exact
-		"regexp:.*\\.ads\\.net",  // regex
-		"domain:vk.com",          // explicit suffix
-		"geosite:category-ads",   // xray-only category
-		"geoip:cn",               // xray-only category
-		"  ",                     // blank, dropped
-	})
-
-	wantXD := []string{"domain:youtube.com", "full:exact.example.com", "regexp:.*\\.ads\\.net", "domain:vk.com", "geosite:category-ads"}
-	if !reflect.DeepEqual(b.xDomains, wantXD) {
-		t.Fatalf("xDomains = %v, want %v", b.xDomains, wantXD)
-	}
-	wantXI := []string{"1.2.3.4", "10.0.0.0/8", "geoip:cn"}
-	if !reflect.DeepEqual(b.xIPs, wantXI) {
-		t.Fatalf("xIPs = %v, want %v", b.xIPs, wantXI)
-	}
-	// sing-box: categories dropped; the rest split by matcher type.
-	if !reflect.DeepEqual(b.sSuffix, []string{"youtube.com", "vk.com"}) {
-		t.Fatalf("sSuffix = %v", b.sSuffix)
-	}
-	if !reflect.DeepEqual(b.sExact, []string{"exact.example.com"}) {
-		t.Fatalf("sExact = %v", b.sExact)
-	}
-	if !reflect.DeepEqual(b.sRegex, []string{".*\\.ads\\.net"}) {
-		t.Fatalf("sRegex = %v", b.sRegex)
-	}
-	if !reflect.DeepEqual(b.sIPs, []string{"1.2.3.4", "10.0.0.0/8"}) {
-		t.Fatalf("sIPs = %v", b.sIPs)
-	}
-}
-
-func TestRuleEmission(t *testing.T) {
-	b := classifyRules([]string{"a.com", "1.2.3.4"})
-
-	// xray: one domain rule + one ip rule, tagged.
-	xr := xrayRules(b, "proxy")
-	if len(xr) != 2 {
-		t.Fatalf("xray rules = %d, want 2", len(xr))
-	}
-	if xr[0].(map[string]interface{})["outboundTag"] != "proxy" ||
-		xr[1].(map[string]interface{})["outboundTag"] != "proxy" {
-		t.Fatalf("xray tag wrong: %v", xr)
-	}
-
-	// sing-box direct: suffix + ip_cidr rules with "outbound".
-	sd := singboxListRules(b, "direct", false)
-	if len(sd) != 2 {
-		t.Fatalf("sing-box direct rules = %d, want 2", len(sd))
-	}
-	for _, r := range sd {
-		m := r.(map[string]interface{})
-		if m["outbound"] != "direct" {
-			t.Fatalf("sing-box outbound wrong: %v", m)
-		}
-		if _, isBlock := m["action"]; isBlock {
-			t.Fatalf("non-block rule must not set action: %v", m)
-		}
-	}
-
-	// sing-box block: action reject, no outbound.
-	sb := singboxListRules(b, "", true)
-	for _, r := range sb {
-		m := r.(map[string]interface{})
-		if m["action"] != "reject" {
-			t.Fatalf("block rule must reject: %v", m)
-		}
-		if _, hasOut := m["outbound"]; hasOut {
-			t.Fatalf("block rule must not set outbound: %v", m)
-		}
-	}
-
-	if classifyRules(nil).empty() != true {
-		t.Fatal("empty entries must yield empty buckets")
-	}
-}
 
 // TestUserRulesPriority checks the fixed block → direct → proxy order in both
 // engines, and that user rules apply even in proxy_all mode.
@@ -157,68 +75,6 @@ func TestUserRulesPriority(t *testing.T) {
 	}
 	if !(sBlock < sDirect && sDirect < sProxy) {
 		t.Fatalf("sing-box priority wrong: block=%d direct=%d proxy=%d", sBlock, sDirect, sProxy)
-	}
-}
-
-// The apps list is matched against a process's full path, and the patterns it
-// generates are the whole reason "Apps without VPN" works at all: sing-box
-// compares process names byte for byte, and no Windows program is spelled the
-// way the picker lists it. Each case here is a real path the engine reported.
-func TestProcessMatchRegex(t *testing.T) {
-	for _, tc := range []struct {
-		entry   string
-		match   []string
-		nomatch []string
-	}{
-		{
-			entry:   "discord.exe",
-			match:   []string{`C:\Users\win\AppData\Local\Discord\Discord.exe`, `C:\x\discord.exe`},
-			nomatch: []string{`C:\x\notdiscord.exe`, `C:\discord.exe.bak`, `C:\discord\other.exe`},
-		},
-		{
-			// No extension: the field has always offered "firefox", and on Windows
-			// the process is firefox.exe.
-			entry:   "firefox",
-			match:   []string{`C:\Program Files\Mozilla Firefox\firefox.exe`, "/usr/lib/firefox/firefox"},
-			nomatch: []string{"/usr/bin/firefox-bin", `C:\x\firefoxx.exe`},
-		},
-		{
-			// A full path is how two programs with one name are told apart.
-			entry:   `C:\Program Files\Git\bin\git.exe`,
-			match:   []string{`C:\Program Files\Git\bin\git.exe`, `c:\program files\git\bin\GIT.EXE`},
-			nomatch: []string{`C:\Users\win\scoop\git.exe`},
-		},
-		{
-			entry:   "/usr/bin/curl",
-			match:   []string{"/usr/bin/curl"},
-			nomatch: []string{"/opt/usr/bin/curl", "/usr/bin/curling"},
-		},
-		{
-			// A partial path has to start where a path component starts.
-			entry:   `bin\curl.exe`,
-			match:   []string{`C:\msys64\bin\curl.exe`},
-			nomatch: []string{`C:\msys64\sbin\curl.exe`},
-		},
-	} {
-		pat := processMatchRegex(tc.entry)
-		re, err := regexp.Compile(pat)
-		if err != nil {
-			t.Errorf("%q produced %q, which does not compile: %v", tc.entry, pat, err)
-			continue
-		}
-		for _, p := range tc.match {
-			if !re.MatchString(p) {
-				t.Errorf("%q → %q did not match %q", tc.entry, pat, p)
-			}
-		}
-		for _, p := range tc.nomatch {
-			if re.MatchString(p) {
-				t.Errorf("%q → %q wrongly matched %q", tc.entry, pat, p)
-			}
-		}
-	}
-	if got := processMatchRegex("   "); got != "" {
-		t.Errorf("a blank line produced %q, want no rule at all", got)
 	}
 }
 

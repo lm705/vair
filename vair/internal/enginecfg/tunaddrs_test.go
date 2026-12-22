@@ -1,4 +1,4 @@
-package core
+package enginecfg
 
 import (
 	"net/netip"
@@ -14,7 +14,7 @@ import (
 func TestTUNAddressesAreTheOnesTheBypassSkips(t *testing.T) {
 	for _, c := range []struct{ addr, prefix string }{
 		{tunAddress4, api.TUNPrefix4},
-		{ipv6TunAddress, api.TUNPrefix6},
+		{IPv6TunAddress, api.TUNPrefix6},
 	} {
 		got := netip.MustParsePrefix(c.addr).Masked().String()
 		if got != c.prefix {

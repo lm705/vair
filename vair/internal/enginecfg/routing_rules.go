@@ -1,4 +1,4 @@
-package core
+package enginecfg
 
 import (
 	"errors"
@@ -50,7 +50,7 @@ type ruleBuckets struct {
 	// rule), network+port pairs (one rule each — the two must hold together),
 	// whole networks, sniffed protocols.
 	ports     []string
-	netPorts  []ruleMatcher
+	netPorts  []RuleMatcher
 	networks  []string
 	protocols []string
 }
@@ -76,12 +76,12 @@ func isIPOrCIDR(s string) bool {
 	return net.ParseIP(s) != nil
 }
 
-// ruleMatcher is one written line as the engines receive it: the sing-box
+// RuleMatcher is one written line as the engines receive it: the sing-box
 // matcher and its value, and the xray entry. A category (geosite:, geoip:) has
 // no sing-box matcher — key is "" — and xrayIP says which xray field it goes in.
-type ruleMatcher struct {
-	key    string // domain, domain_suffix, domain_regex, ip_cidr; "" for a category
-	value  string
+type RuleMatcher struct {
+	Key    string // domain, domain_suffix, domain_regex, ip_cidr; "" for a category
+	Value  string
 	xray   string
 	xrayIP bool
 	// A condition on the connection rather than on its destination's name:
@@ -89,7 +89,7 @@ type ruleMatcher struct {
 	// the port together), "network" (network:udp) or "protocol"
 	// (protocol:bittorrent). key is "" for these, and every reader that wants
 	// a site name passes them by.
-	kind     string
+	Kind     string
 	network  string // tcp | udp, for netport and network
 	ports    string // "443,1000-2000", xray's own spelling, for port and netport
 	protocol string
@@ -158,7 +158,7 @@ func singboxPorts(spec string) (ports []int, ranges []string) {
 	return ports, ranges
 }
 
-// parseRule reads one written line into the matcher the engines get, the same
+// ParseRule reads one written line into the matcher the engines get, the same
 // way every time: for the configuration, for the DNS rules that follow it, for
 // the rule counters, and for the settings screen when the line is typed.
 //
@@ -172,74 +172,74 @@ func singboxPorts(spec string) (ports []int, ranges []string) {
 // A regexp: line is checked with Go's regexp package — the one both engines
 // use. A line that does not compile is an error: sing-box refused to start on
 // one (FATAL, so the TUN connection failed), and xray skipped it in silence.
-func parseRule(entry string) (ruleMatcher, error) {
+func ParseRule(entry string) (RuleMatcher, error) {
 	e := strings.TrimSpace(entry)
 	lower := strings.ToLower(e)
 	cut := func(prefix string) string { return strings.TrimSpace(e[len(prefix):]) }
 	switch {
 	case e == "":
-		return ruleMatcher{}, errRuleHost
+		return RuleMatcher{}, errRuleHost
 	case strings.HasPrefix(lower, "port:"):
 		p, err := cleanRulePorts(cut("port:"))
 		if err != nil {
-			return ruleMatcher{}, err
+			return RuleMatcher{}, err
 		}
-		return ruleMatcher{kind: "port", ports: p}, nil
+		return RuleMatcher{Kind: "port", ports: p}, nil
 	case strings.HasPrefix(lower, "tcp:"), strings.HasPrefix(lower, "udp:"):
 		p, err := cleanRulePorts(e[4:])
 		if err != nil {
-			return ruleMatcher{}, err
+			return RuleMatcher{}, err
 		}
-		return ruleMatcher{kind: "netport", network: lower[:3], ports: p}, nil
+		return RuleMatcher{Kind: "netport", network: lower[:3], ports: p}, nil
 	case strings.HasPrefix(lower, "network:"):
 		switch n := strings.TrimSpace(lower[len("network:"):]); n {
 		case "tcp", "udp":
-			return ruleMatcher{kind: "network", network: n}, nil
+			return RuleMatcher{Kind: "network", network: n}, nil
 		}
-		return ruleMatcher{}, errRuleProtocol
+		return RuleMatcher{}, errRuleProtocol
 	case strings.HasPrefix(lower, "protocol:"):
 		p := strings.TrimSpace(lower[len("protocol:"):])
 		if !ruleProtocols[p] {
-			return ruleMatcher{}, errRuleProtocol
+			return RuleMatcher{}, errRuleProtocol
 		}
-		return ruleMatcher{kind: "protocol", protocol: p}, nil
+		return RuleMatcher{Kind: "protocol", protocol: p}, nil
 	case strings.HasPrefix(lower, "geoip:"):
-		return ruleMatcher{xray: lower, xrayIP: true}, nil
+		return RuleMatcher{xray: lower, xrayIP: true}, nil
 	case strings.HasPrefix(lower, "geosite:"):
-		return ruleMatcher{xray: lower}, nil
+		return RuleMatcher{xray: lower}, nil
 	case strings.HasPrefix(lower, "regexp:"):
 		v := cut("regexp:")
 		if v == "" {
-			return ruleMatcher{}, errRuleRegexp
+			return RuleMatcher{}, errRuleRegexp
 		}
 		if _, err := regexp.Compile(v); err != nil {
-			return ruleMatcher{}, fmt.Errorf("%w: %v", errRuleRegexp, err)
+			return RuleMatcher{}, fmt.Errorf("%w: %v", errRuleRegexp, err)
 		}
-		return ruleMatcher{key: "domain_regex", value: v, xray: "regexp:" + v}, nil
+		return RuleMatcher{Key: "domain_regex", Value: v, xray: "regexp:" + v}, nil
 	case strings.HasPrefix(lower, "full:"):
 		v, err := cleanRuleHost(cut("full:"))
 		if err != nil {
-			return ruleMatcher{}, err
+			return RuleMatcher{}, err
 		}
-		return ruleMatcher{key: "domain", value: v, xray: "full:" + v}, nil
+		return RuleMatcher{Key: "domain", Value: v, xray: "full:" + v}, nil
 	case strings.HasPrefix(lower, "domain:"):
 		v, err := cleanRuleHost(cut("domain:"))
 		if err != nil {
-			return ruleMatcher{}, err
+			return RuleMatcher{}, err
 		}
-		return ruleMatcher{key: "domain_suffix", value: v, xray: "domain:" + v}, nil
+		return RuleMatcher{Key: "domain_suffix", Value: v, xray: "domain:" + v}, nil
 	}
 	if isIPOrCIDR(e) {
-		return ruleMatcher{key: "ip_cidr", value: e, xray: e, xrayIP: true}, nil
+		return RuleMatcher{Key: "ip_cidr", Value: e, xray: e, xrayIP: true}, nil
 	}
 	v, err := cleanRuleHost(e)
 	if err != nil {
-		return ruleMatcher{}, err
+		return RuleMatcher{}, err
 	}
 	if isIPOrCIDR(v) { // a link to an address: "http://1.2.3.4/"
-		return ruleMatcher{key: "ip_cidr", value: v, xray: v, xrayIP: true}, nil
+		return RuleMatcher{Key: "ip_cidr", Value: v, xray: v, xrayIP: true}, nil
 	}
-	return ruleMatcher{key: "domain_suffix", value: v, xray: "domain:" + v}, nil
+	return RuleMatcher{Key: "domain_suffix", Value: v, xray: "domain:" + v}, nil
 }
 
 // cleanRuleHost turns what was written for a site into the name the engines
@@ -394,7 +394,7 @@ type RuleCheck struct {
 	Detail string `json:"detail,omitempty"`
 }
 
-// CheckRules reads typed lines the way the configuration will (parseRule) and
+// CheckRules reads typed lines the way the configuration will (ParseRule) and
 // returns each in the form to keep. Plain entries stay plain: "*.example.com"
 // comes back as "example.com", not "domain:example.com", which is what the
 // person would have written had they known.
@@ -406,7 +406,7 @@ func CheckRules(entries []string) []RuleCheck {
 			continue
 		}
 		c := RuleCheck{Entry: e}
-		m, err := parseRule(e)
+		m, err := ParseRule(e)
 		switch {
 		case errors.Is(err, errRuleRegexp):
 			c.Error = "regexp"
@@ -429,9 +429,9 @@ func CheckRules(entries []string) []RuleCheck {
 
 // storedRuleForm is the line to keep for a parsed entry: its prefix as written,
 // lower case, and the cleaned value.
-func storedRuleForm(entry string, m ruleMatcher) string {
+func storedRuleForm(entry string, m RuleMatcher) string {
 	lower := strings.ToLower(strings.TrimSpace(entry))
-	switch m.kind {
+	switch m.Kind {
 	case "port":
 		return "port:" + m.ports
 	case "netport":
@@ -442,27 +442,27 @@ func storedRuleForm(entry string, m ruleMatcher) string {
 		return "protocol:" + m.protocol
 	}
 	switch {
-	case m.key == "":
+	case m.Key == "":
 		return m.xray
 	case strings.HasPrefix(lower, "regexp:"):
-		return "regexp:" + m.value
+		return "regexp:" + m.Value
 	case strings.HasPrefix(lower, "full:"):
-		return "full:" + m.value
+		return "full:" + m.Value
 	case strings.HasPrefix(lower, "domain:"):
-		return "domain:" + m.value
+		return "domain:" + m.Value
 	}
-	return m.value
+	return m.Value
 }
 
-// invalidRules returns the lines of a list that cannot be rules, for the log:
+// InvalidRules returns the lines of a list that cannot be rules, for the log:
 // they are left out of the configuration rather than break it.
-func invalidRules(entries []string) []string {
+func InvalidRules(entries []string) []string {
 	var bad []string
 	for _, e := range entries {
 		if strings.TrimSpace(e) == "" {
 			continue
 		}
-		if _, err := parseRule(e); err != nil {
+		if _, err := ParseRule(e); err != nil {
 			bad = append(bad, strings.TrimSpace(e))
 		}
 	}
@@ -470,16 +470,16 @@ func invalidRules(entries []string) []string {
 }
 
 // classifyRules sorts raw rule entries into per-engine matcher buckets. A line
-// that cannot be a rule is left out (see parseRule); the log names it once per
+// that cannot be a rule is left out (see ParseRule); the log names it once per
 // connection (armRuleStats).
 func classifyRules(entries []string) ruleBuckets {
 	var b ruleBuckets
 	for _, e := range entries {
-		m, err := parseRule(e)
+		m, err := ParseRule(e)
 		if err != nil {
 			continue
 		}
-		switch m.kind {
+		switch m.Kind {
 		case "port":
 			b.ports = append(b.ports, m.ports)
 			continue
@@ -498,15 +498,15 @@ func classifyRules(entries []string) ruleBuckets {
 		} else {
 			b.xDomains = append(b.xDomains, m.xray)
 		}
-		switch m.key {
+		switch m.Key {
 		case "domain_suffix":
-			b.sSuffix = append(b.sSuffix, m.value)
+			b.sSuffix = append(b.sSuffix, m.Value)
 		case "domain":
-			b.sExact = append(b.sExact, m.value)
+			b.sExact = append(b.sExact, m.Value)
 		case "domain_regex":
-			b.sRegex = append(b.sRegex, m.value)
+			b.sRegex = append(b.sRegex, m.Value)
 		case "ip_cidr":
-			b.sIPs = append(b.sIPs, m.value)
+			b.sIPs = append(b.sIPs, m.Value)
 		}
 	}
 	return b
@@ -618,16 +618,6 @@ func singboxListRules(b ruleBuckets, outbound string, block bool) []interface{} 
 	}
 	if protos := uniqueStrings(b.protocols); len(protos) > 0 {
 		out = append(out, act(map[string]interface{}{"protocol": protos}))
-	}
-	return out
-}
-
-func trimList(in []string) []string {
-	out := make([]string, 0, len(in))
-	for _, d := range in {
-		if d = strings.TrimSpace(d); d != "" {
-			out = append(out, d)
-		}
 	}
 	return out
 }

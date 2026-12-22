@@ -1,4 +1,4 @@
-package core
+package enginecfg
 
 import (
 	"fmt"
@@ -111,7 +111,7 @@ func (s *Session) singboxDNS(leakProtect, useFakeIP bool) map[string]interface{}
 		// A v6 pool only when the tunnel carries v6: a fake address nothing
 		// routes is an address nothing can connect to.
 		if s.IPv6 == IPv6Tunnel {
-			fake["inet6_range"] = ipv6FakeRange
+			fake["inet6_range"] = IPv6FakeRange
 		}
 		servers = append(servers, fake)
 	}
@@ -470,7 +470,7 @@ func (s *Session) reconcileDNSRuleSets(route, dns map[string]interface{}) {
 			continue
 		}
 		if !s.hasRuleSet(tag + ".srs") {
-			vlog("warning", "dns: rule set %s is not on this machine — its DNS rule is left out", tag)
+			Logf("warning", "dns: rule set %s is not on this machine — its DNS rule is left out", tag)
 			continue
 		}
 		sets = append(sets, map[string]interface{}{
@@ -607,7 +607,7 @@ func BypassDoH(setting string) (addr string, port int, path string, ok bool) {
 			return a.String(), port, path, true
 		}
 	}
-	vlog("warning", "DNS for the DPI-bypass sites: %q is not an address or an https URL with an address — using Quad9", v)
+	Logf("warning", "DNS for the DPI-bypass sites: %q is not an address or an https URL with an address — using Quad9", v)
 	return bypassDoHPresets[""], 0, "/dns-query", true
 }
 
@@ -622,7 +622,7 @@ func PlainDNSAddress(slot, v, def string) string {
 		return def
 	}
 	if net.ParseIP(host) == nil {
-		vlog("warning", "DNS: the %s server %q is not an IP address — using %s", slot, v, def)
+		Logf("warning", "DNS: the %s server %q is not an IP address — using %s", slot, v, def)
 		return def
 	}
 	return host

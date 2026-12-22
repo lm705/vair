@@ -6,6 +6,8 @@ import (
 	"testing"
 
 	"vair/internal/link"
+
+	"vair/internal/enginecfg"
 )
 
 const insecureVless = "vless://11111111-2222-3333-4444-555555555555@203.0.113.7:443?security=tls&sni=dpi.test&type=tcp&encryption=none&allowInsecure=1#insecure"
@@ -15,7 +17,7 @@ const insecureVless = "vless://11111111-2222-3333-4444-555555555555@203.0.113.7:
 // never handed the field.
 func TestAConfigWithoutACertificateCheckRunsOnSingbox(t *testing.T) {
 	n := mustNode(t, insecureVless)
-	if e := EngineForNode(n); e != "singbox" {
+	if e := enginecfg.EngineForNode(n); e != "singbox" {
 		t.Fatalf("engine %q, want singbox", e)
 	}
 	out := singboxOutboundForNode(n)
@@ -35,7 +37,7 @@ func TestAConfigWithoutACertificateCheckRunsOnSingbox(t *testing.T) {
 	// A transport only xray carries keeps the configuration on xray — with the
 	// certificate checked, since xray has no way not to.
 	x := mustNode(t, strings.Replace(insecureVless, "type=tcp", "type=xhttp", 1))
-	if e := EngineForNode(x); e != "xray" {
+	if e := enginecfg.EngineForNode(x); e != "xray" {
 		t.Errorf("xhttp: engine %q, want xray", e)
 	}
 
@@ -43,7 +45,7 @@ func TestAConfigWithoutACertificateCheckRunsOnSingbox(t *testing.T) {
 	const pin = "ff88be1c04526afacf6700000000000000000000000000000000000000000000"
 
 	p := mustNode(t, strings.Replace(insecureVless, "#insecure", "&pcs="+pin+"#pinned", 1))
-	if e := EngineForNode(p); e != "xray" {
+	if e := enginecfg.EngineForNode(p); e != "xray" {
 		t.Fatalf("pinned: engine %q, want xray", e)
 	}
 	b, _ = json.Marshal(buildXrayConfigForNode(p, 0, 1080))
@@ -71,7 +73,7 @@ func TestACertificatePinIsChecked(t *testing.T) {
 		}
 	}
 	n := mustNode(t, strings.Replace(insecureVless, "#insecure", "&pcs=zz#bad", 1))
-	if r := UnsupportedReason(n); !strings.Contains(r, "pcs=") {
+	if r := enginecfg.UnsupportedReason(n); !strings.Contains(r, "pcs=") {
 		t.Errorf("reason %q, want one about pcs=", r)
 	}
 	if _, err := link.FormToURL(link.ConfigForm{Protocol: "vless", Address: "203.0.113.7", Port: 443, UUID: "11111111-2222-3333-4444-555555555555", Security: "tls", PinnedCert: "zz"}); err == nil {
@@ -145,15 +147,15 @@ func TestTheSessionShowsTheDPISettings(t *testing.T) {
 	// The same request on a transport only xray has: xray checks the
 	// certificate whatever the link asks, and the panel must not say otherwise.
 	xhttp := "vless://11111111-2222-3333-4444-555555555555@203.0.113.7:443?security=tls&sni=dpi.test&type=xhttp&encryption=none&allowInsecure=1#x"
-	if n := mustNode(t, xhttp); EngineForNode(n) != "xray" {
-		t.Fatalf("the xhttp configuration runs on %s, not xray: the case below tests nothing", EngineForNode(n))
+	if n := mustNode(t, xhttp); enginecfg.EngineForNode(n) != "xray" {
+		t.Fatalf("the xhttp configuration runs on %s, not xray: the case below tests nothing", enginecfg.EngineForNode(n))
 	} else if l := certCheckLabel(n); l != "checked" {
 		t.Errorf("xhttp with allowInsecure, run on xray: label %q, want checked", l)
 	}
 	// SOCKS over TLS stays on xray as well (sing-box has no TLS for SOCKS).
 	n := mustNode(t, "socks://dXNlcjpwYXNz@203.0.113.7:1080?security=tls&sni=dpi.test&allowInsecure=1#s")
-	if n.Proxy == nil || !n.Proxy.TLS || !n.Proxy.AllowInsecure || EngineForNode(n) != "xray" {
-		t.Fatalf("SOCKS over TLS with allowInsecure: %+v on %s, want TLS, allowInsecure, xray", n.Proxy, EngineForNode(n))
+	if n.Proxy == nil || !n.Proxy.TLS || !n.Proxy.AllowInsecure || enginecfg.EngineForNode(n) != "xray" {
+		t.Fatalf("SOCKS over TLS with allowInsecure: %+v on %s, want TLS, allowInsecure, xray", n.Proxy, enginecfg.EngineForNode(n))
 	}
 	if l := certCheckLabel(n); l != "checked" {
 		t.Errorf("SOCKS over TLS with allowInsecure, run on xray: label %q, want checked", l)

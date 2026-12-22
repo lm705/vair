@@ -1,4 +1,4 @@
-package core
+package enginecfg
 
 import (
 	"encoding/json"
@@ -322,7 +322,7 @@ func singboxJSONRule(r JSONRule) map[string]interface{} {
 	if len(r.Processes) > 0 {
 		var pats []string
 		for _, p := range r.Processes {
-			if pat := processMatchRegex(p); pat != "" {
+			if pat := ProcessMatchRegex(p); pat != "" {
 				pats = append(pats, pat)
 			}
 		}

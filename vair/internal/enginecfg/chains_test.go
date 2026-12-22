@@ -1,0 +1,60 @@
+package enginecfg
+
+import (
+	"testing"
+	"vair/internal/link"
+)
+
+// Each hop goes to the engine that can dial it, and hops that share an engine
+// stay together — one boundary at most, because one boundary is one bridge.
+func TestChainSplitsByWhatEachEngineCanDial(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		raws  []string
+		want  []string // engine per segment
+		wrong string   // non-empty: expect a refusal mentioning this
+	}{
+		{name: "hysteria2 then vless", raws: []string{rawHy2, rawVless}, want: []string{"singbox", "xray"}},
+		{name: "vless then wireguard", raws: []string{rawVless, rawWG}, want: []string{"xray", "singbox"}},
+		{name: "all xray stays one", raws: []string{rawVless, rawVless}, want: []string{"xray"}},
+		{name: "all singbox stays one", raws: []string{rawHy2, rawWG}, want: []string{"singbox"}},
+		{name: "two boundaries refused", raws: []string{rawVless, rawHy2, rawVless}, wrong: "more than once"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var nodes []*link.Node
+			for _, r := range tc.raws {
+				nodes = append(nodes, mustNode(t, r))
+			}
+			segs, reason := SplitChain(nodes)
+			if tc.wrong != "" {
+				if reason == "" {
+					t.Fatal("accepted a chain that needs three processes")
+				}
+				return
+			}
+			if reason != "" {
+				t.Fatalf("refused: %s", reason)
+			}
+			if len(segs) != len(tc.want) {
+				t.Fatalf("%d segment(s), want %d", len(segs), len(tc.want))
+			}
+			for i, w := range tc.want {
+				if segs[i].Engine != w {
+					t.Errorf("segment %d on %s, want %s", i, segs[i].Engine, w)
+				}
+			}
+		})
+	}
+}
+
+// Mixing engines is refused with a sentence rather than a broken tunnel.
+func TestChainRefusesWhatNoSingleEngineCarries(t *testing.T) {
+	wg, err := link.ParseNode("wireguard://" + wgPriv + "@162.159.195.230:1843")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, reason := ChainEngine([]*link.Node{wg})
+	if reason == "" {
+		t.Error("a one-hop chain was accepted")
+	}
+}

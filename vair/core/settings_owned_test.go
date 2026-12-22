@@ -3,6 +3,8 @@ package core
 import (
 	"encoding/json"
 	"testing"
+
+	"vair/internal/enginecfg"
 )
 
 // A settings save carries the whole object from the copy a window loaded. The
@@ -57,8 +59,8 @@ func TestTheMTUIsRaisedForIPv6InTheTunnel(t *testing.T) {
 		mode string
 		want int
 	}{
-		{1200, IPv6Blocked, 1280}, {1200, IPv6Tunnel, 1280}, {1200, IPv6Direct, 1200},
-		{1500, IPv6Blocked, 1500}, {0, IPv6Blocked, 9000}, {10000, IPv6Direct, 9000},
+		{1200, enginecfg.IPv6Blocked, 1280}, {1200, enginecfg.IPv6Tunnel, 1280}, {1200, enginecfg.IPv6Direct, 1200},
+		{1500, enginecfg.IPv6Blocked, 1500}, {0, enginecfg.IPv6Blocked, 9000}, {10000, enginecfg.IPv6Direct, 9000},
 	}
 	for _, c := range cases {
 		if got := effectiveMTU(c.mtu, c.mode); got != c.want {

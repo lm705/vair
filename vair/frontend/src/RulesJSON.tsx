@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { SettingsService } from '../bindings/vair/internal/services'
 
-// The JSON rules (core rules_json.go): an array of xray routing rules, edited
+// The JSON rules (internal/enginecfg rules_json.go): an array of xray routing rules, edited
 // as text and saved when the field is left. What the program makes of it is
 // shown as it is typed — how many rules it takes, what is wrong with the text,
 // and which rules it leaves out and why — read by the core the way a

@@ -3,6 +3,8 @@ package core
 import (
 	"testing"
 	"time"
+
+	"vair/internal/enginecfg"
 )
 
 // The block lives exactly as long as the session: up when the tunnel comes up
@@ -12,7 +14,7 @@ func TestTheTunnelBlockLivesAsLongAsTheSession(t *testing.T) {
 	stubWFP(t) // ksBlockOptions: "vair-N" → tunnel N
 	settingsMu.Lock()
 	prev := appSettings
-	appSettings.KillSwitch, appSettings.DNSLeakProtection, appSettings.IPv6Mode = true, true, IPv6Direct
+	appSettings.KillSwitch, appSettings.DNSLeakProtection, appSettings.IPv6Mode = true, true, enginecfg.IPv6Direct
 	settingsMu.Unlock()
 	oo := wfpOpenTunnelBlock
 	t.Cleanup(func() {
@@ -133,7 +135,7 @@ func TestTheBlockGoesUpBeforeTheEngine(t *testing.T) {
 	stubWFP(t)
 	settingsMu.Lock()
 	prev := appSettings
-	appSettings.KillSwitch, appSettings.DNSLeakProtection, appSettings.IPv6Mode = true, true, IPv6Direct
+	appSettings.KillSwitch, appSettings.DNSLeakProtection, appSettings.IPv6Mode = true, true, enginecfg.IPv6Direct
 	settingsMu.Unlock()
 	oo, oa := wfpOpenTunnelBlock, tunnelAfter
 	t.Cleanup(func() {

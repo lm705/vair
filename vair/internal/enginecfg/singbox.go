@@ -1,4 +1,4 @@
-package core
+package enginecfg
 
 import (
 	"fmt"
@@ -278,7 +278,7 @@ func (s *Session) singboxTunnel(iface string, rules []interface{}) map[string]in
 	// with IPv6 turned off takes no such address.
 	addrs := []string{tunAddress4}
 	if s.TunnelIPv6 {
-		addrs = append(addrs, ipv6TunAddress)
+		addrs = append(addrs, IPv6TunAddress)
 	}
 	tun := map[string]interface{}{
 		"type":           "tun",

@@ -6,6 +6,8 @@ import (
 	"sync"
 
 	"vair/internal/link"
+
+	"vair/internal/enginecfg"
 )
 
 // How a configuration has the server's certificate checked.
@@ -76,7 +78,7 @@ func certCheckLabel(n *link.Node) string {
 		return "pinned (SHA-256)"
 	case name != "":
 		return "checked against the name in the link"
-	case insecure && EngineForNode(n) != "xray":
+	case insecure && enginecfg.EngineForNode(n) != "xray":
 		// Only where it is honoured. A configuration that asks for no check
 		// runs on sing-box when sing-box can carry it (EngineForNode); when it
 		// cannot, it runs on xray, which has no such option and checks the
@@ -91,7 +93,7 @@ func certCheckLabel(n *link.Node) string {
 // its transport, and xray no longer skips the check. A server with a valid
 // certificate connects as before; a self-signed one fails the check.
 func noteCertCheckOnXray(n *link.Node) {
-	if link.SkipsCertCheck(n) && EngineForNode(n) == "xray" {
+	if link.SkipsCertCheck(n) && enginecfg.EngineForNode(n) == "xray" {
 		vlog("warning", "%s asks for no certificate check (allowInsecure), which xray no longer allows, and its transport runs only on xray — the server's certificate is checked; a self-signed server needs its certificate's SHA-256 in the link (pcs=)", n.Name)
 	}
 }

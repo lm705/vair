@@ -58,8 +58,10 @@ func TestFallenSetLeavesTheRoutes(t *testing.T) {
 	}
 	// Discord's voice follows its voice servers' names out of the bypass.
 	withFallbackState(t, "k", map[string]bool{"discord": true})
-	if discordVoiceRule(dpiRoutedDomains()) != nil {
-		t.Error("Discord fell back, its voice still goes around the VPN")
+	for _, r := range singboxRoutingRules(true) {
+		if m := r.(map[string]interface{}); m["port_range"] != nil && m["outbound"] == "direct" {
+			t.Errorf("Discord fell back, its voice still goes around the VPN: %v", m)
+		}
 	}
 }
 

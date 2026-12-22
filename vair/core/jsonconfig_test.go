@@ -6,6 +6,8 @@ import (
 	"testing"
 
 	"vair/internal/link"
+
+	"vair/internal/enginecfg"
 )
 
 const xrayVlessReality = `{
@@ -39,8 +41,8 @@ func TestAJSONOutboundBecomesANodeOfItsOwnEngine(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if n.Kind != link.KindJSON || n.JSON.Engine != "xray" || EngineForNode(n) != "xray" {
-		t.Fatalf("kind %s, engine %s", n.Kind, EngineForNode(n))
+	if n.Kind != link.KindJSON || n.JSON.Engine != "xray" || enginecfg.EngineForNode(n) != "xray" {
+		t.Fatalf("kind %s, engine %s", n.Kind, enginecfg.EngineForNode(n))
 	}
 	if n.Host != "de.example.net" || n.Port != 443 || n.Network != "tcp" || n.Security != "reality" {
 		t.Errorf("recognised as %s:%d %s/%s", n.Host, n.Port, n.Network, n.Security)
@@ -59,8 +61,8 @@ func TestAJSONOutboundBecomesANodeOfItsOwnEngine(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if EngineForNode(s) != "singbox" || s.Host != "nl.example.net" || s.Port != 8443 || s.Network != "ws" || s.Security != "tls" {
-		t.Errorf("sing-box outbound recognised as %s %s:%d %s/%s", EngineForNode(s), s.Host, s.Port, s.Network, s.Security)
+	if enginecfg.EngineForNode(s) != "singbox" || s.Host != "nl.example.net" || s.Port != 8443 || s.Network != "ws" || s.Security != "tls" {
+		t.Errorf("sing-box outbound recognised as %s %s:%d %s/%s", enginecfg.EngineForNode(s), s.Host, s.Port, s.Network, s.Security)
 	}
 	if xrayOutboundForNode(s) != nil || singboxOutboundForNode(s) == nil {
 		t.Error("a sing-box outbound went to the wrong engine")
@@ -193,13 +195,13 @@ func TestJSONNodesChainWithTheirOwnEngine(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if e, why := ChainEngine([]*link.Node{xj, vl}); e != "xray" || buildXrayChainConfig([]*link.Node{xj, vl}, 20002, -1) == nil {
+	if e, why := enginecfg.ChainEngine([]*link.Node{xj, vl}); e != "xray" || buildXrayChainConfig([]*link.Node{xj, vl}, 20002, -1) == nil {
 		t.Errorf("xray JSON + vless: engine %q (%s)", e, why)
 	}
-	if e, why := ChainEngine([]*link.Node{hy, sj}); e != "singbox" || buildSingboxChainProxyConfig([]*link.Node{hy, sj}, 20003, -1) == nil {
+	if e, why := enginecfg.ChainEngine([]*link.Node{hy, sj}); e != "singbox" || buildSingboxChainProxyConfig([]*link.Node{hy, sj}, 20003, -1) == nil {
 		t.Errorf("hysteria2 + sing-box JSON: engine %q (%s)", e, why)
 	}
-	if e, _ := ChainEngine([]*link.Node{xj, sj}); e != "" {
+	if e, _ := enginecfg.ChainEngine([]*link.Node{xj, sj}); e != "" {
 		t.Errorf("an xray outbound and a sing-box outbound were chained on %q", e)
 	}
 	// And a refused one keeps its name in the table.

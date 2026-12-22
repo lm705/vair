@@ -7,6 +7,8 @@ import (
 	"strconv"
 	"sync"
 	"testing"
+
+	"vair/internal/enginecfg"
 )
 
 func TestCheckTarget(t *testing.T) {
@@ -18,7 +20,7 @@ func TestCheckTarget(t *testing.T) {
 		"http://127.0.0.1:41234/204":           "",
 		"http://[::1]:41234/204":               "",
 	} {
-		if got, _ := CheckTarget(url); got != want {
+		if got, _ := enginecfg.CheckTarget(url); got != want {
 			t.Errorf("CheckTarget(%q) = %q, want %q", url, got, want)
 		}
 	}

@@ -29,8 +29,8 @@ func TestTheEnginesOwnLookupsGoToDirectDNS(t *testing.T) {
 		m := r.(map[string]interface{})
 		if m["server"] == "dns-fakeip" {
 			found = true
-			if m["rewrite_ttl"] != fakeIPTTL {
-				t.Errorf("FakeIP rule %v, want rewrite_ttl %d", m, fakeIPTTL)
+			if m["rewrite_ttl"] != 5 {
+				t.Errorf("FakeIP rule %v, want rewrite_ttl 5", m)
 			}
 		}
 	}

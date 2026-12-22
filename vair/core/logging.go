@@ -12,6 +12,8 @@ import (
 	"time"
 
 	"vair/internal/link"
+
+	"vair/internal/enginecfg"
 )
 
 // ─────────────────────────── log store ───────────────────────────
@@ -314,8 +316,9 @@ func vlog(level, format string, args ...interface{}) {
 	logs.add("vair", level, msg)
 }
 
-// The link package has a line to say now and then; it goes where vlog's do.
-func init() { link.Logf = vlog }
+// The packages that read links and build the engines' configurations have a line
+// to say now and then; it goes where vlog's do.
+func init() { link.Logf, enginecfg.Logf = vlog, vlog }
 
 // logTestsEnabled reports whether the "Log speed/ping tests" setting is on.
 func logTestsEnabled() bool {

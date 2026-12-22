@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+
+	"vair/internal/enginecfg"
 )
 
 // ─────────────────────────── system proxy ────────────────────────
@@ -114,8 +116,8 @@ func bypassUnix() []string {
 //
 // With the proxy kill-switch on, a connection the browser makes itself is
 // blocked, so nothing is skipped: the names stay with the local proxy, whose
-// engine sends them out directly (the DPI rule in xrayRouting and
-// singboxRules) — its process is the one the block lets out, and the
+// engine sends them out directly (the bypass rule of
+// enginecfg's xrayRouting and singboxRules) — its process is the one the block lets out, and the
 // bypass engine sees those packets just the same.
 //
 // The list is also bounded. WinINET stops reading ProxyOverride somewhere past
@@ -129,18 +131,18 @@ func dpiProxyBypass(win bool) []string {
 	var out []string
 	budget := dpiProxyBypassBudget
 	for _, d := range effectiveDPIDomains() {
-		m, err := parseRule(d)
-		if err != nil || m.key != "domain_suffix" {
+		m, err := enginecfg.ParseRule(d)
+		if err != nil || m.Key != "domain_suffix" {
 			continue // only plain host names belong in a proxy skip list
 		}
-		sub := "." + m.value
+		sub := "." + m.Value
 		if win {
-			sub = "*." + m.value
+			sub = "*." + m.Value
 		}
-		if budget -= len(m.value) + len(sub) + 2; budget < 0 {
+		if budget -= len(m.Value) + len(sub) + 2; budget < 0 {
 			break
 		}
-		out = append(out, m.value, sub)
+		out = append(out, m.Value, sub)
 	}
 	return out
 }

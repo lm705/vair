@@ -2,78 +2,8 @@ package core
 
 import (
 	"os"
-	"strings"
 	"testing"
 )
-
-// What people paste is read as what they meant, and what cannot be a rule is
-// said to be one rather than going in and never matching — or, for a broken
-// expression, stopping sing-box from starting at all.
-func TestARuleIsReadAsMeant(t *testing.T) {
-	for _, tc := range []struct{ in, want, err string }{
-		{"example.com", "example.com", ""},
-		{"*.Example.COM", "example.com", ""},
-		{".example.com", "example.com", ""},
-		{"https://www.example.org/path?q=1#x", "www.example.org", ""},
-		{"example.com:8443", "example.com", ""},
-		{"user@example.net", "example.net", ""},
-		{"президент.рф", "xn--d1abbgf6aiiy.xn--p1ai", ""},
-		{"full:*.a.example", "full:a.example", ""},
-		{"domain:https://b.example/", "domain:b.example", ""},
-		{"regexp:^api\\.Example\\.org$", "regexp:^api\\.Example\\.org$", ""}, // case kept: \D is not \d
-		{"10.0.0.0/8", "10.0.0.0/8", ""},
-		{"http://1.2.3.4/", "1.2.3.4", ""},
-		{"2001:db8::1", "2001:db8::1", ""},
-		{"geoip:CN", "geoip:cn", ""},
-		{"regexp:(unclosed", "", "regexp"},
-		{"regexp:", "", "regexp"},
-		{"exa mple.com", "", "host"},
-		{"example..com", "", "host"},
-		{"https://", "", "host"},
-	} {
-		got := CheckRules([]string{tc.in})
-		if len(got) != 1 {
-			t.Fatalf("%q: %d answers", tc.in, len(got))
-		}
-		if got[0].Value != tc.want || got[0].Error != tc.err {
-			t.Errorf("%q → value %q error %q, want %q %q", tc.in, got[0].Value, got[0].Error, tc.want, tc.err)
-		}
-	}
-	if d := CheckRules([]string{"regexp:(unclosed"})[0].Detail; !strings.Contains(d, "missing closing )") {
-		t.Errorf("the engine's own words are not passed on: %q", d)
-	}
-}
-
-// RFC 3492's own examples, and the label the country zone is written in.
-func TestPunycode(t *testing.T) {
-	for in, want := range map[string]string{
-		"рф":        "p1ai",
-		"президент": "d1abbgf6aiiy",
-		"bücher":    "bcher-kva",
-		"пример":    "e1afmkfd",
-	} {
-		if got, err := punycode(in); err != nil || got != want {
-			t.Errorf("punycode(%q) = %q, %v; want %q", in, got, err, want)
-		}
-	}
-}
-
-// A broken expression is left out of both configurations instead of making
-// sing-box refuse to start, and the lines around it still apply.
-func TestABrokenRuleIsLeftOut(t *testing.T) {
-	b := classifyRules([]string{"regexp:(unclosed", "*.ok.example", "regexp:^fine\\.example$"})
-	if len(b.sRegex) != 1 || b.sRegex[0] != "^fine\\.example$" {
-		t.Errorf("sing-box expressions = %v, want only the valid one", b.sRegex)
-	}
-	if len(b.sSuffix) != 1 || b.sSuffix[0] != "ok.example" {
-		t.Errorf("sing-box suffixes = %v, want ok.example", b.sSuffix)
-	}
-	for _, x := range b.xDomains {
-		if strings.Contains(x, "unclosed") {
-			t.Errorf("xray got the broken expression: %v", b.xDomains)
-		}
-	}
-}
 
 // Block wins over every other rule, as the setting says: a program on the
 // apps-without-VPN list and an address on the local network included. It used

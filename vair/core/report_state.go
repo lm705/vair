@@ -10,6 +10,8 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+
+	"vair/internal/enginecfg"
 )
 
 // vair.txt: what Vair holds at the moment the report is made. The log says
@@ -169,7 +171,7 @@ func yesNo(v bool) string {
 // those are shown, the rest are counted only.
 func reportHostsLines(data string) string {
 	own := reportKeptHosts()
-	if h, _ := CheckTarget(tunnelCheckURL()); h != "" {
+	if h, _ := enginecfg.CheckTarget(tunnelCheckURL()); h != "" {
 		own[strings.ToLower(h)] = true
 	}
 	var b strings.Builder

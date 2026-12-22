@@ -1,4 +1,4 @@
-package core
+package enginecfg
 
 import (
 	"encoding/json"
@@ -75,11 +75,11 @@ func RuleListsToJSON(l RuleLists) string {
 		}
 		var names, addrs, ports, tcp, udp, protos, nets []string
 		for _, e := range entries {
-			m, err := parseRule(e)
+			m, err := ParseRule(e)
 			if err != nil {
 				continue
 			}
-			switch m.kind {
+			switch m.Kind {
 			case "port":
 				ports = append(ports, m.ports)
 			case "netport":
@@ -217,7 +217,7 @@ func jsonRuleLines(r JSONRule) ([]string, bool) {
 	var out []string
 	// A line is kept only if the lists read it as they are meant to.
 	keep := func(line string) bool {
-		if _, err := parseRule(line); err != nil {
+		if _, err := ParseRule(line); err != nil {
 			return false
 		}
 		out = append(out, line)

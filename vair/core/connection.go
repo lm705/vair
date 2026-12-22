@@ -18,6 +18,8 @@ import (
 	"time"
 
 	"vair/internal/link"
+
+	"vair/internal/enginecfg"
 )
 
 // ─────────────────────────── xray lifecycle (testing) ────────────
@@ -197,7 +199,7 @@ func withEngine(n *link.Node, ttl time.Duration, fn func(httpPort int, tr *http.
 	// With the VPN servers' bypass on, the engine has to know this server
 	// before the test's handshake goes out (dpi_vpn.go).
 	ensureVPNTarget(n, vpnTestWait)
-	if EngineForNode(n) == "singbox" {
+	if enginecfg.EngineForNode(n) == "singbox" {
 		return withSingbox(n, ttl, fn)
 	}
 	return withXray(n, ttl, fn)
@@ -247,7 +249,7 @@ func startProxyConnectionOnTab(entry *ConfigEntry, connTab string) {
 	entry.Protocol = string(n.Kind)
 	entry.mu.Unlock()
 
-	if reason := UnsupportedReason(n); reason != "" {
+	if reason := enginecfg.UnsupportedReason(n); reason != "" {
 		setConnError(cm, entry, reason, connTab)
 		return
 	}
@@ -276,7 +278,7 @@ func startProxyConnectionOnTab(entry *ConfigEntry, connTab string) {
 	// UDP-family (Hysteria2/TUIC) goes through a pure-sing-box process.
 	// Both converge on finalizeProxyConnection for the counter/system-proxy
 	// /state wiring.
-	if EngineForNode(n) == "singbox" {
+	if enginecfg.EngineForNode(n) == "singbox" {
 		startProxyConnectionSingbox(cm, entry, n, connTab)
 		return
 	}
@@ -343,7 +345,7 @@ func startChainOnTab(entries []*ConfigEntry, connTab string, mode ConnMode) {
 	// Which engine carries what. One is the common case; two when the chain
 	// mixes hops that only xray gets through (REALITY) with hops only sing-box
 	// can dial at all (WireGuard, Hysteria2, TUIC).
-	segs, reason := SplitChain(nodes)
+	segs, reason := enginecfg.SplitChain(nodes)
 	if reason != "" {
 		setConnError(cm, entries[0], "chain: "+reason, connTab)
 		return
@@ -352,7 +354,7 @@ func startChainOnTab(entries []*ConfigEntry, connTab string, mode ConnMode) {
 	if len(segs) == 1 && engine == "singbox" {
 		// A single sing-box run still prefers xray when xray could carry the lot
 		// — that is where every chain ran before this.
-		if eng, why := ChainEngine(nodes); why == "" {
+		if eng, why := enginecfg.ChainEngine(nodes); why == "" {
 			engine = eng
 		}
 	}
@@ -463,7 +465,7 @@ func injectSourceFetchInboundSingbox(cfg map[string]interface{}, port int) {
 	cfg["inbounds"] = append(inb, map[string]interface{}{
 		"type": "http", "tag": "src-fetch",
 		"listen": "127.0.0.1", "listen_port": port,
-		"users": SingboxUsers(Login{User: user, Pass: pass}),
+		"users": enginecfg.SingboxUsers(enginecfg.Login{User: user, Pass: pass}),
 	})
 	if route, ok := cfg["route"].(map[string]interface{}); ok {
 		if rules, ok := route["rules"].([]interface{}); ok {
@@ -878,7 +880,7 @@ func startTUNConnectionOnTab(entry *ConfigEntry, connTab string) {
 	entry.Protocol = string(n.Kind)
 	entry.mu.Unlock()
 
-	if reason := UnsupportedReason(n); reason != "" {
+	if reason := enginecfg.UnsupportedReason(n); reason != "" {
 		setConnError(cm, entry, reason)
 		return
 	}
@@ -914,7 +916,7 @@ func startTUNConnectionOnTab(entry *ConfigEntry, connTab string) {
 	// single pure-sing-box process: cm.cmd = sing-box, cm.xrayCmd = nil.
 	// stopConnectionLocked already no-ops on a nil xrayCmd, so teardown
 	// needs no special-casing.
-	if EngineForNode(n) == "singbox" {
+	if enginecfg.EngineForNode(n) == "singbox" {
 		startTUNConnectionSingbox(cm, entry, n, connTab, tunIface)
 		return
 	}
@@ -2114,7 +2116,7 @@ func serverAnswersAround(cm *connManager) (answered, asked bool) {
 // affected. But it is said out loud, because a silently half-working setting is
 // the thing this whole area was fixed for.
 func noteIPv6Reachability(cm *connManager, cmd *exec.Cmd) {
-	if ipv6Mode() != IPv6Tunnel {
+	if ipv6Mode() != enginecfg.IPv6Tunnel {
 		return
 	}
 	if !sessionStillOurs(cm, cmd) {

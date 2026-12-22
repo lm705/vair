@@ -5,6 +5,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"vair/internal/enginecfg"
 )
 
 // Can this machine reach the IPv6 internet on its own?
@@ -57,7 +59,7 @@ func hostHasGlobalIPv6() bool {
 
 // ourTunV6 is the address the tunnel takes, without its prefix length — the one
 // global-looking IPv6 address on this machine that proves nothing.
-var ourTunV6 = strings.SplitN(ipv6TunAddress, "/", 2)[0]
+var ourTunV6 = strings.SplitN(enginecfg.IPv6TunAddress, "/", 2)[0]
 
 func scanForGlobalIPv6() bool {
 	ifaces, err := net.Interfaces()
@@ -103,7 +105,7 @@ func scanForGlobalIPv6() bool {
 // and the tunnel never comes up. Leaving the address out loses nothing there:
 // with IPv6 off on every interface there is no IPv6 to carry or to hold back.
 func tunTakesIPv6(mode string) bool {
-	if mode == IPv6Direct {
+	if mode == enginecfg.IPv6Direct {
 		return false
 	}
 	if hostIPv6Off() {

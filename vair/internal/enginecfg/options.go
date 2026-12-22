@@ -1,4 +1,9 @@
-package core
+package enginecfg
+
+// Logf receives the few lines the building has to say (a setting that cannot be
+// used, a rule set that is not there). core points it at its log; a program
+// that does not, says nothing.
+var Logf = func(level, format string, args ...interface{}) {}
 
 // Options is what the settings decide about any configuration, a test's one
 // included: how a server is dialled and how much the engine writes to its log.

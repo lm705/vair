@@ -153,26 +153,3 @@ func TestProxyHttpCreds(t *testing.T) {
 		t.Fatalf("blank user with auth on must fall back to a non-empty secret")
 	}
 }
-
-// TestXrayShellHttpAuth verifies the xray HTTP inbound gets a Basic-auth account
-// when credentials are supplied, and stays open otherwise.
-func TestXrayShellHttpAuth(t *testing.T) {
-	httpInbound := func(cfg map[string]interface{}) map[string]interface{} {
-		return cfg["inbounds"].([]interface{})[0].(map[string]interface{})
-	}
-
-	open := new(Options).xrayShell(10819, 10818, Login{}, Login{})
-	if _, ok := httpInbound(open)["settings"].(map[string]interface{})["accounts"]; ok {
-		t.Fatalf("no creds: http inbound must not carry accounts")
-	}
-
-	authed := new(Options).xrayShell(10819, 10818, Login{User: "bob", Pass: "hunter2"}, Login{})
-	accts, ok := httpInbound(authed)["settings"].(map[string]interface{})["accounts"].([]interface{})
-	if !ok || len(accts) != 1 {
-		t.Fatalf("with creds: expected 1 http account, got %v", httpInbound(authed)["settings"])
-	}
-	a := accts[0].(map[string]interface{})
-	if a["user"] != "bob" || a["pass"] != "hunter2" {
-		t.Fatalf("http account = %v, want {bob,hunter2}", a)
-	}
-}

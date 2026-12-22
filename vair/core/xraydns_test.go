@@ -27,7 +27,7 @@ func TestXrayProxyDNSUnderTheKillSwitch(t *testing.T) {
 	if !ok {
 		t.Fatal("no dns block under the proxy kill-switch")
 	}
-	if dns["tag"] != xrayDNSTag || dns["disableFallbackIfMatch"] != true {
+	if dns["tag"] != "vair-dns" || dns["disableFallbackIfMatch"] != true {
 		t.Errorf("dns block = %v", dns)
 	}
 	servers := dns["servers"].([]interface{})
@@ -45,7 +45,7 @@ func TestXrayProxyDNSUnderTheKillSwitch(t *testing.T) {
 		t.Errorf("direct resolver = %v", servers[1])
 	}
 	first := cfg["routing"].(map[string]interface{})["rules"].([]interface{})[0].(map[string]interface{})
-	if tags, _ := first["inboundTag"].([]string); len(tags) != 1 || tags[0] != xrayDNSTag || first["outboundTag"] != "direct" {
+	if tags, _ := first["inboundTag"].([]string); len(tags) != 1 || tags[0] != "vair-dns" || first["outboundTag"] != "direct" {
 		t.Errorf("first rule = %v, want the engine's lookups out directly", first)
 	}
 

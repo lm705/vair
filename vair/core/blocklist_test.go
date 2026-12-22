@@ -51,6 +51,7 @@ func TestBlocklistURLsMigrationAndMerge(t *testing.T) {
 	}
 	settingsMu.Lock()
 	appSettings.BlocklistURLsDisabled = false
+	appSettings.RoutingMode = "bypass_countries" // a mode that uses the lists
 	settingsMu.Unlock()
 
 	// Per-URL cache files merge; a removed URL's stale file is ignored.
@@ -64,9 +65,16 @@ func TestBlocklistURLsMigrationAndMerge(t *testing.T) {
 	writeList("http://a/x.txt", "a1.com\na2.com\n")
 	writeList("http://b/y.txt", "b1.com\n")
 	writeList("http://removed/z.txt", "stale.com\n") // not in the current list
-	got := proxySession("xray").listDomains()
-	want := []string{"a1.com", "a2.com", "b1.com"}
-	if !reflect.DeepEqual(got, want) {
+	sites := func() []string {
+		for _, r := range xrayRoutingForProxy()["rules"].([]interface{}) {
+			if d, _ := r.(map[string]interface{})["domain"].([]string); len(d) > 0 && d[0] == "domain:a1.com" {
+				return d
+			}
+		}
+		return nil
+	}
+	want := []string{"domain:a1.com", "domain:a2.com", "domain:b1.com"}
+	if got := sites(); !reflect.DeepEqual(got, want) {
 		t.Fatalf("merge = %v, want %v (stale file must be ignored)", got, want)
 	}
 	// Distinct URLs must map to distinct cache files.

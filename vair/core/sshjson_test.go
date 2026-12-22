@@ -11,6 +11,8 @@ import (
 	"testing"
 
 	"vair/internal/link"
+
+	"vair/internal/enginecfg"
 )
 
 // e26SSHKeys makes an ed25519 key: the private key as PEM, and its public half
@@ -51,7 +53,7 @@ func TestSSHAsSingboxOutbound(t *testing.T) {
 	for _, l := range links {
 		n := mustNode(t, l)
 		nodes[n.Name] = n
-		if n.Kind != link.KindJSON || n.JSON.Engine != "singbox" || n.JSON.Protocol != "ssh" || EngineForNode(n) != "singbox" {
+		if n.Kind != link.KindJSON || n.JSON.Engine != "singbox" || n.JSON.Protocol != "ssh" || enginecfg.EngineForNode(n) != "singbox" {
 			t.Errorf("%s: kind %s, %+v", n.Name, n.Kind, n.JSON)
 		}
 	}

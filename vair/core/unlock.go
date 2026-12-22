@@ -12,6 +12,8 @@ import (
 	"time"
 
 	"vair/internal/link"
+
+	"vair/internal/enginecfg"
 )
 
 // Does this server open the thing you need?
@@ -429,7 +431,7 @@ func checkOneConfig(entry *ConfigEntry, services []unlockService, cancel chan st
 	defer finish()
 
 	n, err := link.ParseNode(es.Raw)
-	if err != nil || UnsupportedReason(n) != "" {
+	if err != nil || enginecfg.UnsupportedReason(n) != "" {
 		for _, s := range services {
 			set(s.ID, unlockFailed)
 		}

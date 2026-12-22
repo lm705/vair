@@ -720,7 +720,7 @@ export default function SettingsModal({
   }, [stg.rule_stats])
   const ruleHits = (list: string) => (stg.rule_stats ? ruleStats?.lists?.[list] : undefined)
 
-  // The custom rules switched between the lists and JSON (core
+  // The custom rules switched between the lists and JSON (enginecfg
   // rules_convert.go): what one holds is written into the other, so the rules
   // typed in one are there in the other. The JSON as typed, which is saved
   // only when its field is left, comes from the editor itself.
@@ -1201,7 +1201,7 @@ export default function SettingsModal({
               whenOff('no counters. The Connections panel works without them.', true),
             ])}
 
-            {/* ── The rules as xray-style JSON in place of the lists (core rules_json.go) ── */}
+            {/* ── The rules as xray-style JSON in place of the lists (internal/enginecfg rules_json.go) ── */}
             <div className="modal-row" style={{ marginTop: 12 }}>
               <span className="modal-row-label">{tt('Rules as JSON (xray style)')}</span>
               <Toggle on={!!stg.rules_json_enabled} onChange={(v) => void switchRulesJSON(v)} />
@@ -1218,7 +1218,7 @@ export default function SettingsModal({
 
             {!stg.rules_json_enabled && (
             <>
-            {/* ── The order the three lists are checked in (core rule_order.go) ── */}
+            {/* ── The order the three lists are checked in (internal/enginecfg rule_order.go) ── */}
             <div className="modal-row" style={{ marginTop: 12 }}>
               <span className="modal-row-label">{tt('Rule order')}</span>
               <Select

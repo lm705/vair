@@ -16,6 +16,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"vair/internal/enginecfg"
 )
 
 // bootstrapDNSIP returns just the IP component of the bootstrap DNS
@@ -23,7 +25,7 @@ import (
 // strip it back to the host so sing-box's "udp" server type can use
 // it directly.
 func bootstrapDNSIP() string {
-	return PlainDNSAddress("bootstrap", currentBootstrapDNS(), defaultBootstrapDNS)
+	return enginecfg.PlainDNSAddress("bootstrap", currentBootstrapDNS(), defaultBootstrapDNS)
 }
 
 // ─────────────────────────── helpers ─────────────────────────────

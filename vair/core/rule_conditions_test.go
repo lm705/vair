@@ -4,9 +4,10 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
-	"strings"
 	"sync/atomic"
 	"testing"
+
+	"vair/internal/enginecfg"
 )
 
 func TestRuleConditionsAreRead(t *testing.T) {
@@ -21,7 +22,7 @@ func TestRuleConditionsAreRead(t *testing.T) {
 		"protocol:BitTorrent": "protocol:bittorrent",
 		"protocol:quic":       "protocol:quic",
 	} {
-		cs := CheckRules([]string{in})
+		cs := enginecfg.CheckRules([]string{in})
 		if len(cs) != 1 || cs[0].Error != "" || cs[0].Value != want {
 			t.Errorf("%q: %+v, want %q", in, cs, want)
 		}
@@ -30,7 +31,7 @@ func TestRuleConditionsAreRead(t *testing.T) {
 		"port:0": "port", "port:70000": "port", "port:20-10": "port", "port:x": "port", "udp:": "port",
 		"protocol:smtp": "protocol", "network:icmp": "protocol",
 	} {
-		if cs := CheckRules([]string{in}); len(cs) != 1 || cs[0].Error != code {
+		if cs := enginecfg.CheckRules([]string{in}); len(cs) != 1 || cs[0].Error != code {
 			t.Errorf("%q: %+v, want error %q", in, cs, code)
 		}
 	}
@@ -40,38 +41,6 @@ func TestRuleConditionsAreRead(t *testing.T) {
 	}
 	if ruleEntryTracked("port:443") || !ruleEntryTracked("example.com") {
 		t.Error("tracking: a condition is not counted, a site is")
-	}
-}
-
-func TestRuleConditionsInBothEngines(t *testing.T) {
-	b := classifyRules([]string{"port:80,443", "port:1000-2000", "udp:443", "network:udp", "protocol:bittorrent", "protocol:stun", "example.com"})
-	xr := e26ToJSON(xrayRules(b, "block"))
-	for _, want := range []string{
-		`{"outboundTag":"block","port":"80,443,1000-2000","type":"field"}`,
-		`{"network":"udp","outboundTag":"block","port":"443","type":"field"}`,
-		`{"network":"udp","outboundTag":"block","type":"field"}`,
-		`{"outboundTag":"block","protocol":["bittorrent"],"type":"field"}`,
-		`"domain":["domain:example.com"]`,
-	} {
-		if !strings.Contains(xr, want) {
-			t.Errorf("xray rules lack %s: %s", want, xr)
-		}
-	}
-	sb := e26ToJSON(singboxListRules(b, "", true))
-	for _, want := range []string{
-		`{"action":"reject","port":[80,443],"port_range":["1000:2000"]}`,
-		`{"action":"reject","network":["udp"],"port":[443]}`,
-		`{"action":"reject","network":["udp"]}`,
-		`{"action":"reject","protocol":["bittorrent","stun"]}`,
-		`"domain_suffix":["example.com"]`,
-	} {
-		if !strings.Contains(sb, want) {
-			t.Errorf("sing-box rules lack %s: %s", want, sb)
-		}
-	}
-	// A DNS query has a name, not a port: only the site goes into DNS rules.
-	if d := e26ToJSON(dnsListRules([]string{"port:443", "protocol:quic", "example.com"}, "dns-direct")); d != `[{"domain_suffix":["example.com"],"server":"dns-direct"}]` {
-		t.Errorf("DNS rules: %s", d)
 	}
 }
 

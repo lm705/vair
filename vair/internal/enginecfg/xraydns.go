@@ -1,4 +1,4 @@
-package core
+package enginecfg
 
 import (
 	"strconv"
@@ -103,7 +103,7 @@ func (s *Session) directDNSAddrs() []string {
 		if len(s.SystemDNS) > 0 {
 			return s.SystemDNS
 		}
-		vlog("warning", "DNS: the system's resolvers could not be read — the proxy engine asks %s for the sites it sends out directly", DefaultDirectDNS)
+		Logf("warning", "DNS: the system's resolvers could not be read — the proxy engine asks %s for the sites it sends out directly", DefaultDirectDNS)
 		return []string{DefaultDirectDNS}
 	}
 	return []string{DirectDNSAddress(s.DirectDNS)}

@@ -7,6 +7,8 @@ import (
 	"strings"
 
 	"vair/internal/link"
+
+	"vair/internal/enginecfg"
 )
 
 // What this session is actually made of.
@@ -250,16 +252,16 @@ func SessionInfo() SessionInfoDTO {
 	// is what the session used — for the tunnelled names with leak protection
 	// off outside the list-only modes, for the direct ones when chosen.
 	direct := func(f *sessionFacts) string {
-		if strings.EqualFold(strings.TrimSpace(f.DNSDirect), DirectDNSSystem) {
+		if strings.EqualFold(strings.TrimSpace(f.DNSDirect), enginecfg.DirectDNSSystem) {
 			return "system resolver"
 		}
-		return dns(f.DNSDirect, DefaultDirectDNS)
+		return dns(f.DNSDirect, enginecfg.DefaultDirectDNS)
 	}
 	tunnelled := func(f *sessionFacts) string {
 		if !f.LeakProtect && !listOnlyMode(f.RoutingMode) {
 			return "system resolver, outside the tunnel"
 		}
-		return dns(f.DNSRemote, DefaultRemoteDNS)
+		return dns(f.DNSRemote, enginecfg.DefaultRemoteDNS)
 	}
 
 	out := SessionInfoDTO{Connected: live}
