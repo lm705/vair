@@ -23,7 +23,7 @@ import (
 // strip it back to the host so sing-box's "udp" server type can use
 // it directly.
 func bootstrapDNSIP() string {
-	return plainDNSAddress("bootstrap", currentBootstrapDNS(), defaultBootstrapDNS)
+	return PlainDNSAddress("bootstrap", currentBootstrapDNS(), defaultBootstrapDNS)
 }
 
 // ─────────────────────────── helpers ─────────────────────────────

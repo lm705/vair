@@ -32,7 +32,7 @@ func withXray(n *link.Node, ttl time.Duration, fn func(httpPort int, tr *http.Tr
 	if err != nil {
 		return fmt.Errorf("no free port")
 	}
-	cfg := buildXrayConfigForNode(n, httpPort, -1, "", "", "", "")
+	cfg := dialOptions().XrayTest(n, httpPort)
 	if cfg == nil {
 		return fmt.Errorf("xray: unsupported protocol %s", n.Kind)
 	}
@@ -116,7 +116,7 @@ func withSingbox(n *link.Node, ttl time.Duration, fn func(httpPort int, tr *http
 	if err != nil {
 		return fmt.Errorf("no free port")
 	}
-	cfg := buildSingboxTestConfig(n, httpPort)
+	cfg := dialOptions().SingboxTest(n, httpPort)
 	if cfg == nil {
 		return fmt.Errorf("sing-box: unsupported protocol %s", n.Kind)
 	}
@@ -197,7 +197,7 @@ func withEngine(n *link.Node, ttl time.Duration, fn func(httpPort int, tr *http.
 	// With the VPN servers' bypass on, the engine has to know this server
 	// before the test's handshake goes out (dpi_vpn.go).
 	ensureVPNTarget(n, vpnTestWait)
-	if engineForNode(n) == "singbox" {
+	if EngineForNode(n) == "singbox" {
 		return withSingbox(n, ttl, fn)
 	}
 	return withXray(n, ttl, fn)
@@ -247,7 +247,7 @@ func startProxyConnectionOnTab(entry *ConfigEntry, connTab string) {
 	entry.Protocol = string(n.Kind)
 	entry.mu.Unlock()
 
-	if reason := nodeUnsupportedReason(n); reason != "" {
+	if reason := UnsupportedReason(n); reason != "" {
 		setConnError(cm, entry, reason, connTab)
 		return
 	}
@@ -276,7 +276,7 @@ func startProxyConnectionOnTab(entry *ConfigEntry, connTab string) {
 	// UDP-family (Hysteria2/TUIC) goes through a pure-sing-box process.
 	// Both converge on finalizeProxyConnection for the counter/system-proxy
 	// /state wiring.
-	if engineForNode(n) == "singbox" {
+	if EngineForNode(n) == "singbox" {
 		startProxyConnectionSingbox(cm, entry, n, connTab)
 		return
 	}
@@ -300,8 +300,8 @@ func startChain(entries []*ConfigEntry, mode ConnMode) {
 
 // startChainOnTab runs the chain connect sequence (proxy or TUN per mode).
 // Caller MUST hold cm.actionMu. It parses + pre-resolves every hop, validates
-// one engine can carry them all (chainEngine), then builds a single
-// multi-outbound xray config (buildXrayChainConfig) and connects. The
+// one engine can carry them all (ChainEngine), then builds a single
+// multi-outbound xray config (Session.Xray) and connects. The
 // representative entry for ConnState is the entry hop (entries[0]); the
 // conn-bar shows the full "A → B" chain.
 func startChainOnTab(entries []*ConfigEntry, connTab string, mode ConnMode) {
@@ -343,7 +343,7 @@ func startChainOnTab(entries []*ConfigEntry, connTab string, mode ConnMode) {
 	// Which engine carries what. One is the common case; two when the chain
 	// mixes hops that only xray gets through (REALITY) with hops only sing-box
 	// can dial at all (WireGuard, Hysteria2, TUIC).
-	segs, reason := splitChain(nodes)
+	segs, reason := SplitChain(nodes)
 	if reason != "" {
 		setConnError(cm, entries[0], "chain: "+reason, connTab)
 		return
@@ -352,7 +352,7 @@ func startChainOnTab(entries []*ConfigEntry, connTab string, mode ConnMode) {
 	if len(segs) == 1 && engine == "singbox" {
 		// A single sing-box run still prefers xray when xray could carry the lot
 		// — that is where every chain ran before this.
-		if eng, why := chainEngine(nodes); why == "" {
+		if eng, why := ChainEngine(nodes); why == "" {
 			engine = eng
 		}
 	}
@@ -405,16 +405,12 @@ func startChainOnTab(entries []*ConfigEntry, connTab string, mode ConnMode) {
 	if engine == "singbox" {
 		runSingboxProxyConfig(cm, entries[0], chainName, connTab, labels, raws,
 			func(intHTTPPort, intSOCKSPort int) map[string]interface{} {
-				return buildSingboxChainProxyConfig(nodes, intHTTPPort, intSOCKSPort)
+				return proxySession("singbox").SingboxProxy(nodes, intHTTPPort, intSOCKSPort)
 			})
 		return
 	}
 	runXrayProxyConfig(cm, entries[0], chainName, connTab, labels, raws, func(intHTTPPort, intSOCKSPort int) map[string]interface{} {
-		// Proxy mode = user-facing HTTP+SOCKS → use the configured auth credentials
-		// (empty when the respective setting is off).
-		su, sp := proxySocksCreds()
-		hu, hp := proxyHttpCreds()
-		return buildXrayChainConfig(nodes, intHTTPPort, intSOCKSPort, su, sp, hu, hp)
+		return proxySession("xray").Xray(nodes, intHTTPPort, intSOCKSPort)
 	})
 }
 
@@ -424,11 +420,7 @@ func startChainOnTab(entries []*ConfigEntry, connTab string, mode ConnMode) {
 func startProxyConnectionXray(cm *connManager, entry *ConfigEntry, n *link.Node, connTab string) {
 	noteCertCheckOnXray(n)
 	runXrayProxyConfig(cm, entry, n.Name, connTab, nil, nil, func(intHTTPPort, intSOCKSPort int) map[string]interface{} {
-		// Proxy mode = user-facing HTTP+SOCKS → use the configured auth credentials
-		// (empty when the respective setting is off).
-		su, sp := proxySocksCreds()
-		hu, hp := proxyHttpCreds()
-		return buildXrayConfigForNode(n, intHTTPPort, intSOCKSPort, su, sp, hu, hp)
+		return proxySession("xray").Xray([]*link.Node{n}, intHTTPPort, intSOCKSPort)
 	})
 }
 
@@ -471,7 +463,7 @@ func injectSourceFetchInboundSingbox(cfg map[string]interface{}, port int) {
 	cfg["inbounds"] = append(inb, map[string]interface{}{
 		"type": "http", "tag": "src-fetch",
 		"listen": "127.0.0.1", "listen_port": port,
-		"users": singboxInboundUsers(user, pass),
+		"users": SingboxUsers(Login{User: user, Pass: pass}),
 	})
 	if route, ok := cfg["route"].(map[string]interface{}); ok {
 		if rules, ok := route["rules"].([]interface{}); ok {
@@ -716,7 +708,7 @@ func finalizeProxyConnection(cm *connManager, entry *ConfigEntry, name, connTab 
 func startProxyConnectionSingbox(cm *connManager, entry *ConfigEntry, n *link.Node, connTab string) {
 	runSingboxProxyConfig(cm, entry, n.Name, connTab, nil, nil,
 		func(intHTTPPort, intSOCKSPort int) map[string]interface{} {
-			return buildSingboxProxyConfig(n, intHTTPPort, intSOCKSPort)
+			return proxySession("singbox").SingboxProxy([]*link.Node{n}, intHTTPPort, intSOCKSPort)
 		})
 }
 
@@ -886,7 +878,7 @@ func startTUNConnectionOnTab(entry *ConfigEntry, connTab string) {
 	entry.Protocol = string(n.Kind)
 	entry.mu.Unlock()
 
-	if reason := nodeUnsupportedReason(n); reason != "" {
+	if reason := UnsupportedReason(n); reason != "" {
 		setConnError(cm, entry, reason)
 		return
 	}
@@ -922,7 +914,7 @@ func startTUNConnectionOnTab(entry *ConfigEntry, connTab string) {
 	// single pure-sing-box process: cm.cmd = sing-box, cm.xrayCmd = nil.
 	// stopConnectionLocked already no-ops on a nil xrayCmd, so teardown
 	// needs no special-casing.
-	if engineForNode(n) == "singbox" {
+	if EngineForNode(n) == "singbox" {
 		startTUNConnectionSingbox(cm, entry, n, connTab, tunIface)
 		return
 	}
@@ -957,44 +949,23 @@ func startTUNConnectionHybrid(cm *connManager, entry *ConfigEntry, n *link.Node,
 		setConnError(cm, entry, "no free port for xray socks")
 		return
 	}
-	var xrayCfg map[string]interface{}
-	// TUN hybrid: this xray SOCKS is the INTERNAL handoff sing-box dials (with the
-	// matching credentials) — never user-facing — so it always keeps auth on with
-	// the per-launch random credentials, independent of the user's SOCKS-auth
-	// setting. The xray HTTP inbound here is unused (sing-box dials the SOCKS one)
-	// takes the same per-launch login: unused is not the same as closed, and a
-	// listener without one carried anything any program sent it into the VPN.
-	// The user-facing LAN share is a separate sing-box inbound
-	// (lanProxyInbounds), which applies the configured credentials.
-	if isChain {
-		xrayCfg = buildXrayChainConfig(chainNodes, xrayHTTPPort, xraySocksPort, proxyAuthUser, proxyAuthPass, proxyAuthUser, proxyAuthPass)
-	} else {
-		xrayCfg = buildXrayConfigForNode(n, xrayHTTPPort, xraySocksPort, proxyAuthUser, proxyAuthPass, proxyAuthUser, proxyAuthPass)
-		// In hybrid TUN the proxy-vs-direct split is made by sing-box; the xray
-		// child must send everything it receives straight to the proxy. Otherwise
-		// the child's own routing (e.g. only_blocked default→direct) could push a
-		// connection — or a DoH DNS query — out the child's direct outbound,
-		// bypassing the VPN. (Chains keep their internal hop routing.)
-		if xrayCfg != nil {
-			xrayCfg["routing"] = xrayRoutingAllProxy()
-		}
+	// The internal handoff sing-box dials: xray sends everything it receives to
+	// the server, and its listeners take the per-launch login, whatever the
+	// user's own setting for the proxy is (Session.XrayBehindTUN). The
+	// user-facing LAN share is a listener of sing-box's.
+	//
+	// xray resolves the names it has to itself through the OS resolver: sing-box's
+	// `ip_is_private → direct` rule lets the resulting packets out (the resolver
+	// is the router at 192.168.x.1), so its DNS needs no override.
+	session := tunSession()
+	hops := chainNodes
+	if !isChain {
+		hops = []*link.Node{n}
 	}
+	xrayCfg := session.XrayBehindTUN(hops, xrayHTTPPort, xraySocksPort)
 	if xrayCfg == nil {
 		setConnError(cm, entry, fmt.Sprintf("xray: unsupported protocol %s", n.Kind))
 		return
-	}
-	// For hybrid TUN: xray resolves the VPN server hostname via the OS resolver.
-	// sing-box's route rule `ip_is_private → direct` catches the resulting DNS
-	// packets (OS resolver hits the router at 192.168.x.1 which is private IP)
-	// and routes them out through the physical interface (direct outbound),
-	// not TUN. So we don't need to override xray's DNS — the default works.
-	// Simplify routing: everything goes to proxy.
-	// sing-box handles private IP routing, xray doesn't need geoip.
-	xrayCfg["routing"] = map[string]interface{}{
-		"domainStrategy": "AsIs",
-		"rules": []interface{}{
-			map[string]interface{}{"type": "field", "network": "tcp,udp", "outboundTag": "proxy"},
-		},
 	}
 	xrayTmpPath, err := writeTempJSON(xrayCfg, "xray-hybrid")
 	if err != nil {
@@ -1055,7 +1026,7 @@ func startTUNConnectionHybrid(cm *connManager, entry *ConfigEntry, n *link.Node,
 	// VLESS with an XTLS flow (xtls-rprx-vision) can't carry QUIC/UDP-443 —
 	// block it so browsers fall back to TCP instead of failing on HTTPS sites.
 	blockQUIC := n.Vless != nil && strings.TrimSpace(n.Vless.Flow) != ""
-	cfg := buildHybridTUNConfig(tunIface, n.Host, xrayHTTPPort, counterSocksPort, blockQUIC)
+	cfg := hybridTUNConfig(session, tunIface, n.Host, counterSocksPort, blockQUIC)
 
 	// Everything above is unprivileged and stays ours on both platforms: the
 	// xray child, the byte counter, the forwarder. Only the sing-box front-end
@@ -1244,7 +1215,7 @@ func startTUNConnectionHybrid(cm *connManager, entry *ConfigEntry, n *link.Node,
 // stats are unavailable for the session (the UI surfaces this). cm.xrayCmd
 // stays nil; stopConnectionLocked already no-ops on a nil xrayCmd.
 func startTUNConnectionSingbox(cm *connManager, entry *ConfigEntry, n *link.Node, connTab, tunIface string) {
-	cfg := buildSingboxTUNConfig(n, tunIface)
+	cfg := singboxTUNConfig(tunSession(), []*link.Node{n}, tunIface)
 	if cfg == nil {
 		setConnError(cm, entry, fmt.Sprintf("sing-box: unsupported protocol %s", n.Kind))
 		return
@@ -1255,7 +1226,7 @@ func startTUNConnectionSingbox(cm *connManager, entry *ConfigEntry, n *link.Node
 // startTUNChainSingbox is the same for a chain sing-box carries — a WireGuard
 // exit behind a proxy hop being the case that needs it.
 func startTUNChainSingbox(cm *connManager, entry *ConfigEntry, nodes []*link.Node, name, connTab, tunIface string, chain, chainRaws []string) {
-	cfg := buildSingboxChainTUNConfig(nodes, tunIface)
+	cfg := singboxTUNConfig(tunSession(), nodes, tunIface)
 	if cfg == nil {
 		setConnError(cm, entry, "sing-box: this chain cannot be built")
 		return
@@ -1417,7 +1388,7 @@ func startTUNSingboxCfg(cm *connManager, entry *ConfigEntry, cfg map[string]inte
 	state.broadcast(SSEEvent{Type: "conn_update", Payload: cm.snap()})
 	startUptimeTicker(cm)
 	// startStatsTicker self-terminates immediately on a nil counter — no
-	// traffic stats for this path, by design (see buildSingboxTUNConfig).
+	// traffic stats for this path, by design (see SingboxTUN).
 }
 
 func stopConnection() {
@@ -2143,7 +2114,7 @@ func serverAnswersAround(cm *connManager) (answered, asked bool) {
 // affected. But it is said out loud, because a silently half-working setting is
 // the thing this whole area was fixed for.
 func noteIPv6Reachability(cm *connManager, cmd *exec.Cmd) {
-	if ipv6Mode() != ipv6Tunnel {
+	if ipv6Mode() != IPv6Tunnel {
 		return
 	}
 	if !sessionStillOurs(cm, cmd) {

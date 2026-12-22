@@ -161,12 +161,12 @@ func TestXrayShellHttpAuth(t *testing.T) {
 		return cfg["inbounds"].([]interface{})[0].(map[string]interface{})
 	}
 
-	open := xrayShell(10819, 10818, "", "", "", "")
+	open := new(Options).xrayShell(10819, 10818, Login{}, Login{})
 	if _, ok := httpInbound(open)["settings"].(map[string]interface{})["accounts"]; ok {
 		t.Fatalf("no creds: http inbound must not carry accounts")
 	}
 
-	authed := xrayShell(10819, 10818, "", "", "bob", "hunter2")
+	authed := new(Options).xrayShell(10819, 10818, Login{User: "bob", Pass: "hunter2"}, Login{})
 	accts, ok := httpInbound(authed)["settings"].(map[string]interface{})["accounts"].([]interface{})
 	if !ok || len(accts) != 1 {
 		t.Fatalf("with creds: expected 1 http account, got %v", httpInbound(authed)["settings"])

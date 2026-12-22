@@ -169,7 +169,7 @@ func yesNo(v bool) string {
 // those are shown, the rest are counted only.
 func reportHostsLines(data string) string {
 	own := reportKeptHosts()
-	if h, _ := probeTarget(); h != "" {
+	if h, _ := CheckTarget(tunnelCheckURL()); h != "" {
 		own[strings.ToLower(h)] = true
 	}
 	var b strings.Builder

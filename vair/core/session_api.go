@@ -119,12 +119,7 @@ func captureSessionFacts(engine string) *sessionFacts {
 		appSettings.ProxyDomains, appSettings.ProxyDomainsDisabled, appSettings.BlockDomains, appSettings.BlockDomainsDisabled,
 		appSettings.BypassCountries, appSettings.BlocklistURLs, appSettings.BlocklistURLsDisabled)
 	f.AppsSig = fmt.Sprintf("%q %v", appSettings.DirectApps, appSettings.DirectAppsDisabled)
-	// The value the engines get, not the text in the field (see
-	// currentTLSFingerprint, which takes the lock this already holds).
-	f.Fingerprint = strings.TrimSpace(appSettings.TLSFingerprint)
-	if !validTLSFingerprints[f.Fingerprint] {
-		f.Fingerprint = "chrome"
-	}
+	f.Fingerprint = appSettings.fingerprint() // the value the engines get, not the text in the field
 	f.DPISig, f.DPISites = dpiRoutedSig(), len(dpiRoutedDomains())
 	// The bypass's sites leave around the VPN in every mode, so with any of them
 	// routed it is not "all traffic".
@@ -255,16 +250,16 @@ func SessionInfo() SessionInfoDTO {
 	// is what the session used — for the tunnelled names with leak protection
 	// off outside the list-only modes, for the direct ones when chosen.
 	direct := func(f *sessionFacts) string {
-		if strings.EqualFold(strings.TrimSpace(f.DNSDirect), directDNSSystem) {
+		if strings.EqualFold(strings.TrimSpace(f.DNSDirect), DirectDNSSystem) {
 			return "system resolver"
 		}
-		return dns(f.DNSDirect, defaultDirectDNS)
+		return dns(f.DNSDirect, DefaultDirectDNS)
 	}
 	tunnelled := func(f *sessionFacts) string {
 		if !f.LeakProtect && !listOnlyMode(f.RoutingMode) {
 			return "system resolver, outside the tunnel"
 		}
-		return dns(f.DNSRemote, defaultRemoteDNS)
+		return dns(f.DNSRemote, DefaultRemoteDNS)
 	}
 
 	out := SessionInfoDTO{Connected: live}

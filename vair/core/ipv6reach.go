@@ -95,15 +95,15 @@ func scanForGlobalIPv6() bool {
 }
 
 // tunTakesIPv6 reports whether the tunnel interface is given an IPv6 address:
-// the IPv6 choice wants one (blocked or tunnel, see ipv6InTunnel), and the
+// the IPv6 choice (mode) wants one (blocked or tunnel, see ipv6InTunnel), and the
 // system can take one.
 //
 // A system with IPv6 turned off cannot. Windows refuses the address, sing-box
 // stops with "configure tun interface: set ipv6 address: Element not found",
 // and the tunnel never comes up. Leaving the address out loses nothing there:
 // with IPv6 off on every interface there is no IPv6 to carry or to hold back.
-func tunTakesIPv6() bool {
-	if !ipv6InTunnel() {
+func tunTakesIPv6(mode string) bool {
+	if mode == IPv6Direct {
 		return false
 	}
 	if hostIPv6Off() {

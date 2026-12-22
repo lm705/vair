@@ -28,7 +28,7 @@ import (
 // The check is the bypass's own path, not the user's route: a connection from
 // this program bound to the physical adapter — around the tunnel, where the
 // engine catches it as it catches any direct connection — to the address the
-// bypass resolver (DoH, dpiDoHEndpoint) gives for a set's check address. So it
+// bypass resolver (DoH, BypassDoH) gives for a set's check address. So it
 // measures the bypass in every state, the fallen-back one included, where the
 // sites themselves are in the tunnel and could not say whether the bypass works
 // again. On Windows the kill-switch lets this program out on purpose; on Linux
@@ -501,15 +501,15 @@ func (p *directProber) open(rawURL string) (ok, resolved bool) {
 // lookup resolves host the way the bypass's sites are resolved: over DoH at
 // the bypass resolver, or at Direct DNS when the user chose that.
 func (p *directProber) lookup(ctx context.Context, host string) ([]net.IP, error) {
-	if addr, port, path, ok := dpiDoHEndpoint(); ok {
+	if addr, port, path, ok := BypassDoH(currentDPIDNS()); ok {
 		if port == 0 {
 			port = 443
 		}
 		return p.doh(ctx, "https://"+net.JoinHostPort(addr, strconv.Itoa(port))+path, host)
 	}
 	server := ""
-	if !strings.EqualFold(currentDirectDNS(), directDNSSystem) {
-		server = directDNSIP()
+	if v := currentDirectDNS(); !strings.EqualFold(v, DirectDNSSystem) {
+		server = DirectDNSAddress(v)
 	} else if len(p.dns) > 0 {
 		server = p.dns[0]
 	}

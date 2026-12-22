@@ -555,10 +555,10 @@ func uniqueStrings(in []string) []string {
 	return out
 }
 
-// singboxRules emits sing-box route rules for one action. direct/proxy set
+// singboxListRules emits sing-box route rules for one action. direct/proxy set
 // "outbound"; block sets action "reject". Each matcher type is its OWN rule so
 // they combine as OR (sing-box ANDs different fields within a single rule).
-func singboxRules(b ruleBuckets, outbound string, block bool) []interface{} {
+func singboxListRules(b ruleBuckets, outbound string, block bool) []interface{} {
 	mk := func(field string, vals []string) map[string]interface{} {
 		r := map[string]interface{}{field: vals}
 		if block {
@@ -620,17 +620,6 @@ func singboxRules(b ruleBuckets, outbound string, block bool) []interface{} {
 		out = append(out, act(map[string]interface{}{"protocol": protos}))
 	}
 	return out
-}
-
-// effectiveBlockRules returns the "block" rule list, or nil when toggled off.
-// With the JSON rules on, nil: they stand in for the lists (rules_json.go).
-func effectiveBlockRules() []string {
-	settingsMu.RLock()
-	defer settingsMu.RUnlock()
-	if appSettings.RulesJSONEnabled || appSettings.BlockDomainsDisabled {
-		return nil
-	}
-	return trimList(appSettings.BlockDomains)
 }
 
 func trimList(in []string) []string {

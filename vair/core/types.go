@@ -144,7 +144,7 @@ type ConnState struct {
 	// DPIStale is set when the DPI bypass has been turned on or off, or its
 	// sites changed, since this session's routes were written: those sites are
 	// routed around the VPN at connect, so the change waits for a reconnect —
-	// in every mode, a full tunnel included (singboxRoutingRulesFor).
+	// in every mode, a full tunnel included (singboxRules).
 	DPIStale bool `json:"dpi_stale,omitempty"`
 }
 

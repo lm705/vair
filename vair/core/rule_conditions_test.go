@@ -57,7 +57,7 @@ func TestRuleConditionsInBothEngines(t *testing.T) {
 			t.Errorf("xray rules lack %s: %s", want, xr)
 		}
 	}
-	sb := e26ToJSON(singboxRules(b, "", true))
+	sb := e26ToJSON(singboxListRules(b, "", true))
 	for _, want := range []string{
 		`{"action":"reject","port":[80,443],"port_range":["1000:2000"]}`,
 		`{"action":"reject","network":["udp"],"port":[443]}`,
@@ -118,7 +118,7 @@ func TestRuleConditionsThroughEngines(t *testing.T) {
 				var cfg map[string]interface{}
 				bin := xray
 				if engine == "xray" {
-					cfg = buildXrayConfigForNode(vless, httpPort, socksPort, "", "", "", "")
+					cfg = buildXrayConfigForNode(vless, httpPort, socksPort)
 				} else {
 					cfg, bin = buildSingboxProxyConfig(hy2, httpPort, socksPort), singbox
 				}

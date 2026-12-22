@@ -201,7 +201,7 @@ func RuleListsFromJSON(text string) RulesFromJSON {
 
 // jsonRuleLines is one JSON rule as lines of a list, or false when the lists
 // cannot say what it says.
-func jsonRuleLines(r jsonRoutingRule) ([]string, bool) {
+func jsonRuleLines(r JSONRule) ([]string, bool) {
 	if len(r.Processes) > 0 || r.SourcePort != "" {
 		return nil, false
 	}

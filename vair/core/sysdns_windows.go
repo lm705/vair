@@ -6,7 +6,7 @@ import "net/netip"
 
 // proxyBlockStopsSystemDNS: the proxy kill-switch's block lets the engines out
 // but not the DNS Client service, which looks names up for every program here
-// — xray's own lookups included (see xrayDNSForProxy).
+// — xray's own lookups included (see xrayDNS).
 const proxyBlockStopsSystemDNS = true
 
 // systemDNSAddrs are the resolvers the system itself asks: the DNS servers of

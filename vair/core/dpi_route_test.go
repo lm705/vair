@@ -163,7 +163,7 @@ func TestDPIBucketRoutesDirectAfterBlock(t *testing.T) {
 	if !found {
 		t.Error("a proxy session does not route the bypass site direct")
 	}
-	rules := singboxRoutingRulesFor(true, true)
+	rules := singboxRoutingRules(true)
 
 	blockAt, dpiAt := -1, -1
 	for i, r := range rules {
@@ -250,7 +250,7 @@ func TestDPISitesResolveDirectInListOnlyModes(t *testing.T) {
 	t.Cleanup(func() { settingsMu.Lock(); appSettings = saved; settingsMu.Unlock() })
 	withDPIRunning(t, []string{"discord.com"})
 
-	dns := buildDNSBlockDirectDefault(nil, nil)
+	dns := listOnlyDNS()
 	directAt, tunAt := -1, -1
 	for i, r := range dns["rules"].([]interface{}) {
 		m := r.(map[string]interface{})

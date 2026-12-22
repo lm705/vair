@@ -189,9 +189,8 @@ func TestURLListsApplyWhenCountriesAreBypassed(t *testing.T) {
 
 	// DNS: the list's names go to the tunnelled server, ahead of the zone's
 	// direct one.
-	var servers []interface{}
 	listAt, zoneAt = -1, -1
-	for i, r := range dnsDirectRules(&servers, "dns-remote") {
+	for i, r := range buildDNSBlock(true, false)["rules"].([]interface{}) {
 		m := r.(map[string]interface{})
 		ds, _ := m["domain_suffix"].([]string)
 		for _, d := range ds {

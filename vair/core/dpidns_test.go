@@ -29,14 +29,14 @@ func TestDPIDoHEndpoint(t *testing.T) {
 	}
 	for _, c := range cases {
 		withProxySettings(t, func(s *AppSettings) { s.DPIDNS = c.v })
-		addr, port, path, ok := dpiDoHEndpoint()
+		addr, port, path, ok := BypassDoH(currentDPIDNS())
 		if addr != c.addr || port != c.port || path != c.path || ok != c.ok {
 			t.Errorf("%q: %s %d %s %v, want %s %d %s %v", c.v, addr, port, path, ok, c.addr, c.port, c.path, c.ok)
 		}
-		if got := dpiDoHURL(); got != c.xray {
+		if got := bypassDoHURL(currentDPIDNS()); got != c.xray {
 			t.Errorf("%q: xray %q, want %q", c.v, got, c.xray)
 		}
-		s := dpiDNSServer()
+		s := tunSession().bypassDNSServer()
 		if !c.ok {
 			if s != nil {
 				t.Errorf("%q: a DoH server for Direct DNS", c.v)
@@ -113,14 +113,14 @@ func TestDPINamesResolveOverDoH(t *testing.T) {
 	settingsMu.Lock()
 	appSettings.DPIDNS = ""
 	settingsMu.Unlock()
-	rule, srv := serverFor(buildDNSBlockDirectDefault(nil, nil))
+	rule, srv := serverFor(listOnlyDNS())
 	if rule != "dns-dpi" || srv["type"] != "https" || srv["server"] != "9.9.9.9" {
 		t.Errorf("direct-default: rule %q, server %v; want dns-dpi, DoH to Quad9 (9.9.9.9)", rule, srv)
 	}
 	settingsMu.Lock()
 	appSettings.DPIDNS = "direct"
 	settingsMu.Unlock()
-	if rule, _ = serverFor(buildDNSBlockDirectDefault(nil, nil)); rule != "dns-direct" {
+	if rule, _ = serverFor(listOnlyDNS()); rule != "dns-direct" {
 		t.Errorf("direct-default with Direct DNS chosen: rule %q", rule)
 	}
 }

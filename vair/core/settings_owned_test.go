@@ -57,8 +57,8 @@ func TestTheMTUIsRaisedForIPv6InTheTunnel(t *testing.T) {
 		mode string
 		want int
 	}{
-		{1200, ipv6Blocked, 1280}, {1200, ipv6Tunnel, 1280}, {1200, ipv6Direct, 1200},
-		{1500, ipv6Blocked, 1500}, {0, ipv6Blocked, 9000}, {10000, ipv6Direct, 9000},
+		{1200, IPv6Blocked, 1280}, {1200, IPv6Tunnel, 1280}, {1200, IPv6Direct, 1200},
+		{1500, IPv6Blocked, 1500}, {0, IPv6Blocked, 9000}, {10000, IPv6Direct, 9000},
 	}
 	for _, c := range cases {
 		if got := effectiveMTU(c.mtu, c.mode); got != c.want {

@@ -102,7 +102,7 @@ func TestWireGuardChainIsBuiltForSingbox(t *testing.T) {
 	}
 	nodes := []*link.Node{entry, exit}
 
-	if eng, reason := chainEngine(nodes); eng != "singbox" || reason != "" {
+	if eng, reason := ChainEngine(nodes); eng != "singbox" || reason != "" {
 		t.Fatalf("engine = %q (%s), want singbox", eng, reason)
 	}
 	cfg := buildSingboxChainProxyConfig(nodes, 10819, 10818)
@@ -143,7 +143,7 @@ func TestChainRefusesWhatNoSingleEngineCarries(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, reason := chainEngine([]*link.Node{wg})
+	_, reason := ChainEngine([]*link.Node{wg})
 	if reason == "" {
 		t.Error("a one-hop chain was accepted")
 	}
@@ -178,7 +178,7 @@ func TestChainCombinationsThatSingboxCarries(t *testing.T) {
 		{"vless → vless", []*link.Node{vless(t), vless(t)}, "xray"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			eng, reason := chainEngine(tc.nodes)
+			eng, reason := ChainEngine(tc.nodes)
 			if eng != tc.want {
 				t.Fatalf("engine = %q (%s), want %q", eng, reason, tc.want)
 			}

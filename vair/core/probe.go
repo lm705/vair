@@ -6,8 +6,8 @@ import (
 	"strings"
 )
 
-// probeTarget is what the routing and the DNS take through the tunnel for the
-// check (tunnelCheckURL): its host name, or its address when it is one. Ahead
+// CheckTarget is what the routing and the DNS take through the tunnel for the
+// check of the live connection (CheckURL): its host name, or its address when it is one. Ahead
 // of the user's lists and of everything that would send it around: the
 // DPI-bypass sites, the without-VPN list, a bypass mode's direct default. Ahead
 // of the block list too: a check that is blocked fails every server.
@@ -20,8 +20,8 @@ import (
 // blocks) every server failed it, and AUTO went through the whole list. Neither
 // for a loopback address, which never leaves the machine (a test's local
 // server).
-func probeTarget() (host string, ip netip.Addr) {
-	u, err := url.Parse(tunnelCheckURL())
+func CheckTarget(checkURL string) (host string, ip netip.Addr) {
+	u, err := url.Parse(checkURL)
 	if err != nil {
 		return "", netip.Addr{}
 	}
@@ -36,18 +36,12 @@ func probeTarget() (host string, ip netip.Addr) {
 	return h, netip.Addr{}
 }
 
-// autoProbeHost is probeTarget's name, "" for an address.
-func autoProbeHost() string {
-	h, _ := probeTarget()
-	return h
-}
-
-// probeRouteRule is the sing-box route rule that keeps the tunnel check on the
-// VPN (probeTarget), and probeDNSRule its name's lookup, through the tunnel's
-// resolver; probeXrayRule is the same for xray. The exact name only: the rest
+// checkRouteRule is the sing-box route rule that keeps the tunnel check on the
+// VPN (CheckTarget), and checkDNSRule its name's lookup, through the tunnel's
+// resolver; checkXrayRule is the same for xray. The exact name only: the rest
 // of its domain stays wherever the lists put it. nil with nothing to route.
-func probeRouteRule() map[string]interface{} {
-	h, ip := probeTarget()
+func (s *Session) checkRouteRule() map[string]interface{} {
+	h, ip := CheckTarget(s.CheckURL)
 	switch {
 	case h != "":
 		return map[string]interface{}{"domain": []string{h}, "outbound": "proxy"}
@@ -57,16 +51,16 @@ func probeRouteRule() map[string]interface{} {
 	return nil
 }
 
-func probeDNSRule(server string) map[string]interface{} {
-	h := autoProbeHost()
+func (s *Session) checkDNSRule(server string) map[string]interface{} {
+	h, _ := CheckTarget(s.CheckURL)
 	if h == "" || server == "" {
 		return nil
 	}
 	return map[string]interface{}{"domain": []string{h}, "server": server}
 }
 
-func probeXrayRule() map[string]interface{} {
-	h, ip := probeTarget()
+func (s *Session) checkXrayRule() map[string]interface{} {
+	h, ip := CheckTarget(s.CheckURL)
 	switch {
 	case h != "":
 		return map[string]interface{}{"type": "field", "domain": []string{"full:" + h}, "outboundTag": "proxy"}

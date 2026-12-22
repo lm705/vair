@@ -13,7 +13,7 @@ import (
 
 // singboxOutboundAnyTLS builds the sing-box "anytls" outbound. TLS is not
 // optional for it. The idle-session settings keep sing-box's defaults.
-func singboxOutboundAnyTLS(p *link.AnyTLSParams) map[string]interface{} {
+func (o *Options) singboxOutboundAnyTLS(p *link.AnyTLSParams) map[string]interface{} {
 	if p == nil {
 		return nil
 	}
@@ -31,7 +31,7 @@ func singboxOutboundAnyTLS(p *link.AnyTLSParams) map[string]interface{} {
 	// link's fingerprint when sing-box knows it, otherwise the one in Settings.
 	fp := strings.ToLower(p.Fingerprint)
 	if !singboxFingerprints[fp] {
-		fp = currentTLSFingerprint()
+		fp = o.Fingerprint
 	}
 	tls["utls"] = map[string]interface{}{"enabled": true, "fingerprint": fp}
 	return map[string]interface{}{
@@ -111,25 +111,25 @@ const shadowTLSTag = "proxy-shadowtls"
 
 // singboxShadowTLSOutbound is the outbound the Shadowsocks one dials through:
 // the TLS handshake with the camouflage site, to the server's own address.
-func singboxShadowTLSOutbound(p *link.SSParams, o link.ShadowTLSOpts) map[string]interface{} {
-	fp := o.Fingerprint
+func (o *Options) singboxShadowTLSOutbound(p *link.SSParams, st link.ShadowTLSOpts) map[string]interface{} {
+	fp := st.Fingerprint
 	if !singboxFingerprints[fp] {
-		fp = currentTLSFingerprint()
+		fp = o.Fingerprint
 	}
 	tls := map[string]interface{}{
 		"enabled": true,
 		"utls":    map[string]interface{}{"enabled": true, "fingerprint": fp},
 	}
-	if o.Host != "" {
-		tls["server_name"] = o.Host
+	if st.Host != "" {
+		tls["server_name"] = st.Host
 	}
 	return map[string]interface{}{
 		"type":        "shadowtls",
 		"tag":         shadowTLSTag,
 		"server":      p.Host,
 		"server_port": p.Port,
-		"version":     o.Version,
-		"password":    o.Password,
+		"version":     st.Version,
+		"password":    st.Password,
 		"tls":         tls,
 	}
 }
@@ -137,15 +137,15 @@ func singboxShadowTLSOutbound(p *link.SSParams, o link.ShadowTLSOpts) map[string
 // singboxCompanions are the outbounds a node's own outbound dials through and
 // that have to be in the config beside it — a Shadowsocks node behind
 // ShadowTLS has one. Nil for every other node.
-func singboxCompanions(n *link.Node) []interface{} {
+func (o *Options) singboxCompanions(n *link.Node) []interface{} {
 	if n == nil || n.Kind != link.KindSS || n.SS == nil || !link.IsShadowTLSPlugin(n.SS.PluginName) {
 		return nil
 	}
-	o, ok := link.ParseShadowTLSOpts(n.SS.PluginOpts)
+	st, ok := link.ParseShadowTLSOpts(n.SS.PluginOpts)
 	if !ok {
 		return nil
 	}
-	return []interface{}{singboxShadowTLSOutbound(n.SS, o)}
+	return []interface{}{o.singboxShadowTLSOutbound(n.SS, st)}
 }
 
 // singboxEndpointWireGuard renders the endpoint sing-box expects.
@@ -198,7 +198,7 @@ func singboxEndpointWireGuard(p *link.WireGuardParams) map[string]interface{} {
 }
 
 // singboxOutboundProxy is the same for sing-box, which the TUN path needs.
-func singboxOutboundProxy(p *link.ProxyParams, tag string) map[string]interface{} {
+func (o *Options) singboxOutboundProxy(p *link.ProxyParams, tag string) map[string]interface{} {
 	typ := "socks"
 	if p.Kind == link.KindHTTP {
 		typ = "http"
@@ -223,7 +223,7 @@ func singboxOutboundProxy(p *link.ProxyParams, tag string) map[string]interface{
 	}
 	if p.TLS {
 		tls := map[string]interface{}{"enabled": true, "insecure": p.AllowInsecure,
-			"utls": map[string]interface{}{"enabled": true, "fingerprint": currentTLSFingerprint()}}
+			"utls": map[string]interface{}{"enabled": true, "fingerprint": o.Fingerprint}}
 		if p.SNI != "" {
 			tls["server_name"] = p.SNI
 		} else {
@@ -234,10 +234,10 @@ func singboxOutboundProxy(p *link.ProxyParams, tag string) map[string]interface{
 	return out
 }
 
-// singboxOutboundForNode dispatches to the per-protocol sing-box outbound
+// singboxOutbound dispatches to the per-protocol sing-box outbound
 // builder. Returns nil for any kind sing-box doesn't own — callers gate on
-// engineForNode.
-func singboxOutboundForNode(n *link.Node) map[string]interface{} {
+// EngineForNode.
+func (o *Options) singboxOutbound(n *link.Node) map[string]interface{} {
 	if n == nil {
 		return nil
 	}
@@ -247,29 +247,29 @@ func singboxOutboundForNode(n *link.Node) map[string]interface{} {
 	case link.KindTUIC:
 		return singboxOutboundTUIC(n.TUIC)
 	case link.KindAnyTLS:
-		return singboxOutboundAnyTLS(n.AnyTLS)
+		return o.singboxOutboundAnyTLS(n.AnyTLS)
 	case link.KindHysteria:
 		return singboxOutboundHysteria(n.Hysteria)
 	case link.KindSS:
 		return singboxOutboundShadowsocks(n.SS)
 	case link.KindVLESS:
-		return singboxOutboundVless(n.Vless)
+		return o.singboxOutboundVless(n.Vless)
 	case link.KindTrojan:
-		return singboxOutboundTrojan(n.Trojan)
+		return o.singboxOutboundTrojan(n.Trojan)
 	case link.KindVMess:
-		return singboxOutboundVmess(n.Vmess)
+		return o.singboxOutboundVmess(n.Vmess)
 	case link.KindSOCKS, link.KindHTTP:
-		return singboxOutboundProxy(n.Proxy, "proxy")
+		return o.singboxOutboundProxy(n.Proxy, "proxy")
 	case link.KindJSON:
 		return link.JSONOutboundFor(n.JSON, "singbox")
 	}
 	return nil
 }
 
-// singboxEndpointForNode returns the top-level endpoints entry for a protocol
+// singboxEndpoint returns the top-level endpoints entry for a protocol
 // that owns an interface rather than dialling out. Nil for everything else, so
 // a caller can ask both questions and use whichever answers.
-func singboxEndpointForNode(n *link.Node) map[string]interface{} {
+func singboxEndpoint(n *link.Node) map[string]interface{} {
 	if n == nil || n.Kind != link.KindWireGuard {
 		return nil
 	}
@@ -583,7 +583,7 @@ func fragmentsTLSHello(fm string) bool {
 // singboxTLS builds the tls block shared by the TCP-family outbounds; nil for
 // a stream without TLS. host is the server's address, the last name to
 // present when the link gives none.
-func singboxTLS(sp *link.StreamParams, host string) map[string]interface{} {
+func (o *Options) singboxTLS(sp *link.StreamParams, host string) map[string]interface{} {
 	if sp.Security != "tls" && sp.Security != "reality" {
 		return nil
 	}
@@ -612,7 +612,7 @@ func singboxTLS(sp *link.StreamParams, host string) map[string]interface{} {
 	if sp.TransportName() != "quic" {
 		fp := strings.ToLower(strings.TrimSpace(sp.Fingerprint))
 		if !singboxFingerprints[fp] {
-			fp = currentTLSFingerprint()
+			fp = o.Fingerprint
 		}
 		tls["utls"] = map[string]interface{}{"enabled": true, "fingerprint": fp}
 	}
@@ -733,7 +733,7 @@ func singboxVlessFlow(flow string) (string, bool) {
 	return "", false
 }
 
-func singboxOutboundVless(p *link.VlessParams) map[string]interface{} {
+func (o *Options) singboxOutboundVless(p *link.VlessParams) map[string]interface{} {
 	// VLESS Encryption is xray's alone.
 	if p == nil || p.HasEncryption() || !singboxCarriesStream(&p.StreamParams) {
 		return nil
@@ -752,7 +752,7 @@ func singboxOutboundVless(p *link.VlessParams) map[string]interface{} {
 	if flow != "" {
 		out["flow"] = flow
 	}
-	if tls := singboxTLS(&p.StreamParams, p.Host); tls != nil {
+	if tls := o.singboxTLS(&p.StreamParams, p.Host); tls != nil {
 		out["tls"] = tls
 	}
 	if tr := singboxTransport(&p.StreamParams); tr != nil {
@@ -764,7 +764,7 @@ func singboxOutboundVless(p *link.VlessParams) map[string]interface{} {
 // singboxOutboundTrojan: a Trojan link's security is TLS unless it says
 // otherwise (parseTrojan), and one that says "none" is plaintext Trojan — what
 // xray refuses to a public address and sing-box is here to carry.
-func singboxOutboundTrojan(p *link.TrojanParams) map[string]interface{} {
+func (o *Options) singboxOutboundTrojan(p *link.TrojanParams) map[string]interface{} {
 	if p == nil || !singboxCarriesStream(&p.StreamParams) {
 		return nil
 	}
@@ -775,7 +775,7 @@ func singboxOutboundTrojan(p *link.TrojanParams) map[string]interface{} {
 		"server_port": p.Port,
 		"password":    p.Password,
 	}
-	if tls := singboxTLS(&p.StreamParams, p.Host); tls != nil {
+	if tls := o.singboxTLS(&p.StreamParams, p.Host); tls != nil {
 		out["tls"] = tls
 	}
 	if tr := singboxTransport(&p.StreamParams); tr != nil {
@@ -784,7 +784,7 @@ func singboxOutboundTrojan(p *link.TrojanParams) map[string]interface{} {
 	return out
 }
 
-func singboxOutboundVmess(p *link.VmessParams) map[string]interface{} {
+func (o *Options) singboxOutboundVmess(p *link.VmessParams) map[string]interface{} {
 	if p == nil || !singboxCarriesStream(&p.StreamParams) {
 		return nil
 	}
@@ -799,7 +799,7 @@ func singboxOutboundVmess(p *link.VmessParams) map[string]interface{} {
 	if p.Scy != "" {
 		out["security"] = p.Scy
 	}
-	if tls := singboxTLS(&p.StreamParams, p.Host); tls != nil {
+	if tls := o.singboxTLS(&p.StreamParams, p.Host); tls != nil {
 		out["tls"] = tls
 	}
 	if tr := singboxTransport(&p.StreamParams); tr != nil {

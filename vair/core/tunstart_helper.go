@@ -121,7 +121,7 @@ func afterHelperTunnelUp(cm *connManager, entry *ConfigEntry, connTab, tunIface 
 //
 // Which leaves the loop this arrangement invites: xray's own connection to the
 // server would itself be captured by the tunnel and fed back through the proxy.
-// buildHybridTUNConfig already guards it twice — a carve-out for the engine
+// HybridTUN already guards it twice — a carve-out for the engine
 // binaries by path (which works here, since the unit grants CAP_SYS_PTRACE)
 // and, as the backstop that actually carries the weight, a direct route for
 // the server's IP.

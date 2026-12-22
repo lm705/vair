@@ -6,12 +6,12 @@ import (
 )
 
 // xrayDNSTag is the inbound tag of the queries the proxy engine's own resolver
-// sends (xrayDNSForProxy). A rule at the head of the routing sends them out
+// sends (xrayDNS). A rule at the head of the routing sends them out
 // directly.
 const xrayDNSTag = "vair-dns"
 
-// xrayDNSForProxy is the resolver of a proxy session's xray while the proxy
-// kill-switch holds; nil otherwise, and xray then looks names up through the
+// xrayDNS is the resolver of a proxy session's xray while the proxy kill-switch
+// holds (XrayResolves); nil otherwise, and xray then looks names up through the
 // system, as it always has.
 //
 // Under the block that system lookup is gone. Windows resolves names in its
@@ -20,20 +20,20 @@ const xrayDNSTag = "vair-dns"
 // bypass routing mode nearly everything — failed with "no such host" while the
 // proxied ones worked. xray's own queries are let out (the block lets the
 // engines through), so it gets resolvers of its own: the bypass sites over DoH,
-// as «DNS for these sites» says (dpiDNSServer, the same choice TUN makes),
+// as «DNS for these sites» says (bypassDNSServer, the same choice TUN makes),
 // and everything else from the Direct DNS — the address set there or, for
 // "system", the resolvers the system itself uses, asked by xray instead of by
 // the DNS Client. Names that go through the VPN are never looked up here: the
 // catch-all rule decides them before IPIfNonMatch would resolve anything, and
 // the server resolves them.
-func xrayDNSForProxy() map[string]interface{} {
-	if !proxyBlockStopsSystemDNS || !proxyKillSwitchEnabled() {
+func (s *Session) xrayDNS() map[string]interface{} {
+	if !s.XrayResolves {
 		return nil
 	}
 	var servers []interface{}
-	if doh := dpiDoHURL(); doh != "" {
+	if doh := bypassDoHURL(s.BypassDNS); doh != "" {
 		var domains []string
-		for _, r := range xrayRules(classifyRules(effectiveDPIDomains()), "direct") {
+		for _, r := range xrayRules(classifyRules(s.BypassSites), "direct") {
 			if m, ok := r.(map[string]interface{}); ok {
 				if d, ok := m["domain"].([]string); ok {
 					domains = append(domains, d...)
@@ -50,7 +50,7 @@ func xrayDNSForProxy() map[string]interface{} {
 			})
 		}
 	}
-	for _, a := range directDNSAddrs() {
+	for _, a := range s.directDNSAddrs() {
 		servers = append(servers, a)
 	}
 	return map[string]interface{}{
@@ -60,12 +60,12 @@ func xrayDNSForProxy() map[string]interface{} {
 	}
 }
 
-// applyXrayProxyDNS gives a proxy session's config the resolver above, and the
+// applyXrayDNS gives a proxy session's config the resolver above, and the
 // rule that sends its plain queries out directly — ahead of everything, the
 // user's block list included: they are this engine's lookups for the direct
 // route, not a site. DoH goes out on its own ("+local"), past the routing.
-func applyXrayProxyDNS(cfg map[string]interface{}) {
-	dns := xrayDNSForProxy()
+func (s *Session) applyXrayDNS(cfg map[string]interface{}) {
+	dns := s.xrayDNS()
 	if dns == nil {
 		return
 	}
@@ -78,10 +78,10 @@ func applyXrayProxyDNS(cfg map[string]interface{}) {
 	}
 }
 
-// dpiDoHURL is dpiDNSServer's resolver in xray's form, sent from this machine
+// bypassDoHURL is bypassDNSServer's resolver in xray's form, sent from this machine
 // without the routing ("+local"). Empty when the user chose Direct DNS.
-func dpiDoHURL() string {
-	addr, port, path, ok := dpiDoHEndpoint()
+func bypassDoHURL(setting string) string {
+	addr, port, path, ok := BypassDoH(setting)
 	if !ok {
 		return ""
 	}
@@ -98,13 +98,13 @@ func dpiDoHURL() string {
 // directDNSAddrs is the Direct DNS as addresses an engine can ask itself: the
 // one set, or for "system" the system's own resolvers — and if none can be
 // read, the default, which the log names.
-func directDNSAddrs() []string {
-	if strings.EqualFold(currentDirectDNS(), directDNSSystem) {
-		if a := systemDNSAddrs(); len(a) > 0 {
-			return a
+func (s *Session) directDNSAddrs() []string {
+	if strings.EqualFold(s.DirectDNS, DirectDNSSystem) {
+		if len(s.SystemDNS) > 0 {
+			return s.SystemDNS
 		}
-		vlog("warning", "DNS: the system's resolvers could not be read — the proxy engine asks %s for the sites it sends out directly", defaultDirectDNS)
-		return []string{defaultDirectDNS}
+		vlog("warning", "DNS: the system's resolvers could not be read — the proxy engine asks %s for the sites it sends out directly", DefaultDirectDNS)
+		return []string{DefaultDirectDNS}
 	}
-	return []string{directDNSIP()}
+	return []string{DirectDNSAddress(s.DirectDNS)}
 }

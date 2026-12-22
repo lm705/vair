@@ -22,8 +22,7 @@ func TestXrayProxyDNSUnderTheKillSwitch(t *testing.T) {
 	t.Cleanup(func() { settingsMu.Lock(); appSettings = saved; settingsMu.Unlock() })
 	withDPIRunning(t, []string{"discord.com", "1.2.3.4"})
 
-	cfg := map[string]interface{}{"routing": xrayRoutingForProxy()}
-	applyXrayProxyDNS(cfg)
+	cfg := buildXrayConfigForNode(configNode("xray"), 10001, 10002)
 	dns, ok := cfg["dns"].(map[string]interface{})
 	if !ok {
 		t.Fatal("no dns block under the proxy kill-switch")
@@ -74,8 +73,7 @@ func TestXrayProxyDNSUnderTheKillSwitch(t *testing.T) {
 	settingsMu.Lock()
 	appSettings.ProxyKillSwitch = false
 	settingsMu.Unlock()
-	cfg = map[string]interface{}{"routing": xrayRoutingForProxy()}
-	applyXrayProxyDNS(cfg)
+	cfg = buildXrayConfigForNode(configNode("xray"), 10001, 10002)
 	if _, ok := cfg["dns"]; ok {
 		t.Error("a dns block without the kill-switch")
 	}

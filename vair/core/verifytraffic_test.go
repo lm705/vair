@@ -19,7 +19,7 @@ func withProbeURL(t *testing.T, url string) {
 	t.Cleanup(func() { autoProbeURL = prev })
 }
 
-func proxySession(t *testing.T, port int, name string) (*connManager, *ConfigEntry, *exec.Cmd) {
+func fakeProxySession(t *testing.T, port int, name string) (*connManager, *ConfigEntry, *exec.Cmd) {
 	t.Helper()
 	cm := &connManager{}
 	entry := &ConfigEntry{Index: 0, Raw: "vless://x@example.com:443#" + name, Name: name}
@@ -47,7 +47,7 @@ func TestAProxySessionThatCarriesNothingIsEnded(t *testing.T) {
 	port := ln.Addr().(*net.TCPAddr).Port
 	ln.Close()
 
-	cm, entry, cmd := proxySession(t, port, "dead")
+	cm, entry, cmd := fakeProxySession(t, port, "dead")
 	if verifyProxyCarriesTraffic(cm, cmd, entry, "t1") {
 		t.Error("a proxy that carries nothing was accepted as working")
 	}
@@ -77,7 +77,7 @@ func TestAWorkingProxySessionIsLeftAloneAndFast(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	cm, entry, cmd := proxySession(t, port, "alive")
+	cm, entry, cmd := fakeProxySession(t, port, "alive")
 	start := time.Now()
 	if !verifyProxyCarriesTraffic(cm, cmd, entry, "t1") {
 		t.Fatal("a working proxy was torn down")

@@ -111,7 +111,7 @@ func vpnPickServers(kind string) []*ConfigEntry {
 		raw := e.Raw
 		e.mu.Unlock()
 		n, err := link.ParseNode(raw)
-		if err != nil || nodeUnsupportedReason(n) != "" {
+		if err != nil || UnsupportedReason(n) != "" {
 			continue
 		}
 		if t, ok := vpnTargetOf(n); ok && t.Proto == kind {

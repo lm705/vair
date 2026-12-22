@@ -17,7 +17,7 @@ import (
 // stops xray before it starts, with a line about its own config parser, so
 // every such configuration failed to connect, test or take part in AUTO.
 // sing-box still has it. So a configuration that asks for no check runs on
-// sing-box (engineForNode), and on xray the field is never written.
+// sing-box (EngineForNode), and on xray the field is never written.
 
 // certCheckLabel is how a node's certificate is checked, for the session
 // panel: "" for a node with no TLS of its own to check.
@@ -76,9 +76,9 @@ func certCheckLabel(n *link.Node) string {
 		return "pinned (SHA-256)"
 	case name != "":
 		return "checked against the name in the link"
-	case insecure && engineForNode(n) != "xray":
+	case insecure && EngineForNode(n) != "xray":
 		// Only where it is honoured. A configuration that asks for no check
-		// runs on sing-box when sing-box can carry it (engineForNode); when it
+		// runs on sing-box when sing-box can carry it (EngineForNode); when it
 		// cannot, it runs on xray, which has no such option and checks the
 		// certificate (noteCertCheckOnXray says so in the log).
 		return "not checked (allowInsecure)"
@@ -91,7 +91,7 @@ func certCheckLabel(n *link.Node) string {
 // its transport, and xray no longer skips the check. A server with a valid
 // certificate connects as before; a self-signed one fails the check.
 func noteCertCheckOnXray(n *link.Node) {
-	if link.SkipsCertCheck(n) && engineForNode(n) == "xray" {
+	if link.SkipsCertCheck(n) && EngineForNode(n) == "xray" {
 		vlog("warning", "%s asks for no certificate check (allowInsecure), which xray no longer allows, and its transport runs only on xray — the server's certificate is checked; a self-signed server needs its certificate's SHA-256 in the link (pcs=)", n.Name)
 	}
 }

@@ -8,13 +8,8 @@ var countryGeositeXray = map[string]string{
 	"ir": "geosite:category-ir",
 }
 
-// xrayRoutingForProxy returns the routing block used in persistent (proxy /
-// hybrid TUN) sessions. Snapshots the settings under lock so we don't race
-// against settings mutations mid-build.
-func xrayRoutingForProxy() map[string]interface{} {
-	refreshRoutingLists("xray")
-	mode := routingMode()
-
+// xrayRouting returns the routing block of a proxy session.
+func (s *Session) xrayRouting() map[string]interface{} {
 	// User rules first, at a fixed priority: block → direct → proxy. Applied in
 	// EVERY mode (a proxy rule forces a site through the VPN even in a bypass
 	// mode; a direct rule keeps one out even in proxy_all). Entries may be
@@ -23,16 +18,7 @@ func xrayRoutingForProxy() map[string]interface{} {
 	// Block goes ahead of everything, the local network included: the setting
 	// says it wins over every other rule, and an address on the LAN that the
 	// user listed there is one they meant to block.
-	blockRules, directRules, proxyRules := effectiveBlockRules(), effectiveDirectDomains(), effectiveProxyDomains()
-	jsonOn, jsonRules := currentJSONRules()
-	if jsonOn {
-		// The JSON rules stand in for the lists; nothing of the lists is
-		// applied, so nothing of them is counted either.
-		blockRules, directRules, proxyRules = nil, nil, nil
-	}
-	// nil apps: xray has no process matching, so an app rule is not in effect
-	// here even when the list is full.
-	armRuleStatsProxy(blockRules, directRules, proxyRules)
+	blockRules, directRules, proxyRules := s.UsedLists()
 	var rules []interface{}
 	// The DPI-bypass sites, right after block as in the tunnel's rules: out
 	// directly, from this engine's own freedom outbound, where the bypass
@@ -41,25 +27,25 @@ func xrayRoutingForProxy() map[string]interface{} {
 	// list, and every one of them when the proxy kill-switch holds direct
 	// connections in. Then the local network.
 	afterBlock := func() {
-		rules = append(rules, xrayRules(classifyRules(effectiveDPIDomains()), "direct")...)
+		rules = append(rules, xrayRules(classifyRules(s.BypassSites), "direct")...)
 		rules = append(rules,
 			map[string]interface{}{"type": "field", "ip": []string{"geoip:private"}, "outboundTag": "direct"},
 		)
 	}
 	// Ahead of every list, the tunnel check, which has to ride the VPN
-	// (autoProbeHost): www.gstatic.com is on the YouTube list, and a user's
+	// (CheckTarget): www.gstatic.com is on the YouTube list, and a user's
 	// without-VPN list may have gstatic.com.
-	if r := probeXrayRule(); r != nil {
+	if r := s.checkXrayRule(); r != nil {
 		rules = append(rules, r)
 	}
-	if jsonOn {
-		rules = append(rules, xrayJSONRules(jsonRules)...)
+	if s.JSON {
+		rules = append(rules, xrayJSONRules(s.JSONRules)...)
 		afterBlock()
 	} else {
 		// The three lists in the order set in Settings (rule_order.go); block,
 		// the DPI sites and the local network after it, then direct, then proxy
 		// unless changed.
-		for _, list := range currentRuleOrder() {
+		for _, list := range s.ruleOrder() {
 			switch list {
 			case ruleOrderBlock:
 				rules = append(rules, xrayRules(classifyRules(blockRules), "block")...)
@@ -72,12 +58,12 @@ func xrayRoutingForProxy() map[string]interface{} {
 		}
 	}
 
-	switch mode {
+	switch s.Mode {
 	case "only_blocked":
 		// Default direct; only blocked-in-RU resources go through the VPN.
 		// Mode's OWN proxy domains (the user's ProxyDomains are already emitted
-		// above). checkIPHost() forces "check IP" through the tunnel exit.
-		extra := append(customBlocklistDomains(), checkIPHost())
+		// above). CheckIPHost forces "check IP" through the tunnel exit.
+		extra := append(s.listDomains(), s.CheckIPHost)
 		rules = append(rules, xrayRules(classifyRules(extra), "proxy")...)
 		rules = append(rules,
 			map[string]interface{}{"type": "field", "domain": []string{"ext:geosite-ru-blocked.dat:ru-blocked"}, "outboundTag": "proxy"},
@@ -87,8 +73,8 @@ func xrayRoutingForProxy() map[string]interface{} {
 	case "only_blocked_cn":
 		// Default direct; only resources blocked in China (the community GFW list)
 		// go through the VPN.
-		extra := append(gfwDomains(), customBlocklistDomains()...)
-		extra = append(extra, checkIPHost())
+		extra := append(s.gfwDomains(), s.listDomains()...)
+		extra = append(extra, s.CheckIPHost)
 		rules = append(rules, xrayRules(classifyRules(extra), "proxy")...)
 		rules = append(rules,
 			map[string]interface{}{"type": "field", "network": "tcp,udp", "outboundTag": "direct"},
@@ -96,7 +82,7 @@ func xrayRoutingForProxy() map[string]interface{} {
 	case "only_selected":
 		// Whitelist mode: only the user's own lists ride the VPN (already emitted
 		// above); everything else goes direct.
-		extra := append(customBlocklistDomains(), checkIPHost())
+		extra := append(s.listDomains(), s.CheckIPHost)
 		rules = append(rules, xrayRules(classifyRules(extra), "proxy")...)
 		rules = append(rules,
 			map[string]interface{}{"type": "field", "network": "tcp,udp", "outboundTag": "direct"},
@@ -105,7 +91,7 @@ func xrayRoutingForProxy() map[string]interface{} {
 		// The "through VPN (URL)" lists first, like the typed through-VPN list
 		// above them: a site on one stays in the tunnel even in a bypassed
 		// country's zone. They used to be shown in this mode and not applied.
-		rules = append(rules, xrayRules(classifyRules(customBlocklistDomains()), "proxy")...)
+		rules = append(rules, xrayRules(classifyRules(s.listDomains()), "proxy")...)
 		// Everything through the VPN except the selected countries' sites. Three
 		// matchers per country: its TLD zone (domain:<cc> — the same trick
 		// category-ru itself uses via tld-ru; for KZ, which has no geosite
@@ -113,7 +99,7 @@ func xrayRoutingForProxy() map[string]interface{} {
 		// where one exists, and its geoip ranges. The embedded .dat files cover
 		// every country, so no extra data is needed on the xray side.
 		var domains, ips []string
-		for _, cc := range bypassCountries() {
+		for _, cc := range s.Countries {
 			domains = append(domains, "domain:"+cc)
 			if g, ok := countryGeositeXray[cc]; ok {
 				domains = append(domains, g)
@@ -137,18 +123,5 @@ func xrayRoutingForProxy() map[string]interface{} {
 	return map[string]interface{}{
 		"domainStrategy": "IPIfNonMatch",
 		"rules":          rules,
-	}
-}
-
-// xrayRoutingAllProxy sends everything to the proxy outbound (private IPs direct
-// as a safety net). Used for the hybrid-TUN xray child, where sing-box has
-// already decided proxy-vs-direct and the child must not re-split.
-func xrayRoutingAllProxy() map[string]interface{} {
-	return map[string]interface{}{
-		"domainStrategy": "AsIs",
-		"rules": []interface{}{
-			map[string]interface{}{"type": "field", "ip": []string{"geoip:private"}, "outboundTag": "direct"},
-			map[string]interface{}{"type": "field", "network": "tcp,udp", "outboundTag": "proxy"},
-		},
 	}
 }

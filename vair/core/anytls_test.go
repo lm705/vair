@@ -36,8 +36,8 @@ func TestAnyTLSLinks(t *testing.T) {
 		if n.Name != c.name {
 			t.Errorf("%s: name %q, want %q", c.raw, n.Name, c.name)
 		}
-		if engineForNode(n) != "singbox" || xrayOutboundForNode(n) != nil || nodeUnsupportedReason(n) != "" {
-			t.Errorf("%s: engine %s, reason %q — want sing-box", c.raw, engineForNode(n), nodeUnsupportedReason(n))
+		if EngineForNode(n) != "singbox" || xrayOutboundForNode(n) != nil || UnsupportedReason(n) != "" {
+			t.Errorf("%s: engine %s, reason %q — want sing-box", c.raw, EngineForNode(n), UnsupportedReason(n))
 		}
 	}
 	if _, err := link.ParseNode("anytls://@example.com/"); err == nil {

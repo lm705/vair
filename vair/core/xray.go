@@ -13,19 +13,15 @@ import (
 //   xrayStreamSettings  — transport (ws/grpc/h2/...) + security (tls/reality).
 //                         Reused by every TCP-family outbound (VLESS/VMess/Trojan).
 //   xrayOutboundXxx     — protocol-specific outbound stanza.
-//   xrayRoutingForProxy — routing rules for persistent (proxy/TUN) sessions,
-//                         honours Russian-sites and direct-domains settings.
-//   buildXrayConfigForNode — dispatcher that glues all of the above by Node.Kind.
+//   xrayRouting         — routing rules of a proxy session (xrayroute.go).
 //
-// In `httpPort, socksPort`: socksPort > 0 selects "persistent" mode (both
-// inbounds + routing rules). socksPort <= 0 is "test" mode (HTTP-only,
-// no routing — measurePing/measureSpeed connect directly through HTTP).
+// Xray, XrayBehindTUN and XrayTest put them together.
 
 // xrayShell returns the per-session config base (log + inbounds + direct +
 // block + freedom). The caller appends the proxy outbound and (optionally)
 // the routing section. Sniffing is enabled only in persistent mode so that
 // the test path stays as minimal as possible.
-func xrayShell(httpPort, socksPort int, socksUser, socksPass, httpUser, httpPass string) map[string]interface{} {
+func (o *Options) xrayShell(httpPort, socksPort int, http, socks Login) map[string]interface{} {
 	persistent := socksPort > 0
 	sniffing := map[string]interface{}{
 		"enabled":      persistent,
@@ -36,9 +32,9 @@ func xrayShell(httpPort, socksPort int, socksUser, socksPass, httpUser, httpPass
 	// user-facing proxy passes credentials here; the internal TUN handoff / test
 	// path pass "" (no auth needed on 127.0.0.1-only internal ports).
 	httpSettings := map[string]interface{}{}
-	if httpUser != "" {
+	if http.User != "" {
 		httpSettings["accounts"] = []interface{}{
-			map[string]interface{}{"user": httpUser, "pass": httpPass},
+			map[string]interface{}{"user": http.User, "pass": http.Pass},
 		}
 	}
 	inbounds := []interface{}{
@@ -55,10 +51,10 @@ func xrayShell(httpPort, socksPort int, socksUser, socksPass, httpUser, httpPass
 		// server; an empty username means no auth. The internal TUN handoff always
 		// passes credentials, so this only affects the user-facing proxy listener.
 		socksSettings := map[string]interface{}{"udp": true}
-		if socksUser != "" {
+		if socks.User != "" {
 			socksSettings["auth"] = "password"
 			socksSettings["accounts"] = []interface{}{
-				map[string]interface{}{"user": socksUser, "pass": socksPass},
+				map[string]interface{}{"user": socks.User, "pass": socks.Pass},
 			}
 		} else {
 			socksSettings["auth"] = "noauth"
@@ -71,7 +67,7 @@ func xrayShell(httpPort, socksPort int, socksUser, socksPass, httpUser, httpPass
 		})
 	}
 	return map[string]interface{}{
-		"log":      xrayLogConfig(),
+		"log":      map[string]interface{}{"loglevel": o.XrayLog},
 		"inbounds": inbounds,
 		// Outbounds are filled in by the dispatcher: [proxy, direct, block].
 		"outbounds": []interface{}{
@@ -82,7 +78,7 @@ func xrayShell(httpPort, socksPort int, socksUser, socksPass, httpUser, httpPass
 			map[string]interface{}{"tag": "direct", "protocol": "freedom",
 				"settings": map[string]interface{}{},
 				"streamSettings": map[string]interface{}{
-					"sockopt": map[string]interface{}{"domainStrategy": xrayDirectDomainStrategy()}}},
+					"sockopt": map[string]interface{}{"domainStrategy": o.xrayDirectStrategy()}}},
 			map[string]interface{}{"tag": "block", "protocol": "blackhole", "settings": map[string]interface{}{}},
 		},
 	}
@@ -101,11 +97,11 @@ func xrayShell(httpPort, socksPort int, socksUser, socksPass, httpUser, httpPass
 //     deprecated.
 //   - The HTTP/2 and QUIC transports are gone. Such links run on sing-box
 //     (xrayRefusal); httpSettings is still written for the one that cannot,
-//     which nodeUnsupportedReason reports before xray is asked.
+//     which UnsupportedReason reports before xray is asked.
 //   - New link parameters: grpc authority=, xhttp extra=, a finalmask (fm=),
 //     ECH (ech=) and REALITY's ML-DSA-65 check (pqv=). sing-box has none of
 //     them, so a link carrying one stays on xray.
-func xrayStreamSettings(sp *link.StreamParams) map[string]interface{} {
+func (o *Options) xrayStreamSettings(sp *link.StreamParams) map[string]interface{} {
 	network := sp.TransportName()
 	security := sp.Security
 	if security == "" {
@@ -190,7 +186,7 @@ func xrayStreamSettings(sp *link.StreamParams) map[string]interface{} {
 	// ecosystem settled on. A config's explicit fp= still wins.
 	fingerprint := sp.Fingerprint
 	if fingerprint == "" {
-		fingerprint = currentTLSFingerprint()
+		fingerprint = o.Fingerprint
 	}
 	switch security {
 	case "tls":
@@ -258,7 +254,7 @@ func xrayKCPFinalMask(headerType, seed, host string) map[string]interface{} {
 }
 
 // xrayOutboundVless builds the xray outbound stanza for a VLESS node.
-func xrayOutboundVless(p *link.VlessParams) map[string]interface{} {
+func (o *Options) xrayOutboundVless(p *link.VlessParams) map[string]interface{} {
 	user := map[string]interface{}{"id": p.UUID, "encryption": "none"}
 	if p.HasEncryption() {
 		// VLESS Encryption (mlkem768x25519plus.…): xray counts it as
@@ -278,14 +274,14 @@ func xrayOutboundVless(p *link.VlessParams) map[string]interface{} {
 		"tag":            "proxy",
 		"protocol":       "vless",
 		"settings":       settings,
-		"streamSettings": xrayStreamSettings(&p.StreamParams),
+		"streamSettings": o.xrayStreamSettings(&p.StreamParams),
 	}
 }
 
 // xrayOutboundTrojan builds the xray outbound stanza for a Trojan node.
 // xray's trojan outbound uses `servers: [{address, port, password}]` (note:
 // "servers", not "vnext" — the schema differs from VLESS/VMess).
-func xrayOutboundTrojan(p *link.TrojanParams) map[string]interface{} {
+func (o *Options) xrayOutboundTrojan(p *link.TrojanParams) map[string]interface{} {
 	settings := map[string]interface{}{
 		"servers": []interface{}{
 			map[string]interface{}{
@@ -299,7 +295,7 @@ func xrayOutboundTrojan(p *link.TrojanParams) map[string]interface{} {
 		"tag":            "proxy",
 		"protocol":       "trojan",
 		"settings":       settings,
-		"streamSettings": xrayStreamSettings(&p.StreamParams),
+		"streamSettings": o.xrayStreamSettings(&p.StreamParams),
 	}
 }
 
@@ -307,7 +303,7 @@ func xrayOutboundTrojan(p *link.TrojanParams) map[string]interface{} {
 // xray's vmess outbound uses `vnext: [{address, port, users: [{id, alterId,
 // security}]}]` (similar to VLESS, with `alterId` + `security` per-user
 // instead of VLESS's `encryption` + `flow`).
-func xrayOutboundVmess(p *link.VmessParams) map[string]interface{} {
+func (o *Options) xrayOutboundVmess(p *link.VmessParams) map[string]interface{} {
 	user := map[string]interface{}{
 		"id":       p.UUID,
 		"alterId":  p.AlterID,
@@ -324,7 +320,7 @@ func xrayOutboundVmess(p *link.VmessParams) map[string]interface{} {
 		"tag":            "proxy",
 		"protocol":       "vmess",
 		"settings":       settings,
-		"streamSettings": xrayStreamSettings(&p.StreamParams),
+		"streamSettings": o.xrayStreamSettings(&p.StreamParams),
 	}
 }
 
@@ -363,58 +359,57 @@ func xrayOutboundShadowsocks(p *link.SSParams) map[string]interface{} {
 	}
 }
 
-// buildXrayConfigForNode is the protocol-dispatching entry point. Returns
-// nil if n.Kind is not an xray-handled protocol — callers should check
-// engineFor(n.Kind) first to route UDP-family protocols to sing-box.
-func buildXrayConfigForNode(n *link.Node, httpPort, socksPort int, socksUser, socksPass, httpUser, httpPass string) map[string]interface{} {
-	if n == nil {
+// XrayTest is the configuration a ping or a speed test runs a server with: one
+// HTTP listener and the server's outbound, no routing. Nil for a server xray
+// has no outbound for (EngineForNode).
+func (o *Options) XrayTest(n *link.Node, httpPort int) map[string]interface{} {
+	return o.xrayConfig([]*link.Node{n}, httpPort, 0, Login{}, Login{})
+}
+
+// Xray is the configuration of a proxy session, over one server or a chain of
+// them: the listeners the user's programs connect to, with the logins set for
+// them, and the routing. Nil when a server is not one xray carries.
+func (s *Session) Xray(nodes []*link.Node, httpPort, socksPort int) map[string]interface{} {
+	cfg := s.xrayConfig(nodes, httpPort, socksPort, s.HTTPLogin, s.SOCKSLogin)
+	if cfg == nil {
 		return nil
 	}
-	ob := xrayOutboundForNode(n)
-	if ob == nil {
-		// Not an xray protocol; caller bug.
+	cfg["routing"] = s.xrayRouting()
+	s.applyXrayDNS(cfg)
+	return cfg
+}
+
+// XrayBehindTUN is the xray that sing-box's tunnel hands its proxied traffic to
+// (HybridTUN). The split between VPN and direct is made by sing-box, so this
+// one sends everything it receives to the server: with the routing of a proxy
+// session a connection, or a DNS query over HTTPS, could leave by its direct
+// outbound, past the VPN.
+//
+// Both listeners take the login of the hop between the engines, the HTTP one
+// too, which nothing dials: unused is not the same as closed, and a listener
+// without a login carries whatever any program on the machine sends it.
+func (s *Session) XrayBehindTUN(nodes []*link.Node, httpPort, socksPort int) map[string]interface{} {
+	cfg := s.xrayConfig(nodes, httpPort, socksPort, s.Hop, s.Hop)
+	if cfg == nil {
 		return nil
 	}
-	cfg := xrayShell(httpPort, socksPort, socksUser, socksPass, httpUser, httpPass)
-	outbounds := cfg["outbounds"].([]interface{})
-	outbounds[0] = ob
-	cfg["outbounds"] = outbounds
-	if socksPort > 0 {
-		cfg["routing"] = xrayRoutingForProxy()
-		applyXrayProxyDNS(cfg)
+	cfg["routing"] = map[string]interface{}{
+		"domainStrategy": "AsIs",
+		"rules": []interface{}{
+			map[string]interface{}{"type": "field", "network": "tcp,udp", "outboundTag": "proxy"},
+		},
 	}
 	return cfg
 }
 
-// xrayOutboundForNode returns the bare proxy outbound stanza for an
-// xray-handled node (VLESS/VMess/Trojan/SS), tagged "proxy". Returns nil for
-// non-xray protocols. Factored out of buildXrayConfigForNode so the chain
-// builder can assemble several of these into one config.
-func xrayOutboundForNode(n *link.Node) map[string]interface{} {
-	if n == nil {
-		return nil
-	}
-	switch n.Kind {
-	case link.KindVLESS:
-		return applyXrayMux(xrayOutboundVless(n.Vless), n)
-	case link.KindTrojan:
-		return xrayOutboundTrojan(n.Trojan)
-	case link.KindVMess:
-		return applyXrayMux(xrayOutboundVmess(n.Vmess), n)
-	case link.KindSS:
-		return xrayOutboundShadowsocks(n.SS)
-	case link.KindSOCKS, link.KindHTTP:
-		return xrayOutboundProxy(n.Proxy)
-	case link.KindJSON:
-		return link.JSONOutboundFor(n.JSON, "xray")
-	}
-	return nil
-}
-
-// buildXrayChainConfig assembles a multi-hop ("chain") xray config. Order is
-// user-meaningful: nodes[0] is the ENTRY hop (first server your machine dials),
-// nodes[len-1] is the EXIT hop (the server that egresses to the internet — its
-// IP is what sites see). Traffic path: you → nodes[0] → … → nodes[len-1] → net.
+// xrayConfig is what every xray configuration here starts from: the listeners
+// and the outbounds, without routing. socksPort 0 is a test: an HTTP listener
+// alone.
+//
+// More than one node is a chain. Order is user-meaningful: nodes[0] is the
+// ENTRY hop (first server your machine dials), nodes[len-1] is the EXIT hop
+// (the server that egresses to the internet — its IP is what sites see).
+// Traffic path: you → nodes[0] → … → nodes[len-1] → net.
 //
 // xray wiring (this is the part that's easy to get backwards):
 //   - The routing rule sends traffic to the outbound tagged "proxy" — and that
@@ -430,16 +425,13 @@ func xrayOutboundForNode(n *link.Node) map[string]interface{} {
 // server is dialed through Czech, and Czech is dialed directly. Net path:
 // you → Czech → NL → internet; exit IP = NL.
 //
-// All nodes MUST be xray-family (see chainEngine). A nil/empty list or
+// All nodes MUST be xray-family (see ChainEngine). A nil/empty list or
 // any non-xray node returns nil.
-func buildXrayChainConfig(nodes []*link.Node, httpPort, socksPort int, socksUser, socksPass, httpUser, httpPass string) map[string]interface{} {
+func (o *Options) xrayConfig(nodes []*link.Node, httpPort, socksPort int, http, socks Login) map[string]interface{} {
 	if len(nodes) == 0 {
 		return nil
 	}
-	if len(nodes) == 1 {
-		return buildXrayConfigForNode(nodes[0], httpPort, socksPort, socksUser, socksPass, httpUser, httpPass)
-	}
-	cfg := xrayShell(httpPort, socksPort, socksUser, socksPass, httpUser, httpPass)
+	cfg := o.xrayShell(httpPort, socksPort, http, socks)
 	shell := cfg["outbounds"].([]interface{})
 	// shell layout: [proxy-placeholder(nil), direct, block]. Keep direct+block.
 	direct, block := shell[1], shell[2]
@@ -455,7 +447,7 @@ func buildXrayChainConfig(nodes []*link.Node, httpPort, socksPort int, socksUser
 
 	hops := make([]interface{}, 0, len(nodes))
 	for i, n := range nodes {
-		ob := xrayOutboundForNode(n)
+		ob := o.xrayOutbound(n)
 		if ob == nil {
 			return nil // non-xray node slipped through — caller must pre-validate
 		}
@@ -481,16 +473,36 @@ func buildXrayChainConfig(nodes []*link.Node, httpPort, socksPort int, socksUser
 	outs = append(outs, hops...)
 	outs = append(outs, direct, block)
 	cfg["outbounds"] = outs
-	if socksPort > 0 {
-		cfg["routing"] = xrayRoutingForProxy()
-		applyXrayProxyDNS(cfg)
-	}
 	return cfg
+}
+
+// xrayOutbound returns the bare proxy outbound stanza for an
+// xray-handled node (VLESS/VMess/Trojan/SS), tagged "proxy". Returns nil for
+// non-xray protocols.
+func (o *Options) xrayOutbound(n *link.Node) map[string]interface{} {
+	if n == nil {
+		return nil
+	}
+	switch n.Kind {
+	case link.KindVLESS:
+		return o.withXrayMux(o.xrayOutboundVless(n.Vless), n)
+	case link.KindTrojan:
+		return o.xrayOutboundTrojan(n.Trojan)
+	case link.KindVMess:
+		return o.withXrayMux(o.xrayOutboundVmess(n.Vmess), n)
+	case link.KindSS:
+		return xrayOutboundShadowsocks(n.SS)
+	case link.KindSOCKS, link.KindHTTP:
+		return o.xrayOutboundProxy(n.Proxy)
+	case link.KindJSON:
+		return link.JSONOutboundFor(n.JSON, "xray")
+	}
+	return nil
 }
 
 // xrayOutboundProxy builds the xray outbound. Both protocols take the same
 // shape: one server, one optional account.
-func xrayOutboundProxy(p *link.ProxyParams) map[string]interface{} {
+func (o *Options) xrayOutboundProxy(p *link.ProxyParams) map[string]interface{} {
 	server := map[string]interface{}{"address": p.Host, "port": p.Port}
 	if p.User != "" || p.Password != "" {
 		server["users"] = []interface{}{map[string]interface{}{"user": p.User, "pass": p.Password}}
@@ -506,9 +518,9 @@ func xrayOutboundProxy(p *link.ProxyParams) map[string]interface{} {
 	}
 	if p.TLS {
 		// No allowInsecure: xray 26 refuses it, and a proxy that asks for it
-		// runs on sing-box (engineForNode). The handshake has the browser shape
+		// runs on sing-box (EngineForNode). The handshake has the browser shape
 		// from Settings, as every other TLS configuration does.
-		tls := map[string]interface{}{"fingerprint": currentTLSFingerprint()}
+		tls := map[string]interface{}{"fingerprint": o.Fingerprint}
 		if sni := p.SNI; sni != "" {
 			tls["serverName"] = sni
 		} else {

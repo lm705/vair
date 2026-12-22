@@ -57,7 +57,7 @@ func TestRuleEmission(t *testing.T) {
 	}
 
 	// sing-box direct: suffix + ip_cidr rules with "outbound".
-	sd := singboxRules(b, "direct", false)
+	sd := singboxListRules(b, "direct", false)
 	if len(sd) != 2 {
 		t.Fatalf("sing-box direct rules = %d, want 2", len(sd))
 	}
@@ -72,7 +72,7 @@ func TestRuleEmission(t *testing.T) {
 	}
 
 	// sing-box block: action reject, no outbound.
-	sb := singboxRules(b, "", true)
+	sb := singboxListRules(b, "", true)
 	for _, r := range sb {
 		m := r.(map[string]interface{})
 		if m["action"] != "reject" {

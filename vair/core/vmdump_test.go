@@ -36,8 +36,8 @@ func TestDumpHybridTUNConfigs(t *testing.T) {
 	// The two halves must agree on the credentials of the local hop between them,
 	// exactly as the connect path arranges: it hands the same pair to both.
 	proxyAuthUser, proxyAuthPass = "vmtest", "vmtest"
-	xray := buildXrayConfigForNode(n, 10809, 10808, proxyAuthUser, proxyAuthPass, "", "")
-	sb := buildHybridTUNConfig("vair-test", n.Host, 10809, 10808, false)
+	xray := tunSession().XrayBehindTUN([]*link.Node{n}, 10809, 10808)
+	sb := buildHybridTUNConfig("vair-test", n.Host, 10808, false)
 	for name, cfg := range map[string]interface{}{"xray.json": xray, "singbox.json": sb} {
 		b, err := json.MarshalIndent(cfg, "", "  ")
 		if err != nil {
@@ -77,7 +77,7 @@ func TestDumpProxyConfig(t *testing.T) {
 	settingsMu.Unlock()
 
 	proxyAuthUser, proxyAuthPass = "vmtest", "vmtest"
-	cfg := buildXrayConfigForNode(n, 10809, 10808, proxyAuthUser, proxyAuthPass, "", "")
+	cfg := tunSession().XrayBehindTUN([]*link.Node{n}, 10809, 10808)
 	b, err := json.MarshalIndent(cfg, "", "  ")
 	if err != nil {
 		t.Fatalf("marshal: %v", err)

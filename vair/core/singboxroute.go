@@ -78,14 +78,13 @@ func isAbsProcessPath(e string) bool {
 // whole and ignores case, because Windows reports a path in whatever case it
 // is written on disk while ours comes from where we found it.
 //
-// Before the paths are registered — in unit tests, and only there, since
-// registration happens at startup before anything can connect — the rule falls
-// back to the names it used to carry, so a test's configuration keeps its
-// shape rather than quietly losing the carve-out.
-func engineCarveOut() map[string]interface{} {
-	xray, singbox := engineBins()
+// Without any paths — in unit tests, and only there, since the engines are
+// found at startup before anything can connect — the rule falls back to the
+// names it used to carry, so a test's configuration keeps its shape rather than
+// quietly losing the carve-out.
+func (s *Session) engineCarveOut() map[string]interface{} {
 	var patterns []string
-	for _, bin := range []string{xray, singbox} {
+	for _, bin := range s.Engines {
 		if p := processMatchRegex(bin); p != "" {
 			patterns = append(patterns, p)
 		}
@@ -156,10 +155,10 @@ func coversDiscordVoice(domains []string) bool {
 	return false
 }
 
-// singboxRoutingRules builds the shared sing-box route.rules array. It is
-// used both by the hybrid TUN config (xray-backed protocols, where sing-box
-// is only the TUN front-end) and — from Stage 6 on — by the pure-sing-box
-// TUN/proxy config for Hysteria2/TUIC. The rules cover, in order: traffic
+// singboxRules builds the shared sing-box route.rules array. It is used both by
+// the hybrid TUN config (xray-backed protocols, where sing-box is only the TUN
+// front-end) and by the TUN and proxy configs of the servers sing-box carries
+// itself. The rules cover, in order: traffic
 // sniffing, DNS hijack, the refusal of the tunnel's own addresses, an
 // engine-process carve-out, LAN bypass, user direct-apps, RU geosite/geoip
 // bypass, and user direct-domains. The caller is responsible for appending
@@ -183,17 +182,9 @@ func coversDiscordVoice(domains []string) bool {
 // through it: sing-box-based ones always, and ALL of them while connected to a
 // Hysteria2 or TUIC node, where the rule set was built without the carve-out
 // at all. A measurement taken through the tunnel describes the tunnel.
-func singboxRoutingRules(tun bool) []interface{} {
-	// The DPI-bypass sites leave directly in every mode (see
-	// singboxRoutingRulesFor).
-	return singboxRoutingRulesFor(tun, true)
-}
-
-// singboxRoutingRulesFor is singboxRoutingRules with the DPI-bypass rule said
-// outright. dpiDirect sends the bypass sites out directly, right after the block
-// rules — while the bypass for sites runs; nil sites, no rule.
 //
-// On in every mode now. A full tunnel used to leave them to the routing mode:
+// The bypass's sites go out directly in every mode, right after the block rules.
+// A full tunnel used to leave them to the routing mode:
 // there every "direct" connection is one sing-box makes again from the
 // physical adapter, and the bypass was thought not to work on those. It does —
 // what broke it was the engine capturing the tunnel's own side of the traffic,
@@ -202,18 +193,7 @@ func singboxRoutingRules(tun bool) []interface{} {
 // sites the user chose for the bypass go around the VPN in TUN as in proxy, and
 // everything else follows the routing mode — kill-switch included,
 // since the direct connection is the engine's own and the block lets it out.
-func singboxRoutingRulesFor(tun, dpiDirect bool) []interface{} {
-	allowLAN := allowLANTraffic()
-
-	mode := routingMode()
-	settingsMu.RLock()
-	var directApps []string
-	if !appSettings.DirectAppsDisabled {
-		directApps = make([]string, len(appSettings.DirectApps))
-		copy(directApps, appSettings.DirectApps)
-	}
-	settingsMu.RUnlock()
-
+func (s *Session) singboxRules(tun bool) []interface{} {
 	// The DNS hijack. In a tunnel it also has to catch what the sniffer did not
 	// recognise: everything on the machine arrives here, and a query the sniffer
 	// misses would fall through to the refusal below (the tunnel's own gateway is
@@ -260,51 +240,40 @@ func singboxRoutingRulesFor(tun, dpiDirect bool) []interface{} {
 	// Vair's engines never travel through Vair's tunnel — not the live one
 	// (that is the routing loop) and not a test's (that is a measurement of the
 	// tunnel rather than of the server it is testing).
-	rules = append(rules, engineCarveOut())
+	rules = append(rules, s.engineCarveOut())
 	// The block list goes ahead of every other user choice — the local network
 	// and the apps without VPN included. It used to come after them, so a
 	// program on the apps list reached a blocked site anyway, while the setting
 	// said block wins over everything.
-	blockRules, directRules, proxyRules := effectiveBlockRules(), effectiveDirectDomains(), effectiveProxyDomains()
-	jsonOn, jsonRules := currentJSONRules()
-	if jsonOn {
-		// The JSON rules stand in for the lists (rules_json.go).
-		blockRules, directRules, proxyRules = nil, nil, nil
-	}
-	// Remember what went in, so "never matched" can be told apart from "edited
-	// since this connection started, not loaded yet".
-	armRuleStats(blockRules, directRules, proxyRules, directApps)
+	blockRules, directRules, proxyRules := s.UsedLists()
 	// The block list, and what keeps its place right after it wherever the
 	// list order puts it (rule_order.go): the DPI sites, the local network and
 	// the apps without VPN.
 	blockSlot := func() {
-		rules = append(rules, singboxRules(classifyRules(blockRules), "", true)...)
+		rules = append(rules, singboxListRules(classifyRules(blockRules), "", true)...)
 		// DPI bypass sits right after block and ahead of everything else: these
 		// names go direct, out the physical interface, where the bypass engine can
 		// act on them. Block still wins over a name that is on both lists.
-		if dpiDirect {
-			dpiDomains := effectiveDPIDomains()
-			rules = append(rules, singboxRules(classifyRules(dpiDomains), "direct", false)...)
-			// In a tunnel, the Discord app's voice goes with its voice servers' names.
-			if tun {
-				if r := discordVoiceRule(dpiDomains); r != nil {
-					rules = append(rules, r)
-				}
+		rules = append(rules, singboxListRules(classifyRules(s.BypassSites), "direct", false)...)
+		// In a tunnel, the Discord app's voice goes with its voice servers' names.
+		if tun {
+			if r := discordVoiceRule(s.BypassSites); r != nil {
+				rules = append(rules, r)
 			}
 		}
 		// LAN handling: when allowed (default), private IPs bypass the tunnel so
 		// printers / NAS / router admin pages still work. With kill-switch +
 		// BlockLAN, even those go through proxy — usually breaks them, but it's
 		// a deliberate user choice.
-		if allowLAN {
+		if s.AllowLAN {
 			rules = append(rules,
 				map[string]interface{}{"ip_is_private": true, "outbound": "direct"},
 			)
 		}
 		// User-configured apps that bypass VPN (direct connection).
-		if len(directApps) > 0 {
+		if len(s.DirectApps) > 0 {
 			var appPatterns []string
-			for _, a := range directApps {
+			for _, a := range s.DirectApps {
 				if p := processMatchRegex(a); p != "" {
 					appPatterns = append(appPatterns, p)
 				}
@@ -319,7 +288,7 @@ func singboxRoutingRulesFor(tun, dpiDirect bool) []interface{} {
 	}
 	// addSuffix appends a domain_suffix rule to the given outbound. Used for the
 	// mode's OWN plain-domain lists (checkExit / blocklist / GFW); the user's
-	// rule lists (which can also carry IP/CIDR) go through singboxRules below.
+	// rule lists (which can also carry IP/CIDR) go through singboxListRules below.
 	addSuffix := func(domains []string, outbound string) {
 		var suffixes []string
 		for _, d := range domains {
@@ -339,65 +308,65 @@ func singboxRoutingRulesFor(tun, dpiDirect bool) []interface{} {
 	// list empty then).
 	//
 	// Ahead of all of them, the tunnel check: it rides the VPN whatever the
-	// lists say about its name (autoProbeHost), or it measures the direct path.
-	if r := probeRouteRule(); r != nil {
+	// lists say about its name (CheckTarget), or it measures the direct path.
+	if r := s.checkRouteRule(); r != nil {
 		rules = append(rules, r)
 	}
-	if jsonOn {
-		rules = append(rules, singboxJSONRules(jsonRules)...)
+	if s.JSON {
+		rules = append(rules, singboxJSONRules(s.JSONRules)...)
 		blockSlot()
 	} else {
-		for _, list := range currentRuleOrder() {
+		for _, list := range s.ruleOrder() {
 			switch list {
 			case ruleOrderBlock:
 				blockSlot()
 			case ruleOrderDirect:
-				rules = append(rules, singboxRules(classifyRules(directRules), "direct", false)...)
+				rules = append(rules, singboxListRules(classifyRules(directRules), "direct", false)...)
 			case ruleOrderProxy:
-				rules = append(rules, singboxRules(classifyRules(proxyRules), "proxy", false)...)
+				rules = append(rules, singboxListRules(classifyRules(proxyRules), "proxy", false)...)
 			}
 		}
 	}
 
-	switch mode {
+	switch s.Mode {
 	case "only_blocked":
 		// Mode's OWN "through VPN" domains → proxy (the user's ProxyDomains are
 		// already emitted above), then blocked-in-RU sets → proxy. Everything else
-		// falls through to route.final = "direct" (set by applySingboxRouteMode).
-		// checkIPHost() forces "check IP" through the tunnel exit.
-		rules = append(rules, singboxRules(classifyRules(customBlocklistDomains()), "proxy", false)...)
-		addSuffix([]string{checkIPHost()}, "proxy")
+		// falls through to route.final = "direct" (set by applySingboxMode).
+		// s.CheckIPHost forces "check IP" through the tunnel exit.
+		rules = append(rules, singboxListRules(classifyRules(s.listDomains()), "proxy", false)...)
+		addSuffix([]string{s.CheckIPHost}, "proxy")
 		// One rule per set that is actually attached — see singboxBlockedRuleSet.
 		for _, tag := range []string{"geosite-ru-blocked", "geoip-ru-blocked"} {
-			if fileExists(ruRuleSetLocalPath(tag + ".srs")) {
+			if s.hasRuleSet(tag + ".srs") {
 				rules = append(rules, map[string]interface{}{"rule_set": tag, "outbound": "proxy"})
 			}
 		}
 	case "only_blocked_cn":
 		// Default direct (route.final); blocked-in-China (GFW) → proxy. Domains
 		// come from the plain-text list — no rule-sets.
-		rules = append(rules, singboxRules(classifyRules(customBlocklistDomains()), "proxy", false)...)
-		addSuffix(append(gfwDomains(), checkIPHost()), "proxy")
+		rules = append(rules, singboxListRules(classifyRules(s.listDomains()), "proxy", false)...)
+		addSuffix(append(s.gfwDomains(), s.CheckIPHost), "proxy")
 	case "only_selected":
 		// Whitelist mode: only the user's own lists → proxy (already emitted
 		// above); everything else falls through to route.final = "direct".
-		rules = append(rules, singboxRules(classifyRules(customBlocklistDomains()), "proxy", false)...)
-		addSuffix([]string{checkIPHost()}, "proxy")
+		rules = append(rules, singboxListRules(classifyRules(s.listDomains()), "proxy", false)...)
+		addSuffix([]string{s.CheckIPHost}, "proxy")
 	case "bypass_countries":
 		// The "through VPN (URL)" lists first, as in xray: a site on one stays
 		// in the tunnel even in a bypassed country's zone.
-		rules = append(rules, singboxRules(classifyRules(customBlocklistDomains()), "proxy", false)...)
+		rules = append(rules, singboxListRules(classifyRules(s.listDomains()), "proxy", false)...)
 		// Each selected country's TLD zone goes direct (the same trick
 		// category-ru uses via tld-ru; for KZ, which has no geosite set, this IS
 		// the domain-level coverage)…
-		ccs := bypassCountries()
+		ccs := s.Countries
 		addSuffix(ccs, "direct")
 		// …then one direct-rule per available rule set. Mirrors
 		// singboxCountryRuleSets: a rule must only reference a rule_set that is
 		// actually attached (missing local file → both are skipped).
 		for _, cc := range ccs {
 			for _, name := range []string{"geosite-" + cc, "geoip-" + cc} {
-				if fileExists(ruRuleSetLocalPath(name + ".srs")) {
+				if s.hasRuleSet(name + ".srs") {
 					rules = append(rules, map[string]interface{}{"rule_set": name, "outbound": "direct"})
 				}
 			}
@@ -420,10 +389,10 @@ func singboxRoutingRulesFor(tun, dpiDirect bool) []interface{} {
 	// every one of those dials fails on the spot while the application, which
 	// was told IPv6 works the moment the tunnel claimed ::/0, keeps retrying.
 	// See ipv6reach.go: what is refused here is traffic that had nowhere to go.
-	finalDirect := mode == "only_blocked" || mode == "only_blocked_cn" || mode == "only_selected"
-	noRealV6 := finalDirect && ipv6Mode() != ipv6Direct && !hostHasGlobalIPv6()
-	if ipv6Mode() == ipv6Blocked || noRealV6 {
-		if noRealV6 && ipv6Mode() != ipv6Blocked {
+	finalDirect := s.Mode == "only_blocked" || s.Mode == "only_blocked_cn" || s.Mode == "only_selected"
+	noRealV6 := finalDirect && s.IPv6 != IPv6Direct && !s.HostIPv6
+	if s.IPv6 == IPv6Blocked || noRealV6 {
+		if noRealV6 && s.IPv6 != IPv6Blocked {
 			vlog("info", "ipv6: this machine has no address of its own, so v6 that would go direct is refused (applications fall back to v4)")
 		}
 		rules = append(rules, map[string]interface{}{"ip_version": 6, "action": "reject"})
@@ -436,25 +405,24 @@ func singboxRoutingRulesFor(tun, dpiDirect bool) []interface{} {
 //
 // The sets are referenced as LOCAL files (under binDir) rather than remote URLs:
 // the remote form downloaded from raw.githubusercontent.com at start, which is
-// blocked in Russia and made sing-box abort with a FATAL. refreshRoutingLists
-// still tries to pull the freshest copy from upstream (best-effort, throttled);
+// blocked in Russia and made sing-box abort with a FATAL. core's
+// refreshRoutingLists still tries to pull the freshest copy (best-effort);
 // the embedded baselines are the fallback, so the local files are always present.
-func singboxCountryRuleSets(ccs []string) []interface{} {
+func (s *Session) singboxCountryRuleSets(ccs []string) []interface{} {
 	var out []interface{}
 	for _, cc := range ccs {
 		for _, name := range []string{"geosite-" + cc, "geoip-" + cc} {
-			path := ruRuleSetLocalPath(name + ".srs")
 			// Skip a set whose local file is missing (no embedded baseline AND the
 			// upstream unreachable) — a dangling local rule_set path is a sing-box
 			// FATAL. The country then simply bypasses by whatever set IS present.
-			if !fileExists(path) {
+			if !s.hasRuleSet(name + ".srs") {
 				continue
 			}
 			out = append(out, map[string]interface{}{
 				"type":   "local",
 				"tag":    name,
 				"format": "binary",
-				"path":   path,
+				"path":   s.ruleSetPath(name + ".srs"),
 			})
 		}
 	}
@@ -464,34 +432,33 @@ func singboxCountryRuleSets(ccs []string) []interface{} {
 // singboxBlockedRuleSet returns the route.rule_set definitions for the RU-blocked
 // sets (only_blocked mode), as local srs files with the same best-effort upstream
 // refresh + embedded fallback as the country sets.
-func singboxBlockedRuleSet() []interface{} {
+func (s *Session) singboxBlockedRuleSet() []interface{} {
 	var out []interface{}
 	for _, tag := range []string{"geosite-ru-blocked", "geoip-ru-blocked"} {
 		// A set whose file is not there is left out, exactly as the country sets
 		// are: a dangling local path is a sing-box FATAL, and a mode that cannot
 		// find its list should still connect and pass everything through, not
 		// refuse to start.
-		path := ruRuleSetLocalPath(tag + ".srs")
-		if !fileExists(path) {
+		if !s.hasRuleSet(tag + ".srs") {
 			vlog("warning", "rule set %s is not on this machine — blocked-site routing runs without it", tag)
 			continue
 		}
 		out = append(out, map[string]interface{}{
-			"type": "local", "tag": tag, "format": "binary", "path": path,
+			"type": "local", "tag": tag, "format": "binary", "path": s.ruleSetPath(tag + ".srs"),
 		})
 	}
 	return out
 }
 
-// applySingboxRouteMode sets route.final and route.rule_set according to the
+// applySingboxMode sets route.final and route.rule_set according to the
 // active routing mode. only_blocked defaults to direct and attaches the
-// ru-blocked rule-sets (matched → proxy in singboxRoutingRules); the other modes
+// ru-blocked rule-sets (matched → proxy in singboxRules); the other modes
 // default to proxy, with the RU-bypass rule-sets attached for bypass_ru.
-func applySingboxRouteMode(route map[string]interface{}) {
-	switch routingMode() {
+func (s *Session) applySingboxMode(route map[string]interface{}) {
+	switch s.Mode {
 	case "only_blocked":
 		route["final"] = "direct"
-		route["rule_set"] = singboxBlockedRuleSet()
+		route["rule_set"] = s.singboxBlockedRuleSet()
 	case "only_blocked_cn", "only_selected":
 		// Default direct; the domain rules already in route.rules (GFW list and/
 		// or the user's own) steer traffic to the proxy. No rule-sets needed.
@@ -499,7 +466,7 @@ func applySingboxRouteMode(route map[string]interface{}) {
 		delete(route, "rule_set")
 	case "bypass_countries":
 		route["final"] = "proxy"
-		if sets := singboxCountryRuleSets(bypassCountries()); len(sets) > 0 {
+		if sets := s.singboxCountryRuleSets(s.Countries); len(sets) > 0 {
 			route["rule_set"] = sets
 		} else {
 			delete(route, "rule_set")

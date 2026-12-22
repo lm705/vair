@@ -5,19 +5,19 @@ import "net"
 // The three answers to "what about IPv6", and what each one means in the
 // engine's configuration:
 //
-//	ipv6Blocked  the tunnel claims ::/0 and refuses it, DNS answers A only.
+//	IPv6Blocked  the tunnel claims ::/0 and refuses it, DNS answers A only.
 //	             Nothing v6 leaves the machine. Refusing rather than dropping
 //	             is deliberate: a browser races v4 and v6 (happy eyeballs) and
 //	             falls back at once on a refusal, after a timeout on silence.
-//	ipv6Tunnel   the tunnel carries ::/0, DNS prefers A but AAAA is allowed.
+//	IPv6Tunnel   the tunnel carries ::/0, DNS prefers A but AAAA is allowed.
 //	             Works as far as the server does — see the check after connect.
-//	ipv6Direct   the tunnel takes IPv4 only and v6 goes out the physical
+//	IPv6Direct   the tunnel takes IPv4 only and v6 goes out the physical
 //	             interface, with the machine's real address on it. What the
 //	             program did before this setting existed.
 const (
-	ipv6Blocked = "blocked"
-	ipv6Tunnel  = "tunnel"
-	ipv6Direct  = "direct"
+	IPv6Blocked = "blocked"
+	IPv6Tunnel  = "tunnel"
+	IPv6Direct  = "direct"
 )
 
 // ipv6TunAddress is the tunnel's own v6 address. Unique-local (fc00::/7), so
@@ -30,7 +30,7 @@ const (
 // Which matters because Windows hands it to applications as the gateway. A
 // program looking for its router (NAT-PMP on 5351, and anything else that asks
 // the gateway a question) then sends packets that come back through the tunnel
-// they were sent into, forever. See the reject rule in singboxRoutingRules.
+// they were sent into, forever. See the reject rule in singboxRules.
 const (
 	tunAddress4    = "172.19.0.1/30"
 	ipv6TunAddress = "fdfe:dcba:9876::1/126"
@@ -80,3 +80,25 @@ func nextIP(ip net.IP) net.IP {
 // space. Only used when v6 is in the tunnel: a fake address the tunnel does not
 // route is an address nothing can connect to.
 const ipv6FakeRange = "fc00::/18"
+
+// dnsStrategy is what the DNS block answers with. ipv4_only is not used
+// for the bootstrap server — the address of a v6-only VPN server has to be
+// resolvable whatever this setting says, or the tunnel cannot be built at all.
+func (o *Options) dnsStrategy() string {
+	if o.IPv6 == IPv6Tunnel {
+		return "prefer_ipv4"
+	}
+	return "ipv4_only"
+}
+
+// xrayDirectStrategy is how xray resolves the destinations it sends out
+// directly. In proxy mode this is the only half of the IPv6 choice that has
+// anywhere to apply: there is no tunnel to hold a route, and traffic that
+// ignores the system proxy was never ours to route. UseIPv4 asks for A records
+// only; UseIP takes whatever the resolver gives.
+func (o *Options) xrayDirectStrategy() string {
+	if o.IPv6 == IPv6Blocked {
+		return "UseIPv4"
+	}
+	return "UseIP"
+}

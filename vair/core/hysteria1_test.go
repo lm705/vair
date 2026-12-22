@@ -22,8 +22,8 @@ func TestHysteriaV1Links(t *testing.T) {
 		p.ALPN != "hysteria" || p.Obfs != "ob" || p.Protocol != "udp" || p.Port != 36712 || n.Name != "Hy 1" {
 		t.Errorf("parsed: %+v name %q", p, n.Name)
 	}
-	if engineForNode(n) != "singbox" || nodeUnsupportedReason(n) != "" {
-		t.Errorf("engine %s, reason %q", engineForNode(n), nodeUnsupportedReason(n))
+	if EngineForNode(n) != "singbox" || UnsupportedReason(n) != "" {
+		t.Errorf("engine %s, reason %q", EngineForNode(n), UnsupportedReason(n))
 	}
 	// What others write: the auth in the userinfo, sni=, a port-hopping range,
 	// and no speeds at all (the defaults stand in).
@@ -33,7 +33,7 @@ func TestHysteriaV1Links(t *testing.T) {
 	}
 	// sing-box has udp only.
 	n = mustNode(t, "hysteria://1.2.3.4:443?protocol=faketcp&upmbps=10&downmbps=50")
-	if r := nodeUnsupportedReason(n); r != link.HysteriaProtocolUnsupported || singboxOutboundForNode(n) != nil {
+	if r := UnsupportedReason(n); r != link.HysteriaProtocolUnsupported || singboxOutboundForNode(n) != nil {
 		t.Errorf("faketcp: reason %q", r)
 	}
 	// hysteria2:// is not hysteria://.
@@ -103,7 +103,7 @@ func TestHysteriaV1DedupFormClash(t *testing.T) {
 	if p := mustNode(t, links[0]).Hysteria; p.Auth != "pw" || p.UpMbps != 30 || p.DownMbps != 200 || p.Obfs != "ob" || !p.Insecure || p.Ports != "1000-2000" {
 		t.Errorf("clash hysteria: %+v", p)
 	}
-	if r := nodeUnsupportedReason(mustNode(t, links[1])); r != link.HysteriaProtocolUnsupported {
+	if r := UnsupportedReason(mustNode(t, links[1])); r != link.HysteriaProtocolUnsupported {
 		t.Errorf("clash faketcp: reason %q", r)
 	}
 }

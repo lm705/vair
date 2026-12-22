@@ -429,7 +429,7 @@ func checkOneConfig(entry *ConfigEntry, services []unlockService, cancel chan st
 	defer finish()
 
 	n, err := link.ParseNode(es.Raw)
-	if err != nil || nodeUnsupportedReason(n) != "" {
+	if err != nil || UnsupportedReason(n) != "" {
 		for _, s := range services {
 			set(s.ID, unlockFailed)
 		}

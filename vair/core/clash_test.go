@@ -242,7 +242,7 @@ func TestClashProxiesBecomeLinks(t *testing.T) {
 	if p := n["ss-v2ray"].SS; p.Password != "123456" || p.PluginName != "v2ray-plugin" || p.PluginOpts != "mode=websocket;tls;host=v2.example.com;path=/v2" {
 		t.Errorf("ss v2ray-plugin: %+v", p)
 	}
-	if e := engineForNode(n["ss-cfb"]); e != "singbox" {
+	if e := EngineForNode(n["ss-cfb"]); e != "singbox" {
 		t.Errorf("ss aes-256-cfb on %s, want sing-box", e)
 	}
 
@@ -298,7 +298,7 @@ func TestClashProxiesBecomeLinks(t *testing.T) {
 	}
 	// sing-box's socks outbound has no TLS: SOCKS5 behind TLS stays on xray,
 	// even when it asks for no certificate check.
-	if e := engineForNode(n["socks-tls"]); e != "xray" || singboxOutboundForNode(n["socks-tls"]) != nil {
+	if e := EngineForNode(n["socks-tls"]); e != "xray" || singboxOutboundForNode(n["socks-tls"]) != nil {
 		t.Errorf("socks5 over TLS on %s", e)
 	}
 	if p := n["http-plain"].Proxy; p.Kind != link.KindHTTP || p.TLS {
@@ -347,17 +347,17 @@ func TestClashLinksPassTheEngines(t *testing.T) {
 		t.Skip("xray / sing-box not in bin/ (scripts/download-engines.*) and VAIR_TEST_XRAY / VAIR_TEST_SINGBOX unset")
 	}
 	for name, n := range clashLinks(t) {
-		if r := nodeUnsupportedReason(n); r != "" {
+		if r := UnsupportedReason(n); r != "" {
 			t.Errorf("%s: unsupported: %s", name, r)
 			continue
 		}
-		engine := engineForNode(n)
+		engine := EngineForNode(n)
 		var cfg map[string]interface{}
 		bin := xray
 		if engine == "singbox" {
 			cfg, bin = buildSingboxTestConfig(n, 18888), singbox
 		} else {
-			cfg = buildXrayConfigForNode(n, 18888, -1, "", "", "", "")
+			cfg = buildXrayConfigForNode(n, 18888, -1)
 		}
 		if cfg == nil {
 			t.Errorf("%s: no %s config", name, engine)

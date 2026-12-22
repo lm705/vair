@@ -35,7 +35,7 @@ func TestRulesJSONIsRead(t *testing.T) {
 	  {"port": "0", "outboundTag": "direct"},
 	  "not a rule"
 	]`
-	rules, warnings, err := parseRulesJSON(text)
+	rules, warnings, err := ParseRulesJSON(text)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -49,7 +49,7 @@ func TestRulesJSONIsRead(t *testing.T) {
 		}
 	}
 	// A whole xray routing section is taken too; text that is not rules is an error.
-	if rs, _, err := parseRulesJSON(`{"domainStrategy": "AsIs", "rules": [{"ip": ["10.0.0.0/8"], "outboundTag": "direct"}]}`); err != nil || len(rs) != 1 {
+	if rs, _, err := ParseRulesJSON(`{"domainStrategy": "AsIs", "rules": [{"ip": ["10.0.0.0/8"], "outboundTag": "direct"}]}`); err != nil || len(rs) != 1 {
 		t.Errorf("routing section: %v %v", rs, err)
 	}
 	for _, bad := range []string{`{"a": 1}`, `[1,`, `"x"`} {
@@ -63,7 +63,7 @@ func TestRulesJSONIsRead(t *testing.T) {
 }
 
 func TestRulesJSONForBothEngines(t *testing.T) {
-	rules, _, err := parseRulesJSON(`[
+	rules, _, err := ParseRulesJSON(`[
 	  {"domain": ["domain:a.com", "full:b.com", "regexp:^c\\.", "keyword:dd", "ee", "geosite:cn"], "outboundTag": "direct"},
 	  {"domain": ["geosite:category-ads-all"], "outboundTag": "block"},
 	  {"ip": ["geoip:private", "1.2.3.0/24"], "port": "80,1000-2000", "network": "tcp", "outboundTag": "proxy"},
@@ -184,7 +184,7 @@ func TestRulesJSONThroughEngines(t *testing.T) {
 				var cfg map[string]interface{}
 				bin, args := xray, []string{"run", "-c"}
 				if engine == "xray" {
-					cfg = buildXrayConfigForNode(vless, httpPort, socksPort, "", "", "", "")
+					cfg = buildXrayConfigForNode(vless, httpPort, socksPort)
 				} else {
 					cfg, bin, args = buildSingboxProxyConfig(hy2, httpPort, socksPort), singbox, []string{"run", "--disable-color", "-c"}
 				}

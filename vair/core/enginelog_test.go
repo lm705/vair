@@ -9,7 +9,7 @@ import "testing"
 // exactly the level at which sing-box says nothing about a connection.
 func TestHybridTUNLogLevelFollowsTheSettings(t *testing.T) {
 	level := func() string {
-		cfg := buildHybridTUNConfig("vair-test", "203.0.113.139", 10819, 10818, false)
+		cfg := buildHybridTUNConfig("vair-test", "203.0.113.139", 10818, false)
 		log, _ := cfg["log"].(map[string]interface{})
 		lvl, _ := log["level"].(string)
 		return lvl

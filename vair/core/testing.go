@@ -361,7 +361,7 @@ func runPingForEntry(entry *ConfigEntry, cancel <-chan struct{}) {
 	entry.mu.Lock()
 	entry.Protocol = string(n.Kind)
 	entry.mu.Unlock()
-	if reason := nodeUnsupportedReason(n); reason != "" {
+	if reason := UnsupportedReason(n); reason != "" {
 		entry.mu.Lock()
 		entry.PingStatus = StatusFailed
 		entry.Delay = -1
@@ -437,7 +437,7 @@ func runExitForEntry(entry *ConfigEntry, cancel chan struct{}) {
 		fail(err.Error())
 		return
 	}
-	if reason := nodeUnsupportedReason(n); reason != "" {
+	if reason := UnsupportedReason(n); reason != "" {
 		fail(reason)
 		return
 	}
@@ -517,7 +517,7 @@ func runSpeedForEntry(entry *ConfigEntry, tabID string, cancel <-chan struct{}) 
 	entry.mu.Lock()
 	entry.Protocol = string(n.Kind)
 	entry.mu.Unlock()
-	if reason := nodeUnsupportedReason(n); reason != "" {
+	if reason := UnsupportedReason(n); reason != "" {
 		entry.mu.Lock()
 		entry.PingStatus = StatusFailed
 		entry.Delay = -1

@@ -114,8 +114,8 @@ func bypassUnix() []string {
 //
 // With the proxy kill-switch on, a connection the browser makes itself is
 // blocked, so nothing is skipped: the names stay with the local proxy, whose
-// engine sends them out directly (the DPI rule in xrayRoutingForProxy and
-// singboxRoutingRules) — its process is the one the block lets out, and the
+// engine sends them out directly (the DPI rule in xrayRouting and
+// singboxRules) — its process is the one the block lets out, and the
 // bypass engine sees those packets just the same.
 //
 // The list is also bounded. WinINET stops reading ProxyOverride somewhere past

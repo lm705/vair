@@ -44,7 +44,8 @@ import (
 // domain feeds the DNS rules as the lists did, a through-VPN one ahead of a
 // without-VPN one (dnsRuleOrder).
 
-type jsonRoutingRule struct {
+// JSONRule is one rule of the JSON, read.
+type JSONRule struct {
 	Outbound   string // proxy | direct | block
 	Domains    []string
 	IPs        []string
@@ -67,10 +68,10 @@ var (
 	jsonRuleNames = map[string]bool{"remarks": true, "type": true, "ruleTag": true, "id": true, "locked": true}
 )
 
-// parseRulesJSON reads the text of the JSON rules. An error is for text that
+// ParseRulesJSON reads the text of the JSON rules. An error is for text that
 // is not rules at all; a rule that cannot be applied is a warning and is left
 // out, and so is a rule switched off.
-func parseRulesJSON(text string) (rules []jsonRoutingRule, warnings []string, err error) {
+func ParseRulesJSON(text string) (rules []JSONRule, warnings []string, err error) {
 	all, _, warnings, err := parseRulesJSONAll(text)
 	for _, r := range all {
 		if !r.Off {
@@ -80,10 +81,10 @@ func parseRulesJSON(text string) (rules []jsonRoutingRule, warnings []string, er
 	return rules, warnings, err
 }
 
-// parseRulesJSONAll is parseRulesJSON with the rules switched off kept, marked
+// parseRulesJSONAll is ParseRulesJSON with the rules switched off kept, marked
 // Off. bad are the numbers of the rules that cannot be read, on or off; the
 // warnings are for the ones that are on, as a connection reports them.
-func parseRulesJSONAll(text string) (rules []jsonRoutingRule, bad []int, warnings []string, err error) {
+func parseRulesJSONAll(text string) (rules []JSONRule, bad []int, warnings []string, err error) {
 	t := strings.TrimSpace(text)
 	if t == "" {
 		return nil, nil, nil, nil
@@ -128,7 +129,7 @@ func parseRulesJSONAll(text string) (rules []jsonRoutingRule, bad []int, warning
 			warn(fmt.Sprintf("%s: %s not supported, left out", name, strings.Join(unknown, ", ")))
 			continue
 		}
-		r := jsonRoutingRule{Name: name, Num: i + 1, Off: off}
+		r := JSONRule{Name: name, Num: i + 1, Off: off}
 		switch out := strings.ToLower(strings.TrimSpace(link.JSONStr(m["outboundTag"]))); out {
 		case "proxy", "direct", "block":
 			r.Outbound = out
@@ -208,33 +209,11 @@ func jsonRulePorts(v interface{}) (string, error) {
 	return "", errRulePort
 }
 
-// currentJSONRules is the JSON rules when the switch is on: on is true then
-// even when the text holds no rule, and the lists stay out either way.
-func currentJSONRules() (on bool, rules []jsonRoutingRule) {
-	settingsMu.RLock()
-	on, text := appSettings.RulesJSONEnabled, appSettings.RulesJSON
-	settingsMu.RUnlock()
-	if !on {
-		return false, nil
-	}
-	rules, warnings, err := parseRulesJSON(text)
-	if err != nil {
-		vlog("warning", "routing: the JSON rules are not applied — %v", err)
-		return true, nil
-	}
-	for _, w := range warnings {
-		vlog("warning", "routing: JSON %s", w)
-	}
-	return true, rules
-}
-
-func xrayOutboundTagFor(out string) string { return out } // proxy, direct, block are xray's tags here
-
 // xrayJSONRules is the rules for xray, nearly as written.
-func xrayJSONRules(rules []jsonRoutingRule) []interface{} {
+func xrayJSONRules(rules []JSONRule) []interface{} {
 	var out []interface{}
 	for _, r := range rules {
-		m := map[string]interface{}{"type": "field", "outboundTag": xrayOutboundTagFor(r.Outbound)}
+		m := map[string]interface{}{"type": "field", "outboundTag": r.Outbound}
 		if len(r.Domains) > 0 {
 			m["domain"] = r.Domains
 		}
@@ -272,7 +251,7 @@ func xrayJSONRules(rules []jsonRoutingRule) []interface{} {
 
 // singboxJSONRule is one rule for sing-box, or nil when nothing of it can be
 // matched there.
-func singboxJSONRule(r jsonRoutingRule) map[string]interface{} {
+func singboxJSONRule(r JSONRule) map[string]interface{} {
 	dom := map[string][]string{}
 	for _, d := range r.Domains {
 		lower := strings.ToLower(d)
@@ -377,7 +356,7 @@ func singboxJSONRule(r jsonRoutingRule) map[string]interface{} {
 	return rule
 }
 
-func singboxJSONRules(rules []jsonRoutingRule) []interface{} {
+func singboxJSONRules(rules []JSONRule) []interface{} {
 	var out []interface{}
 	for _, r := range rules {
 		if m := singboxJSONRule(r); m != nil {
@@ -391,7 +370,7 @@ func singboxJSONRules(rules []jsonRoutingRule) []interface{} {
 // from rules that match by domain alone, in the list syntax (keyword and
 // category entries have no DNS rule and fall to the default — through the
 // tunnel when leak protection is on).
-func jsonRulesDNSLists(rules []jsonRoutingRule) (direct, proxy []string) {
+func jsonRulesDNSLists(rules []JSONRule) (direct, proxy []string) {
 	for _, r := range rules {
 		if r.Outbound == "block" || len(r.Domains) == 0 || len(r.IPs) > 0 || r.Port != "" ||
 			r.SourcePort != "" || r.Network != "" || len(r.Protocols) > 0 || len(r.Processes) > 0 {
@@ -421,7 +400,7 @@ type RulesJSONCheck struct {
 
 // CheckRulesJSON reads the text the way a connection will.
 func CheckRulesJSON(text string) RulesJSONCheck {
-	rules, warnings, err := parseRulesJSON(text)
+	rules, warnings, err := ParseRulesJSON(text)
 	if err != nil {
 		return RulesJSONCheck{Error: err.Error()}
 	}

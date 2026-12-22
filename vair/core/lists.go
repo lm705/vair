@@ -2,6 +2,7 @@ package core
 
 import (
 	"os"
+	"path/filepath"
 	"strings"
 )
 
@@ -31,17 +32,25 @@ func parseDomainListFile(path string) []string {
 	return out
 }
 
-// customBlocklistDomains reads and merges every fetched "through VPN (URL)"
-// source (only the currently-configured URLs, so a removed source's stale cache
-// file is ignored).
-func customBlocklistDomains() []string {
+// ruleSetPath is where a rule set or a list of a mode is.
+func (s *Session) ruleSetPath(file string) string { return filepath.Join(s.RuleSetDir, file) }
+
+// hasRuleSet reports whether that file is there. Every rule that names a set is
+// written only when it is: a rule set without its file stops sing-box.
+func (s *Session) hasRuleSet(file string) bool {
+	_, err := os.Stat(s.ruleSetPath(file))
+	return err == nil
+}
+
+// listDomains reads and merges the "through VPN (URL)" lists.
+func (s *Session) listDomains() []string {
 	var out []string
-	for _, url := range blocklistURLs() {
-		out = append(out, parseDomainListFile(customBlocklistPathFor(url))...)
+	for _, f := range s.ListFiles {
+		out = append(out, parseDomainListFile(f)...)
 	}
 	return out
 }
 
 // gfwDomains reads the blocked-in-China (GFW) domain list ("only_blocked_cn"
-// mode) — the embedded baseline or its refreshed copy under binDir.
-func gfwDomains() []string { return parseDomainListFile(ruRuleSetLocalPath("gfw.txt")) }
+// mode).
+func (s *Session) gfwDomains() []string { return parseDomainListFile(s.ruleSetPath("gfw.txt")) }

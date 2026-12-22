@@ -18,7 +18,7 @@ func TestADNSRuleNeverNamesAnUnattachedRuleSet(t *testing.T) {
 		map[string]interface{}{"rule_set": "geosite-ru", "server": "dns-direct"},
 		map[string]interface{}{"domain_suffix": []string{"example.com"}, "server": "dns-direct"},
 	}}
-	reconcileDNSRuleSets(route, dns)
+	new(Session).reconcileDNSRuleSets(route, dns)
 
 	rules, _ := dns["rules"].([]interface{})
 	sets, _ := route["rule_set"].([]interface{})
@@ -49,7 +49,7 @@ func TestADNSRuleNeverNamesAnUnattachedRuleSet(t *testing.T) {
 	dns = map[string]interface{}{"rules": []interface{}{
 		map[string]interface{}{"rule_set": "geosite-ru-blocked", "server": "dns-remote"},
 	}}
-	reconcileDNSRuleSets(route, dns)
+	new(Session).reconcileDNSRuleSets(route, dns)
 	if got, _ := route["rule_set"].([]interface{}); len(got) != 1 {
 		t.Errorf("attached sets = %d, want the one that was already there", len(got))
 	}

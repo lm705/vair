@@ -37,7 +37,7 @@ type StreamParams struct {
 	Fingerprint string
 	// AllowInsecure asks for the server's certificate not to be checked. xray
 	// refuses to start with that set, so such a configuration runs on sing-box
-	// when sing-box can carry it (core engineForNode).
+	// when sing-box can carry it (EngineForNode).
 	AllowInsecure bool
 	// PinnedCertSHA256 (pcs=) is the SHA-256 of the server's certificate: the
 	// connection is accepted from a server with exactly that certificate,

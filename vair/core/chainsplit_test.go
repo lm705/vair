@@ -42,7 +42,7 @@ func TestChainSplitsByWhatEachEngineCanDial(t *testing.T) {
 			for _, r := range tc.raws {
 				nodes = append(nodes, mustNode(t, r))
 			}
-			segs, reason := splitChain(nodes)
+			segs, reason := SplitChain(nodes)
 			if tc.wrong != "" {
 				if reason == "" {
 					t.Fatal("accepted a chain that needs three processes")
@@ -68,13 +68,13 @@ func TestChainSplitsByWhatEachEngineCanDial(t *testing.T) {
 // entry hop dials through it. Getting either side backwards produces a chain
 // that connects and goes nowhere.
 func TestSplitChainHalvesAreJoined(t *testing.T) {
-	segs, reason := splitChain([]*link.Node{mustNode(t, rawHy2), mustNode(t, rawVless)})
+	segs, reason := SplitChain([]*link.Node{mustNode(t, rawHy2), mustNode(t, rawVless)})
 	if reason != "" {
 		t.Fatal(reason)
 	}
 	const bridge = 10971
-	up := buildChainSegmentUpstream(segs[0], bridge)
-	down := buildChainSegmentDownstream(segs[1], 10972, 10973, bridge)
+	up := proxySession("xray").ChainUpstream(segs[0], bridge)
+	down := proxySession("xray").ChainDownstream(segs[1], 10972, 10973, bridge)
 	if up == nil || down == nil {
 		t.Fatal("a half did not build")
 	}
@@ -146,11 +146,11 @@ func TestTheUpstreamHalfIgnoresTheUsersRouting(t *testing.T) {
 			for _, r := range tc.raws {
 				nodes = append(nodes, mustNode(t, r))
 			}
-			segs, why := splitChain(nodes)
+			segs, why := SplitChain(nodes)
 			if why != "" {
 				t.Fatal(why)
 			}
-			cfg := buildChainSegmentUpstream(segs[0], 20000)
+			cfg := proxySession("xray").ChainUpstream(segs[0], 20000)
 			b, _ := json.Marshal(cfg)
 			switch segs[0].Engine {
 			case "singbox":

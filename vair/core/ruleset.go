@@ -128,13 +128,14 @@ func refreshCnBlockedList() { refreshRuleSets(cnBlockedListDefs) }
 // date, as far as it can be done, before a configuration reads them. engine is
 // the one the configuration is for: the countries' rule sets are sing-box's.
 //
-// Every builder calls it first. The refresh used to sit beside the code that
+// Called before a session's snapshot is handed to a builder (newSession). The
+// refresh used to sit beside the code that
 // needed each list, and in sing-box's "only blocked" mode that was after the
 // rules had been written: the first connection with a new "through VPN" list
 // went without it — its sites went out directly, while their names were
 // looked up through the tunnel — and the second one had it.
-func refreshRoutingLists(engine string) {
-	switch routingMode() {
+func refreshRoutingLists(engine, mode string, countries, urls []string) {
+	switch mode {
 	case "only_blocked":
 		refreshBlockedRuleSets()
 	case "only_blocked_cn":
@@ -142,12 +143,12 @@ func refreshRoutingLists(engine string) {
 	case "only_selected":
 	case "bypass_countries":
 		if engine == "singbox" {
-			refreshCountryRuleSets(bypassCountries())
+			refreshCountryRuleSets(countries)
 		}
 	default:
 		return // everything through the VPN: no lists
 	}
-	refreshCustomBlocklists(blocklistURLs())
+	refreshCustomBlocklists(urls)
 }
 
 // refreshRuleSets refreshes the given files from upstream. Bounded + throttled:

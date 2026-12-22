@@ -16,10 +16,10 @@ import (
 // unless the server address is a private IP or domain"); the HTTP/2 and QUIC
 // transports, which were removed; legacy XTLS; and the Shadowsocks ciphers it
 // dropped. Such links are common in public lists. sing-box still runs most of
-// them, so they go to sing-box (engineForNode), as the configurations that
+// them, so they go to sing-box (EngineForNode), as the configurations that
 // switch the certificate check off already do. Where sing-box cannot carry the
 // link either (xhttp or mKCP without TLS, h2 with a pinned certificate, a
-// cipher neither engine has), nothing can run it, and nodeUnsupportedReason
+// cipher neither engine has), nothing can run it, and UnsupportedReason
 // says so instead of xray's parser.
 
 // xrayRefusal returns why xray will not start a node as its link describes it
@@ -34,7 +34,7 @@ func xrayRefusal(n *link.Node) string {
 			if ssPluginSupportedBySingbox(n.SS.PluginName) {
 				return ssCipherUnsupported // the plugin runs on sing-box; the cipher did not
 			}
-			return "" // nodeUnsupportedReason names the plugin
+			return "" // UnsupportedReason names the plugin
 		}
 		if !xraySSMethods[strings.ToLower(n.SS.Method)] {
 			return ssCipherUnsupported

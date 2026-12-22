@@ -53,7 +53,7 @@ func TestMuxIsWrittenOnlyWhereTheServerTakesIt(t *testing.T) {
 	}
 	for in, want := range map[int]int{0: 8, -3: 8, 16: 16, 5000: 1024} {
 		withMux(t, true, in)
-		if _, n := currentMux(); n != want {
+		if n := dialOptions().Mux; n != want {
 			t.Errorf("concurrency %d read as %d, want %d", in, n, want)
 		}
 	}
@@ -93,7 +93,7 @@ func TestMuxThroughXray(t *testing.T) {
 				map[string]interface{}{"action": "allow", "ip": []string{"127.0.0.0/8"}}}}}},
 	}, port)
 	n := mustNode(t, "vless://"+e26UUID+"@127.0.0.1:"+strconv.Itoa(port)+"?type=ws&path=%2Fws")
-	if msg := e26Check(t, "xray", xray, buildXrayConfigForNode(n, 18888, -1, "", "", "", "")); msg != "" {
+	if msg := e26Check(t, "xray", xray, buildXrayConfigForNode(n, 18888, -1)); msg != "" {
 		t.Fatalf("xray rejects the config: %s", msg)
 	}
 	before := hits.Load()

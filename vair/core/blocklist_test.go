@@ -30,7 +30,7 @@ func TestBlocklistURLsMigrationAndMerge(t *testing.T) {
 	appSettings.BlocklistURLs = nil
 	appSettings.BlocklistURLsDisabled = false
 	settingsMu.Unlock()
-	if got := blocklistURLs(); !reflect.DeepEqual(got, []string{"http://legacy/list.txt"}) {
+	if got := appSettings.blocklistURLs(); !reflect.DeepEqual(got, []string{"http://legacy/list.txt"}) {
 		t.Fatalf("legacy fallback: %v", got)
 	}
 
@@ -38,7 +38,7 @@ func TestBlocklistURLsMigrationAndMerge(t *testing.T) {
 	settingsMu.Lock()
 	appSettings.BlocklistURLs = []string{"http://a/x.txt", "  ", "http://b/y.txt"}
 	settingsMu.Unlock()
-	if got := blocklistURLs(); !reflect.DeepEqual(got, []string{"http://a/x.txt", "http://b/y.txt"}) {
+	if got := appSettings.blocklistURLs(); !reflect.DeepEqual(got, []string{"http://a/x.txt", "http://b/y.txt"}) {
 		t.Fatalf("list wins + trims: %v", got)
 	}
 
@@ -46,7 +46,7 @@ func TestBlocklistURLsMigrationAndMerge(t *testing.T) {
 	settingsMu.Lock()
 	appSettings.BlocklistURLsDisabled = true
 	settingsMu.Unlock()
-	if got := blocklistURLs(); got != nil {
+	if got := appSettings.blocklistURLs(); got != nil {
 		t.Fatalf("disabled must be nil: %v", got)
 	}
 	settingsMu.Lock()
@@ -64,7 +64,7 @@ func TestBlocklistURLsMigrationAndMerge(t *testing.T) {
 	writeList("http://a/x.txt", "a1.com\na2.com\n")
 	writeList("http://b/y.txt", "b1.com\n")
 	writeList("http://removed/z.txt", "stale.com\n") // not in the current list
-	got := customBlocklistDomains()
+	got := proxySession("xray").listDomains()
 	want := []string{"a1.com", "a2.com", "b1.com"}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("merge = %v, want %v (stale file must be ignored)", got, want)
@@ -111,7 +111,7 @@ func TestTheFirstConnectionHasTheURLList(t *testing.T) {
 			return buildSingboxChainProxyConfig([]*link.Node{vless, hy2}, 1, 2)["route"].(map[string]interface{})
 		},
 		"xray proxy": func() map[string]interface{} {
-			return buildXrayConfigForNode(vless, 1, 2, "", "", "", "")["routing"].(map[string]interface{})
+			return buildXrayConfigForNode(vless, 1, 2)["routing"].(map[string]interface{})
 		},
 	}
 	for _, mode := range []string{"only_blocked", "only_blocked_cn", "only_selected", "bypass_countries"} {

@@ -16,24 +16,11 @@ import "vair/internal/link"
 //     format, which an xray server — most servers — does not read.
 // A raw JSON configuration keeps what it says.
 
+// How many connections share one: when nothing is set, and at the most.
 const (
-	defaultMuxConcurrency = 8
-	maxMuxConcurrency     = 1024 // xray's own ceiling
+	DefaultMuxConcurrency = 8
+	MaxMuxConcurrency     = 1024 // xray's own ceiling
 )
-
-// currentMux reports whether Mux is on and how many connections share one.
-func currentMux() (bool, int) {
-	settingsMu.RLock()
-	on, n := appSettings.MuxEnabled, appSettings.MuxConcurrency
-	settingsMu.RUnlock()
-	switch {
-	case n <= 0:
-		n = defaultMuxConcurrency
-	case n > maxMuxConcurrency:
-		n = maxMuxConcurrency
-	}
-	return on, n
-}
 
 // muxEligible reports whether a node's xray outbound can carry Mux.Cool (see
 // the list above).
@@ -56,14 +43,14 @@ func muxEligible(n *link.Node) bool {
 	return n.Stream().TransportName() != "xhttp"
 }
 
-// applyXrayMux adds the mux block to a node's xray outbound when the setting
-// is on and the node can take it.
-func applyXrayMux(ob map[string]interface{}, n *link.Node) map[string]interface{} {
+// withXrayMux adds the mux block to a node's xray outbound when Mux is on and
+// the node can take it.
+func (o *Options) withXrayMux(ob map[string]interface{}, n *link.Node) map[string]interface{} {
 	if ob == nil {
 		return nil
 	}
-	if on, conc := currentMux(); on && muxEligible(n) {
-		ob["mux"] = map[string]interface{}{"enabled": true, "concurrency": conc}
+	if o.Mux > 0 && muxEligible(n) {
+		ob["mux"] = map[string]interface{}{"enabled": true, "concurrency": o.Mux}
 	}
 	return ob
 }

@@ -204,7 +204,7 @@ func clashShadowsocks(f *ConfigForm, p map[string]interface{}) error {
 		f.SSPlugin = strings.Join(parts, ";")
 	default:
 		// restls, kcptun, gost-plugin, jls: kept by name, so the row says
-		// which plugin it needs (nodeUnsupportedReason).
+		// which plugin it needs (UnsupportedReason).
 		f.SSPlugin = plugin
 	}
 	return nil

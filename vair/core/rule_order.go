@@ -16,7 +16,7 @@ import "strings"
 // is the one it was.
 //
 // Names are looked up the way their traffic goes (dnsDirectRules,
-// buildDNSBlockDirectDefault): when the through-VPN list is put ahead of the
+// singboxDNSDirect): when the through-VPN list is put ahead of the
 // without-VPN list or of the block list (and so of the DPI sites), its DNS
 // rule moves ahead of theirs too, so a site that goes through the tunnel is
 // never looked up outside it.
@@ -29,20 +29,16 @@ const (
 
 var defaultRuleOrder = []string{ruleOrderBlock, ruleOrderDirect, ruleOrderProxy}
 
-// currentRuleOrder is the order set in Settings, or the default when what is
-// stored is not an order of exactly these three.
-func currentRuleOrder() []string {
-	settingsMu.RLock()
-	stored := append([]string(nil), appSettings.RuleOrder...)
-	jsonRules := appSettings.RulesJSONEnabled
-	settingsMu.RUnlock()
-	if jsonRules {
+// ruleOrder is the order the lists are checked in, or the default when Order is
+// not an order of exactly these three.
+func (s *Session) ruleOrder() []string {
+	if s.JSON {
 		// The JSON rules keep their own order and the lists are not applied;
 		// what this still decides is the DNS rules, and there the through-VPN
 		// names go first, so a name a rule tunnels is never looked up outside.
 		return []string{ruleOrderProxy, ruleOrderBlock, ruleOrderDirect}
 	}
-	return validRuleOrder(stored)
+	return validRuleOrder(s.Order)
 }
 
 func validRuleOrder(in []string) []string {

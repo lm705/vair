@@ -34,10 +34,10 @@ func TestPlaintextLinksRunOnSingbox(t *testing.T) {
 	}
 	for _, c := range cases {
 		n := mustNode(t, c.link)
-		if e := engineForNode(n); e != c.engine {
+		if e := EngineForNode(n); e != c.engine {
 			t.Errorf("%s: engine %q, want %q", c.link, e, c.engine)
 		}
-		if r := nodeUnsupportedReason(n); (r != "") != c.reason {
+		if r := UnsupportedReason(n); (r != "") != c.reason {
 			t.Errorf("%s: reason %q", c.link, r)
 		}
 	}

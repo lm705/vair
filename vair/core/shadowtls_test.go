@@ -20,14 +20,14 @@ func shadowTLSLink(port int, opts string) string {
 
 func TestShadowTLSConfig(t *testing.T) {
 	n := mustNode(t, shadowTLSLink(443, "shadow-tls;host=cloud.example.com;password=stpw;version=3;fp=firefox"))
-	if engineForNode(n) != "singbox" || nodeUnsupportedReason(n) != "" {
-		t.Fatalf("engine %s, reason %q", engineForNode(n), nodeUnsupportedReason(n))
+	if EngineForNode(n) != "singbox" || UnsupportedReason(n) != "" {
+		t.Fatalf("engine %s, reason %q", EngineForNode(n), UnsupportedReason(n))
 	}
 	out := singboxOutboundForNode(n)
 	if out["detour"] != shadowTLSTag || out["plugin"] != nil {
 		t.Errorf("shadowsocks outbound: %s", e26ToJSON(out))
 	}
-	comp := singboxCompanions(n)
+	comp := new(Options).singboxCompanions(n)
 	want := `[{"password":"stpw","server":"127.0.0.1","server_port":443,"tag":"proxy-shadowtls","tls":{"enabled":true,"server_name":"cloud.example.com","utls":{"enabled":true,"fingerprint":"firefox"}},"type":"shadowtls","version":3}]`
 	if got := e26ToJSON(comp); got != want {
 		t.Errorf("companion:\n  got  %s\n  want %s", got, want)
@@ -45,7 +45,7 @@ func TestShadowTLSConfig(t *testing.T) {
 	}
 	// Its detour is taken: it cannot be a hop of a chain.
 	vless := mustNode(t, "vless://"+e26UUID+"@1.2.3.4:443?type=ws&security=tls&sni=a.com&allowInsecure=1")
-	if e, why := chainEngine([]*link.Node{n, vless}); e != "" {
+	if e, why := ChainEngine([]*link.Node{n, vless}); e != "" {
 		t.Errorf("chain with a ShadowTLS hop: engine %q (%s)", e, why)
 	}
 	if engineForChainHop(n) != "" {

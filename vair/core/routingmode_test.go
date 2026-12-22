@@ -67,8 +67,7 @@ func TestOnlySelectedRouting(t *testing.T) {
 	if strings.Contains(sbBlob, "geosite-ru") || strings.Contains(sbBlob, "geoip-ru") {
 		t.Fatalf("sing-box only_selected must not reference RU rule-sets: %s", sbBlob)
 	}
-	route := map[string]interface{}{}
-	applySingboxRouteMode(route)
+	route := singboxRoute(true)
 	if route["final"] != "direct" {
 		t.Fatalf("sing-box only_selected final = %v, want direct", route["final"])
 	}
@@ -98,7 +97,7 @@ func TestBypassCountriesRouting(t *testing.T) {
 	if routingMode() != "bypass_countries" {
 		t.Fatalf("routingMode = %q", routingMode())
 	}
-	if got := bypassCountries(); len(got) != 4 || got[0] != "ru" || got[3] != "kz" {
+	if got := proxySession("singbox").Countries; len(got) != 4 || got[0] != "ru" || got[3] != "kz" {
 		t.Fatalf("bypassCountries canonical order broken: %v", got)
 	}
 
@@ -123,7 +122,7 @@ func TestBypassCountriesRouting(t *testing.T) {
 	if routingMode() != "bypass_countries" {
 		t.Fatalf("legacy bypass_ru: routingMode = %q", routingMode())
 	}
-	if got := bypassCountries(); len(got) != 1 || got[0] != "ru" {
+	if got := proxySession("singbox").Countries; len(got) != 1 || got[0] != "ru" {
 		t.Fatalf("legacy bypass_ru: countries = %v, want [ru]", got)
 	}
 
@@ -151,7 +150,7 @@ func TestBypassCountriesRouting(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	sets := singboxCountryRuleSets(bypassCountries())
+	sets, _ := singboxRoute(true)["rule_set"].([]interface{})
 	if len(sets) != 2 {
 		t.Fatalf("expected 2 rule-set defs (ru only), got %d: %v", len(sets), sets)
 	}
@@ -162,8 +161,7 @@ func TestBypassCountriesRouting(t *testing.T) {
 	if strings.Contains(sbBlob, "geoip-kz") {
 		t.Fatalf("sing-box must skip a country whose srs file is missing: %s", sbBlob)
 	}
-	route := map[string]interface{}{}
-	applySingboxRouteMode(route)
+	route := singboxRoute(true)
 	if route["final"] != "proxy" {
 		t.Fatalf("bypass_countries final = %v, want proxy", route["final"])
 	}
@@ -215,8 +213,7 @@ func TestOnlyBlockedCnRouting(t *testing.T) {
 	if !strings.Contains(sbBlob, "youtube.com") || !strings.Contains(sbBlob, "wikipedia.org") {
 		t.Fatalf("sing-box rules missing GFW domains: %s", sbBlob)
 	}
-	route := map[string]interface{}{}
-	applySingboxRouteMode(route)
+	route := singboxRoute(true)
 	if route["final"] != "direct" {
 		t.Fatalf("only_blocked_cn final = %v, want direct", route["final"])
 	}

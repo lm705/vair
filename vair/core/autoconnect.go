@@ -601,7 +601,7 @@ func autoCandidates(pool []string, excludeRaw string, cooldown map[string]time.T
 				continue
 			}
 			n, err := link.ParseNode(es.Raw)
-			if err != nil || nodeUnsupportedReason(n) != "" {
+			if err != nil || UnsupportedReason(n) != "" {
 				continue
 			}
 			seen[es.Raw] = true

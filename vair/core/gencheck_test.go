@@ -58,7 +58,7 @@ func TestGeneratedTUNConfigsAreWritten(t *testing.T) {
 			settingsMu.Lock()
 			appSettings.RoutingMode = mode
 			settingsMu.Unlock()
-			cfg := buildHybridTUNConfig("vairtest", "1.2.3.4", 10809, 10808, false)
+			cfg := buildHybridTUNConfig("vairtest", "1.2.3.4", 10808, false)
 			b, err := json.MarshalIndent(cfg, "", "  ")
 			if err != nil {
 				t.Fatal(err)
@@ -86,7 +86,7 @@ func TestGeneratedTUNConfigsAreWritten(t *testing.T) {
 		dpi.run = prevRun
 		dpi.Unlock()
 	}()
-	tunDPI := buildHybridTUNConfig("vairtest", "1.2.3.4", 10809, 10808, false)
+	tunDPI := buildHybridTUNConfig("vairtest", "1.2.3.4", 10808, false)
 	b, err := json.MarshalIndent(tunDPI, "", "  ")
 	if err != nil {
 		t.Fatal(err)
@@ -104,7 +104,7 @@ func TestGeneratedTUNConfigsAreWritten(t *testing.T) {
 	prevMode := appSettings.RoutingMode
 	appSettings.RoutingMode = "only_selected"
 	settingsMu.Unlock()
-	tunDPIDirect := buildHybridTUNConfig("vairtest", "1.2.3.4", 10809, 10808, false)
+	tunDPIDirect := buildHybridTUNConfig("vairtest", "1.2.3.4", 10808, false)
 	settingsMu.Lock()
 	appSettings.RoutingMode = prevMode
 	settingsMu.Unlock()

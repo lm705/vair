@@ -22,7 +22,7 @@ import (
 // keeps sing-box in one and xray in the other), so teardown, crash handling and
 // the orphan reaper need no changes: whichever engine ends up in which slot,
 // both are killed together.
-func startSplitChainProxy(cm *connManager, entry *ConfigEntry, segs []chainSegment, name, connTab string, chain, chainRaws []string) {
+func startSplitChainProxy(cm *connManager, entry *ConfigEntry, segs []ChainSegment, name, connTab string, chain, chainRaws []string) {
 	httpPort, socksPort, perr := claimProxyPorts()
 	if perr != nil {
 		setConnError(cm, entry, perr.Error())
@@ -36,12 +36,13 @@ func startSplitChainProxy(cm *connManager, entry *ConfigEntry, segs []chainSegme
 		return
 	}
 
-	upCfg := buildChainSegmentUpstream(segs[0], bridgePort)
+	session := proxySession(segs[1].Engine) // the half with the user's routing
+	upCfg := session.ChainUpstream(segs[0], bridgePort)
 	if upCfg == nil {
 		setConnError(cm, entry, "chain: could not build the first half")
 		return
 	}
-	downCfg := buildChainSegmentDownstream(segs[1], intHTTPPort, intSOCKSPort, bridgePort)
+	downCfg := session.ChainDownstream(segs[1], intHTTPPort, intSOCKSPort, bridgePort)
 	if downCfg == nil {
 		setConnError(cm, entry, "chain: could not build the second half")
 		return

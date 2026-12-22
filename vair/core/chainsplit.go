@@ -25,8 +25,8 @@ import (
 // would need three or more, and nobody has asked for a four-hop chain that
 // changes engine twice; it is refused with a sentence rather than half-built.
 
-// chainSegment is one run of consecutive hops that a single engine carries.
-type chainSegment struct {
+// ChainSegment is one run of consecutive hops that a single engine carries.
+type ChainSegment struct {
 	Engine string // "xray" or "singbox"
 	Nodes  []*link.Node
 }
@@ -40,29 +40,24 @@ func engineForChainHop(n *link.Node) string {
 	if n == nil {
 		return ""
 	}
-	if engineForNode(n) == "xray" && xrayOutboundForNode(n) != nil {
+	if EngineForNode(n) == "xray" && xrayRuns(n) {
 		return "xray"
 	}
-	// A hop that dials through a companion of its own (ShadowTLS) has no
-	// detour left for the chain to dial it through.
-	if len(singboxCompanions(n)) > 0 {
-		return ""
-	}
-	if singboxOutboundForNode(n) != nil || singboxEndpointForNode(n) != nil {
+	if singboxRunsHop(n) {
 		return "singbox"
 	}
 	return ""
 }
 
-// splitChain groups the hops into consecutive same-engine runs.
+// SplitChain groups the hops into consecutive same-engine runs.
 //
 // Returns a reason instead when no engine can carry a hop, or when the chain
 // changes engine more than once.
-func splitChain(nodes []*link.Node) ([]chainSegment, string) {
+func SplitChain(nodes []*link.Node) ([]ChainSegment, string) {
 	if len(nodes) < 2 {
 		return nil, "a chain needs at least 2 configs"
 	}
-	var segs []chainSegment
+	var segs []ChainSegment
 	for _, n := range nodes {
 		eng := engineForChainHop(n)
 		if eng == "" {
@@ -75,7 +70,7 @@ func splitChain(nodes []*link.Node) ([]chainSegment, string) {
 			segs[len(segs)-1].Nodes = append(segs[len(segs)-1].Nodes, n)
 			continue
 		}
-		segs = append(segs, chainSegment{Engine: eng, Nodes: []*link.Node{n}})
+		segs = append(segs, ChainSegment{Engine: eng, Nodes: []*link.Node{n}})
 	}
 	if len(segs) > 2 {
 		return nil, "this chain changes engine more than once — reorder it so all the WireGuard/Hysteria2/TUIC hops sit together"
@@ -83,24 +78,17 @@ func splitChain(nodes []*link.Node) ([]chainSegment, string) {
 	return segs, ""
 }
 
-// buildChainSegmentUpstream builds the config for the FIRST half of a split
-// chain: its hops, chained, with nothing but a local SOCKS server in front. The
-// downstream half dials through that port.
-func buildChainSegmentUpstream(seg chainSegment, socksPort int) map[string]interface{} {
+// ChainUpstream builds the config for the FIRST half of a split chain: its hops,
+// chained, with nothing but a local SOCKS server in front. The downstream half
+// dials through that port.
+func (s *Session) ChainUpstream(seg ChainSegment, socksPort int) map[string]interface{} {
 	switch seg.Engine {
 	case "xray":
-		cfg := buildXrayChainConfig(seg.Nodes, 0, socksPort, "", "", "", "")
-		if cfg == nil && len(seg.Nodes) == 1 {
-			cfg = buildXrayConfigForNode(seg.Nodes[0], 0, socksPort, "", "", "", "")
-		}
-		return carryOnlyTheNextHop(cfg, seg.Engine)
+		open := *s
+		open.HTTPLogin, open.SOCKSLogin = Login{}, Login{}
+		return carryOnlyTheNextHop(open.Xray(seg.Nodes, 0, socksPort), seg.Engine)
 	case "singbox":
-		var cfg map[string]interface{}
-		if len(seg.Nodes) == 1 {
-			cfg = buildSingboxProxyConfig(seg.Nodes[0], 0, socksPort)
-		} else {
-			cfg = buildSingboxChainProxyConfig(seg.Nodes, 0, socksPort)
-		}
+		cfg := s.SingboxProxy(seg.Nodes, 0, socksPort)
 		return carryOnlyTheNextHop(withoutIdleInbound(cfg, "http-in"), seg.Engine)
 	}
 	return nil
@@ -169,37 +157,19 @@ func withoutIdleInbound(cfg map[string]interface{}, tag string) map[string]inter
 	return cfg
 }
 
-// buildChainSegmentDownstream builds the SECOND half: its hops, chained, with
-// the user-facing HTTP/SOCKS inbounds, and its first hop dialing through the
+// ChainDownstream builds the SECOND half: its hops, chained, with the
+// user-facing HTTP/SOCKS inbounds, and its first hop dialing through the
 // upstream half's SOCKS port.
-func buildChainSegmentDownstream(seg chainSegment, httpPort, socksPort, upstreamPort int) map[string]interface{} {
+func (s *Session) ChainDownstream(seg ChainSegment, httpPort, socksPort, upstreamPort int) map[string]interface{} {
 	switch seg.Engine {
 	case "xray":
-		var cfg map[string]interface{}
-		if len(seg.Nodes) == 1 {
-			su, sp := proxySocksCreds()
-			hu, hp := proxyHttpCreds()
-			cfg = buildXrayConfigForNode(seg.Nodes[0], httpPort, socksPort, su, sp, hu, hp)
-		} else {
-			su, sp := proxySocksCreds()
-			hu, hp := proxyHttpCreds()
-			cfg = buildXrayChainConfig(seg.Nodes, httpPort, socksPort, su, sp, hu, hp)
+		if cfg := s.Xray(seg.Nodes, httpPort, socksPort); cfg != nil {
+			return withXrayUpstream(cfg, seg, upstreamPort)
 		}
-		if cfg == nil {
-			return nil
-		}
-		return withXrayUpstream(cfg, seg, upstreamPort)
 	case "singbox":
-		var cfg map[string]interface{}
-		if len(seg.Nodes) == 1 {
-			cfg = buildSingboxProxyConfig(seg.Nodes[0], httpPort, socksPort)
-		} else {
-			cfg = buildSingboxChainProxyConfig(seg.Nodes, httpPort, socksPort)
+		if cfg := s.SingboxProxy(seg.Nodes, httpPort, socksPort); cfg != nil {
+			return withSingboxUpstream(cfg, seg, upstreamPort)
 		}
-		if cfg == nil {
-			return nil
-		}
-		return withSingboxUpstream(cfg, seg, upstreamPort)
 	}
 	return nil
 }
@@ -211,7 +181,7 @@ const upstreamTag = "upstream"
 //
 // The entry hop is the one with no dialerProxy of its own — in a single-hop
 // segment that is the only outbound ("proxy"), in a longer one it is "hop0".
-func withXrayUpstream(cfg map[string]interface{}, seg chainSegment, upstreamPort int) map[string]interface{} {
+func withXrayUpstream(cfg map[string]interface{}, seg ChainSegment, upstreamPort int) map[string]interface{} {
 	outs, _ := cfg["outbounds"].([]interface{})
 	entryTag := "proxy"
 	if len(seg.Nodes) > 1 {
@@ -252,7 +222,7 @@ func withXrayUpstream(cfg map[string]interface{}, seg chainSegment, upstreamPort
 }
 
 // withSingboxUpstream is the same for sing-box, where the link is "detour".
-func withSingboxUpstream(cfg map[string]interface{}, seg chainSegment, upstreamPort int) map[string]interface{} {
+func withSingboxUpstream(cfg map[string]interface{}, seg ChainSegment, upstreamPort int) map[string]interface{} {
 	entryTag := "proxy"
 	if len(seg.Nodes) > 1 {
 		entryTag = "hop0"

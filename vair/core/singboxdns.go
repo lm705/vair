@@ -9,7 +9,7 @@ import (
 	"strings"
 )
 
-// buildDNSBlock returns the sing-box "dns" configuration block.
+// singboxDNS returns the sing-box "dns" configuration block.
 //
 // without leak protection (leakProtect=false): the names of the sites that go
 // through the tunnel are answered by "dns-local", the system resolver, outside
@@ -46,7 +46,7 @@ import (
 //     bypassed countries → dns-direct.
 //  4. If FakeIP enabled: A/AAAA → dns-fakeip.
 //  5. Everything else falls through to `final = dns-remote`.
-func buildDNSBlock(leakProtect, useFakeIP bool) map[string]interface{} {
+func (s *Session) singboxDNS(leakProtect, useFakeIP bool) map[string]interface{} {
 	// only_blocked has the INVERSE policy: resolve everything directly by default,
 	// and only blocked-in-RU domains through the tunnel (so they get a clean,
 	// un-poisoned IP). Independent of the leak-protection toggle.
@@ -55,13 +55,13 @@ func buildDNSBlock(leakProtect, useFakeIP bool) map[string]interface{} {
 	// the names on the lists. Resolving everything through the tunnel — what the
 	// China and selected-sites modes did — gave sites that are then reached
 	// directly the addresses a resolver abroad hands out.
-	switch routingMode() {
+	switch s.Mode {
 	case "only_blocked":
-		return buildDNSBlockDirectDefault(nil, []string{"geosite-ru-blocked"})
+		return s.singboxDNSDirect(nil, []string{"geosite-ru-blocked"})
 	case "only_blocked_cn":
-		return buildDNSBlockDirectDefault(gfwDomains(), nil)
+		return s.singboxDNSDirect(s.gfwDomains(), nil)
 	case "only_selected":
-		return buildDNSBlockDirectDefault(nil, nil)
+		return s.singboxDNSDirect(nil, nil)
 	}
 	// Leak protection decides one thing: whether the names of sites that go
 	// through the tunnel are resolved through it (dns-remote, or FakeIP) or by
@@ -75,16 +75,16 @@ func buildDNSBlock(leakProtect, useFakeIP bool) map[string]interface{} {
 	if !leakProtect {
 		servers := []interface{}{
 			map[string]interface{}{"tag": "dns-local", "type": "local"},
-			directDNSServer(),
+			s.directDNSServer(),
 		}
 		m := map[string]interface{}{
 			"servers":  servers,
-			"rules":    dnsDirectRules(&servers, "dns-local"),
+			"rules":    s.dnsDirectRules(&servers, "dns-local"),
 			"final":    "dns-local",
-			"strategy": dnsAddressStrategy(),
+			"strategy": s.dnsStrategy(),
 		}
 		m["servers"] = servers
-		withIndependentCache(m)
+		s.withIndependentCache(m)
 		return m
 	}
 
@@ -96,10 +96,10 @@ func buildDNSBlock(leakProtect, useFakeIP bool) map[string]interface{} {
 		// before the engine starts (lookupBootstrap, over DoH), and the
 		// engine's own direct lookups go to Direct DNS.
 		// Direct: for the names that go around the tunnel.
-		directDNSServer(),
+		s.directDNSServer(),
 		// Remote: DoH through the proxy outbound. Always present
 		// (acts as `final`) regardless of FakeIP setting.
-		parseRemoteDNSServer(),
+		s.remoteDNSServer(),
 	}
 
 	if useFakeIP {
@@ -110,7 +110,7 @@ func buildDNSBlock(leakProtect, useFakeIP bool) map[string]interface{} {
 		}
 		// A v6 pool only when the tunnel carries v6: a fake address nothing
 		// routes is an address nothing can connect to.
-		if ipv6Mode() == ipv6Tunnel {
+		if s.IPv6 == IPv6Tunnel {
 			fake["inet6_range"] = ipv6FakeRange
 		}
 		servers = append(servers, fake)
@@ -118,7 +118,7 @@ func buildDNSBlock(leakProtect, useFakeIP bool) map[string]interface{} {
 
 	// 1. Static hosts, 2. the names that go direct — the same in both
 	// branches, see dnsDirectRules.
-	rules := dnsDirectRules(&servers, "dns-remote")
+	rules := s.dnsDirectRules(&servers, "dns-remote")
 
 	// 3. FakeIP for the common case: A/AAAA queries for tunnelled
 	// hostnames. Must be a rule, not final — sing-box rejects fakeip
@@ -160,9 +160,9 @@ func buildDNSBlock(leakProtect, useFakeIP bool) map[string]interface{} {
 		// ipv4_only unless v6 goes through the tunnel, in which case AAAA is
 		// allowed but A is still preferred: most of the web is reachable both
 		// ways and the v4 path is the one we know works.
-		"strategy": dnsAddressStrategy(),
+		"strategy": s.dnsStrategy(),
 	}
-	withIndependentCache(m)
+	s.withIndependentCache(m)
 	return m
 }
 
@@ -172,19 +172,19 @@ func buildDNSBlock(leakProtect, useFakeIP bool) map[string]interface{} {
 // and the without-VPN list — through Direct DNS. Neither is a leak: the first
 // never leaves the machine, the second is traffic that does not use the tunnel.
 //
-// In the order routing applies the same lists (singboxRoutingRules): without
+// In the order routing applies the same lists (singboxRules): without
 // VPN, then through VPN, then the countries. A site on both user lists goes
 // direct, so its name does too; a through-VPN site in a bypassed country's zone
 // goes through the tunnel, so its name goes to tunnelled — the server the
 // module answers the tunnelled names with — instead of Direct DNS, which would
 // hand it to the provider.
-func dnsDirectRules(servers *[]interface{}, tunnelled string) []interface{} {
+func (s *Session) dnsDirectRules(servers *[]interface{}, tunnelled string) []interface{} {
 	rules := []interface{}{}
 
 	// 1. Static hosts: hard-coded answers, checked before everything via
 	// sing-box's "hosts" DNS server type. One server with a predefined
 	// map is more efficient than one server per host.
-	if hosts := staticHostsSnapshot(); len(hosts) > 0 {
+	if hosts := s.StaticHosts; len(hosts) > 0 {
 		predefined := make(map[string]interface{}, len(hosts))
 		var domainList []string
 		for domain, ip := range hosts {
@@ -206,8 +206,8 @@ func dnsDirectRules(servers *[]interface{}, tunnelled string) []interface{} {
 	rules = append(rules, dnsLocalRule())
 
 	// 1b. The tunnel check's name, the way tunnelled names resolve: the route
-	// takes it through the tunnel ahead of every list below (autoProbeHost).
-	if r := probeDNSRule(tunnelled); r != nil {
+	// takes it through the tunnel ahead of every list below (CheckTarget).
+	if r := s.checkDNSRule(tunnelled); r != nil {
 		rules = append(rules, r)
 	}
 
@@ -215,9 +215,9 @@ func dnsDirectRules(servers *[]interface{}, tunnelled string) []interface{} {
 	// checks it first (rule_order.go): its sites go through the tunnel, so
 	// their names must not be looked up outside it. Resolved as the bypass modes
 	// resolve that list further down.
-	order := currentRuleOrder()
+	order := s.ruleOrder()
 	proxyListDNS := func() []interface{} {
-		return dnsListRules(effectiveProxyDomains(), tunnelled)
+		return dnsListRules(s.proxyNames(), tunnelled)
 	}
 	proxyFirst := ruleListBefore(order, ruleOrderProxy, ruleOrderDirect)
 	if proxyFirst {
@@ -225,7 +225,7 @@ func dnsDirectRules(servers *[]interface{}, tunnelled string) []interface{} {
 	}
 
 	// 2. The without-VPN list.
-	rules = append(rules, dnsListRules(effectiveDirectDomains(), "dns-direct")...)
+	rules = append(rules, dnsListRules(s.directNames(), "dns-direct")...)
 
 	// Or only ahead of the DPI sites, which keep their place after the block
 	// list.
@@ -234,16 +234,16 @@ func dnsDirectRules(servers *[]interface{}, tunnelled string) []interface{} {
 	}
 
 	// 2a. The DPI-bypass list resolves outside the tunnel too: these names go
-	// around it (singboxRoutingRulesFor), so a
+	// around it (singboxRules), so a
 	// FakeIP answer would route them into it, and an answer from the far side of
 	// the VPN would point them at a server near the VPN instead of near the
 	// user. Over DoH to a public resolver, straight from this machine
-	// (dpiDNSServer), unless the user chose Direct DNS: a plain answer for a
+	// (bypassDNSServer), unless the user chose Direct DNS: a plain answer for a
 	// blocked site is what a provider forges.
-	if domains := effectiveDPIDomains(); len(domains) > 0 {
+	if domains := s.BypassSites; len(domains) > 0 {
 		server := "dns-direct"
-		if s := dpiDNSServer(); s != nil {
-			*servers = append(*servers, s)
+		if d := s.bypassDNSServer(); d != nil {
+			*servers = append(*servers, d)
 			server = "dns-dpi"
 		}
 		rules = append(rules, dnsListRules(domains, server)...)
@@ -253,16 +253,16 @@ func dnsDirectRules(servers *[]interface{}, tunnelled string) []interface{} {
 	// site list, matched the way routing matches them — so a site reached
 	// directly is looked up by a resolver where the user is. The through-VPN
 	// list goes first, as it does in the route.
-	if routingMode() == "bypass_countries" {
-		if ccs := bypassCountries(); len(ccs) > 0 {
+	if s.Mode == "bypass_countries" {
+		if ccs := s.Countries; len(ccs) > 0 {
 			// The through-VPN names come before the countries, as in the route,
 			// to the tunnelled resolver.
-			rules = append(rules, dnsListRules(effectiveProxyDomains(), tunnelled)...)
-			rules = append(rules, dnsListRules(customBlocklistDomains(), tunnelled)...)
+			rules = append(rules, dnsListRules(s.proxyNames(), tunnelled)...)
+			rules = append(rules, dnsListRules(s.listDomains(), tunnelled)...)
 			rules = append(rules, map[string]interface{}{"domain_suffix": ccs, "server": "dns-direct"})
 			var sets []string
 			for _, cc := range ccs {
-				if fileExists(ruRuleSetLocalPath("geosite-" + cc + ".srs")) {
+				if s.hasRuleSet("geosite-" + cc + ".srs") {
 					sets = append(sets, "geosite-"+cc)
 				}
 			}
@@ -308,7 +308,7 @@ func dnsLocalRule() map[string]interface{} {
 
 // dnsListRules turns one of the user's rule lists into DNS rules that send its
 // names to server, matched the way routing matches the same list (classifyRules
-// and singboxRules): a plain entry by suffix, full: exactly, regexp: by the
+// and singboxListRules): a plain entry by suffix, full: exactly, regexp: by the
 // expression. The raw entries used to go in as suffixes, so "full:" and
 // "regexp:" entries matched nothing and their names were resolved by whatever
 // came next. IP entries are left out — a query has no address to match — and
@@ -316,7 +316,7 @@ func dnsLocalRule() map[string]interface{} {
 func dnsListRules(entries []string, server string) []interface{} {
 	b := classifyRules(entries).withoutConditions() // a query has a name, not a port
 	b.sIPs = nil
-	rules := singboxRules(b, "", false)
+	rules := singboxListRules(b, "", false)
 	for _, r := range rules {
 		m := r.(map[string]interface{})
 		delete(m, "outbound")
@@ -326,34 +326,34 @@ func dnsListRules(entries []string, server string) []interface{} {
 }
 
 // withIndependentCache adds the per-server DNS cache key to a DNS block, on the
-// engines that need to be told. See dnsIndependentCache for which those are and
-// why it is not simply always written.
-func withIndependentCache(m map[string]interface{}) {
-	if dnsIndependentCache() {
+// engines that need to be told. See core's dnsIndependentCache for which
+// those are and why it is not simply always written.
+func (s *Session) withIndependentCache(m map[string]interface{}) {
+	if s.IndependentCache {
 		m["independent_cache"] = true
 	}
 }
 
-// buildDNSBlockDirectDefault is the DNS module for the direct-by-default modes
+// singboxDNSDirect is the DNS module for the direct-by-default modes
 // (only_blocked, only_blocked_cn, only_selected). The names the mode tunnels —
 // the user's "through VPN" lists plus tunnelled and the tunnelledSets rule sets
 // (e.g. the blocked-in-RU list) — resolve through the proxy (dns-remote) so they
 // get a clean, un-poisoned IP; everything else resolves directly (dns-direct,
 // the final). No global FakeIP: the other names must resolve to their real
 // direct IPs, and tunnelled traffic is still steered to the proxy by domain
-// (sniff + the same lists, attached to the route by applySingboxRouteMode).
-func buildDNSBlockDirectDefault(tunnelled, tunnelledSets []string) map[string]interface{} {
+// (sniff + the same lists, attached to the route by applySingboxMode).
+func (s *Session) singboxDNSDirect(tunnelled, tunnelledSets []string) map[string]interface{} {
 	servers := []interface{}{
 		map[string]interface{}{"tag": "dns-local", "type": "local"},
-		directDNSServer(),
-		parseRemoteDNSServer(), // dns-remote (DoH through the proxy outbound)
+		s.directDNSServer(),
+		s.remoteDNSServer(), // dns-remote (DoH through the proxy outbound)
 	}
 	// The tunnelled names resolve through the tunnel (dns-remote: a real IP
 	// reached over the proxy). Everything else resolves direct (the final).
 	tunServer := "dns-remote"
 	rules := []interface{}{}
 	// Static hosts win first.
-	if hosts := staticHostsSnapshot(); len(hosts) > 0 {
+	if hosts := s.StaticHosts; len(hosts) > 0 {
 		predefined := make(map[string]interface{}, len(hosts))
 		var domainList []string
 		for domain, ip := range hosts {
@@ -369,37 +369,37 @@ func buildDNSBlockDirectDefault(tunnelled, tunnelledSets []string) map[string]in
 	// the public one that is this module's default.
 	rules = append(rules, dnsLocalRule())
 	// The tunnel check's name through the tunnel, as its route goes, ahead of
-	// the direct lists and the DPI sites (autoProbeHost).
-	if r := probeDNSRule(tunServer); r != nil {
+	// the direct lists and the DPI sites (CheckTarget).
+	if r := s.checkDNSRule(tunServer); r != nil {
 		rules = append(rules, r)
 	}
 	// Unless the rule order checks the through-VPN list first (rule_order.go):
 	// then its names go ahead, through the tunnel, as its sites do.
-	order := currentRuleOrder()
+	order := s.ruleOrder()
 	proxyFirst := ruleListBefore(order, ruleOrderProxy, ruleOrderDirect)
 	if proxyFirst {
-		rules = append(rules, dnsListRules(effectiveProxyDomains(), tunServer)...)
+		rules = append(rules, dnsListRules(s.proxyNames(), tunServer)...)
 	}
 	// The without-VPN list wins over every list below, as it does in the
 	// route: a site on it and on the blocked list is reached directly, so its
 	// name is looked up directly too, not abroad through the tunnel.
-	rules = append(rules, dnsListRules(effectiveDirectDomains(), "dns-direct")...)
+	rules = append(rules, dnsListRules(s.directNames(), "dns-direct")...)
 	// Or ahead of the DPI sites only, which keep their place after the block
 	// list.
 	if !proxyFirst && ruleListBefore(order, ruleOrderProxy, ruleOrderBlock) {
-		rules = append(rules, dnsListRules(effectiveProxyDomains(), tunServer)...)
+		rules = append(rules, dnsListRules(s.proxyNames(), tunServer)...)
 	}
 	// The DPI-bypass sites likewise, and ahead of the tunnelled lists for the
 	// same reason: a site on both — a blocked one the bypass was aimed at — is the
 	// bypass's while it runs. It leaves directly, so its name is looked up
-	// directly. Over DoH, as in the other modes (dpiDNSServer): these modes
+	// directly. Over DoH, as in the other modes (bypassDNSServer): these modes
 	// used to send them to Direct DNS in plain, which «DNS for these sites» said
 	// they did not — seen from outside the VM, discord.com asked of 77.88.8.8
 	// over UDP.
-	if domains := effectiveDPIDomains(); len(domains) > 0 {
+	if domains := s.BypassSites; len(domains) > 0 {
 		server := "dns-direct"
-		if s := dpiDNSServer(); s != nil {
-			servers = append(servers, s)
+		if d := s.bypassDNSServer(); d != nil {
+			servers = append(servers, d)
 			server = "dns-dpi"
 		}
 		rules = append(rules, dnsListRules(domains, server)...)
@@ -407,10 +407,10 @@ func buildDNSBlockDirectDefault(tunnelled, tunnelledSets []string) map[string]in
 	// What the mode sends through the tunnel is resolved through it too: the
 	// manual and URL "through VPN" lists, the mode's own list, and the check-IP
 	// service, which every one of these modes routes through the tunnel.
-	rules = append(rules, dnsListRules(effectiveProxyDomains(), tunServer)...)
-	rules = append(rules, dnsListRules(customBlocklistDomains(), tunServer)...)
+	rules = append(rules, dnsListRules(s.proxyNames(), tunServer)...)
+	rules = append(rules, dnsListRules(s.listDomains(), tunServer)...)
 	proxyDomains := append([]string(nil), tunnelled...)
-	if h := checkIPHost(); h != "" {
+	if h := s.CheckIPHost; h != "" {
 		proxyDomains = append(proxyDomains, h)
 	}
 	if len(proxyDomains) > 0 {
@@ -423,9 +423,9 @@ func buildDNSBlockDirectDefault(tunnelled, tunnelledSets []string) map[string]in
 		"servers":  servers,
 		"rules":    rules,
 		"final":    "dns-direct",
-		"strategy": dnsAddressStrategy(),
+		"strategy": s.dnsStrategy(),
 	}
-	withIndependentCache(m)
+	s.withIndependentCache(m)
 	return m
 }
 
@@ -443,7 +443,7 @@ func buildDNSBlockDirectDefault(tunnelled, tunnelledSets []string) map[string]in
 // A set the machine has a file for is attached here; one it does not takes its
 // DNS rule down with it, because a dangling path is the same FATAL by another
 // route.
-func reconcileDNSRuleSets(route, dns map[string]interface{}) {
+func (s *Session) reconcileDNSRuleSets(route, dns map[string]interface{}) {
 	rules, _ := dns["rules"].([]interface{})
 	if len(rules) == 0 {
 		return
@@ -469,13 +469,12 @@ func reconcileDNSRuleSets(route, dns map[string]interface{}) {
 			kept = append(kept, raw)
 			continue
 		}
-		path := ruRuleSetLocalPath(tag + ".srs")
-		if !fileExists(path) {
+		if !s.hasRuleSet(tag + ".srs") {
 			vlog("warning", "dns: rule set %s is not on this machine — its DNS rule is left out", tag)
 			continue
 		}
 		sets = append(sets, map[string]interface{}{
-			"type": "local", "tag": tag, "format": "binary", "path": path,
+			"type": "local", "tag": tag, "format": "binary", "path": s.ruleSetPath(tag + ".srs"),
 		})
 		attached[tag] = true
 		kept = append(kept, raw)
@@ -487,7 +486,7 @@ func reconcileDNSRuleSets(route, dns map[string]interface{}) {
 }
 
 // fakeIPExcluded are the domain suffixes that must resolve to a real address
-// even when FakeIP is on. See the rule that uses it in buildDNSBlock.
+// even when FakeIP is on. See the rule that uses it in singboxDNS.
 var fakeIPExcluded = []string{
 	// Local names are not here: dnsLocalRule sends them to the system resolver
 	// ahead of this list. "arpa" was, and sent every reverse lookup — of the
@@ -519,41 +518,50 @@ var fakeIPExcluded = []string{
 // that file would be a list of the sites visited.
 const fakeIPTTL = 5
 
-func directDNSIP() string { return plainDNSAddress("direct", currentDirectDNS(), defaultDirectDNS) }
+// The Direct and Remote DNS a session has when nothing else is set.
+const (
+	DefaultDirectDNS = "77.88.8.8"
+	DefaultRemoteDNS = "https://1.1.1.1/dns-query"
+)
 
-// directDNSSystem is the Direct DNS value that means "the system resolver" —
+// DirectDNSAddress is the address a Direct DNS setting names.
+func DirectDNSAddress(setting string) string {
+	return PlainDNSAddress("direct", setting, DefaultDirectDNS)
+}
+
+// DirectDNSSystem is the Direct DNS value that means "the system resolver" —
 // the provider's or the router's, whatever this machine is set to use. The one
 // choice that resolves names only the local network knows (printer.lan, a
 // company's internal domains) and that gives a CDN's answer for where the user
 // actually is; a public resolver can do neither.
-const directDNSSystem = "system"
+const DirectDNSSystem = "system"
 
 // directDNSServer is the dns-direct server: plain UDP to the address set, or
 // the system resolver when that is what was chosen.
-func directDNSServer() map[string]interface{} {
-	if strings.EqualFold(currentDirectDNS(), directDNSSystem) {
+func (s *Session) directDNSServer() map[string]interface{} {
+	if strings.EqualFold(s.DirectDNS, DirectDNSSystem) {
 		return map[string]interface{}{"tag": "dns-direct", "type": "local"}
 	}
-	return map[string]interface{}{"tag": "dns-direct", "type": "udp", "server": directDNSIP()}
+	return map[string]interface{}{"tag": "dns-direct", "type": "udp", "server": DirectDNSAddress(s.DirectDNS)}
 }
 
-// dpiDNSServer is the resolver for the DPI-bypass sites' names: DoH to
+// bypassDNSServer is the resolver for the DPI-bypass sites' names: DoH to
 // a public resolver by address — no name to resolve first, and the certificate
 // of each covers the address — with no detour, so the query leaves directly,
 // like the sites themselves. Nil when the user chose Direct DNS instead.
-func dpiDNSServer() map[string]interface{} {
-	addr, port, path, ok := dpiDoHEndpoint()
+func (s *Session) bypassDNSServer() map[string]interface{} {
+	addr, port, path, ok := BypassDoH(s.BypassDNS)
 	if !ok {
 		return nil
 	}
-	s := map[string]interface{}{"tag": "dns-dpi", "type": "https", "server": addr}
+	d := map[string]interface{}{"tag": "dns-dpi", "type": "https", "server": addr}
 	if port != 0 {
-		s["server_port"] = port
+		d["server_port"] = port
 	}
 	if path != "/dns-query" {
-		s["path"] = path
+		d["path"] = path
 	}
-	return s
+	return d
 }
 
 // The DoH resolvers offered for the bypass sites' names, by the value stored in
@@ -561,7 +569,7 @@ func dpiDNSServer() map[string]interface{} {
 // the default before, is slowed down in Russia at times (the bootstrap default
 // left it for the same reason), and a name that cannot be looked up is a site
 // that does not open.
-var dpiDoHPresets = map[string]string{
+var bypassDoHPresets = map[string]string{
 	"":           "9.9.9.9",
 	"quad9":      "9.9.9.9",
 	"cloudflare": "1.1.1.1",
@@ -569,17 +577,17 @@ var dpiDoHPresets = map[string]string{
 	"adguard":    "94.140.14.14",
 }
 
-// dpiDoHEndpoint is where the bypass sites' names are asked: a resolver's
+// BypassDoH is where the bypass sites' names are asked: a resolver's
 // address, its port (0 for 443) and the path of its DoH endpoint; ok is false
 // for Direct DNS. An own value is an address ("9.9.9.9", "[2620:fe::fe]") or an
 // https URL whose host is an address; anything else — a name would need a
 // resolver of its own first — falls back to the default, and the log says so.
-func dpiDoHEndpoint() (addr string, port int, path string, ok bool) {
-	v := currentDPIDNS()
+func BypassDoH(setting string) (addr string, port int, path string, ok bool) {
+	v := setting
 	if v == "direct" {
 		return "", 0, "", false
 	}
-	if ip, ok := dpiDoHPresets[v]; ok {
+	if ip, ok := bypassDoHPresets[v]; ok {
 		return ip, 0, "/dns-query", true
 	}
 	if a, err := netip.ParseAddr(strings.Trim(v, "[]")); err == nil {
@@ -600,15 +608,15 @@ func dpiDoHEndpoint() (addr string, port int, path string, ok bool) {
 		}
 	}
 	vlog("warning", "DNS for the DPI-bypass sites: %q is not an address or an https URL with an address — using Quad9", v)
-	return dpiDoHPresets[""], 0, "/dns-query", true
+	return bypassDoHPresets[""], 0, "/dns-query", true
 }
 
-// plainDNSAddress is the address a plain-UDP DNS slot can use: an IP address,
+// PlainDNSAddress is the address a plain-UDP DNS slot can use: an IP address,
 // taken out of a URL if one was written. A name is not usable there — resolving
 // it would need a resolver of its own, and sing-box refuses to start on it — so
 // a value that is not an address falls back to the default, and the log says
 // which setting was ignored, rather than the tunnel failing to come up.
-func plainDNSAddress(slot, v, def string) string {
+func PlainDNSAddress(slot, v, def string) string {
 	host := stripURLToHost(v)
 	if host == "" {
 		return def
@@ -646,11 +654,11 @@ func stripURLToHost(v string) string {
 	return h
 }
 
-// parseRemoteDNSServer constructs the sing-box server-config map for
+// remoteDNSServer constructs the sing-box server-config map for
 // the remote DNS slot. Accepts plain IP, IP with scheme, or full DoH
 // URL — sing-box server types are picked accordingly.
-func parseRemoteDNSServer() map[string]interface{} {
-	v := strings.TrimSpace(currentRemoteDNS())
+func (s *Session) remoteDNSServer() map[string]interface{} {
+	v := strings.TrimSpace(s.RemoteDNS)
 	base := map[string]interface{}{
 		"tag":    "dns-remote",
 		"detour": "proxy",

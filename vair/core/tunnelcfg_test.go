@@ -14,7 +14,7 @@ func TestTheEnginesOwnLookupsGoToDirectDNS(t *testing.T) {
 	withProxySettings(t, func(s *AppSettings) {
 		s.DNSLeakProtection, s.FakeIPDisabled, s.RoutingMode = true, false, "proxy_all"
 	})
-	cfg := buildHybridTUNConfig("vair-test", "203.0.113.5", 0, 0, false)
+	cfg := buildHybridTUNConfig("vair-test", "203.0.113.5", 0, false)
 	route := cfg["route"].(map[string]interface{})
 	if r := route["default_domain_resolver"].(map[string]interface{})["server"]; r != "dns-direct" {
 		t.Errorf("default domain resolver %v, want dns-direct", r)
@@ -40,7 +40,7 @@ func TestTheEnginesOwnLookupsGoToDirectDNS(t *testing.T) {
 
 	// The modes that tunnel only listed sites build their own DNS module.
 	withProxySettings(t, func(s *AppSettings) { s.DNSLeakProtection, s.RoutingMode = true, "only_selected" })
-	b, _ = json.Marshal(buildHybridTUNConfig("vair-test", "203.0.113.5", 0, 0, false)["dns"])
+	b, _ = json.Marshal(buildHybridTUNConfig("vair-test", "203.0.113.5", 0, false)["dns"])
 	if strings.Contains(string(b), "dns-bootstrap") {
 		t.Error("only_selected: the bootstrap server is still in the engine's DNS module")
 	}

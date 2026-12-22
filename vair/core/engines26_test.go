@@ -154,10 +154,10 @@ func TestEngineChoiceForXray26(t *testing.T) {
 	}
 	for _, c := range cases {
 		n := mustNode(t, c.raw)
-		if got := engineForNode(n); got != c.engine {
+		if got := EngineForNode(n); got != c.engine {
 			t.Errorf("%s\n  engine %s, want %s", c.raw, got, c.engine)
 		}
-		if got := nodeUnsupportedReason(n); (got != "") != c.unsupported {
+		if got := UnsupportedReason(n); (got != "") != c.unsupported {
 			t.Errorf("%s\n  unsupported = %q, want %v", c.raw, got, c.unsupported)
 		}
 	}
@@ -167,7 +167,7 @@ func TestEngineChoiceForXray26(t *testing.T) {
 
 func e26XrayOutbound(t *testing.T, raw string) (map[string]interface{}, string) {
 	t.Helper()
-	cfg := buildXrayConfigForNode(mustNode(t, raw), 1080, -1, "", "", "", "")
+	cfg := buildXrayConfigForNode(mustNode(t, raw), 1080, -1)
 	if cfg == nil {
 		t.Fatalf("no xray config for %s", raw)
 	}
@@ -510,17 +510,17 @@ func TestEngineAcceptsGeneratedConfigs(t *testing.T) {
 	links := e26Links(xray)
 	for _, raw := range links {
 		n := mustNode(t, raw)
-		if r := nodeUnsupportedReason(n); r != "" {
+		if r := UnsupportedReason(n); r != "" {
 			t.Errorf("%s: unexpectedly unsupported: %s", n.Name, r)
 			continue
 		}
-		engine := engineForNode(n)
+		engine := EngineForNode(n)
 		var cfg map[string]interface{}
 		bin := xray
 		if engine == "singbox" {
 			cfg, bin = buildSingboxTestConfig(n, 18888), singbox
 		} else {
-			cfg = buildXrayConfigForNode(n, 18888, -1, "", "", "", "")
+			cfg = buildXrayConfigForNode(n, 18888, -1)
 		}
 		if cfg == nil {
 			t.Errorf("%s: no %s config", n.Name, engine)
@@ -728,7 +728,7 @@ func TestEngineEndToEnd(t *testing.T) {
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			n := mustNode(t, c.raw)
-			if got := engineForNode(n); got != c.engine {
+			if got := EngineForNode(n); got != c.engine {
 				t.Fatalf("engine %s, want %s", got, c.engine)
 			}
 			ping(t, func(ttl time.Duration, fn func(int, *http.Transport) error) error { return withEngine(n, ttl, fn) })

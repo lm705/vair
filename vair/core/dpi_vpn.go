@@ -471,7 +471,7 @@ func collectVPNTargets(entries []*ConfigEntry, budget time.Duration) bool {
 			defer wg.Done()
 			defer func() { <-sem }()
 			n, err := link.ParseNode(raw)
-			if err != nil || nodeUnsupportedReason(n) != "" {
+			if err != nil || UnsupportedReason(n) != "" {
 				return
 			}
 			if t, ok := vpnTargetOf(n); ok { // an address already: no lookup

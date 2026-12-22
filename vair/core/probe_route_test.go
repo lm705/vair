@@ -9,7 +9,7 @@ import (
 	"testing"
 )
 
-func TestAutoProbeHost(t *testing.T) {
+func TestCheckTarget(t *testing.T) {
 	prev := autoProbeURL
 	t.Cleanup(func() { autoProbeURL = prev })
 	for url, want := range map[string]string{
@@ -18,13 +18,12 @@ func TestAutoProbeHost(t *testing.T) {
 		"http://127.0.0.1:41234/204":           "",
 		"http://[::1]:41234/204":               "",
 	} {
-		autoProbeURL = url
-		if got := autoProbeHost(); got != want {
-			t.Errorf("autoProbeHost(%q) = %q, want %q", url, got, want)
+		if got, _ := CheckTarget(url); got != want {
+			t.Errorf("CheckTarget(%q) = %q, want %q", url, got, want)
 		}
 	}
 	autoProbeURL = "http://127.0.0.1:41234/204"
-	if probeRouteRule() != nil || probeXrayRule() != nil || probeDNSRule("dns-remote") != nil {
+	if route, xray, dns := checkRules(t); route != nil || xray != nil || dns != nil {
 		t.Error("a rule for a loopback address, which never leaves the machine")
 	}
 }
@@ -45,29 +44,32 @@ func TestTheChosenCheckAddressIsCheckedAndRouted(t *testing.T) {
 	if got := tunnelCheckURL(); got != "https://cp.cloudflare.com/generate_204" {
 		t.Fatalf("tunnelCheckURL = %q", got)
 	}
-	if r := probeRouteRule(); r == nil || !ruleHas(r, "domain", "cp.cloudflare.com") {
+	route, xray, dns := checkRules(t)
+	if r := route; r == nil || !ruleHas(r, "domain", "cp.cloudflare.com") {
 		t.Errorf("sing-box rule = %v", r)
 	}
-	if r := probeXrayRule(); r == nil || !ruleHas(r, "domain", "full:cp.cloudflare.com") {
+	if r := xray; r == nil || !ruleHas(r, "domain", "full:cp.cloudflare.com") {
 		t.Errorf("xray rule = %v", r)
 	}
-	if r := probeDNSRule("dns-remote"); r == nil || !ruleHas(r, "domain", "cp.cloudflare.com") {
+	if r := dns; r == nil || !ruleHas(r, "domain", "cp.cloudflare.com") {
 		t.Errorf("DNS rule = %v", r)
 	}
 
 	// An address: routed by address, and no name to look up.
 	withCheckSetting(t, "http://1.1.1.1/cdn-cgi/trace")
-	if r := probeRouteRule(); r == nil || !ruleHas(r, "ip_cidr", "1.1.1.1/32") || r["outbound"] != "proxy" {
+	route, xray, dns = checkRules(t)
+	if r := route; r == nil || !ruleHas(r, "ip_cidr", "1.1.1.1/32") || r["outbound"] != "proxy" {
 		t.Errorf("sing-box rule for an address = %v", r)
 	}
-	if r := probeXrayRule(); r == nil || !ruleHas(r, "ip", "1.1.1.1") || r["outboundTag"] != "proxy" {
+	if r := xray; r == nil || !ruleHas(r, "ip", "1.1.1.1") || r["outboundTag"] != "proxy" {
 		t.Errorf("xray rule for an address = %v", r)
 	}
-	if r := probeDNSRule("dns-remote"); r != nil {
+	if r := dns; r != nil {
 		t.Errorf("a DNS rule for an address: %v", r)
 	}
 	withCheckSetting(t, "https://[2606:4700:4700::1111]/")
-	if r := probeRouteRule(); r == nil || !ruleHas(r, "ip_cidr", "2606:4700:4700::1111/128") {
+	route, _, _ = checkRules(t)
+	if r := route; r == nil || !ruleHas(r, "ip_cidr", "2606:4700:4700::1111/128") {
 		t.Errorf("sing-box rule for a v6 address = %v", r)
 	}
 
@@ -113,7 +115,7 @@ func TestARunningConnectionKeepsItsCheckAddress(t *testing.T) {
 	port, _ := strconv.Atoi(portStr)
 
 	withCheckSetting(t, "http://started.invalid/204")
-	cm, _, _ := proxySession(t, port, "alive")
+	cm, _, _ := fakeProxySession(t, port, "alive")
 	cm.startedWith = captureSessionFacts("xray")
 	if cm.startedWith.CheckURL != "http://started.invalid/204" {
 		t.Fatalf("session facts CheckURL = %q", cm.startedWith.CheckURL)
@@ -173,7 +175,7 @@ func TestTunnelCheckRidesTheTunnelInSingbox(t *testing.T) {
 			withProbeLists(t, mode, order)
 			for _, tun := range []bool{true, false} {
 				probeAt, otherAt := -1, -1
-				for i, r := range singboxRoutingRulesFor(tun, true) {
+				for i, r := range singboxRoutingRules(tun) {
 					m, ok := r.(map[string]interface{})
 					if !ok {
 						continue
@@ -246,8 +248,7 @@ func TestTunnelCheckResolvesThroughTheTunnel(t *testing.T) {
 		}
 	}
 	withProbeLists(t, "proxy_all", []string{"proxy", "direct", "block"})
-	var servers []interface{}
-	check("full tunnel", dnsDirectRules(&servers, "dns-remote"), "dns-remote")
+	check("full tunnel", buildDNSBlock(true, false)["rules"].([]interface{}), "dns-remote")
 	withProbeLists(t, "only_selected", nil)
-	check("list-only mode", buildDNSBlockDirectDefault(nil, nil)["rules"].([]interface{}), "dns-remote")
+	check("list-only mode", listOnlyDNS()["rules"].([]interface{}), "dns-remote")
 }

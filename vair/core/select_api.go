@@ -143,7 +143,7 @@ func ConnectChain(idxs []int, raws []string, mode string) string {
 	}
 	// Validate engine compatibility up-front so the UI gets a clean rejection
 	// before we tear down any existing connection.
-	if _, reason := splitChain(nodes); reason != "" {
+	if _, reason := SplitChain(nodes); reason != "" {
 		return reason
 	}
 	// User explicitly connected → arm auto-keepalive but mark user-owned so the
