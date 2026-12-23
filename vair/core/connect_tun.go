@@ -80,7 +80,7 @@ func (p *connPlan) openTunnel(ctx context.Context, cm *connManager, iface string
 	inHelper := tunRunsInHelper()
 	if inHelper {
 		// The kill-switch's block goes up with the tunnel, in the helper.
-		remote, err := startTUNInHelper(cfg, killSwitchEnabled())
+		remote, err := startTUNInHelper(cfg, killSwitchEnabled(), p.nodes[0].Dials())
 		if err != nil {
 			parts.stop()
 			return fmt.Errorf("helper: %w", err)

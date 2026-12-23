@@ -15,12 +15,12 @@ import (
 
 // startTUNInHelper hands a validated configuration over and returns a handle
 // teardown can stop. block is whether the kill-switch's block goes up with the
-// tunnel: the switch.
+// tunnel: the switch. dials are the addresses the connection to the server goes to.
 //
 // Failures come back as errors rather than as a crashed child to inspect: the
 // helper validates before it starts anything and answers with the reason, which
 // is a better diagnostic than the last three lines of somebody's stderr.
-func startTUNInHelper(cfg map[string]interface{}, block bool) (tunStopper, error) {
+func startTUNInHelper(cfg map[string]interface{}, block bool, dials []string) (tunStopper, error) {
 	h, err := tunclient.Dial()
 	if err != nil {
 		return nil, err
@@ -36,7 +36,7 @@ func startTUNInHelper(cfg map[string]interface{}, block bool) (tunStopper, error
 		h.Close()
 		return nil, fmt.Errorf("serialise config: %w", err)
 	}
-	st, err := h.StartTUN(raw, block, allowLANTraffic(), helperIPv6Around(), serverIPsFromConfig(cfg))
+	st, err := h.StartTUN(raw, block, allowLANTraffic(), helperIPv6Around(), serverIPsToAllow(cfg, dials))
 	if err != nil {
 		h.Close()
 		return nil, err
@@ -56,16 +56,19 @@ func tunnelLost(h *tunclient.Client, reason string) {
 	connectionLost(reason, func(cm *connManager) bool { return cm.tunRemote == tunStopper(h) })
 }
 
-// serverIPsFromConfig collects the addresses the engine will dial, for the
+// serverIPsToAllow collects the addresses the engines will dial, for the
 // kill-switch allow-list.
 //
-// Read out of the configuration rather than passed alongside it, so the two can
-// never disagree: what the block permits is exactly what the engine was told to
-// connect to. The app resolves a server's name before connecting (see
+// Read out of the configuration, so that what the block permits is what the
+// engine was told to connect to. In hybrid TUN that is our own xray, and the
+// server is known to xray alone: dials names it. A server elsewhere got by
+// without it, because sing-box takes xray's connection over and makes it from
+// the helper; one in the local network it leaves alone, and with that network
+// blocked the connection was dropped. The app resolves a server's name before connecting (see
 // preResolveHost), so these are addresses by the time they get here; anything
 // that is still a name is skipped rather than guessed at, and the cgroup rule
 // in the helper is what covers that case.
-func serverIPsFromConfig(cfg map[string]interface{}) []string {
+func serverIPsToAllow(cfg map[string]interface{}, dials []string) []string {
 	var out []string
 	seen := map[string]bool{}
 	add := func(v interface{}) {
@@ -91,6 +94,9 @@ func serverIPsFromConfig(cfg map[string]interface{}) []string {
 				}
 			}
 		}
+	}
+	for _, d := range dials {
+		add(d)
 	}
 	if len(out) > api.MaxServerIPs {
 		out = out[:api.MaxServerIPs]

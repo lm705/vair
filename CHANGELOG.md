@@ -6,6 +6,16 @@
 
 ## [Unreleased]
 
+### Исправлено
+#### Linux
+- Режим TUN с включёнными kill-switch и блокировкой локальной сети работает и с VPN-сервером, который сам находится в локальной сети.
+
+---
+
+### Fixed
+#### Linux
+- TUN mode with the kill-switch and the local network blocked also works with a VPN server that is itself in the local network.
+
 ## [3.1.1] - 2026-12-24
 
 ### Добавлено
