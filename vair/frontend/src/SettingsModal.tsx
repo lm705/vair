@@ -2013,7 +2013,7 @@ export default function SettingsModal({
                   />
                 </div>
               )}
-              {hint('The DNS server for sites that open outside the tunnel: the sites of countries left direct in “Everything except selected countries”, the without-VPN rules, and, in the modes that tunnel only listed sites, every site not on those lists. In “All traffic through VPN” it is used only for names on the without-VPN list. Local names (.lan, .local, .home, .internal) always go to the system DNS. Takes effect on the next connection.', [
+              {hint('The DNS server for sites that open outside the tunnel: the sites of countries left direct in “Everything except selected countries”, the without-VPN rules, and, in the modes that tunnel only listed sites, every site not on those lists. In “All traffic through VPN” it is used only for names on the without-VPN list. In PROXY mode it answers for the sites outside the proxy while the PROXY kill-switch is on. Local names (.lan, .local, .home, .internal) always go to the system DNS. Takes effect on the next connection.', [
                 opt('Yandex, 77.88.8.8', 'a Russian server, suited if you are in Russia.', true),
                 opt('Another server', 'choose one near you — through a foreign DNS server, local sites may return foreign servers or refuse. “System resolver” is the DNS this computer is set to use; choose it if the without-VPN list holds internal names under an ordinary domain, such as a company\'s.'),
                 opt('Own address…', 'an IP address is asked in plain DNS, an https address with an IP (https://IP/path) over DoH, which the provider cannot read or replace.'),
@@ -2058,7 +2058,7 @@ export default function SettingsModal({
                   />
                 </div>
               )}
-              {hint('The DNS server for sites that open through the tunnel — in most modes, nearly all traffic. Queries travel inside the tunnel and your provider does not see them. Without DNS leak protection it is used only in the modes that tunnel only listed sites, and only for the names on those lists. Takes effect on the next connection.', [
+              {hint('The DNS server for sites that open through the tunnel — in most modes, nearly all traffic. Queries travel inside the tunnel and your provider does not see them. Without DNS leak protection it is used only in the modes that tunnel only listed sites, and only for the names on those lists. In PROXY mode it answers for WireGuard configurations, which cannot pass a site\'s name to the server. Takes effect on the next connection.', [
                 opt('Cloudflare', 'filters nothing.', true),
                 opt('Another server', 'any server reachable from your VPN server works: a DoH address or a plain IP. The list includes servers that block advertising, tracking or malware domains — for every program on this computer at once. Filtering is done by the third-party service under its own rules.'),
               ])}
