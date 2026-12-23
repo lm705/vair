@@ -40,6 +40,12 @@ import (
 //
 // Everything else is dropped, including IPv6, which is the family the old
 // Windows-only kill-switch missed for years.
+//
+// And what this machine only passes on, in a chain of its own: containers,
+// virtual machines behind its NAT, devices on its hotspot. None of that goes
+// through the output hook, so with the tunnel gone and the block still up it
+// went out with the machine's address. It may go into the tunnel, come out of
+// it and, unless blocked, reach the local network.
 
 // killSwitchTable is ours alone. Never `nft flush ruleset` — this machine may be
 // running a firewall that has nothing to do with us.
@@ -138,9 +144,20 @@ func killSwitchScript(iface string, tunNets, serverIPs []string, allowLAN bool, 
 			fmt.Fprintf(&b, "    ip6 daddr %s accept\n", ip)
 		}
 	}
+	const lan = "    ip daddr { 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 169.254.0.0/16, 224.0.0.0/4 } accept\n" +
+		"    ip6 daddr { fc00::/7, fe80::/10, ff00::/8 } accept\n"
 	if allowLAN {
-		b.WriteString("    ip daddr { 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 169.254.0.0/16, 224.0.0.0/4 } accept\n")
-		b.WriteString("    ip6 daddr { fc00::/7, fe80::/10, ff00::/8 } accept\n")
+		b.WriteString(lan)
+	}
+	b.WriteString("  }\n")
+	b.WriteString("  chain forward {\n")
+	b.WriteString("    type filter hook forward priority 0; policy drop;\n")
+	if iface != "" {
+		fmt.Fprintf(&b, "    oifname %q accept\n", iface)
+		fmt.Fprintf(&b, "    iifname %q accept\n", iface)
+	}
+	if allowLAN {
+		b.WriteString(lan)
 	}
 	b.WriteString("  }\n}\n")
 	return b.String()

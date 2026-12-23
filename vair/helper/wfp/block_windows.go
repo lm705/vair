@@ -31,7 +31,9 @@ var (
 	SublayerKey = windows.GUID{Data1: 0x9e4e6c5b, Data2: 0x7a3f, Data3: 0x4d0e, Data4: [8]byte{0x9b, 0x51, 0x2a, 0x6c, 0x87, 0x1d, 0x04, 0xe3}}
 )
 
-// MaxFilters bounds the key space. The policy uses well under half of it.
+// MaxFilters bounds the key space. The largest policy — three programs, the
+// tunnel, the DPI bypass and the local network — uses 44 of it. An older build
+// takes a newer one's block down by the same keys, so it does not grow.
 const MaxFilters = 48
 
 // FilterKey is the n-th key: the block-all filters take 0 and 1, so the
@@ -103,6 +105,12 @@ var lanPrefixes = []netip.Prefix{
 //   - DHCP, so the machine keeps its address;
 //   - the local network, when the user has not asked to block it;
 //   - and then nothing.
+//
+// What this machine only passes on — for the devices behind its hotspot or its
+// shared connection — is no program's and meets none of these layers; it has
+// the forward layer to itself: into the tunnel and back, and nowhere else. Not
+// to the local network either, whatever o.LAN says: this layer does not see
+// ports, and a question to the router's DNS could not be told from the rest.
 func blockPolicy(o BlockOptions) []wfpFilterSpec {
 	type layer struct {
 		key  windows.GUID
@@ -201,6 +209,16 @@ func blockPolicy(o BlockOptions) []wfpFilterSpec {
 				}
 			}
 			add(l, "inbound: local network", fwpActionPermit, wfpWeightLAN, conds...)
+		}
+	}
+	for _, l := range []layer{{fwpmLayerIPForwardV4, false, "IPv4"}, {fwpmLayerIPForwardV6, true, "IPv6"}} {
+		if l.v6 && o.V6Around {
+			continue
+		}
+		add(l, "forwarded: block everything else", fwpActionBlock, wfpWeightBlockAll)
+		if o.Tunnel != 0 {
+			add(l, "forwarded: into the tunnel", fwpActionPermit, wfpWeightTunnel, condForwardedTo(o.Tunnel))
+			add(l, "forwarded: out of the tunnel", fwpActionPermit, wfpWeightTunnel, condInterface(o.Tunnel))
 		}
 	}
 	return out

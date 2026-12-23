@@ -56,8 +56,41 @@ func TestKillSwitchBeforeTheEngine(t *testing.T) {
 			t.Errorf("missing from the ruleset:\n  %s\n--- got ---\n%s", want, s)
 		}
 	}
-	if n := strings.Count(s, "oifname"); n != 1 {
+	if n := strings.Count(s, "ifname"); n != 1 {
 		t.Errorf("%d interfaces named before the engine has made one:\n%s", n, s)
+	}
+}
+
+// What the machine passes on for containers and other devices has the same
+// block: the tunnel both ways, the local network when it is allowed, and none
+// of the engine's own exceptions.
+func TestKillSwitchHoldsWhatIsForwarded(t *testing.T) {
+	chain := func(s string) string {
+		_, after, ok := strings.Cut(s, "chain forward {")
+		if !ok {
+			t.Fatalf("no forward chain:\n%s", s)
+		}
+		return after
+	}
+	s := chain(killSwitchScript("vair0", []string{"172.19.0.0/30"}, []string{"203.0.113.139"}, true, "system.slice/vair-helper.service", 2))
+	for _, want := range []string{
+		"type filter hook forward priority 0; policy drop;",
+		`oifname "vair0" accept`,
+		`iifname "vair0" accept`,
+		"ip daddr { 10.0.0.0/8,",
+		"ip6 daddr { fc00::/7,",
+	} {
+		if !strings.Contains(s, want) {
+			t.Errorf("missing from the forward chain:\n  %s\n--- got ---\n%s", want, s)
+		}
+	}
+	for _, not := range []string{"203.0.113.139", "cgroupv2"} {
+		if strings.Contains(s, not) {
+			t.Errorf("the engine's own exception %q is in the forward chain:\n%s", not, s)
+		}
+	}
+	if s := chain(killSwitchScript("", nil, nil, false, "", 0)); strings.Contains(s, "accept") {
+		t.Errorf("with no tunnel and no local network something is let through:\n%s", s)
 	}
 }
 

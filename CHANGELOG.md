@@ -159,6 +159,7 @@
 - Windows: правила брандмауэра для общего прокси в локальной сети открывают порты только для Vair и sing-box. Раньше TCP-порты открывались для любой программы, которая их займёт.
 - Linux: если программа упала, kill-switch держит блокировку ещё 20 секунд, как на Windows. Так же она остаётся после неудачной попытки подключения при смене сервера. Раньше в этих случаях блокировка снималась сразу.
 - Linux: служба Vair выполняет команды только той учётной записи, для которой её установили, и root. Раньше в системах, где у всех пользователей одна основная группа, службой мог управлять любой из них.
+- Kill-switch и постоянная блокировка держат и трафик, который компьютер пересылает за другие устройства: контейнеры, виртуальные машины за NAT, раздачу интернета. Под блокировкой он идёт только через туннель, а на Linux ещё и в локальную сеть, если она разрешена. Раньше, пока туннеля не было, он выходил напрямую.
 
 ---
 
@@ -315,6 +316,7 @@
 - Windows: the firewall rules for the proxy shared over the local network open the ports for Vair and sing-box only. Before, the TCP ports were open for any program that took them.
 - Linux: when the program crashes, the kill-switch keeps the block for 20 more seconds, as on Windows. The block also stays after a failed attempt to connect when switching servers. Before, it was taken down at once in these cases.
 - Linux: the Vair service takes commands only from the account it was installed for, and from root. Before, on systems where all users share one primary group, any of them could control it.
+- The kill-switch and the persistent block also hold the traffic the computer forwards for other devices: containers, virtual machines behind NAT, a shared connection. Under the block it goes only through the tunnel and, on Linux, to the local network when that is allowed. Before, it went out directly while there was no tunnel.
 
 ## [3.1.0] - 2026-12-21
 

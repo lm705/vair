@@ -207,6 +207,48 @@ func TestTheBlockHoldsInboundToo(t *testing.T) {
 	}
 }
 
+// What the machine passes on for others goes into the tunnel or comes out of it;
+// without a tunnel nothing does. The local network is no exception, allowed or
+// not: the layer sees no ports, so the router's DNS would be open with it. The
+// largest policy there is fits the reserved keys.
+func TestTheBlockHoldsWhatIsForwarded(t *testing.T) {
+	apps := []string{`C:\vair\bin\sing-box.exe`, `C:\vair\bin\xray.exe`, `C:\vair\Vair.exe`}
+	forwarded := func(o BlockOptions, layer windows.GUID) (block bool, permits []wfpFilterSpec) {
+		for _, s := range blockPolicy(o) {
+			if s.layer != layer {
+				continue
+			}
+			if s.action == fwpActionBlock {
+				block = len(s.conds) == 0 && s.weight == wfpWeightBlockAll
+			} else {
+				permits = append(permits, s)
+			}
+		}
+		return block, permits
+	}
+	for _, layer := range []windows.GUID{fwpmLayerIPForwardV4, fwpmLayerIPForwardV6} {
+		block, permits := forwarded(BlockOptions{Tunnel: 9, Apps: apps, LAN: true}, layer)
+		if !block || len(permits) != 2 {
+			t.Fatalf("%v: block-all %v, %d permits", layer, block, len(permits))
+		}
+		for i, field := range []windows.GUID{fwpmConditionIPForwardInterface, fwpmConditionIPLocalInterface} {
+			if c := permits[i].conds; len(c) != 1 || c[0].field != field || c[0].u64 != 9 {
+				t.Errorf("%q does not name the tunnel", permits[i].name)
+			}
+		}
+		if block, permits := forwarded(BlockOptions{Apps: apps, LAN: true}, layer); !block || len(permits) != 0 {
+			t.Errorf("%v: with no tunnel: block-all %v, %d permits", layer, block, len(permits))
+		}
+	}
+	if block, permits := forwarded(BlockOptions{Tunnel: 9, V6Around: true}, fwpmLayerIPForwardV6); block || len(permits) != 0 {
+		t.Error("forwarded IPv6 is held although IPv6 goes around the tunnel")
+	}
+	most := BlockOptions{Tunnel: 9, Apps: apps, LAN: true, Bypass: Bypass{TCP: []PortRange{{443, 443}}, UDP: []PortRange{{443, 443}}}}
+	if n := len(blockPolicy(most)); n > MaxFilters {
+		t.Errorf("the largest policy has %d filters, more than the %d reserved keys", n, MaxFilters)
+	}
+}
+
 // "IPv6 around the tunnel" is a choice to send v6 outside it. The tunnel's
 // block keeps it — v4 is held in, v6 is left alone except for DNS — and the
 // fixed keys of the persistent block stay where they were.
