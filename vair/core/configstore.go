@@ -456,10 +456,11 @@ func rebuildWithoutBody(db *sql.DB) {
 // written when the program was killed in between. A tab with a source keeps
 // the write in parts; it is fetched again, and a huge list writes faster so.
 func dbPersist(tabID string) {
-	if store == nil {
+	s := store
+	if s == nil {
 		return
 	}
-	if err := store.rewriteTab(tabID, rowsNow(tabID), !tabHasSource(tabID), nil); err != nil {
+	if err := s.rewriteTab(tabID, rowsNow(tabID), !tabHasSource(tabID), nil); err != nil {
 		vlog("warning", "the configurations of a tab could not be saved: %v", err)
 	}
 }

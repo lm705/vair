@@ -78,12 +78,13 @@ func expireTabDelete() {
 // goroutine — a large tab is a long delete — and then stops listing the tab as
 // being deleted.
 func removeDeletedTabRows(id string) {
-	if store == nil {
+	s := store
+	if s == nil {
 		markTabDeleting(id, false)
 		return
 	}
 	go func() {
-		if store.deleteTabRows(id) == nil {
+		if s.deleteTabRows(id) == nil {
 			markTabDeleting(id, false)
 			saveTabs()
 		}
