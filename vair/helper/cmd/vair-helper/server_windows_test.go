@@ -317,14 +317,18 @@ func TestTheTunnelIsItsOwners(t *testing.T) {
 	if eng.iface != "vair-13" {
 		t.Errorf("engine runs %q after the take-over", eng.iface)
 	}
-	told := false
-	for len(a.frames) > 0 {
-		if f := <-a.frames; f.Status != nil && !f.Status.Running {
-			told = true
+	// The frame may still be on its way when the administrator has the answer.
+	late := time.After(5 * time.Second)
+	for told := false; !told; {
+		select {
+		case f, ok := <-a.frames:
+			if !ok {
+				t.Fatal("alice's connection closed before she was told")
+			}
+			told = f.Status != nil && !f.Status.Running
+		case <-late:
+			t.Fatal("alice was not told her tunnel was taken over")
 		}
-	}
-	if !told {
-		t.Error("alice was not told her tunnel was taken over")
 	}
 }
 
