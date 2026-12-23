@@ -2,6 +2,8 @@ package enginecfg
 
 import (
 	"encoding/base64"
+	"net"
+	"slices"
 	"strings"
 	"testing"
 
@@ -223,5 +225,32 @@ func TestLocalNamesStayInTheLocalNetwork(t *testing.T) {
 	servers := cfg["dns"].(map[string]interface{})["servers"].([]interface{})
 	if m, _ := servers[0].(map[string]interface{}); m["address"] != "192.168.1.1" || m["skipFallback"] != true || servers[1] != "77.88.8.8" {
 		t.Errorf("xray's resolvers = %s", e26ToJSON(servers))
+	}
+}
+
+// The router is not asked for the name of the tunnel's own address: the
+// question tells it there is a VPN here.
+func TestTheTunnelsOwnAddressIsNotLookedUpOutside(t *testing.T) {
+	for _, dns := range []bool{true, false} {
+		s := &Session{Mode: "proxy_all", AllowLAN: true, LeakProtection: dns, DirectDNS: "77.88.8.8", Options: Options{RemoteDNS: "https://1.1.1.1/dns-query"}}
+		cfg := s.SingboxTUN([]*link.Node{mustNode(t, rawHy2)}, "vair0")
+		rules := cfg["dns"].(map[string]interface{})["rules"].([]interface{})
+		for name, inside := range map[string]bool{
+			"1.0.19.172.in-addr.arpa": true, "2.0.19.172.in-addr.arpa": true, "9.0.18.198.in-addr.arpa": true,
+			ReverseName(net.ParseIP("fdfe:dcba:9876::2")): true, ReverseName(net.ParseIP("fc00::9")): true,
+			"5.0.19.172.in-addr.arpa": false, "1.1.168.192.in-addr.arpa": false, ReverseName(net.ParseIP("fd00::1")): false,
+		} {
+			for _, raw := range rules {
+				r := raw.(map[string]interface{})
+				zones, _ := r["domain_suffix"].([]string)
+				if !slices.ContainsFunc(zones, func(z string) bool { return name == z || strings.HasSuffix(name, "."+z) }) {
+					continue
+				}
+				if got := r["rcode"] == "NXDOMAIN"; got != inside {
+					t.Errorf("leak protection %v, %s: answered here = %v, want %v", dns, name, got, inside)
+				}
+				break
+			}
+		}
 	}
 }

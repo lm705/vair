@@ -207,7 +207,7 @@ func (s *Session) dnsDirectRules(servers *[]interface{}, tunnelled string) []int
 	if tunnelled != "dns-local" {
 		rules = append(rules, s.dnsSearchedSiteRules(tunnelled)...)
 	}
-	rules = append(rules, dnsLocalRule())
+	rules = append(rules, dnsLocalRules()...)
 
 	// 1b. The tunnel check's name, the way tunnelled names resolve: the route
 	// takes it through the tunnel ahead of every list below (CheckTarget).
@@ -313,10 +313,15 @@ func LocalName(host string) bool {
 	return false
 }
 
-// dnsLocalRule sends the local names to the system resolver ("dns-local", which
-// every module has).
-func dnsLocalRule() map[string]interface{} {
-	return map[string]interface{}{"domain_suffix": dnsLocalNames, "server": "dns-local"}
+// dnsLocalRules send the local names to the system resolver ("dns-local", which
+// every module has) — but not the reverse lookups of the tunnel's own addresses.
+// Those have no names, and the router that was asked for one learned from it
+// that this computer has a VPN up, and which program's.
+func dnsLocalRules() []interface{} {
+	return []interface{}{
+		map[string]interface{}{"domain_suffix": tunReverseNames, "action": "predefined", "rcode": "NXDOMAIN"},
+		map[string]interface{}{"domain_suffix": dnsLocalNames, "server": "dns-local"},
+	}
 }
 
 // dnsListRules turns one of the user's rule lists into DNS rules that send its
@@ -382,7 +387,7 @@ func (s *Session) singboxDNSDirect(tunnelled, tunnelledSets []string) map[string
 	// the public one that is this module's default. Not a site's with the
 	// network's ending after it.
 	rules = append(rules, s.dnsSearchedSiteRules(tunServer)...)
-	rules = append(rules, dnsLocalRule())
+	rules = append(rules, dnsLocalRules()...)
 	// The tunnel check's name through the tunnel, as its route goes, ahead of
 	// the direct lists and the DPI sites (CheckTarget).
 	if r := s.checkDNSRule(tunServer); r != nil {

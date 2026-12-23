@@ -1,6 +1,10 @@
 package enginecfg
 
-import "net"
+import (
+	"fmt"
+	"net"
+	"strings"
+)
 
 // The three answers to "what about IPv6", and what each one means in the
 // engine's configuration:
@@ -61,6 +65,35 @@ func tunSelfAddresses() []string {
 		}
 	}
 	return out
+}
+
+// tunReverseNames are the reverse-lookup names of the tunnel's own addresses and
+// the zones of the placeholder ones (FakeIP).
+var tunReverseNames = func() []string {
+	names := []string{"18.198.in-addr.arpa", "19.198.in-addr.arpa", // 198.18.0.0/15
+		"0.0.0.c.f.ip6.arpa", "1.0.0.c.f.ip6.arpa", "2.0.0.c.f.ip6.arpa", "3.0.0.c.f.ip6.arpa"} // IPv6FakeRange
+	for _, prefix := range tunSelfAddresses() {
+		if ip, _, err := net.ParseCIDR(prefix); err == nil {
+			names = append(names, ReverseName(ip))
+		}
+	}
+	return names
+}()
+
+// ReverseName is the name a reverse lookup of an address asks for.
+func ReverseName(ip net.IP) string {
+	if v4 := ip.To4(); v4 != nil {
+		return fmt.Sprintf("%d.%d.%d.%d.in-addr.arpa", v4[3], v4[2], v4[1], v4[0])
+	}
+	const hex = "0123456789abcdef"
+	var b strings.Builder
+	for i := len(ip) - 1; i >= 0; i-- {
+		b.WriteByte(hex[ip[i]&0x0f])
+		b.WriteByte('.')
+		b.WriteByte(hex[ip[i]>>4])
+		b.WriteByte('.')
+	}
+	return b.String() + "ip6.arpa"
 }
 
 // nextIP returns the address one above ip, or nil if it wrapped.

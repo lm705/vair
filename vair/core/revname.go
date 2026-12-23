@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"vair/internal/enginecfg"
 )
 
 // Putting a name to an address.
@@ -155,17 +156,5 @@ func reverseArpa(s string) (string, error) {
 	if ip == nil {
 		return "", fmt.Errorf("not an address: %q", s)
 	}
-	if v4 := ip.To4(); v4 != nil {
-		return fmt.Sprintf("%d.%d.%d.%d.in-addr.arpa", v4[3], v4[2], v4[1], v4[0]), nil
-	}
-	const hex = "0123456789abcdef"
-	var b strings.Builder
-	for i := len(ip) - 1; i >= 0; i-- {
-		b.WriteByte(hex[ip[i]&0x0f])
-		b.WriteByte('.')
-		b.WriteByte(hex[ip[i]>>4])
-		b.WriteByte('.')
-	}
-	b.WriteString("ip6.arpa")
-	return b.String(), nil
+	return enginecfg.ReverseName(ip), nil
 }
