@@ -20,10 +20,11 @@ import (
 	"vair/helper/validate"
 )
 
-// allowedPaths are the only directories a config may reference. Both are
-// root-owned, which is what lets the validator compare paths lexically instead
-// of chasing symlinks — see helper/validate.
-var allowedPaths = []string{"/usr/lib/vair/rulesets", api.DirPath}
+// allowedPaths are the only directories a config may reference: the packaged
+// rule-sets and the staged ones, not the rest of the helper's own directory.
+// Both are root-owned, which is what lets the validator compare paths lexically
+// instead of chasing symlinks — see helper/validate.
+var allowedPaths = []string{"/usr/lib/vair/rulesets", api.RuleSetDir}
 
 func run(o options) (err error) {
 	if o.install || o.uninstall || o.repair || o.stop {
@@ -546,7 +547,9 @@ func (srv *server) startTUN(s *session, req *api.Request) error {
 	if len(req.Config) == 0 {
 		return errors.New("start_tun needs a config")
 	}
-	if err := validate.Config(req.Config, validate.Options{AllowedPathPrefixes: allowedPaths}); err != nil {
+	// cfg from here on, never req.Config: only cfg is what was checked.
+	cfg, err := validate.Config(req.Config, validate.Options{AllowedPathPrefixes: allowedPaths})
+	if err != nil {
 		// Logged as well as returned: a rejected config is either a bug in the
 		// app or someone probing the socket, and both are worth a line in the
 		// journal.
@@ -577,8 +580,8 @@ func (srv *server) startTUN(s *session, req *api.Request) error {
 	srv.run++
 	run := srv.run
 
-	iface := ifaceFromConfig(req.Config)
-	nets := tunNetsFromConfig(req.Config)
+	iface := ifaceFromConfig(cfg)
+	nets := tunNetsFromConfig(cfg)
 	logf := func(l api.LogLine) { s.write(&api.Response{Log: &l}) }
 
 	// With the kill-switch, the block goes up before the engine, not after it.
@@ -596,7 +599,7 @@ func (srv *server) startTUN(s *session, req *api.Request) error {
 			return err
 		}
 	}
-	if err := srv.tunnel.start(req.Config, iface,
+	if err := srv.tunnel.start(cfg, iface,
 		logf,
 		func() { srv.engineDied(s, run) }); err != nil {
 		srv.dropBlock() // never leave a block over a tunnel that did not start

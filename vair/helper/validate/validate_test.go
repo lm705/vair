@@ -8,13 +8,13 @@ import (
 // The real allowed directories, used verbatim: these are Linux paths whatever
 // machine the test runs on, which is the point of the validator using slash
 // semantics rather than the host's.
-var opt = Options{AllowedPathPrefixes: []string{"/usr/lib/vair/rulesets", "/run/vair"}}
+var opt = Options{AllowedPathPrefixes: []string{"/usr/lib/vair/rulesets", "/run/vair/rulesets"}}
 
 // good is the shape the app actually generates for TUN mode, trimmed to what
 // matters here: a tun inbound, the LAN proxy inbound, and a rule_set path.
 const good = `{
   "log": {"level": "warn", "timestamp": true},
-  "dns": {"servers": [{"tag": "dns-remote", "address": "tls://1.1.1.1"}]},
+  "dns": {"servers": [{"type": "tls", "tag": "dns-remote", "server": "1.1.1.1"}]},
   "inbounds": [
     {"type": "tun", "tag": "tun-in", "interface_name": "vair0", "auto_route": true, "stack": "mixed"},
     {"type": "mixed", "tag": "lan-in", "listen": "0.0.0.0", "listen_port": 10819}
@@ -28,7 +28,7 @@ const good = `{
 }`
 
 func TestAcceptsWhatTheAppGenerates(t *testing.T) {
-	if err := Config([]byte(good), opt); err != nil {
+	if _, err := Config([]byte(good), opt); err != nil {
 		t.Fatalf("a config of the shape we generate must pass: %v", err)
 	}
 }
@@ -44,7 +44,7 @@ func TestRejectsEscalations(t *testing.T) {
 			// An arbitrary file write as root, in the most innocuous-looking block.
 			"log.output",
 			`{"log":{"output":"/etc/cron.d/pwn"},"inbounds":[{"type":"tun","interface_name":"vair0"}]}`,
-			"log.output",
+			`log: "output"`,
 		},
 		{
 			// That API is an HTTP control surface; as root it is a shell.
@@ -67,10 +67,18 @@ func TestRejectsEscalations(t *testing.T) {
 		},
 		{
 			// A prefix match on the STRING rather than the path boundary would
-			// let /run/vair-evil pass for an allowed /run/vair.
+			// let /run/vair/rulesets-evil pass for an allowed /run/vair/rulesets.
 			"sibling directory with a shared prefix",
 			`{"inbounds":[{"type":"tun","interface_name":"vair0"}],
-			  "route":{"rule_set":[{"type":"local","path":"/run/vair-evil/rules.srs"}]}}`,
+			  "route":{"rule_set":[{"type":"local","path":"/run/vair/rulesets-evil/rules.srs"}]}}`,
+			"outside the allowed directories",
+		},
+		{
+			// The helper's own directory holds the running configuration and the
+			// engine's pid; only its rule-sets are a config's to name.
+			"the helper's own files",
+			`{"inbounds":[{"type":"tun","interface_name":"vair0"}],
+			  "route":{"rule_set":[{"type":"local","path":"/run/vair/tun.json"}]}}`,
 			"outside the allowed directories",
 		},
 		{
@@ -121,7 +129,7 @@ func TestRejectsEscalations(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			err := Config([]byte(tc.cfg), opt)
+			_, err := Config([]byte(tc.cfg), opt)
 			if err == nil {
 				t.Fatalf("accepted a config that should have been refused")
 			}
@@ -137,8 +145,8 @@ func TestRejectsEscalations(t *testing.T) {
 // sing-box field cannot quietly become an unchecked file reference.
 func TestPathsAreCheckedAnywhereInTheDocument(t *testing.T) {
 	cfg := `{"inbounds":[{"type":"tun","interface_name":"vair0"}],
-	         "dns":{"servers":[{"tag":"x","some_new_path":"/etc/shadow"}]}}`
-	err := Config([]byte(cfg), opt)
+	         "dns":{"servers":[{"type":"udp","tag":"x","some_new_path":"/etc/shadow"}]}}`
+	_, err := Config([]byte(cfg), opt)
 	if err == nil || !strings.Contains(err.Error(), "outside the allowed directories") {
 		t.Fatalf("a *_path field anywhere must be checked, got %v", err)
 	}
@@ -150,7 +158,7 @@ func TestNonPathStringsAreLeftAlone(t *testing.T) {
 	cfg := `{"inbounds":[{"type":"tun","interface_name":"vair0"}],
 	         "outbounds":[{"type":"socks","server":"127.0.0.1","server_port":10818}],
 	         "route":{"rules":[{"domain_suffix":["/etc/passwd",".example.com"],"outbound":"direct"}]}}`
-	if err := Config([]byte(cfg), opt); err != nil {
+	if _, err := Config([]byte(cfg), opt); err != nil {
 		t.Fatalf("a non-path string must not be treated as a file: %v", err)
 	}
 }
@@ -159,13 +167,13 @@ func TestNonPathStringsAreLeftAlone(t *testing.T) {
 func TestInterfaceNames(t *testing.T) {
 	for _, name := range []string{"vair", "vair0", "vair12"} {
 		cfg := `{"inbounds":[{"type":"tun","interface_name":"` + name + `"}]}`
-		if err := Config([]byte(cfg), opt); err != nil {
+		if _, err := Config([]byte(cfg), opt); err != nil {
 			t.Errorf("%q should be accepted: %v", name, err)
 		}
 	}
 	for _, name := range []string{"", "vair123", "vair0; rm -rf /", "wg0", "vairX"} {
 		cfg := `{"inbounds":[{"type":"tun","interface_name":"` + name + `"}]}`
-		if err := Config([]byte(cfg), opt); err == nil {
+		if _, err := Config([]byte(cfg), opt); err == nil {
 			t.Errorf("%q should be refused", name)
 		}
 	}
@@ -176,7 +184,7 @@ func TestInterfaceNames(t *testing.T) {
 func TestZeroOptionsAllowNoPaths(t *testing.T) {
 	cfg := `{"inbounds":[{"type":"tun","interface_name":"vair0"}],
 	        "route":{"rule_set":[{"type":"local","path":"/usr/lib/vair/rulesets/x.srs"}]}}`
-	if err := Config([]byte(cfg), Options{}); err == nil {
+	if _, err := Config([]byte(cfg), Options{}); err == nil {
 		t.Fatal("the zero Options must refuse every path")
 	}
 }
@@ -186,7 +194,7 @@ func TestZeroOptionsAllowNoPaths(t *testing.T) {
 func TestDoHURLPathIsNotAFilePath(t *testing.T) {
 	cfg := `{"inbounds":[{"type":"tun","interface_name":"vair0"}],
 	         "dns":{"servers":[{"type":"https","server":"1.1.1.1","path":"/dns-query","tag":"dns-remote"}]}}`
-	if err := Config([]byte(cfg), opt); err != nil {
+	if _, err := Config([]byte(cfg), opt); err != nil {
 		t.Fatalf("a DoH path must not be treated as a file: %v", err)
 	}
 }
@@ -195,7 +203,7 @@ func TestDoHURLPathIsNotAFilePath(t *testing.T) {
 func TestRuleSetPathIsStillAFilePath(t *testing.T) {
 	cfg := `{"inbounds":[{"type":"tun","interface_name":"vair0"}],
 	         "route":{"rule_set":[{"type":"local","path":"/etc/shadow"}]}}`
-	if err := Config([]byte(cfg), opt); err == nil {
+	if _, err := Config([]byte(cfg), opt); err == nil {
 		t.Fatal("a rule_set path outside the allowed directories must be refused")
 	}
 }
@@ -207,7 +215,7 @@ func TestEndpointsAreAcceptedForWireGuardOnly(t *testing.T) {
 	        "endpoints":[{"type":"wireguard","tag":"proxy","address":["172.16.0.2/32"],
 	                      "private_key":"aFq3ZBhTDbMwEQOgKdN0N6dxpjBFVCVKMwJVJvHhVGM=",
 	                      "peers":[{"address":"h","port":2408,"public_key":"bmXOC+F1FxEMF9dyiK2H5/1SUtzH0JuVo51h2wPfgyo="}]}]}`
-	if err := Config([]byte(wg), opt); err != nil {
+	if _, err := Config([]byte(wg), opt); err != nil {
 		t.Fatalf("a WireGuard endpoint must be accepted: %v", err)
 	}
 
@@ -216,7 +224,7 @@ func TestEndpointsAreAcceptedForWireGuardOnly(t *testing.T) {
 	// any of that.
 	ts := `{"inbounds":[{"type":"tun","interface_name":"vair0"}],
 	        "endpoints":[{"type":"tailscale","tag":"proxy","state_directory":"/etc"}]}`
-	err := Config([]byte(ts), opt)
+	_, err := Config([]byte(ts), opt)
 	if err == nil {
 		t.Fatal("an endpoint type we never opened this door for was accepted")
 	}
@@ -239,7 +247,7 @@ func TestAcceptsProcessRegexRules(t *testing.T) {
 	if cfg == good {
 		t.Fatal("the fixture changed shape; this test edits it by hand")
 	}
-	if err := Config([]byte(cfg), opt); err != nil {
+	if _, err := Config([]byte(cfg), opt); err != nil {
 		t.Fatalf("an apps-without-VPN rule must pass the helper: %v", err)
 	}
 }
@@ -252,7 +260,7 @@ func TestRejectsPlainProcessPath(t *testing.T) {
 	cfg := strings.Replace(good,
 		`"rules": [{"rule_set": "geosite-ru", "outbound": "direct"}],`,
 		`"rules": [{"process_path": ["/usr/bin/firefox"], "outbound": "direct"}],`, 1)
-	err := Config([]byte(cfg), opt)
+	_, err := Config([]byte(cfg), opt)
 	if err == nil {
 		t.Fatal("process_path naming a program outside the allowed directories was accepted")
 	}

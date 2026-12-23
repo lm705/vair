@@ -49,6 +49,12 @@ func TestGeneratedTUNConfigPassesTheWindowsHelperValidator(t *testing.T) {
 			cfg  map[string]interface{}
 		}{"sing-box chain", chain})
 	}
+	shared := tunSession()
+	shared.KeepInTunnel()
+	cases = append(cases, struct {
+		name string
+		cfg  map[string]interface{}
+	}{"a computer that shares its connection", shared.HybridTUN([]*link.Node{mustNode(t, "ss://YWVzLTEyOC1nY206cA==@203.0.113.139:443#x")}, tunIfaceName(), 10818)})
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			if len(tc.cfg) == 0 {
@@ -58,7 +64,7 @@ func TestGeneratedTUNConfigPassesTheWindowsHelperValidator(t *testing.T) {
 			if err != nil {
 				t.Fatalf("marshal: %v", err)
 			}
-			if err := validate.Config(raw, windowsHelperOptions); err != nil {
+			if _, err := validate.Config(raw, windowsHelperOptions); err != nil {
 				t.Errorf("the Windows helper would refuse what we generate: %v\n%s", err, raw)
 			}
 		})
@@ -92,7 +98,7 @@ func TestRuleSetsAreHandedToTheWindowsService(t *testing.T) {
 		t.Fatalf("rule sets after staging: %v", sets)
 	}
 	raw, _ := json.Marshal(cfg)
-	if err := validate.Config(raw, windowsHelperOptions); err != nil {
+	if _, err := validate.Config(raw, windowsHelperOptions); err != nil {
 		t.Errorf("the service would refuse the staged configuration: %v", err)
 	}
 }

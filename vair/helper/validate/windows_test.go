@@ -19,13 +19,13 @@ func TestWindowsAcceptsWhatTheAppGenerates(t *testing.T) {
 	if winGood == good {
 		t.Fatal("the fixture changed shape; this test edits it by hand")
 	}
-	if err := Config([]byte(winGood), winOpt); err != nil {
+	if _, err := Config([]byte(winGood), winOpt); err != nil {
 		t.Fatalf("a Windows config of the shape we generate must pass: %v", err)
 	}
 	// And the Linux judgement of the same document refuses it: the two modes
 	// are not interchangeable, so a caller that forgot to say which one it
 	// wants fails closed.
-	if err := Config([]byte(winGood), opt); err == nil {
+	if _, err := Config([]byte(winGood), opt); err == nil {
 		t.Fatal("a Windows config passed the Linux check")
 	}
 }
@@ -79,13 +79,13 @@ func TestWindowsPaths(t *testing.T) {
 func TestWindowsInterfaceNames(t *testing.T) {
 	for _, name := range []string{"vair-0", "vair-4053", "vair-99999"} {
 		cfg := `{"inbounds":[{"type":"tun","interface_name":"` + name + `"}]}`
-		if err := Config([]byte(cfg), winOpt); err != nil {
+		if _, err := Config([]byte(cfg), winOpt); err != nil {
 			t.Errorf("%q should be accepted: %v", name, err)
 		}
 	}
 	for _, name := range []string{"", "vair0", "vair-", "vair-123456", "Ethernet", "vair-1 ", "vair-1;x", "VAIR-1"} {
 		cfg := `{"inbounds":[{"type":"tun","interface_name":"` + name + `"}]}`
-		if err := Config([]byte(cfg), winOpt); err == nil {
+		if _, err := Config([]byte(cfg), winOpt); err == nil {
 			t.Errorf("%q should be refused", name)
 		}
 	}
@@ -102,7 +102,7 @@ func TestWindowsRefusesTheSameEscalations(t *testing.T) {
 		"a Tailscale endpoint": `{"inbounds":[{"type":"tun","interface_name":"vair-1"}],"endpoints":[{"type":"tailscale"}]}`,
 		"two tunnels":          `{"inbounds":[{"type":"tun","interface_name":"vair-1"},{"type":"tun","interface_name":"vair-2"}]}`,
 	} {
-		if err := Config([]byte(cfg), winOpt); err == nil {
+		if _, err := Config([]byte(cfg), winOpt); err == nil {
 			t.Errorf("%s: accepted", name)
 		}
 	}

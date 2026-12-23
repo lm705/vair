@@ -474,7 +474,9 @@ func (srv *server) startTUN(s *session, req *api.Request) error {
 		return errors.New(srv.unsafeDir)
 	}
 	opt := validate.Options{Windows: true, AllowedPathPrefixes: []string{srv.p.ruleSetDir}}
-	if err := validate.Config(req.Config, opt); err != nil {
+	// cfg from here on, never req.Config: only cfg is what was checked.
+	cfg, err := validate.Config(req.Config, opt)
+	if err != nil {
 		log.Printf("rejected config from %s: %v", s.who, err)
 		return fmt.Errorf("config rejected: %w", err)
 	}
@@ -497,7 +499,7 @@ func (srv *server) startTUN(s *session, req *api.Request) error {
 	// stopped, a gap between them is not.
 	srv.stopTunnel()
 
-	iface, stack := ifaceFromConfig(req.Config), stackFromConfig(req.Config)
+	iface, stack := ifaceFromConfig(cfg), stackFromConfig(cfg)
 	// Named under adapterMu: a hidden adapter's removal either finished
 	// before this or sees the name taken (the name is the device's GUID too,
 	// so a removal now would take the record this start brings back).
@@ -546,7 +548,7 @@ func (srv *server) startTUN(s *session, req *api.Request) error {
 			srv.dropBlock()
 		}
 	}
-	err := srv.eng.start(req.Config, iface, s.logf, func() { srv.engineDied(s, run) })
+	err = srv.eng.start(cfg, iface, s.logf, func() { srv.engineDied(s, run) })
 	if err != nil {
 		// A block standing for this start stays for its grace: AUTO goes from
 		// candidate to candidate, and a failed one must not let traffic out

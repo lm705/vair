@@ -153,6 +153,9 @@
 - Если отказать в правах администратора при перезапуске Vair, программа открывается снова без них. Раньше она просто закрывалась.
 - Режим TUN работает, пока компьютер раздаёт интернет: включён мобильный хот-спот или общий доступ к подключению. Раньше VPN-сервер и сайты «без VPN» были недоступны. Пока раздача включена, через VPN идёт весь трафик, в том числе сайты и приложения «без VPN».
 
+### Безопасность
+- Служба Vair запускает sing-box только с той конфигурацией, которую может создать программа. Раньше другая программа, запущенная от имени того же пользователя, могла обойти эту проверку и записать файл или запустить программу с правами системы (Windows) или root (Linux).
+
 ---
 
 ### Added
@@ -301,6 +304,9 @@
 - Updating the portable version is not cut off on a slow connection: the download used to be limited to 20 minutes.
 - When you refuse administrator rights on a restart of Vair, the program opens again without them. Before, it just closed.
 - TUN mode works while the computer shares its connection: Mobile Hotspot or Internet Connection Sharing is on. Before, the VPN server and the sites "without VPN" could not be reached. While it shares, all traffic goes through the VPN, the sites and apps "without VPN" included.
+
+### Security
+- The Vair service runs sing-box only with a configuration the program itself could have made. Before, another program running as the same user could get past that check and write a file or start a program with the rights of the system (Windows) or root (Linux).
 
 ## [3.1.0] - 2026-12-21
 

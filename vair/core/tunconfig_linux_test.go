@@ -21,7 +21,7 @@ import (
 // widens what it accepts, this test should keep asserting the narrow set until
 // somebody changes it deliberately.
 var helperOptions = validate.Options{
-	AllowedPathPrefixes: []string{"/usr/lib/vair/rulesets", "/run/vair"},
+	AllowedPathPrefixes: []string{"/usr/lib/vair/rulesets", "/run/vair/rulesets"},
 }
 
 // The point of this test: the app builds a TUN configuration, the helper decides
@@ -51,7 +51,7 @@ func TestGeneratedTUNConfigPassesTheHelperValidator(t *testing.T) {
 			if err != nil {
 				t.Fatalf("marshal: %v", err)
 			}
-			if err := validate.Config(raw, helperOptions); err != nil {
+			if _, err := validate.Config(raw, helperOptions); err != nil {
 				t.Errorf("the helper would refuse what we generate: %v\n%s", err, raw)
 			}
 		})
@@ -122,7 +122,7 @@ func TestResolveRuleSetsStagesTheAppsOwnCopy(t *testing.T) {
 		t.Errorf("path = %v, want the staged copy under /run/vair", got)
 	}
 	raw, _ := json.Marshal(cfg)
-	if err := validate.Config(raw, helperOptions); err != nil {
+	if _, err := validate.Config(raw, helperOptions); err != nil {
 		t.Errorf("validator refused the resolved config: %v", err)
 	}
 }
@@ -155,7 +155,7 @@ func TestResolveRuleSetsDropsWhatItCannotProvide(t *testing.T) {
 		t.Errorf("expected the unavailable set to be dropped, got %v", sets)
 	}
 	raw, _ := json.Marshal(cfg)
-	if err := validate.Config(raw, helperOptions); err != nil {
+	if _, err := validate.Config(raw, helperOptions); err != nil {
 		t.Errorf("validator refused the resolved config: %v", err)
 	}
 }

@@ -390,8 +390,8 @@ func TUNAddrs() []netip.Addr {
 	return out
 }
 
-// RuleSetDir is where staged rule-sets land. Inside DirPath, so it is covered by
-// the same root-owned 0750 directory the validator already trusts.
+// RuleSetDir is where staged rule-sets land. Inside DirPath, which root owns,
+// and the one part of it a configuration may name.
 const RuleSetDir = DirPath + "/rulesets"
 
 // RuleSetPath is the path a config should reference for a staged set.
