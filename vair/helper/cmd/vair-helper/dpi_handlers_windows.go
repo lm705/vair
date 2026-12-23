@@ -18,7 +18,7 @@ import (
 // dpiWin is the DPI bypass over this service's store, engine and timestamp
 // guard.
 func (srv *server) dpiWin() *dpirun.Win {
-	return &dpirun.Win{Store: srv.bundles, Engine: srv.dpi, TS: srv.tcpts, BinDir: srv.p.binDir()}
+	return &dpirun.Win{Store: srv.bundles, Engine: srv.dpi, TS: srv.tcpts, BinDir: srv.p.binDir(), Turn: &srv.turns.dpi}
 }
 
 // mayDriveDPI says whether s may start, stop or re-bundle the DPI engine.

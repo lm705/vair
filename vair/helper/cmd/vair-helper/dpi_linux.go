@@ -250,13 +250,13 @@ func (d *dpiEngineLinux) giveUp(gen int, why string) {
 	current := d.gen == gen
 	if current {
 		d.cmd, d.want = nil, false
+		removeDPINft() // before a new start can put its own up
 	}
 	logf, onGiveUp := d.logf, d.onGiveUp
 	d.mu.Unlock()
 	if !current {
 		return
 	}
-	removeDPINft()
 	if logf != nil {
 		logf(api.LogLine{Src: "helper", Lvl: "error", Text: why})
 	}

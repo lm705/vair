@@ -53,6 +53,7 @@ func TestLocalDPIServesTheHelperProtocol(t *testing.T) {
 		TS: dpirun.NewTCPTimestampsWith(filepath.Join(dir, dpirun.TCPTSMarker),
 			func() (bool, error) { return true, nil }, func(bool) error { return nil }),
 		BinDir: dir,
+		Turn:   &sync.Mutex{},
 	}
 	client, server := net.Pipe()
 	done := make(chan struct{})

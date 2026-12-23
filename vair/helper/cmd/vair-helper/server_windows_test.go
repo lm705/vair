@@ -81,7 +81,8 @@ type fakeSystem struct {
 	openErr    error
 	ports      []string
 
-	hiddenGuard *winsys.Guard
+	hiddenGuard  *winsys.Guard
+	onEngineRule func()
 }
 
 func (f *fakeSystem) note(e string) { f.mu.Lock(); f.events = append(f.events, e); f.mu.Unlock() }
@@ -149,10 +150,16 @@ func (f *fakeSystem) releaseLegacy() error {
 	f.note("legacy-released")
 	return nil
 }
-func (f *fakeSystem) engineRule(string, string) error { f.note("engine-rule"); return nil }
-func (f *fakeSystem) removeEngineRule(string)         { f.note("engine-rule-removed") }
-func (f *fakeSystem) sweepAdapters(string)            {}
-func (f *fakeSystem) ghostSweep([]string)             {}
+func (f *fakeSystem) engineRule(string, string) error {
+	f.note("engine-rule")
+	if f.onEngineRule != nil {
+		f.onEngineRule()
+	}
+	return nil
+}
+func (f *fakeSystem) removeEngineRule(string) { f.note("engine-rule-removed") }
+func (f *fakeSystem) sweepAdapters(string)    {}
+func (f *fakeSystem) ghostSweep([]string)     {}
 func (f *fakeSystem) removeHidden(g winsys.Guard) winsys.HiddenResult {
 	f.mu.Lock()
 	f.hiddenGuard = &g
@@ -471,6 +478,108 @@ func TestAnEngineThatDiesIsReported(t *testing.T) {
 	srv.mu.Unlock()
 	if owner != nil {
 		t.Error("a dead tunnel still has an owner")
+	}
+}
+
+// Two connections of one account asking for a tunnel at the same moment are
+// served one after the other: one engine at a time, the last one asked for is
+// the one that runs, and one block stands with it.
+func TestTwoStartsAtOnceAreServedInTurn(t *testing.T) {
+	srv, eng, sys := testServer(t)
+	a, b := connect(t, srv, alice), connect(t, srv, alice2)
+	var inside, most atomic.Int32
+	eng.during = func(string) {
+		if n := inside.Add(1); n > most.Load() {
+			most.Store(n)
+		}
+		time.Sleep(30 * time.Millisecond)
+		inside.Add(-1)
+	}
+	var wg sync.WaitGroup
+	for i, c := range []*conn{a, b, a, b} {
+		// Each connection asks one thing at a time; the two ask at once.
+		if i == 2 {
+			wg.Wait()
+		}
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if r := c.do(t, srv, &api.Request{Op: api.OpStartTUN, Config: tunConfig("vair-3" + itoa(i)), KillSwitch: true}); !r.OK {
+				t.Errorf("start %d: %s", i, r.Error)
+			}
+		}()
+	}
+	wg.Wait()
+	if most.Load() != 1 {
+		t.Errorf("%d engines were being started at once", most.Load())
+	}
+	srv.mu.Lock()
+	iface, owner := srv.iface, srv.owner
+	srv.mu.Unlock()
+	if owner == nil || iface != eng.status().Iface || !eng.running() {
+		t.Errorf("the service holds %q, the engine runs %q", iface, eng.status().Iface)
+	}
+	if eng.stops != 3 {
+		t.Errorf("%d engines were stopped for 4 starts, want 3", eng.stops)
+	}
+	if n := sys.standing(); n != 1 {
+		t.Errorf("%d blocks stand, want the tunnel's", n)
+	}
+}
+
+// An engine that dies while its start is still being finished — the inbound
+// rule and the block take seconds — is a start that failed: no tunnel has an
+// owner, and no block of it stands.
+func TestAnEngineThatDiesDuringItsStartFailsIt(t *testing.T) {
+	srv, eng, sys := testServer(t)
+	a := connect(t, srv, alice)
+	sys.onEngineRule = func() { go eng.die(); waitUntil(t, func() bool { return !eng.running() }) }
+	r := a.do(t, srv, &api.Request{Op: api.OpStartTUN, Config: tunConfig("vair-81"), KillSwitch: true})
+	if r.OK || !strings.Contains(r.Error, "stopped right after") {
+		t.Fatalf("ok=%v err=%q", r.OK, r.Error)
+	}
+	srv.mu.Lock()
+	owner, iface := srv.owner, srv.iface
+	srv.mu.Unlock()
+	if owner != nil || iface != "" {
+		t.Errorf("a tunnel that is not there: owner %v, adapter %q", owner, iface)
+	}
+	if n := sys.standing(); n != 0 {
+		t.Errorf("%d blocks stand over no tunnel", n)
+	}
+}
+
+// The news of an engine that died says nothing about the tunnel started after
+// it.
+func TestAnOldEnginesEndLeavesTheNewTunnel(t *testing.T) {
+	srv, eng, _ := testServer(t)
+	a := connect(t, srv, alice)
+	if r := a.do(t, srv, &api.Request{Op: api.OpStartTUN, Config: tunConfig("vair-91")}); !r.OK {
+		t.Fatal(r.Error)
+	}
+	eng.mu.Lock()
+	old := eng.onExit
+	eng.run = false // dead, and the service has not heard yet
+	eng.mu.Unlock()
+	if r := a.do(t, srv, &api.Request{Op: api.OpStartTUN, Config: tunConfig("vair-92")}); !r.OK {
+		t.Fatal(r.Error)
+	}
+	old()
+	srv.mu.Lock()
+	owner, iface := srv.owner, srv.iface
+	srv.mu.Unlock()
+	if owner != a.s || iface != "vair-92" || !eng.running() {
+		t.Errorf("the new tunnel is gone: owner %v, adapter %q, running %v", owner, iface, eng.running())
+	}
+}
+
+func waitUntil(t *testing.T, ok func() bool) {
+	t.Helper()
+	for end := time.Now().Add(2 * time.Second); !ok(); time.Sleep(time.Millisecond) {
+		if time.Now().After(end) {
+			t.Error("waited too long")
+			return
+		}
 	}
 }
 

@@ -34,6 +34,7 @@ import (
 var errPortableDPINeedsAdmin = errors.New("the portable Vair runs the DPI bypass itself, and that needs administrator rights — start Vair as administrator")
 
 var localDPI struct {
+	turn  sync.Mutex // held around what starts or stops the engine (dpirun.Win.Turn)
 	mu    sync.Mutex
 	win   *dpirun.Win
 	owner net.Conn // the connection whose start runs the engine
@@ -64,6 +65,7 @@ func localDPIWin() (*dpirun.Win, error) {
 		Engine: &dpirun.WinwsEngine{Path: filepath.Join(bin, "winws2.exe")},
 		TS:     dpirun.NewTCPTimestamps(dir),
 		BinDir: bin,
+		Turn:   &localDPI.turn,
 	}
 	w.Store.Load()
 	w.TS.Recover()
@@ -113,6 +115,8 @@ func serveLocalDPI(w *dpirun.Win, nc net.Conn) {
 	}
 	defer func() {
 		nc.Close()
+		w.Turn.Lock()
+		defer w.Turn.Unlock()
 		localDPI.mu.Lock()
 		mine := localDPI.owner == nc
 		if mine {
@@ -123,10 +127,11 @@ func serveLocalDPI(w *dpirun.Win, nc net.Conn) {
 			w.StopEngine()
 		}
 	}()
-	for {
-		req, err := c.ReadRequest()
-		if err != nil {
-			return
+	handle := func(req *api.Request) {
+		switch req.Op {
+		case api.OpDPIStart, api.OpDPIStop, api.OpPutDPIBundle, api.OpDPIVPNTargets:
+			w.Turn.Lock()
+			defer w.Turn.Unlock()
 		}
 		fail := func(err error) { write(&api.Response{ID: req.ID, Error: err.Error()}) }
 		switch req.Op {
@@ -140,7 +145,7 @@ func serveLocalDPI(w *dpirun.Win, nc net.Conn) {
 			}
 			if err := w.Start(req, logf, onGiveUp); err != nil {
 				fail(err)
-				continue
+				return
 			}
 			own(true)
 			write(&api.Response{ID: req.ID, OK: true, DPI: w.Status()})
@@ -157,25 +162,32 @@ func serveLocalDPI(w *dpirun.Win, nc net.Conn) {
 			own(false) // the engine is down either way
 			if err != nil {
 				fail(err)
-				continue
+				return
 			}
 			write(&api.Response{ID: req.ID, OK: true, DPI: w.Status()})
 		case api.OpDPILists:
 			lists, err := w.Store.ServiceLists(req.Services)
 			if err != nil {
 				fail(err)
-				continue
+				return
 			}
 			write(&api.Response{ID: req.ID, OK: true, DPILists: lists})
 		case api.OpDPIVPNTargets:
 			if err := w.UpdateVPNTargets(req.VPN); err != nil {
 				fail(err)
-				continue
+				return
 			}
 			write(&api.Response{ID: req.ID, OK: true, DPI: w.Status()})
 		default:
 			fail(errors.New("this needs the Vair helper service, which the portable Vair does not have"))
 		}
+	}
+	for {
+		req, err := c.ReadRequest()
+		if err != nil {
+			return
+		}
+		handle(req)
 	}
 }
 
