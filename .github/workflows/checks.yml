@@ -21,6 +21,7 @@ jobs:
   go-windows:
     name: Go tests (Windows)
     runs-on: windows-latest
+    timeout-minutes: 20
     defaults:
       run:
         working-directory: vair
@@ -39,6 +40,7 @@ jobs:
   go-linux:
     name: Go tests, vet and format (Linux)
     runs-on: ubuntu-24.04
+    timeout-minutes: 20
     defaults:
       run:
         working-directory: vair
@@ -70,6 +72,7 @@ jobs:
     # Windows: the bindings come out as the release build makes them (their
     # comments differ per platform).
     runs-on: windows-latest
+    timeout-minutes: 20
     defaults:
       run:
         working-directory: vair
