@@ -180,6 +180,7 @@
 - Удалённый доступ не попадает в файл экспорта и не берётся из файла при импорте. Раньше чужой файл мог включить веб-интерфейс с известным его автору ключом.
 - Импорт не выключает настройки, которых нет в файле. Раньше файл от старой версии мог выключить kill-switch и защиту от утечек DNS.
 - Windows: файлы-источники на других компьютерах сети импортируются выключенными. Чтобы прочитать такой файл, Windows входит на тот компьютер под вашей учётной записью; включите файл в настройках вкладки, если компьютер вам знаком.
+- Подбор стратегии обхода DPI при подключённом VPN узнаёт адреса проверяемых сайтов у сервера из **DNS for these sites / DNS для этих сайтов**. Раньше он спрашивал системный DNS, и провайдер видел их имена.
 
 ---
 
@@ -357,6 +358,7 @@
 - Remote access is not written to an export file and is not taken from one on import. Before, someone else's file could switch the web interface on with a key its author knows.
 - An import does not switch off settings the file does not mention. Before, a file from an older version could switch off the kill-switch and the DNS leak protection.
 - Windows: source files on other computers of the network are imported switched off. To read such a file, Windows signs in to that computer with your account; switch the file on in the tab settings if you know the computer.
+- Beside a connected VPN, the check of DPI bypass strategies looks up the addresses of the checked sites at the server in **DNS for these sites**. Before, it asked the system DNS, and the provider saw their names.
 
 ## [3.1.0] - 2026-12-21
 

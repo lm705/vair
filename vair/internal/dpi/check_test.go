@@ -2,7 +2,11 @@ package dpi
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"net"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"sync"
 	"testing"
@@ -206,5 +210,61 @@ func TestACheckTakesNoMoreUDPServersThanTheEngineHolds(t *testing.T) {
 	collectVPNTargets(servers, time.Second)
 	if got := vpnTargetList(vpnKinds{QUIC: "s", WireGuard: "s"}); len(got) != maxVPNPickUDPServers+1 {
 		t.Errorf("the engine gets %d of %d servers", len(got), maxVPNPickUDPServers+1)
+	}
+}
+
+// Beside a VPN connection the names of what is checked go to the resolver of the
+// bypass's sites, once each, and never to the system's.
+func TestACheckBesideAVPNKeepsItsNamesFromTheProvider(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	defer srv.Close()
+	_, port, _ := net.SplitHostPort(srv.Listener.Addr().String())
+	var mu sync.Mutex
+	var asked []string
+	fail := false
+	old := lookupAround
+	lookupAround = func(_ context.Context, host string) ([]net.IP, error) {
+		mu.Lock()
+		defer mu.Unlock()
+		asked = append(asked, host)
+		if fail {
+			return nil, errors.New("no answer")
+		}
+		return []net.IP{net.ParseIP("127.0.0.1")}, nil
+	}
+	t.Cleanup(func() {
+		lookupAround = old
+		pickSites.Lock()
+		pickSites.addrs = nil
+		pickSites.Unlock()
+	})
+	pickSites.Lock()
+	pickSites.addrs = map[string]string{}
+	pickSites.Unlock()
+
+	// localhost is in the hosts file: the system answers it without a request.
+	if p := probeSite(context.Background(), "http://localhost:"+port+"/"); !p.OK || len(asked) > 0 {
+		t.Errorf("no connection: %+v, asked %v", p, asked)
+	}
+	for _, s := range []SessionState{{Up: true}, {Coming: true}} {
+		withSession(t, s)
+		for range 2 {
+			if p := probeSite(context.Background(), "http://site.invalid:"+port+"/"); !p.OK {
+				t.Errorf("%+v: %+v", s, p)
+			}
+		}
+	}
+	if strings.Join(asked, " ") != "site.invalid" {
+		t.Errorf("asked %v, want the site once", asked)
+	}
+	fail = true
+	if p := probeSite(context.Background(), "https://other.invalid/"); p.Err != "dns" {
+		t.Errorf("a name with no answer: %+v", p)
+	}
+	url := discordRTCURL
+	discordRTCURL = "https://voice.invalid/rtc"
+	t.Cleanup(func() { discordRTCURL = url })
+	if fetchDiscordRTC(context.Background()) != nil || asked[len(asked)-1] != "voice.invalid" {
+		t.Errorf("the list of voice servers: asked %v", asked)
 	}
 }

@@ -129,7 +129,7 @@ type discordRTCRegion struct {
 func fetchDiscordRTC(ctx context.Context) []discordRTCRegion {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	tr := &http.Transport{Proxy: nil, DisableKeepAlives: true}
+	tr := &http.Transport{Proxy: nil, DisableKeepAlives: true, DialContext: dialSite}
 	defer tr.CloseIdleConnections()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, discordRTCURL, nil)
 	if err != nil {

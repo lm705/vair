@@ -3,6 +3,7 @@ package dpi
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -125,6 +126,9 @@ var pickSites struct {
 	// bare leaves the sites out altogether: the pass without the bypass, with
 	// the VPN servers' half still running.
 	bare bool
+	// addrs are the checked sites' addresses, each asked for once in a check
+	// (dialSite): the next passes measure the strategy, not the resolver.
+	addrs map[string]string
 }
 
 // pickChoice is what a check opens, as chosen: the picker's own sets and
@@ -293,11 +297,11 @@ func CancelPick() {
 func runPick(ctx context.Context, targets []PickTarget, presets, sets, sites []string) {
 	giveBack := borrowEngine()
 	pickSites.Lock()
-	pickSites.on, pickSites.services, pickSites.own = true, sets, sites
+	pickSites.on, pickSites.services, pickSites.own, pickSites.addrs = true, sets, sites, map[string]string{}
 	pickSites.Unlock()
 	defer func() {
 		pickSites.Lock()
-		pickSites.on, pickSites.services, pickSites.own, pickSites.bare = false, nil, nil, false
+		pickSites.on, pickSites.services, pickSites.own, pickSites.bare, pickSites.addrs = false, nil, nil, false, nil
 		pickSites.Unlock()
 		giveBack()
 		sitePick.Lock()
@@ -495,6 +499,44 @@ func probeTargets(ctx context.Context, targets []PickTarget, voice []string) []P
 	return out
 }
 
+// dialSite is how a check reaches what it opens. The addresses come from the
+// system's resolver, as they do for a browser — but not beside a VPN connection:
+// the provider would read in them what is being checked. Then the resolver of
+// the bypass's sites is asked, as for the sites themselves.
+func dialSite(ctx context.Context, network, addr string) (net.Conn, error) {
+	d := net.Dialer{Timeout: pickProbeTimeout}
+	host, port, err := net.SplitHostPort(addr)
+	if s := Session(); err != nil || net.ParseIP(host) != nil || !(s.Up || s.Coming) {
+		return d.DialContext(ctx, network, addr)
+	}
+	pickSites.Lock()
+	ip := pickSites.addrs[host]
+	pickSites.Unlock()
+	if ip == "" {
+		ips, err := lookupAround(ctx, host)
+		if err != nil || len(ips) == 0 {
+			return nil, &net.DNSError{Err: fmt.Sprintf("no address: %v", err), Name: host}
+		}
+		ip = ips[0].String()
+		pickSites.Lock()
+		if pickSites.addrs != nil {
+			pickSites.addrs[host] = ip
+		}
+		pickSites.Unlock()
+	}
+	return d.DialContext(ctx, network, net.JoinHostPort(ip, port))
+}
+
+// lookupAround asks the resolver of the bypass's sites, around the VPN. A
+// variable for the tests.
+var lookupAround = func(ctx context.Context, host string) ([]net.IP, error) {
+	p, err := newDirectProber()
+	if err != nil {
+		return nil, err
+	}
+	return p.lookup(ctx, host)
+}
+
 // probeSite opens one address with a connection of its own — never a reused
 // one, which would skip the handshake the bypass acts on — and straight out,
 // not through any proxy.
@@ -506,7 +548,7 @@ var probeSite = func(ctx context.Context, rawURL string) PickProbe {
 		DisableKeepAlives:     true,
 		TLSHandshakeTimeout:   pickProbeTimeout,
 		ResponseHeaderTimeout: pickProbeTimeout,
-		DialContext:           (&net.Dialer{Timeout: pickProbeTimeout}).DialContext,
+		DialContext:           dialSite,
 	}
 	defer tr.CloseIdleConnections()
 	client := &http.Client{
