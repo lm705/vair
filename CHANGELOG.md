@@ -94,6 +94,8 @@
 - Если обход DPI включается вместе с программой, восстановление подключения и AUTO ждут его запуска. Раньше подключение могло пройти без обхода, и строка подключения сразу просила переподключиться.
 - Обход DPI для VPN-серверов: подключение к новому серверу ждёт, пока движок действительно его примет. Раньше первое подключение или проверка могли уйти без обхода.
 - Обход DPI больше не показывается выключенным после перезапуска движка и включённым после потери связи со службой.
+- Проверка обновлений пакета стратегий обхода DPI скачивает пакет до остановки обхода. Раньше при медленном или недоступном GitHub обход нельзя было выключить, а неудачная загрузка перезапускала его.
+- Если вместо пакета стратегий провайдер отдаёт свою страницу, Vair берёт пакет с зеркала.
 #### Windows
 - Настройки сохраняются и тогда, когда их файл на мгновение занят другой программой — антивирусом или резервным копированием.
 - Команды PowerShell, которые запускает Vair, работают и тогда, когда программа запущена из окна PowerShell 7. Раньше Windows PowerShell 5.1 пытался загрузить модули версии 7 и не находил команды из них.
@@ -191,6 +193,8 @@
 - When the DPI bypass comes on with the program, restoring the connection and AUTO wait for it to start. Before, the connection could be made without the bypass, and the connection bar asked for a reconnect at once.
 - DPI bypass for VPN servers: a connection to a new server waits until the engine really has it. Before, the first connection or test could go out without the bypass.
 - The DPI bypass is no longer shown as off after its engine restarts, or as on after the connection to the service is lost.
+- Checking for updates of the DPI bypass's strategy package downloads the package before stopping the bypass. Before, the bypass could not be turned off while GitHub was slow or unreachable, and a failed download restarted it.
+- If the provider answers with a page of its own instead of the strategy package, Vair takes the package from the mirror.
 #### Windows
 - Settings are saved even when another program — an antivirus or a backup — holds their file for a moment.
 - The PowerShell commands Vair runs also work when the program was started from a PowerShell 7 window. Windows PowerShell 5.1 used to try to load version 7's modules and did not find the commands in them.

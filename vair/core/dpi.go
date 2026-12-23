@@ -2,6 +2,8 @@ package core
 
 import (
 	"context"
+	"crypto/ed25519"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -14,6 +16,7 @@ import (
 	"time"
 
 	"vair/helper/api"
+	"vair/helper/zapret"
 
 	"vair/internal/enginecfg"
 
@@ -256,15 +259,25 @@ func closeDPIClient() {
 	}
 }
 
-// SetDPIEnabled turns the bypass on or off. Whether it is on is the engine's to
-// say, never a stored switch: that would outlive the program, and the engine
-// does not.
-func SetDPIEnabled(on bool) error {
+// strategyCheckRunning is why the bypass is not to be touched now: a check of
+// strategies has the engine, for minutes, and puts it back when it is over. nil
+// when none runs.
+func strategyCheckRunning() error {
 	if dpiPicking.Load() {
 		return errors.New("the strategies for sites are being checked — wait for the check to finish, or cancel it")
 	}
 	if dpiVPNPicking.Load() {
 		return errors.New("the strategies for the VPN servers are being checked — wait for the check to finish, or cancel it")
+	}
+	return nil
+}
+
+// SetDPIEnabled turns the bypass on or off. Whether it is on is the engine's to
+// say, never a stored switch: that would outlive the program, and the engine
+// does not.
+func SetDPIEnabled(on bool) error {
+	if err := strategyCheckRunning(); err != nil {
+		return err
 	}
 	dpiOp.Lock()
 	defer dpiOp.Unlock()
@@ -309,11 +322,8 @@ func SetDPIPart(part string, on bool) error {
 	if part != "sites" && part != "vpn" {
 		return fmt.Errorf("no such part of the bypass: %q", part)
 	}
-	if dpiPicking.Load() {
-		return errors.New("the strategies for sites are being checked — wait for the check to finish, or cancel it")
-	}
-	if dpiVPNPicking.Load() {
-		return errors.New("the strategies for the VPN servers are being checked — wait for the check to finish, or cancel it")
+	if err := strategyCheckRunning(); err != nil {
+		return err
 	}
 	dpiOp.Lock()
 	defer dpiOp.Unlock()
@@ -1145,6 +1155,10 @@ var dpiManifestURLs = []string{
 	"https://raw.githack.com/lm705/vair/main/zapret.json",
 }
 
+// dpiChannelClient makes the client the channel is asked with: through the VPN
+// while one is up (ownHTTPClient). A variable for the tests.
+var dpiChannelClient = ownHTTPClient
+
 // ensureBundleStaged makes sure the helper has a bundle to run. If it already
 // has one, nothing is staged. Otherwise the bundle that ships inside Vair is
 // staged first — it needs no network and is what a fresh install runs — and the
@@ -1176,11 +1190,11 @@ func ensureBundleStaged(h *tunclient.Client) error {
 		// start when the embedded one would not stage and the channel is blocked.
 		return nil
 	}
-	manifest, sig, err := fetchDPIManifest()
+	b, err := fetchDPIBundle("")
 	if err != nil {
 		return err
 	}
-	_, err = stageFromChannel(h, manifest, sig)
+	_, err = h.PutDPIBundle(b.manifest, b.sig, b.archive)
 	return err
 }
 
@@ -1200,22 +1214,43 @@ func embeddedBundleWanted(staged, embedded string) bool {
 //
 // Only a version newer than both what is installed and what this build carries
 // is taken: an older one would be replaced again at the next start, and the
-// same one would stop the engine for nothing. Installing sets stops a running
-// engine — the directory it runs from is the one being replaced — so it is
-// started again here, on the new sets. It used to be left stopped with the
-// switch still showing on.
+// same one would stop the engine for nothing.
+//
+// Everything is downloaded before the bypass is touched. A channel that is
+// blocked or slow then neither stops a running engine nor keeps the user from
+// turning it off meanwhile.
 func UpdateDPIBundle() (DPIUpdate, error) {
+	if err := strategyCheckRunning(); err != nil {
+		return DPIUpdate{}, err
+	}
+	have, err := installedDPISets()
+	if err != nil {
+		return DPIUpdate{}, err
+	}
+	b, err := fetchDPIBundle(have)
+	if err != nil || b == nil {
+		return DPIUpdate{Version: have}, err
+	}
+	if err := strategyCheckRunning(); err != nil { // started meanwhile
+		return DPIUpdate{Version: have}, err
+	}
 	dpiOp.Lock()
 	defer dpiOp.Unlock()
+	defer broadcastDPI()
+	return installDPIBundle(b)
+}
 
+// installedDPISets is the version of the sets a start would run: the newer of
+// what the helper has and what this build carries.
+func installedDPISets() (string, error) {
 	dpi.Lock()
-	h, wasOn := dpi.h, dpi.run.on
+	h := dpi.h
 	dpi.Unlock()
-	if h == nil || !wasOn {
+	if h == nil {
 		// Off: a throwaway connection, so no lease is left open with no engine.
 		tmp, err := dpiDial()
 		if err != nil {
-			return DPIUpdate{}, err
+			return "", err
 		}
 		defer tmp.Close()
 		h = tmp
@@ -1227,113 +1262,137 @@ func UpdateDPIBundle() (DPIUpdate, error) {
 	if e := embeddedDPIManifest().Version; api.CompareBundleVersions(have, e) < 0 {
 		have = e
 	}
-
-	manifest, sig, err := fetchDPIManifest()
-	if err != nil {
-		return DPIUpdate{Version: have}, err
-	}
-	var meta struct {
-		Version string `json:"version"`
-	}
-	if err := json.Unmarshal(manifest, &meta); err != nil {
-		return DPIUpdate{Version: have}, fmt.Errorf("bundle manifest will not parse: %w", err)
-	}
-	if api.CompareBundleVersions(meta.Version, have) <= 0 {
-		return DPIUpdate{Version: have}, nil
-	}
-
-	version, err := stageFromChannel(h, manifest, sig)
-	if err != nil {
-		if wasOn {
-			// The helper stops the engine before it verifies what it was sent; a
-			// refused bundle leaves the old one in place, so start on it again.
-			if rerr := startDPILocked(); rerr != nil {
-				syncDPIAfterFailure()
-			}
-			broadcastDPI()
-		}
-		return DPIUpdate{Version: have}, err
-	}
-	if wasOn {
-		if rerr := startDPILocked(); rerr != nil {
-			syncDPIAfterFailure()
-			dpi.Lock()
-			if !dpi.run.on {
-				dpi.note = "the new sets were installed, but the bypass did not start on them: " + rerr.Error()
-			}
-			dpi.Unlock()
-			broadcastDPI()
-			return DPIUpdate{Version: version, Updated: true}, rerr
-		}
-	}
-	broadcastDPI()
-	return DPIUpdate{Version: version, Updated: true}, nil
+	return have, nil
 }
 
-// stageFromChannel downloads the archive the manifest names and hands manifest,
-// signature and archive to the helper, which verifies them before unpacking. The
-// archive URL is read from the manifest before it is verified — that only
-// decides what is downloaded; the helper rejects the bytes unless the signature
-// and checksums hold. Returns the staged version.
-func stageFromChannel(h *tunclient.Client, manifest, sig []byte) (string, error) {
-	var meta struct {
-		Version    string `json:"version"`
-		ArchiveURL string `json:"archive_url"`
+// installDPIBundle hands the helper new sets. It stops a running engine for it —
+// the directory the engine runs from is the one being replaced — so the engine
+// is started again here: on the new sets, or, when the helper refused them, on
+// the old ones, which are still in place. dpiOp is held.
+func installDPIBundle(b *dpiBundle) (DPIUpdate, error) {
+	dpi.Lock()
+	h, wasOn := dpi.h, dpi.run.on
+	dpi.Unlock()
+	if h == nil || !wasOn {
+		tmp, err := dpiDial()
+		if err != nil {
+			return DPIUpdate{}, err
+		}
+		defer tmp.Close()
+		h = tmp
 	}
-	if err := json.Unmarshal(manifest, &meta); err != nil {
-		return "", fmt.Errorf("bundle manifest will not parse: %w", err)
+	_, err := h.PutDPIBundle(b.manifest, b.sig, b.archive)
+	out := DPIUpdate{Version: b.version, Updated: err == nil}
+	if err != nil {
+		out.Version, _ = installedDPISets()
 	}
-	if !strings.HasPrefix(meta.ArchiveURL, "https://") {
-		return "", errors.New("bundle manifest has no https archive url")
+	if !wasOn {
+		return out, err
 	}
-	client := ownHTTPClient(60 * time.Second)
-	archive, err := selfupdate.FetchBounded(client, meta.ArchiveURL, api.MaxBundleBytes+1)
+	if rerr := startDPILocked(); rerr != nil {
+		syncDPIAfterFailure()
+		why := "the new sets were installed, but the bypass did not start on them: "
+		if err != nil {
+			why = "the bypass could not be restarted: "
+		} else {
+			err = rerr
+		}
+		dpi.Lock()
+		if !dpi.run.on {
+			dpi.note = why + rerr.Error()
+		}
+		dpi.Unlock()
+	}
+	return out, err
+}
+
+// dpiBundle is one version of the sets as the channel has it: the signed
+// manifest, its signature and the archive it names.
+type dpiBundle struct {
+	version  string
+	manifest []byte
+	sig      string
+	archive  []byte
+}
+
+// fetchDPIBundle downloads the channel's sets; nil when they are not newer than
+// have ("" takes any). Nothing is verified here: the archive's address is read
+// from the manifest before anything has checked it, which decides only what is
+// downloaded — the helper takes neither unless the signature and the checksums
+// hold.
+func fetchDPIBundle(have string) (*dpiBundle, error) {
+	m, manifest, sig, err := fetchDPIManifest()
+	if err != nil {
+		return nil, err
+	}
+	if have != "" && api.CompareBundleVersions(m.Version, have) <= 0 {
+		return nil, nil
+	}
+	if err := m.CheckCompat(appVersion); err != nil {
+		// The helper would say the same, after stopping the engine for it.
+		return nil, err
+	}
+	client := dpiChannelClient(60 * time.Second)
+	archive, err := selfupdate.FetchBounded(client, m.ArchiveURL, api.MaxBundleBytes+1)
 	if err != nil {
 		// The same file from the manifest's mirror, when the archive is on
 		// GitHub's raw host, which is the one a censor blocks first. Safe to take
 		// from anywhere: the helper checks the archive against the hash in the
 		// signed manifest.
-		if mirror := githackMirror(meta.ArchiveURL); mirror != "" {
+		if mirror := githackMirror(m.ArchiveURL); mirror != "" {
 			if a, merr := selfupdate.FetchBounded(client, mirror, api.MaxBundleBytes+1); merr == nil {
 				archive, err = a, nil
 			}
 		}
 	}
 	if err != nil {
-		return "", fmt.Errorf("download the bundle archive: %w", err)
+		return nil, fmt.Errorf("download the bundle archive: %w", err)
 	}
 	if int64(len(archive)) > api.MaxBundleBytes {
-		return "", errors.New("the bundle archive is larger than allowed")
+		return nil, errors.New("the bundle archive is larger than allowed")
 	}
-	if _, err := h.PutDPIBundle(manifest, string(sig), archive); err != nil {
-		return "", err
+	return &dpiBundle{version: m.Version, manifest: manifest, sig: sig, archive: archive}, nil
+}
+
+// readChannelManifest tells the channel's manifest and signature from any other
+// answer that comes with a 200: a provider's page about a blocked site, a
+// network's sign-in page.
+func readChannelManifest(manifest, sig []byte) (m zapret.Manifest, err error) {
+	if err := json.Unmarshal(manifest, &m); err != nil {
+		return m, fmt.Errorf("bundle manifest will not parse: %w", err)
 	}
-	return meta.Version, nil
+	if m.Version == "" {
+		return m, errors.New("bundle manifest names no version")
+	}
+	if !strings.HasPrefix(m.ArchiveURL, "https://") {
+		return m, errors.New("bundle manifest has no https archive url")
+	}
+	if raw, err := base64.StdEncoding.DecodeString(strings.TrimSpace(string(sig))); err != nil || len(raw) != ed25519.SignatureSize {
+		return m, errors.New("bundle manifest comes without a signature")
+	}
+	return m, nil
 }
 
 // fetchDPIManifest pulls zapret.json and its signature from the first mirror
-// that answers. No verification here — that is the helper's, with the key the
+// that has them. No verification here — that is the helper's, with the key the
 // app does not hold.
-func fetchDPIManifest() (manifest, sig []byte, err error) {
-	client := ownHTTPClient(15 * time.Second)
-	var last error
+func fetchDPIManifest() (m zapret.Manifest, manifest []byte, sig string, err error) {
+	client := dpiChannelClient(15 * time.Second)
+	last := errors.New("no bundle mirror configured")
 	for _, u := range dpiManifestURLs {
-		m, e := selfupdate.FetchBounded(client, u, 256*1024)
-		if e != nil {
-			last = e
+		var s []byte
+		if manifest, last = selfupdate.FetchBounded(client, u, 256*1024); last != nil {
 			continue
 		}
-		s, e := selfupdate.FetchBounded(client, u+".sig", 1024)
-		if e != nil {
-			last = e
+		if s, last = selfupdate.FetchBounded(client, u+".sig", 1024); last != nil {
 			continue
 		}
-		return m, s, nil
+		if m, last = readChannelManifest(manifest, s); last != nil {
+			continue
+		}
+		return m, manifest, string(s), nil
 	}
-	if last == nil {
-		last = errors.New("no bundle mirror configured")
-	}
-	return nil, nil, fmt.Errorf("fetch the bundle manifest: %w", last)
+	return zapret.Manifest{}, nil, "", fmt.Errorf("fetch the bundle manifest: %w", last)
 }
 
 // githackMirror is raw.githack.com's copy of a raw.githubusercontent.com URL,
