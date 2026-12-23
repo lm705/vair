@@ -105,25 +105,10 @@ func MoveEntries(tabID string, indices []int, target int, after bool) []int {
 	state.mu.Unlock()
 	memInvalidate(tabID)
 
-	// The connection names its row by index too.
-	cm := state.conn
-	cm.mu.Lock()
-	connMoved := false
-	if cm.state.ConnTab == tabID {
-		if ni, ok := remap[cm.state.EntryIndex]; ok {
-			cm.state.EntryIndex = ni
-			connMoved = true
-		}
-	}
-	cm.mu.Unlock()
-
 	// The table reads from memory, so it is told now — not after the disk.
 	// Written after, the signal waited on the store, which a running sweep keeps
 	// busy with its results, and the table went on showing the old order.
 	loadedSignal(tabID)
-	if connMoved {
-		state.broadcast(SSEEvent{Type: "conn_update", Payload: cm.snap()})
-	}
 	saveTabOrder(tabID)
 	res := make([]int, len(moved))
 	for i := range moved {

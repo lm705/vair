@@ -121,7 +121,7 @@ func stopConnectionLocked(cm *connManager, keepProxy, sweepGhosts bool) {
 	}
 
 	cm.mu.Lock()
-	cm.state, cm.startedWith = ConnState{Status: ConnIdle, EntryIndex: -1}, nil
+	cm.state, cm.startedWith = ConnState{Status: ConnIdle}, nil
 	cm.mu.Unlock()
 }
 
@@ -135,7 +135,7 @@ func setConnError(cm *connManager, entry *ConfigEntry, tab, msg string) {
 		name = fmt.Sprintf("#%d", entry.Index)
 	}
 	cm.mu.Lock()
-	cm.state = ConnState{Status: ConnError, EntryIndex: entry.Index, EntryName: name, ErrMsg: msg, ConnTab: tab, ConnRaw: entry.Raw}
+	cm.state = ConnState{Status: ConnError, EntryName: name, ErrMsg: msg, ConnTab: tab, ConnRaw: entry.Raw}
 	cm.mu.Unlock()
 	state.broadcast(SSEEvent{Type: "conn_update", Payload: cm.snap()})
 	vlog("error", "connect %s: %s", name, msg)

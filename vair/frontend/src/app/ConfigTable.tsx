@@ -32,7 +32,6 @@ export type Lit = {
   connRaw?: string
   connKey?: string
   connTab?: string
-  entryIndex?: number
   chainRaws: string[]
   chainKeys: string[]
 }
@@ -350,8 +349,7 @@ function ConfigTable(p: Props) {
   const isLit = (r: HeldRow): boolean => {
     if (!connected && lit.status !== 'connecting') return false
     if (lit.chainKeys.includes(r.key)) return true
-    if (lit.connKey) return lit.connKey === r.key
-    return lit.connTab === tab && lit.entryIndex === r.index
+    return !!lit.connKey && lit.connKey === r.key
   }
   const chain = lit.chainRaws
   // A hop of a chain is part of the session, and only its last one, the exit,

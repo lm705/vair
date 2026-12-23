@@ -47,12 +47,12 @@ func connectedFixture(t *testing.T, iface string) (session uint64, engines []*en
 	cm.mu.Lock()
 	cm.state = ConnState{
 		Session: session, Status: ConnConnected, Mode: ModeTUN, ConnRaw: raw, ConnTab: "watch-t", EntryName: "T",
-		EntryIndex: 0, TUNIface: iface, StartedAt: time.Now(),
+		TUNIface: iface, StartedAt: time.Now(),
 	}
 	cm.mu.Unlock()
 	t.Cleanup(func() {
 		cm.mu.Lock()
-		cm.state = ConnState{Status: ConnIdle, EntryIndex: -1}
+		cm.state = ConnState{Status: ConnIdle}
 		cm.mu.Unlock()
 	})
 	return session, engines
@@ -86,7 +86,7 @@ func TestALossIsExplainedWithTheRowGone(t *testing.T) {
 	state.tabEntries["watch-t"] = nil
 	state.mu.Unlock()
 	connectionLost("the engine stopped", sameSession(state.conn.snap()))
-	if cs := state.conn.snap(); cs.Status != ConnError || cs.ErrMsg != "the engine stopped" || cs.EntryName != "T" || cs.EntryIndex != -1 {
+	if cs := state.conn.snap(); cs.Status != ConnError || cs.ErrMsg != "the engine stopped" || cs.EntryName != "T" {
 		t.Errorf("state = %+v", cs)
 	}
 }
@@ -114,7 +114,7 @@ func TestOurOwnTeardownIsNotReportedAsALoss(t *testing.T) {
 
 	cm := state.conn
 	cm.mu.Lock()
-	cm.state = ConnState{Status: ConnIdle, EntryIndex: -1}
+	cm.state = ConnState{Status: ConnIdle}
 	cm.mu.Unlock()
 
 	close(engines[0].gone) // the kill we just performed arrives here

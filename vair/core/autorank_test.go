@@ -222,7 +222,7 @@ func TestGivingUpOnAConfigIsRecorded(t *testing.T) {
 		state.mu.Unlock()
 	}()
 
-	autoNoteDeadConfig(ConnState{Status: ConnConnected, ConnTab: "t1", ConnRaw: raw, EntryIndex: 0})
+	autoNoteDeadConfig(ConnState{Status: ConnConnected, ConnTab: "t1", ConnRaw: raw})
 
 	if got := e.snap().PingStatus; got != StatusFailed {
 		t.Errorf("row ping status = %q, want failed — it ranks in the top group otherwise", got)

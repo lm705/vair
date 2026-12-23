@@ -378,7 +378,7 @@ func TestRecordingTurnedOnMidSessionSaysWhatItMissed(t *testing.T) {
 	})
 	session := func(started time.Time) {
 		state.conn.mu.Lock()
-		state.conn.state = ConnState{Status: ConnConnected, StartedAt: started, EntryIndex: -1}
+		state.conn.state = ConnState{Status: ConnConnected, StartedAt: started}
 		state.conn.mu.Unlock()
 	}
 

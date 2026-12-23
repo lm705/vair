@@ -421,12 +421,11 @@ export default function App() {
       connRaw: conn?.conn_raw,
       connKey: conn?.conn_key,
       connTab: conn?.conn_tab,
-      entryIndex: conn?.entry_index,
       chainRaws: conn?.chain_raws || NONE,
       chainKeys: conn?.chain_keys || NONE,
     }),
     [
-      conn?.status, conn?.mode, conn?.conn_raw, conn?.conn_key, conn?.conn_tab, conn?.entry_index,
+      conn?.status, conn?.mode, conn?.conn_raw, conn?.conn_key, conn?.conn_tab,
       conn?.chain_raws?.join('\n'), conn?.chain_keys?.join('\n'),
     ],
   )

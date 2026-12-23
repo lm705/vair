@@ -88,7 +88,7 @@ func TestSourceFetchRoutesThroughProxy(t *testing.T) {
 
 	// And when NOT connected, the fetch must go direct.
 	cm.mu.Lock()
-	cm.state = ConnState{Status: ConnIdle, EntryIndex: -1}
+	cm.state = ConnState{Status: ConnIdle}
 	cm.mu.Unlock()
 	proxied.Store(0)
 	direct.Store(0)

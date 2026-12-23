@@ -219,7 +219,7 @@ func (p *connPlan) state(s ConnStatus) ConnState {
 	e := p.entries[0]
 	st := ConnState{
 		Status: s, Mode: p.mode, ConnTab: p.tab, ConnRaw: e.Raw,
-		EntryIndex: e.Index, EntryName: p.name,
+		EntryName: p.name,
 	}
 	if len(p.nodes) > 1 {
 		for i, n := range p.nodes {

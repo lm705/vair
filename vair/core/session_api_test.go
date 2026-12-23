@@ -106,7 +106,7 @@ func TestThePanelNamesTheResolverOfAProxySession(t *testing.T) {
 		appSettings = prev
 		settingsMu.Unlock()
 		cm.mu.Lock()
-		cm.state, cm.startedWith = ConnState{Status: ConnIdle, EntryIndex: -1}, nil
+		cm.state, cm.startedWith = ConnState{Status: ConnIdle}, nil
 		cm.mu.Unlock()
 	})
 	for _, tc := range []struct {

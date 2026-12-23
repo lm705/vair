@@ -85,12 +85,11 @@ const (
 )
 
 type ConnState struct {
-	Status     ConnStatus `json:"status"`
-	Mode       ConnMode   `json:"mode"`
-	EntryIndex int        `json:"entry_index"`
-	EntryName  string     `json:"entry_name"`
-	ConnTab    string     `json:"conn_tab"`
-	ConnRaw    string     `json:"conn_raw,omitempty"` // the link it was made from
+	Status    ConnStatus `json:"status"`
+	Mode      ConnMode   `json:"mode"`
+	EntryName string     `json:"entry_name"`
+	ConnTab   string     `json:"conn_tab"`
+	ConnRaw   string     `json:"conn_raw,omitempty"` // the link it was made from
 	// ConnKey and ChainKeys are ConnRaw and ChainRaws as the rows' own keys
 	// (Row.Key): how the window finds the connected row, in any tab. Derived.
 	ConnKey   string   `json:"conn_key,omitempty"`
@@ -177,7 +176,7 @@ type connManager struct {
 }
 
 func newConnManager() *connManager {
-	return &connManager{state: ConnState{Status: ConnIdle, EntryIndex: -1}}
+	return &connManager{state: ConnState{Status: ConnIdle}}
 }
 
 func (cm *connManager) snap() ConnState {
