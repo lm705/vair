@@ -1,9 +1,12 @@
 package core
 
 import (
+	"encoding/base64"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -355,5 +358,99 @@ func TestATabThatIsGoneIsNotSwitchedTo(t *testing.T) {
 	SwitchTab("gone")
 	if got := ActiveTab(); got != "t" {
 		t.Errorf("the active tab is %q", got)
+	}
+}
+
+// A file saved by Notepad starts with a byte-order mark, and the first link of
+// such a list was lost. One saved as the subscription came, in base64, gave
+// nothing at all.
+func TestFilesWithAMarkAndInBase64(t *testing.T) {
+	list := link1("192.0.2.1", "A") + link1("192.0.2.2", "B")
+	for name, body := range map[string]string{
+		"plain":            list,
+		"with a mark":      "\ufeff" + list,
+		"in base64":        base64.StdEncoding.EncodeToString([]byte(list)),
+		"base64 in a mark": "\ufeff" + base64.RawURLEncoding.EncodeToString([]byte(list)) + "\r\n",
+	} {
+		path := filepath.Join(t.TempDir(), "list.txt")
+		if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		entries, err := parseConfigFile(path)
+		if err != nil || len(entries) != 2 || entries[0].Name != "A" {
+			t.Errorf("%s: %d configurations, %v", name, len(entries), err)
+		}
+	}
+}
+
+// What a source answers in any of its forms gives the same links.
+func TestASourcesAnswerInEveryForm(t *testing.T) {
+	list := link1("192.0.2.1", "A") + link1("192.0.2.2", "B")
+	clash := "proxies:\n  - {name: A, type: trojan, server: 192.0.2.1, port: 443, password: p}\n" +
+		"  - {name: B, type: trojan, server: 192.0.2.2, port: 443, password: p}\n"
+	s := newListServer(t)
+	for path, body := range map[string]string{
+		"/plain": "# a list\n" + list, "/base64": base64.StdEncoding.EncodeToString([]byte(list)),
+		"/mark": "\ufeff" + list, "/clash": clash, "/clash64": base64.StdEncoding.EncodeToString([]byte(clash)),
+	} {
+		s.set(path, body)
+		links, _, err := fetchURLMeta(s.URL + path)
+		if err != nil || len(links) != 2 {
+			t.Errorf("%s: %d links, %v", path, len(links), err)
+		}
+	}
+}
+
+// A list that comes slowly is read to its end; a source that goes silent is
+// given up, and says so in the words the window translates.
+func TestASlowSourceIsReadAndASilentOneIsNot(t *testing.T) {
+	was := sourceSilence
+	sourceSilence = 300 * time.Millisecond
+	defer func() { sourceSilence = was }()
+	silent := make(chan struct{})
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		for i := range 6 {
+			fmt.Fprint(w, link1(fmt.Sprintf("192.0.2.%d", i+1), "S"))
+			w.(http.Flusher).Flush()
+			if r.URL.Path == "/silent" {
+				<-silent
+				return
+			}
+			time.Sleep(100 * time.Millisecond)
+		}
+	}))
+	defer s.Close()
+	defer close(silent)
+	if links, _, err := fetchURLMeta(s.URL + "/slow"); err != nil || len(links) != 6 {
+		t.Errorf("slow: %d links, %v", len(links), err)
+	}
+	if _, _, err := fetchURLMeta(s.URL + "/silent"); err == nil || fetchErrText(err) != "context deadline exceeded" {
+		t.Errorf("silent: %v", err)
+	}
+}
+
+// The file itself is asked of GitHub: inside its usual answer a file over 1 MB
+// is an empty one.
+func TestAGitHubImportAsksForTheFile(t *testing.T) {
+	was := githubAPI
+	defer func() { githubAPI = was }()
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer token" || r.URL.Path != "/repos/me/repo/contents/list.txt" {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		if r.Header.Get("Accept") != "application/vnd.github.raw+json" {
+			fmt.Fprint(w, `{"size":2000000,"content":"","encoding":"none"}`)
+			return
+		}
+		fmt.Fprint(w, link1("192.0.2.1", "A"))
+	}))
+	defer s.Close()
+	githubAPI = s.URL
+	if links, err := fetchGitHubPATContent("me", "repo", "/list.txt", "token"); err != nil || len(links) != 1 {
+		t.Errorf("%d links, %v", len(links), err)
+	}
+	if _, err := fetchGitHubPATContent("me", "repo", "other.txt", "token"); err == nil || err.Error() != "GitHub API: 404 Not Found" {
+		t.Errorf("a file that is not there: %v", err)
 	}
 }

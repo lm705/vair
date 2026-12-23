@@ -82,6 +82,9 @@
 - После перезапуска посреди теста строки больше не показывают, что проверка ещё идёт.
 - Если в форме правки указать другой сервер, внешний IP прежнего сервера со строки пропадает.
 - Настройка, изменённая в одном окне, больше не возвращает прежние значения настроек, которые в это время изменили в другом: в панели AUTO или веб-интерфейсе.
+- Импорт из GitHub загружает файлы больше 1 МБ. Раньше такой список приходил пустым.
+- Длинная подписка загружается и на медленном подключении: раньше на всю загрузку отводилось 15 секунд.
+- Источник-файл в base64 читается, а в файле, сохранённом Блокнотом с меткой UTF-8, больше не теряется первая конфигурация.
 - Порты локального прокси по умолчанию не совпадают с портом удалённого доступа.
 - После импорта настроек из файла переключатель обхода DPI показывает, работает ли обход на этом компьютере, а не на том, где сделан файл.
 #### Windows
@@ -169,6 +172,9 @@
 - After a restart in the middle of a test, rows no longer show that they are being tested.
 - Putting another server into the edit form clears the exit IP of the previous one from the row.
 - A setting changed in one window no longer puts back the previous values of settings that were changed meanwhile in another: in the AUTO panel or the web interface.
+- The GitHub import loads files over 1 MB. Before, such a list came empty.
+- A long subscription loads on a slow connection too: the whole download used to be given 15 seconds.
+- A file source in base64 is read, and a file saved by Notepad with a UTF-8 mark no longer loses its first configuration.
 - The local proxy's default ports keep clear of the remote access port.
 - After settings are imported from a file, the DPI bypass switch shows whether the bypass runs on this computer, not on the one the file came from.
 #### Windows

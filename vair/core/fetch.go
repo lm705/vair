@@ -3,8 +3,8 @@ package core
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"encoding/base64"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -50,16 +50,6 @@ var sourceDefs = []SourceDef{
 	{"https://raw.githubusercontent.com/lm705/vair/refs/heads/main/vless_alive.txt", ""},
 	{"https://raw.githack.com/lm705/vair/main/vless_alive.txt", ""}, // fallback
 }
-
-// Built-in GitHub PAT source for the main "Sources" tab (all empty by default →
-// disabled). Per-tab GitHub imports are configured in the UI and stored on each
-// Tab (GitHubOwner/Repo/File/PAT); both paths share fetchGitHubPATContent.
-const (
-	githubOwner = ""
-	githubRepo  = ""
-	githubFile  = ""
-	githubPAT   = ""
-)
 
 func fetchAndInit() { fetchAndInitSilent(false) }
 
@@ -129,22 +119,9 @@ func fetchSources(kind fetchKind) {
 			failed = append(failed, failedMeta(prevSubs, src.URL, netprobe.Short(fetchErrText(err))))
 			continue
 		}
-		// Check if any line actually contains a recognised proxy URL.
-		hasNode := false
-		for _, l := range lines {
-			for _, s := range link.NodeSchemes {
-				if strings.Contains(l, s) {
-					hasNode = true
-					break
-				}
-			}
-			if hasNode {
-				break
-			}
-		}
-		if !hasNode {
-			fmt.Fprintf(os.Stderr, "⚠  fetch %s: no proxy configs in response (%d lines)\n", sourceForLog(src.URL), len(lines))
-			failed = append(failed, failedMeta(prevSubs, src.URL, "no configs found"))
+		if len(lines) == 0 {
+			fmt.Fprintf(os.Stderr, "⚠  fetch %s: no configurations in the answer\n", sourceForLog(src.URL))
+			failed = append(failed, failedMeta(prevSubs, src.URL, noConfigsFound))
 			continue
 		}
 		if meta != nil { // metadata of the source we actually use (others are fallbacks)
@@ -153,17 +130,6 @@ func fetchSources(kind fetchKind) {
 		raws = append(raws, lines...)
 		fmt.Printf("ℹ  fetched %d lines from %s\n", len(lines), sourceForLog(src.URL))
 		break
-	}
-
-	// Fetch from private GitHub repo via PAT
-	ghLines, err := fetchGitHubPAT()
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "⚠  GitHub PAT fetch: %s\n", fetchErrText(err))
-	} else {
-		raws = append(raws, ghLines...)
-		if len(ghLines) > 0 {
-			fmt.Printf("ℹ  fetched %d configs from GitHub PAT\n", len(ghLines))
-		}
 	}
 
 	// If nothing fetched, keep the existing entries — but still treat this as a
@@ -360,68 +326,19 @@ const subFetchUserAgent = "Vair/" + appVersion
 // any subscription metadata found in the response headers or the body's leading
 // "#"-comments. meta is nil when nothing was found.
 func fetchURLMeta(u string) ([]string, *subMeta, error) {
-	client := sourceHTTPClient(15 * time.Second) // via the proxy when connected
-	req, err := http.NewRequest(http.MethodGet, u, nil)
+	text, headers, err := readSource(u, map[string]string{"User-Agent": subFetchUserAgent})
 	if err != nil {
 		return nil, nil, err
 	}
-	req.Header.Set("User-Agent", subFetchUserAgent)
-	resp, err := client.Do(req)
-	if err != nil {
-		return nil, nil, err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != 200 {
-		return nil, nil, fmt.Errorf("HTTP %d", resp.StatusCode)
-	}
-	// Cap the body at 64 MB (~250k configs). The old 10 MB cap silently
-	// truncated very large subscriptions at ~40k configs (10 MB ÷ ~260 B/line).
-	body, err := io.ReadAll(io.LimitReader(resp.Body, 64*1024*1024))
-	if err != nil {
-		return nil, nil, err
-	}
-	text := string(body)
 
 	// Metadata: response headers first (panels), then the leading "#"-comments
 	// (static files). Parse comments from the RAW text — for a base64 body there
 	// are none, and a plaintext body keeps them at the very top.
 	meta := &subMeta{}
-	parseSubHeaders(resp, meta)
+	parseSubHeaders(headers, meta)
 	parseCommentMeta(text, meta)
 
-	// Try to detect base64 subscription:
-	// If the text doesn't contain "://" in the first few hundred chars, try base64 decode
-	sample := text
-	if len(sample) > 500 {
-		sample = sample[:500]
-	}
-	if !strings.Contains(sample, "://") {
-		// Looks like base64 — try to decode
-		cleaned := strings.ReplaceAll(strings.TrimSpace(text), "\n", "")
-		cleaned = strings.ReplaceAll(cleaned, "\r", "")
-		if decoded, err := base64.StdEncoding.DecodeString(cleaned); err == nil {
-			text = string(decoded)
-		} else if decoded, err := base64.RawStdEncoding.DecodeString(cleaned); err == nil {
-			text = string(decoded)
-		} else if decoded, err := base64.URLEncoding.DecodeString(cleaned); err == nil {
-			text = string(decoded)
-		} else if decoded, err := base64.RawURLEncoding.DecodeString(cleaned); err == nil {
-			text = string(decoded)
-		}
-		// If all decoding attempts fail, fall through and try to parse as-is
-	}
-	// A JSON subscription — an array of xray or sing-box configurations, as
-	// some providers and v2rayNG hand out — has no link on any line, and nor
-	// does a Clash one (a YAML "proxies:" list).
-	text = linksFromDocument(text)
-
-	var lines []string
-	for _, l := range strings.Split(text, "\n") {
-		l = strings.TrimSpace(l)
-		if link.LooksLikeNodeURL(l) {
-			lines = append(lines, l)
-		}
-	}
+	lines := configLinks(text)
 	if meta.isEmpty() {
 		meta = nil
 	} else {
@@ -434,8 +351,8 @@ func fetchURLMeta(u string) ([]string, *subMeta, error) {
 }
 
 // parseSubHeaders fills meta from the subscription HTTP response headers.
-func parseSubHeaders(resp *http.Response, meta *subMeta) {
-	if ui := resp.Header.Get("Subscription-Userinfo"); ui != "" {
+func parseSubHeaders(headers http.Header, meta *subMeta) {
+	if ui := headers.Get("Subscription-Userinfo"); ui != "" {
 		// "upload=…; download=…; total=…; expire=…" (bytes; expire is unix seconds)
 		for _, kv := range strings.Split(ui, ";") {
 			kv = strings.TrimSpace(kv)
@@ -457,10 +374,10 @@ func parseSubHeaders(resp *http.Response, meta *subMeta) {
 			}
 		}
 	}
-	if t := resp.Header.Get("Profile-Title"); t != "" && meta.Title == "" {
+	if t := headers.Get("Profile-Title"); t != "" && meta.Title == "" {
 		meta.Title = decodeProfileTitle(t)
 	}
-	if iv := resp.Header.Get("Profile-Update-Interval"); iv != "" && meta.UpdateInterval == "" {
+	if iv := headers.Get("Profile-Update-Interval"); iv != "" && meta.UpdateInterval == "" {
 		meta.UpdateInterval = strings.TrimSpace(iv)
 	}
 }
@@ -571,12 +488,7 @@ func parseCommentMeta(text string, meta *subMeta) {
 	}
 }
 
-func fetchGitHubPAT() ([]string, error) {
-	if githubPAT == "" || githubOwner == "" {
-		return nil, nil
-	}
-	return fetchGitHubPATContent(githubOwner, githubRepo, githubFile, githubPAT)
-}
+var githubAPI = "https://api.github.com"
 
 // githubContentsURL is the Contents API address of a file. Each part is
 // escaped: a space, "#" or "?" in a file name cut the request off there and
@@ -586,17 +498,16 @@ func githubContentsURL(owner, repo, file string) string {
 	for i, p := range parts {
 		parts[i] = neturl.PathEscape(p)
 	}
-	return "https://api.github.com/repos/" + neturl.PathEscape(owner) + "/" + neturl.PathEscape(repo) +
+	return githubAPI + "/repos/" + neturl.PathEscape(owner) + "/" + neturl.PathEscape(repo) +
 		"/contents/" + strings.Join(parts, "/")
 }
 
-// fetchGitHubPATContent pulls a single file from a (typically private) GitHub
-// repository through the Contents API, authenticating with a personal access
-// token, and returns the proxy-config lines it contains. The API returns the
-// file body base64-encoded; once decoded we also run it through
-// maybeDecodeBase64Blob so a base64 *subscription* committed to the repo is
-// handled like any other base64 source. Used by the built-in source (above) and
-// by each user tab's own GitHub import (see fetchTab).
+// fetchGitHubPATContent is what a file of a (typically private) GitHub
+// repository holds, read through the Contents API with a personal access token.
+//
+// The file itself is asked for (the raw media type). The API's usual answer
+// carries it in base64 inside JSON, and for a file over 1 MB, some four thousand
+// configurations, leaves it out: such a list loaded as an empty one.
 func fetchGitHubPATContent(owner, repo, file, pat string) ([]string, error) {
 	owner = strings.TrimSpace(owner)
 	repo = strings.TrimSpace(repo)
@@ -605,49 +516,97 @@ func fetchGitHubPATContent(owner, repo, file, pat string) ([]string, error) {
 	if owner == "" || repo == "" || file == "" || pat == "" {
 		return nil, fmt.Errorf("incomplete GitHub config")
 	}
-	apiURL := githubContentsURL(owner, repo, file)
-	client := sourceHTTPClient(15 * time.Second) // via the proxy when connected
-	req, err := http.NewRequest("GET", apiURL, nil)
+	text, _, err := readSource(githubContentsURL(owner, repo, file), map[string]string{
+		"Authorization":        "Bearer " + pat,
+		"Accept":               "application/vnd.github.raw+json",
+		"X-GitHub-Api-Version": "2022-11-28",
+	})
+	var status httpStatus
+	if errors.As(err, &status) {
+		return nil, fmt.Errorf("GitHub API: %d %s", status, http.StatusText(int(status)))
+	}
 	if err != nil {
 		return nil, err
 	}
-	req.Header.Set("Authorization", "Bearer "+pat)
-	req.Header.Set("Accept", "application/vnd.github.v3+json")
-	req.Header.Set("X-GitHub-Api-Version", "2022-11-28")
-	resp, err := client.Do(req)
-	if err != nil {
-		return nil, err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != 200 {
-		return nil, fmt.Errorf("GitHub API: %s", resp.Status)
-	}
-	var ghResp struct {
-		Content  string `json:"content"`
-		Encoding string `json:"encoding"`
-	}
-	if err := json.NewDecoder(resp.Body).Decode(&ghResp); err != nil {
-		return nil, fmt.Errorf("decode: %w", err)
-	}
-	decoded, err := base64.StdEncoding.DecodeString(strings.ReplaceAll(ghResp.Content, "\n", ""))
-	if err != nil {
-		return nil, fmt.Errorf("base64: %w", err)
-	}
-	text := linksFromDocument(maybeDecodeBase64Blob(string(decoded)))
-	var lines []string
-	for _, l := range strings.Split(text, "\n") {
-		l = strings.TrimSpace(l)
-		if link.LooksLikeNodeURL(l) {
-			lines = append(lines, l)
-		}
-	}
-	return lines, nil
+	return configLinks(text), nil
 }
 
-// maybeDecodeBase64Blob handles a paste/body that is one base64 subscription
-// blob rather than already-readable config URLs (no "://" near the start). It
-// tries the four base64 variants and returns the decoded text only when it
-// actually yields config URLs; otherwise the input is returned unchanged.
+// httpStatus is an answer other than 200.
+type httpStatus int
+
+func (s httpStatus) Error() string { return fmt.Sprintf("HTTP %d", int(s)) }
+
+// sourceSilence is how long a source may say nothing. A limit on the whole
+// download cut off a long list on a slow connection every time.
+var sourceSilence = 15 * time.Second
+
+const (
+	sourceAtMost  = 10 * time.Minute
+	maxSourceSize = 64 << 20 // about 250 thousand configurations
+)
+
+// readSource is what a source answers, through the proxy when connected.
+func readSource(u string, headers map[string]string) (string, http.Header, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), sourceAtMost)
+	defer cancel()
+	silent := time.AfterFunc(sourceSilence, cancel)
+	defer silent.Stop()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
+	if err != nil {
+		return "", nil, err
+	}
+	for k, v := range headers {
+		req.Header.Set(k, v)
+	}
+	tell := func(err error) error {
+		if ctx.Err() != nil {
+			return context.DeadlineExceeded
+		}
+		return err
+	}
+	resp, err := sourceHTTPClient(0).Do(req)
+	if err != nil {
+		return "", nil, tell(err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return "", nil, httpStatus(resp.StatusCode)
+	}
+	var b strings.Builder
+	part := make([]byte, 64<<10)
+	for {
+		n, err := resp.Body.Read(part)
+		silent.Reset(sourceSilence)
+		b.Write(part[:min(n, maxSourceSize-b.Len())])
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			return "", nil, tell(err)
+		}
+		if b.Len() == maxSourceSize {
+			vlog("warning", "%s holds more than %d MB, the rest is left out", sourceForLog(u), maxSourceSize>>20)
+			break
+		}
+	}
+	return strings.TrimPrefix(b.String(), "\ufeff"), resp.Header, nil
+}
+
+// configLinks are the configurations in what a source answered, a link each: a
+// list of links, the same in base64, or a document (linksFromDocument).
+func configLinks(text string) []string {
+	var links []string
+	for _, l := range strings.Split(linksFromDocument(maybeDecodeBase64Blob(text)), "\n") {
+		if l = strings.TrimSpace(l); link.LooksLikeNodeURL(l) {
+			links = append(links, l)
+		}
+	}
+	return links
+}
+
+// maybeDecodeBase64Blob is the text inside a base64 one: a subscription is often
+// a list of links in base64, sometimes a whole document. Anything else is
+// returned as it was.
 func maybeDecodeBase64Blob(text string) string {
 	sample := text
 	if len(sample) > 500 {
@@ -672,8 +631,12 @@ func maybeDecodeBase64Blob(text string) string {
 		base64.URLEncoding.DecodeString,
 		base64.RawURLEncoding.DecodeString,
 	} {
-		if decoded, err := dec(cleaned); err == nil && strings.Contains(string(decoded), "://") {
-			return string(decoded)
+		decoded, err := dec(cleaned)
+		if err != nil {
+			continue
+		}
+		if t := string(decoded); strings.Contains(t, "://") || linksFromDocument(t) != t {
+			return t
 		}
 	}
 	return text
@@ -739,15 +702,30 @@ func parseConfigFile(path string) ([]*ConfigEntry, error) {
 	// same conversion a paste gets. JSON files that size are never large.
 	// So is a Clash file (a YAML document with a "proxies:" list), which can
 	// carry a long head of settings before the list and is recognised by those.
+	// A subscription saved to a file in base64 is one text as well.
 	r := bufio.NewReaderSize(f, 64<<10)
-	if head, _ := r.Peek(32 << 10); isJSONStart(head) || link.LooksLikeClashHead(head, path) {
+	if head, _ := r.Peek(32 << 10); isJSONStart(head) || link.LooksLikeClashHead(head, path) || isBase64(head) {
 		data, err := io.ReadAll(io.LimitReader(r, 64<<20))
 		if err != nil {
 			return nil, err
 		}
-		return parseConfigLines(string(data)), nil
+		return parseConfigLines(strings.TrimPrefix(string(data), "\ufeff")), nil
 	}
 	return parseConfigReader(r), nil
+}
+
+// isBase64 reports whether a text's start could be base64: a link has a ":".
+func isBase64(b []byte) bool {
+	b = bytes.TrimPrefix(b, []byte("\ufeff"))
+	for _, c := range b {
+		switch {
+		case c >= 'a' && c <= 'z', c >= 'A' && c <= 'Z', c >= '0' && c <= '9':
+		case strings.IndexByte("+/-_=\r\n\t ", c) >= 0:
+		default:
+			return false
+		}
+	}
+	return len(b) > 0
 }
 
 // isJSONStart reports whether a text begins, after whitespace and a byte-order
@@ -835,7 +813,11 @@ func parseConfigReader(r io.Reader) []*ConfigEntry {
 	lines := 0
 	for scanner.Scan() {
 		lines++
-		line := strings.TrimSpace(scanner.Text())
+		line := scanner.Text()
+		if lines == 1 {
+			line = strings.TrimPrefix(line, "\ufeff") // Notepad puts it there
+		}
+		line = strings.TrimSpace(line)
 		// One line may hold several configs glued together without whitespace
 		// (e.g. "ss://…#namevmess://…ss://…"); link.SplitConfigURLs returns each one.
 		for _, cfg := range link.SplitConfigURLs(line) {
