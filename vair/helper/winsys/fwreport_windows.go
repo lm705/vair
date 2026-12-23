@@ -62,7 +62,8 @@ func ProfileNames(mask int32) string {
 var errFirewallTimeout = errors.New("the firewall did not answer")
 
 // FirewallReport reads the profiles, and the rules match keeps — given a
-// rule's name and its program, as the firewall writes them.
+// rule's name and its program, as the firewall writes them. With no match only
+// the profiles are read, which takes no time.
 func FirewallReport(match func(name, app string) bool) ([]FwProfile, []FwRule, error) {
 	type answer struct {
 		profiles []FwProfile
@@ -85,49 +86,15 @@ func FirewallReport(match func(name, app string) bool) ([]FwProfile, []FwRule, e
 }
 
 func firewallReport(match func(name, app string) bool) ([]FwProfile, []FwRule, error) {
-	if err := ole.CoInitializeEx(0, ole.COINIT_MULTITHREADED); err != nil {
-		var oe *ole.OleError
-		if !errors.As(err, &oe) || oe.Code() != sFalse {
-			return nil, nil, err
-		}
-	}
-	defer ole.CoUninitialize()
-
-	unk, err := oleutil.CreateObject("HNetCfg.FwPolicy2")
+	policy, done, err := openFirewall()
 	if err != nil {
 		return nil, nil, err
 	}
-	defer unk.Release()
-	policy, err := unk.QueryInterface(ole.IID_IDispatch)
-	if err != nil {
-		return nil, nil, err
+	defer done()
+	profiles := readProfiles(policy)
+	if match == nil {
+		return profiles, nil, nil
 	}
-	defer policy.Release()
-
-	var profiles []FwProfile
-	current := int32(0)
-	if v, err := oleutil.GetProperty(policy, "CurrentProfileTypes"); err == nil {
-		current = variantInt32(v)
-		v.Clear() //nolint:errcheck
-	}
-	for _, p := range fwProfiles {
-		fp := FwProfile{Name: p.name, Current: current&p.bit != 0}
-		if v, err := oleutil.GetProperty(policy, "FirewallEnabled", p.bit); err == nil {
-			fp.Enabled = variantBool(v)
-			v.Clear() //nolint:errcheck
-		}
-		// NET_FW_ACTION: 0 block, 1 allow.
-		if v, err := oleutil.GetProperty(policy, "DefaultInboundAction", p.bit); err == nil {
-			fp.BlockInbound = variantInt32(v) == 0
-			v.Clear() //nolint:errcheck
-		}
-		if v, err := oleutil.GetProperty(policy, "DefaultOutboundAction", p.bit); err == nil {
-			fp.BlockOutbound = variantInt32(v) == 0
-			v.Clear() //nolint:errcheck
-		}
-		profiles = append(profiles, fp)
-	}
-
 	rulesV, err := oleutil.GetProperty(policy, "Rules")
 	if err != nil {
 		return profiles, nil, err
@@ -170,6 +137,75 @@ func firewallReport(match func(name, app string) bool) ([]FwProfile, []FwRule, e
 		return nil
 	})
 	return profiles, out, err
+}
+
+// openFirewall is the firewall's COM object for the calling thread, which must
+// be locked, and what to call when done with it.
+func openFirewall() (*ole.IDispatch, func(), error) {
+	if err := ole.CoInitializeEx(0, ole.COINIT_MULTITHREADED); err != nil {
+		var oe *ole.OleError
+		if !errors.As(err, &oe) || oe.Code() != sFalse {
+			return nil, nil, err
+		}
+	}
+	unk, err := oleutil.CreateObject("HNetCfg.FwPolicy2")
+	if err != nil {
+		ole.CoUninitialize()
+		return nil, nil, err
+	}
+	defer unk.Release()
+	policy, err := unk.QueryInterface(ole.IID_IDispatch)
+	if err != nil {
+		ole.CoUninitialize()
+		return nil, nil, err
+	}
+	return policy, func() { policy.Release(); ole.CoUninitialize() }, nil
+}
+
+func readProfiles(policy *ole.IDispatch) []FwProfile {
+	var profiles []FwProfile
+	current := int32(0)
+	if v, err := oleutil.GetProperty(policy, "CurrentProfileTypes"); err == nil {
+		current = variantInt32(v)
+		v.Clear() //nolint:errcheck
+	}
+	for _, p := range fwProfiles {
+		fp := FwProfile{Name: p.name, Current: current&p.bit != 0}
+		if v, err := oleutil.GetProperty(policy, "FirewallEnabled", p.bit); err == nil {
+			fp.Enabled = variantBool(v)
+			v.Clear() //nolint:errcheck
+		}
+		// NET_FW_ACTION: 0 block, 1 allow.
+		if v, err := oleutil.GetProperty(policy, "DefaultInboundAction", p.bit); err == nil {
+			fp.BlockInbound = variantInt32(v) == 0
+			v.Clear() //nolint:errcheck
+		}
+		if v, err := oleutil.GetProperty(policy, "DefaultOutboundAction", p.bit); err == nil {
+			fp.BlockOutbound = variantInt32(v) == 0
+			v.Clear() //nolint:errcheck
+		}
+		profiles = append(profiles, fp)
+	}
+	return profiles
+}
+
+// OnlyPublicNetworks reports whether every network this computer is on counts
+// as public for the firewall, and the firewall is on there: the rules for the
+// web interface and the shared proxy (trusted) then let nobody in.
+func OnlyPublicNetworks() bool {
+	profiles, _, err := FirewallReport(nil)
+	return err == nil && onlyPublic(profiles)
+}
+
+func onlyPublic(profiles []FwProfile) bool {
+	public := false
+	for _, p := range profiles {
+		if p.Current && p.Name != "public" {
+			return false
+		}
+		public = public || p.Current && p.Enabled
+	}
+	return public
 }
 
 func stringProp(d *ole.IDispatch, name string) string {

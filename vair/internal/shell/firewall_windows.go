@@ -57,3 +57,7 @@ func RemoveProxyFirewallRule() {
 	}
 	winsys.RemoveLANProxyRule()
 }
+
+// OnlyPublicNetworks reports whether Windows counts every network this
+// computer is on as public, where the rules above let nobody in.
+func OnlyPublicNetworks() bool { return winsys.OnlyPublicNetworks() }

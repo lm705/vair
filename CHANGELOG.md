@@ -8,6 +8,7 @@
 
 ### Добавлено
 - Файлы релиза собираются на GitHub из кода этой версии, у каждого есть аттестация происхождения. Проверка: `gh attestation verify <файл> -R lm705/vair`.
+- Если Windows считает текущую сеть общедоступной, настройки предупреждают, что другие устройства могут не подключиться к веб-интерфейсу и локальному прокси.
 
 ### Изменено
 - После выключения **Save logs to a file / Сохранять логи в файл** файл журнала удаляется: в нём записаны адреса посещённых сайтов.
@@ -84,6 +85,7 @@
 
 ### Added
 - Release files are built on GitHub from this version's code, and each has a provenance attestation. To check one: `gh attestation verify <file> -R lm705/vair`.
+- When Windows treats the current network as public, the settings warn that other devices may not be able to reach the web interface and the local proxy.
 
 ### Changed
 - Turning **Save logs to a file** off deletes the log file: it holds the addresses of the sites that were visited.

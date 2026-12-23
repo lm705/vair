@@ -2,6 +2,7 @@ package winsys
 
 import (
 	"runtime"
+	"strings"
 	"testing"
 
 	ole "github.com/go-ole/go-ole"
@@ -76,5 +77,26 @@ func TestRuleExistsRepeatedly(t *testing.T) {
 		if _, k := RuleExists("vair-test-repeat"); !k {
 			t.Fatalf("run %d: the firewall could not be asked", i)
 		}
+	}
+}
+
+// Devices are let in on a private or a domain network only.
+func TestOnlyPublicNetworks(t *testing.T) {
+	for _, c := range []struct {
+		current string
+		off     bool
+		want    bool
+	}{{"public", false, true}, {"public", true, false}, {"private", false, false}, {"public private", false, false}, {"", false, false}} {
+		var ps []FwProfile
+		for _, p := range fwProfiles {
+			ps = append(ps, FwProfile{Name: p.name, Current: strings.Contains(c.current, p.name), Enabled: !c.off})
+		}
+		if got := onlyPublic(ps); got != c.want {
+			t.Errorf("on %q, firewall off %v: %v", c.current, c.off, got)
+		}
+	}
+	profiles, _, err := FirewallReport(nil)
+	if err != nil || len(profiles) != len(fwProfiles) {
+		t.Errorf("the profiles alone: %v, %v", profiles, err)
 	}
 }

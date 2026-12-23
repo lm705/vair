@@ -157,6 +157,10 @@ export const RU: Record<string, string> = {
       "Нет связи с Vair на компьютере. Данные на этой странице могли устареть.",
     "This page no longer has access: the key was changed. Open the new link from the settings of Vair.":
       "У этой страницы больше нет доступа: ключ изменён. Откройте новую ссылку из настроек Vair.",
+    "Windows treats the current network as public, so other devices may not be able to open the link. Make the network private in the network settings of Windows.":
+      "Windows считает текущую сеть общедоступной, поэтому другие устройства могут не открыть ссылку. Сделайте сеть частной в параметрах сети Windows.",
+    "Windows treats the current network as public, so other devices may not be able to use the proxy. Make the network private in the network settings of Windows.":
+      "Windows считает текущую сеть общедоступной, поэтому другие устройства могут не подключиться к прокси. Сделайте сеть частной в параметрах сети Windows.",
     "The web interface is not running; the log says why.":
       "Веб-интерфейс не запущен; причина — в журнале.",
     "This browser does not give pages the clipboard over plain HTTP. Press Ctrl+V or use the paste command of your keyboard.":

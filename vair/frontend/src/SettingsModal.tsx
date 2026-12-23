@@ -780,6 +780,11 @@ export default function SettingsModal({
   }, [stg.remote_enabled, stg.remote_port])
   // The server stopped by itself, or another device was given a new key.
   useWailsEvent('remote_update', askRemote)
+  // Back from the network settings of Windows, or on another network.
+  useEffect(() => {
+    window.addEventListener('focus', askRemote)
+    return () => window.removeEventListener('focus', askRemote)
+  }, [])
 
   useEffect(() => {
     if (remoteURL) QRService.ForText(remoteURL).then((d: string) => setRemoteQR(d || ''))
@@ -1492,6 +1497,11 @@ export default function SettingsModal({
             <div className="set-note">
               {tt('Address the proxy will use')}: <b>{proxyBindShown}</b>
             </div>
+            {proxyBindStored !== '127.0.0.1' && remote?.public_network && (
+              <div className="port-status" style={{ color: 'var(--red)' }}>
+                {tt('Windows treats the current network as public, so other devices may not be able to use the proxy. Make the network private in the network settings of Windows.')}
+              </div>
+            )}
             </Group>
             <Group title={tt('System proxy')} sub={tt('How programs on this computer are pointed at the proxy')}>
             <div className="modal-row" data-setting="no_system_proxy">
@@ -2588,6 +2598,12 @@ export default function SettingsModal({
                   : /^port \d+ is refused/.test(remote.problem)
                   ? tt('The web interface is not running: the system does not let programs use this port. Choose another port.')
                   : tt('The web interface is not running; the log says why.')}
+              </div>
+            )}
+            {/* On a page opened from another device it is plainly not so. */}
+            {stg.remote_enabled && !IS_REMOTE && remote?.public_network && (
+              <div className="port-status" style={{ color: 'var(--red)' }}>
+                {tt('Windows treats the current network as public, so other devices may not be able to open the link. Make the network private in the network settings of Windows.')}
               </div>
             )}
             {hint('The port the web interface listens on.', [

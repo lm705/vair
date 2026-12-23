@@ -112,6 +112,9 @@ type RemoteInfo struct {
 	// why it is not although it is switched on (a fixed English phrase).
 	Listening bool   `json:"listening"`
 	Problem   string `json:"problem,omitempty"`
+	// PublicNetwork: Windows counts the network as public and lets no other
+	// device in — to the web interface or to the shared proxy.
+	PublicNetwork bool `json:"public_network,omitempty"`
 }
 
 // Remote returns the current remote-access info (ensuring a token exists so the
@@ -123,7 +126,7 @@ func (s *SettingsService) Remote() RemoteInfo {
 	}
 	listening, problem := remote.Status()
 	return RemoteInfo{Enabled: enabled, Token: token, Port: remote.Port(), IPs: remote.LocalIPv4s(),
-		Listening: listening, Problem: problem}
+		Listening: listening, Problem: problem, PublicNetwork: shell.OnlyPublicNetworks()}
 }
 
 // RegenerateRemoteToken replaces the access key (old links/QRs/cookies stop
