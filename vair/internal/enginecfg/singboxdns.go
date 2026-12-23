@@ -239,15 +239,9 @@ func (s *Session) dnsDirectRules(servers *[]interface{}, tunnelled string) []int
 	// the VPN would point them at a server near the VPN instead of near the
 	// user. Over DoH to a public resolver, straight from this machine
 	// (bypassDNSServer), unless the user chose Direct DNS: a plain answer for a
-	// blocked site is what a provider forges.
-	if domains := s.BypassSites; len(domains) > 0 {
-		server := "dns-direct"
-		if d := s.bypassDNSServer(); d != nil {
-			*servers = append(*servers, d)
-			server = "dns-dpi"
-		}
-		rules = append(rules, dnsListRules(domains, server)...)
-	}
+	// blocked site is what a provider forges. Those the bypass does not open for
+	// now go through the VPN, and so do their names.
+	rules = append(rules, s.bypassDNSRules(servers, tunnelled)...)
 
 	// 3. The countries a bypass mode leaves direct — the country's zone and its
 	// site list, matched the way routing matches them — so a site reached
@@ -396,14 +390,7 @@ func (s *Session) singboxDNSDirect(tunnelled, tunnelledSets []string) map[string
 	// used to send them to Direct DNS in plain, which «DNS for these sites» said
 	// they did not — seen from outside the VM, discord.com asked of 77.88.8.8
 	// over UDP.
-	if domains := s.BypassSites; len(domains) > 0 {
-		server := "dns-direct"
-		if d := s.bypassDNSServer(); d != nil {
-			servers = append(servers, d)
-			server = "dns-dpi"
-		}
-		rules = append(rules, dnsListRules(domains, server)...)
-	}
+	rules = append(rules, s.bypassDNSRules(&servers, tunServer)...)
 	// What the mode sends through the tunnel is resolved through it too: the
 	// manual and URL "through VPN" lists, the mode's own list, and the check-IP
 	// service, which every one of these modes routes through the tunnel.

@@ -190,6 +190,84 @@ func TestDPISitesResolveDirectInListOnlyModes(t *testing.T) {
 	}
 }
 
+// What the bypass does not open goes through the VPN in every routing mode, the
+// modes that send the rest directly included: that is what the backup route says
+// it does. So do its name and the Discord app's voice. The same when the engine
+// has stopped by itself.
+func TestSitesTheBypassDoesNotOpenGoThroughTheVPN(t *testing.T) {
+	settingsMu.Lock()
+	saved := appSettings
+	appSettings.IPv6Mode, appSettings.ProxyKillSwitch = "blocked", false
+	appSettings.DNSLeakProtection = true
+	settingsMu.Unlock()
+	t.Cleanup(func() { settingsMu.Lock(); appSettings = saved; settingsMu.Unlock() })
+
+	// first is where the first rule naming the site sends it.
+	first := func(rules []interface{}, site, names, to string) string {
+		for _, r := range rules {
+			m, _ := r.(map[string]interface{})
+			ds, _ := m[names].([]string)
+			for _, d := range ds {
+				if d = strings.TrimPrefix(d, "domain:"); d == site || strings.HasSuffix(site, "."+d) {
+					where, _ := m[to].(string)
+					return where
+				}
+			}
+		}
+		return "no rule"
+	}
+	fallen := []string{"discord.media", "music.youtube.com", "example.org"}
+	for _, c := range []struct {
+		name   string
+		bypass []string
+	}{
+		{"sets of a running bypass", []string{"youtube.com", "shop.example.org"}},
+		{"a bypass that stopped", nil},
+	} {
+		undo := dpi.PretendFallen(c.bypass, fallen)
+		for _, mode := range []string{"proxy_all", "only_blocked", "only_selected", "bypass_countries"} {
+			settingsMu.Lock()
+			appSettings.RoutingMode, appSettings.DirectDomains = mode, nil
+			settingsMu.Unlock()
+			sing, xray := singboxRoutingRules(true), xrayRoutingForProxy()["rules"].([]interface{})
+			dns := buildSingboxTUNConfig(configNode("singbox"), "tun-test")["dns"].(map[string]interface{})["rules"].([]interface{})
+			for _, site := range fallen {
+				if got := first(sing, site, "domain_suffix", "outbound"); got != "proxy" {
+					t.Errorf("%s, %s: the tunnel sends %s to %q", c.name, mode, site, got)
+				}
+				if got := first(xray, site, "domain", "outboundTag"); got != "proxy" {
+					t.Errorf("%s, %s: the proxy sends %s to %q", c.name, mode, site, got)
+				}
+				if got := first(dns, site, "domain_suffix", "server"); got == "dns-dpi" || got == "dns-direct" || got == "no rule" {
+					t.Errorf("%s, %s: the name %s is asked of %s", c.name, mode, site, got)
+				}
+			}
+			for _, site := range c.bypass {
+				if got := first(sing, site, "domain_suffix", "outbound"); got != "direct" {
+					t.Errorf("%s, %s: the tunnel sends %s, which the bypass opens, to %q", c.name, mode, site, got)
+				}
+				if got := first(dns, site, "domain_suffix", "server"); got != "dns-dpi" {
+					t.Errorf("%s, %s: the name %s is asked of %s", c.name, mode, site, got)
+				}
+			}
+			voice := ""
+			for _, r := range sing {
+				if m, _ := r.(map[string]interface{}); m["process_path_regex"] != nil && m["network"] == "udp" {
+					voice, _ = m["outbound"].(string)
+				}
+			}
+			if voice != "proxy" {
+				t.Errorf("%s, %s: Discord's voice goes to %q", c.name, mode, voice)
+			}
+		}
+		// The skip list covers subdomains, so the parent of a fallen one is not on it.
+		if got := strings.Join(dpiProxySites(), " "); c.bypass != nil && got != "shop.example.org" {
+			t.Errorf("%s: the browser goes around the proxy for %q", c.name, got)
+		}
+		undo()
+	}
+}
+
 // A session remembers what the bypass routed when its routes were written, and
 // says so when that has changed since.
 func TestSessionNoticesTheBypassChanging(t *testing.T) {

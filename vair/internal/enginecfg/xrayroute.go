@@ -27,7 +27,9 @@ func (s *Session) xrayRouting() map[string]interface{} {
 	// list, and every one of them when the proxy kill-switch holds direct
 	// connections in. Then the local network.
 	afterBlock := func() {
-		rules = append(rules, xrayRules(classifyRules(s.BypassSites), "direct")...)
+		for _, g := range s.bypassGroups() {
+			rules = append(rules, xrayRules(classifyRules(g.sites), g.outbound())...)
+		}
 		rules = append(rules,
 			map[string]interface{}{"type": "field", "ip": []string{"geoip:private"}, "outboundTag": "direct"},
 		)

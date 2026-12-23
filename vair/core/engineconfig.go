@@ -64,6 +64,7 @@ func newSession(engine string, tun bool) *enginecfg.Session {
 		Order:            set.RuleOrder,
 		JSON:             set.RulesJSONEnabled,
 		BypassSites:      dpi.RoutedSites(),
+		FallenSites:      dpi.FallenSites(),
 		AllowLAN:         !set.BlockLAN,
 		CheckURL:         checkURLOr(set.TunnelCheckURL),
 		CheckIPHost:      set.checkIPHost(),

@@ -129,8 +129,51 @@ func fallbackViaList() []string {
 	return out
 }
 
+// FallenSites are the sites of the bypass that go through the VPN whatever the
+// routing mode does with the rest: those of the sets the fallback has taken
+// out, or all of them once the engine has stopped by itself.
+func FallenSites() []string {
+	bypass.Lock()
+	run, lost := routedRunLocked(), bypass.lost
+	toVPN := bypass.lostToVPN
+	bypass.Unlock()
+	if !run.on {
+		if !lost.on || !toVPN {
+			return nil
+		}
+		return append([]string(nil), lost.routed...)
+	}
+	via := fallbackVia()
+	if len(via) == 0 {
+		return nil
+	}
+	stay := map[string]bool{}
+	for _, d := range withoutFallenSets(run.routed, run.bySet, via) {
+		stay[d] = true
+	}
+	var out []string
+	for _, d := range run.routed {
+		if !stay[d] {
+			out = append(out, d)
+		}
+	}
+	return out
+}
+
 // fallbackState is what the panel shows.
 func fallbackState() (via []string, checked int64, note string) {
+	bypass.Lock()
+	on, lost := routedRunLocked().on, bypass.lost
+	bypass.Unlock()
+	if !on && lost.on && Session().Up {
+		for set, sites := range lost.bySet {
+			if len(sites) > 0 {
+				via = append(via, set)
+			}
+		}
+		sort.Strings(via)
+		return via, 0, ""
+	}
 	via = fallbackViaList()
 	fb.Lock()
 	defer fb.Unlock()
@@ -165,13 +208,23 @@ func withoutFallenSets(routed []string, bySet map[string][]string, via map[strin
 
 // fallbackSwitched follows the switch: on, the first check comes soon; off,
 // every set goes back to the bypass, and the session is rebuilt if one had left.
+// The sites of an engine that has stopped follow it both ways.
 func fallbackSwitched(on bool) {
+	bypass.Lock()
+	lost := !bypass.run.on && len(bypass.lost.routed) > 0 && bypass.lostToVPN != on
+	bypass.lostToVPN = on
+	bypass.Unlock()
 	fb.Lock()
 	had := len(fb.via) > 0
 	resetFallbackLocked(fb.runKey, time.Now())
 	fb.Unlock()
 	announce()
-	if !on && had {
+	switch {
+	case on && lost:
+		go Reconnect("the bypass has stopped: its sites go through the VPN")
+	case !on && lost:
+		go Reconnect("the fallback to the VPN was turned off: the sites of the stopped bypass go where the routing mode sends them")
+	case !on && had:
 		go Reconnect("the fallback to the VPN was turned off: the sets it had sent through the VPN go around it again")
 	}
 }

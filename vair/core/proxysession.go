@@ -20,13 +20,20 @@ import (
 // engine sends them out directly (the bypass rule of enginecfg's xrayRouting and
 // singboxRules) — its process is the one the block lets out, and the bypass
 // engine sees those packets just the same. A name the skip list has no room for
-// takes the same route, so nothing is lost by leaving it off.
+// takes the same route, so nothing is lost by leaving it off. One with a
+// subdomain that goes through the VPN for now is left off for it: the skip list
+// covers the subdomains too.
 func dpiProxySites() []string {
 	if proxyKillSwitchEnabled() {
 		return nil
 	}
 	var out []string
-	for _, d := range dpi.RoutedSites() {
+	routed := dpi.RoutedSites()
+	_, _, parents := enginecfg.SitesUnder(dpi.FallenSites(), routed)
+	for _, d := range routed {
+		if parents[d] {
+			continue
+		}
 		// Only plain host names belong in a proxy skip list.
 		if m, err := enginecfg.ParseRule(d); err == nil && m.Key == "domain_suffix" {
 			out = append(out, m.Value)

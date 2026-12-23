@@ -124,9 +124,13 @@ var discordApps = []string{"Discord", "DiscordPTB", "DiscordCanary"}
 // the voice and its latency probes; the app's QUIC on 443 stays with the
 // routing mode and the QUIC rule. Discord in a browser is not covered: its
 // voice is the browser's, and the browser carries everything else as well.
-func discordVoiceRule(dpiDomains []string) map[string]interface{} {
-	if !coversDiscordVoice(dpiDomains) {
-		return nil
+func (s *Session) discordVoiceRule() map[string]interface{} {
+	outbound := "direct"
+	if !coversDiscordVoice(s.BypassSites) {
+		if !coversDiscordVoice(s.FallenSites) {
+			return nil
+		}
+		outbound = "proxy"
 	}
 	var patterns []string
 	for _, a := range discordApps {
@@ -136,7 +140,7 @@ func discordVoiceRule(dpiDomains []string) map[string]interface{} {
 		"network":            "udp",
 		"port_range":         []string{"1024:65535"},
 		"process_path_regex": patterns,
-		"outbound":           "direct",
+		"outbound":           outbound,
 	}
 }
 
@@ -257,10 +261,13 @@ func (s *Session) singboxRules(tun bool) []interface{} {
 		// DPI bypass sits right after block and ahead of everything else: these
 		// names go direct, out the physical interface, where the bypass engine can
 		// act on them. Block still wins over a name that is on both lists.
-		rules = append(rules, singboxListRules(classifyRules(s.BypassSites), "direct", false)...)
+		// A name the bypass does not open for now goes to the VPN from here too.
+		for _, g := range s.bypassGroups() {
+			rules = append(rules, singboxListRules(classifyRules(g.sites), g.outbound(), false)...)
+		}
 		// In a tunnel, the Discord app's voice goes with its voice servers' names.
 		if tun {
-			if r := discordVoiceRule(s.BypassSites); r != nil {
+			if r := s.discordVoiceRule(); r != nil {
 				rules = append(rules, r)
 			}
 		}

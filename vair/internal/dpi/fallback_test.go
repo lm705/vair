@@ -57,6 +57,9 @@ func TestFallenSetLeavesTheRoutes(t *testing.T) {
 	if got := RoutedSites(); !reflect.DeepEqual(got, want) {
 		t.Errorf("youtube fallen: routed = %v, want %v", got, want)
 	}
+	if got := FallenSites(); !reflect.DeepEqual(got, []string{"youtube.com", "googlevideo.com"}) {
+		t.Errorf("youtube fallen: through the VPN = %v", got)
+	}
 	if RoutedSig() == plain {
 		t.Error("the signature does not change when a set falls back")
 	}
@@ -269,8 +272,29 @@ func TestAnEngineThatStoppedSendsItsSitesThroughTheVPN(t *testing.T) {
 	bypass.Lock()
 	h := bypass.h
 	bypass.Unlock()
+	running := RoutedSig()
 	engineLost(h, "gone")
 	eventually(t, "the session is reconnected", func() bool { return asked() == 1 })
+	if got := FallenSites(); len(got) == 0 || RoutedSites() != nil {
+		t.Errorf("through the VPN %v, around it %v; want every site through it", got, RoutedSites())
+	}
+	stopped := RoutedSig()
+	if stopped == "" || stopped == running {
+		t.Error("the session cannot tell that its routes have changed")
+	}
+	if st := Status(); len(st.FallbackVia) == 0 || st.Running {
+		t.Errorf("the panel names %v as going through the VPN", st.FallbackVia)
+	}
+	// The switch still decides, with a reconnect each way.
+	fallbackSwitched(false)
+	if FallenSites() != nil || RoutedSig() != "" {
+		t.Error("the sites stay in the VPN with the fallback off")
+	}
+	fallbackSwitched(true)
+	if RoutedSig() != stopped {
+		t.Error("the fallback is on again, and the sites are not in the VPN")
+	}
+	eventually(t, "the session is reconnected twice more", func() bool { return asked() == 3 })
 
 	// Not when its sites were in the VPN already, and not with the fallback off.
 	for _, via := range []map[string]bool{{"youtube": true}, nil} {
@@ -287,8 +311,45 @@ func TestAnEngineThatStoppedSendsItsSitesThroughTheVPN(t *testing.T) {
 		engineLost(h, "gone")
 	}
 	time.Sleep(50 * time.Millisecond)
-	if n := asked(); n != 1 {
-		t.Errorf("%d reconnects, want none more", n)
+	if n := asked(); n != 3 {
+		t.Errorf("%d reconnects, want none more", n-3)
+	}
+	if FallenSites() != nil {
+		t.Error("the sites of a stopped bypass go through the VPN with the fallback off")
+	}
+
+	// A check of strategies made meanwhile changes nothing for the session; on
+	// again, the sites are the bypass's; turned off, it leaves nothing behind.
+	withSettings(t, func(s *Settings) { s.Fallback = true })
+	lose := func() {
+		if err := SetEnabled(true); err != nil {
+			t.Fatal(err)
+		}
+		if FallenSites() != nil {
+			t.Error("the bypass runs, and its sites still go through the VPN")
+		}
+		bypass.Lock()
+		h = bypass.h
+		bypass.Unlock()
+		engineLost(h, "gone")
+	}
+	lose()
+	before := RoutedSig()
+	giveBack := borrowEngine()
+	if err := startWith("general"); err != nil {
+		t.Fatal(err)
+	}
+	during := RoutedSig()
+	giveBack()
+	if before == "" || during != before || RoutedSig() != before {
+		t.Errorf("the session's routes over a check: %q, %q, %q", before, during, RoutedSig())
+	}
+	lose()
+	if err := SetEnabled(false); err != nil {
+		t.Fatal(err)
+	}
+	if FallenSites() != nil {
+		t.Error("turned off, the bypass still sends its sites through the VPN")
 	}
 }
 

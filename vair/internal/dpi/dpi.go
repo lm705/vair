@@ -51,6 +51,13 @@ var bypass struct {
 	// it back to when it is over (borrowEngine); nil when none runs. What the bypass
 	// sends around the VPN is read from it meanwhile (routedRunLocked).
 	held *engineRun
+	// lost is the run of an engine that stopped without being asked to, until the
+	// bypass is turned off; one that runs again hides it (FallenSites). lostToVPN
+	// is whether its sites go through the VPN: the fallback's switch at that
+	// moment, or as set since. Kept here, not read from the settings, because
+	// RoutedSig is asked under their lock.
+	lost      engineRun
+	lostToVPN bool
 	// note says why the bypass is not running although it was turned on — the
 	// engine stopped on its own, the service went away. Shown by the window in
 	// place of a switch that silently went dark; cleared by the next start or
@@ -320,15 +327,18 @@ func borrowEngine() (giveBack func()) {
 			// Refused, the engine is still on the strategy tried last.
 			stopLocked()
 		}
+		toVPN := fallbackOn()
 		bypass.Lock()
 		bypass.held = nil
 		if err != nil {
+			bypass.lost, bypass.lostToVPN = was, toVPN
 			bypass.note = "the bypass could not be restarted: " + err.Error()
 		}
 		bypass.Unlock()
 		engineOp.Unlock()
 		if err != nil {
 			Logf("warning", "DPI bypass: it did not come back on after the check of strategies: %v", err)
+			fallbackEngineLost(was)
 		}
 	}
 }
@@ -647,10 +657,18 @@ func syncAfterFailure() {
 	if running {
 		return // the previous run is still up, with what it was started with
 	}
+	toVPN := fallbackOn()
 	bypass.Lock()
+	was := bypass.run
 	bypass.run = engineRun{}
+	if was.on {
+		bypass.lost, bypass.lostToVPN = was, toVPN
+	}
 	bypass.Unlock()
 	CloseClient()
+	if was.on {
+		fallbackEngineLost(was)
+	}
 }
 
 // reconcilePreset keeps the stored preset if the bundle still offers it, else
@@ -710,6 +728,9 @@ func stopLocked() {
 	bypass.Lock()
 	h := bypass.h
 	bypass.run = engineRun{}
+	if bypass.held == nil { // a check of strategies stops only its own
+		bypass.lost = engineRun{}
+	}
 	bypass.note, bypass.warn = "", ""
 	bypass.Unlock()
 	if h != nil {
@@ -725,6 +746,7 @@ func stopLocked() {
 // happens when h is not the kept connection any more: what is lost then is an
 // engine the app has already replaced or stopped.
 func engineLost(h *tunclient.Client, why string) {
+	toVPN := fallbackOn()
 	bypass.Lock()
 	if h == nil || bypass.h != h {
 		bypass.Unlock()
@@ -737,15 +759,22 @@ func engineLost(h *tunclient.Client, why string) {
 	}
 	was := bypass.run
 	bypass.run = engineRun{}
+	// A check of strategies puts the bypass back itself when it is over.
+	checking := bypass.held != nil
 	if was.on {
 		bypass.note = why
+		if !checking {
+			bypass.lost, bypass.lostToVPN = was, toVPN
+		}
 	}
 	bypass.Unlock()
 	if !was.on {
 		return
 	}
 	Logf("error", "DPI bypass stopped: %s", why)
-	fallbackEngineLost(was)
+	if !checking {
+		fallbackEngineLost(was)
+	}
 	announce()
 }
 
@@ -876,8 +905,7 @@ func Status() Info {
 // there is simply a site sent direct.
 //
 // A set the fallback to the VPN has taken out (fallback.go) is not among
-// them: its sites go where the routing mode sends them until the bypass opens
-// them again.
+// them: its sites are FallenSites until the bypass opens them again.
 func RoutedSites() []string {
 	run := runNow()
 	if !run.on {
@@ -890,16 +918,15 @@ func RoutedSites() []string {
 // empty while it is off — for a session to remember what it was built with: the
 // routes are written when a connection starts, so turning the bypass on or off,
 // or changing its sites, reaches a live connection only when it reconnects. The
-// sets the fallback has sent through the VPN are part of it.
+// sites the fallback has sent through the VPN are part of it.
 func RoutedSig() string {
-	run := runNow()
-	if !run.on || run.sig == "" {
-		return ""
+	if fallen := FallenSites(); len(fallen) > 0 {
+		return listSignature(RoutedSites()) + "/" + listSignature(fallen)
 	}
-	if via := fallbackViaList(); len(via) > 0 {
-		return run.sig + "/" + strings.Join(via, ",")
+	if run := runNow(); run.on {
+		return run.sig
 	}
-	return run.sig
+	return ""
 }
 
 // runNow is a copy of what the bypass runs with, or comes back to after a

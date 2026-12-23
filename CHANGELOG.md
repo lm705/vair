@@ -106,6 +106,7 @@
 - Запасной путь через VPN срабатывает и тогда, когда обход DPI остановился сам или провайдер блокирует его DNS-сервер.
 - Если стратегия работает с перебоями, запасной путь больше не переподключает VPN каждые несколько минут: после каждого нового сбоя набор возвращается на обход позже.
 - Если списки выбранных наборов не удалось прочитать, панель обхода DPI говорит, что их сайты идут через VPN.
+- Запасной путь через VPN действует во всех режимах маршрутизации. Раньше в режимах, где через VPN идут только выбранные или заблокированные сайты, набор, который обход не открывает, мог идти напрямую.
 #### Windows
 - Настройки сохраняются и тогда, когда их файл на мгновение занят другой программой — антивирусом или резервным копированием.
 - Команды PowerShell, которые запускает Vair, работают и тогда, когда программа запущена из окна PowerShell 7. Раньше Windows PowerShell 5.1 пытался загрузить модули версии 7 и не находил команды из них.
@@ -215,6 +216,7 @@
 - The backup route through the VPN also takes over when the DPI bypass has stopped by itself or the provider blocks its DNS server.
 - With a strategy that works on and off, the backup route no longer reconnects the VPN every few minutes: after each new failure a set returns to the bypass later.
 - When the lists of the chosen sets could not be read, the DPI panel says that their sites go through the VPN.
+- The backup route through the VPN works in every routing mode. Before, in the modes that send only the chosen or blocked sites through the VPN, a set the bypass does not open could go directly.
 #### Windows
 - Settings are saved even when another program — an antivirus or a backup — holds their file for a moment.
 - The PowerShell commands Vair runs also work when the program was started from a PowerShell 7 window. Windows PowerShell 5.1 used to try to load version 7's modules and did not find the commands in them.

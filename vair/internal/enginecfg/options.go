@@ -60,6 +60,9 @@ type Session struct {
 	// BypassSites are the DPI bypass's sites while it runs. They go out
 	// directly, where the bypass acts on them.
 	BypassSites []string
+	// FallenSites are sites of the bypass it does not open for now: they go
+	// through the VPN in every mode (bypassrules.go).
+	FallenSites []string
 	// AllowLAN lets the private addresses past the tunnel.
 	AllowLAN bool
 	// CheckURL is what the live connection is checked with, CheckIPHost the
@@ -144,7 +147,7 @@ func (s *Session) KeepInTunnel() {
 	s.Shared = true
 	s.Mode, s.Countries = "proxy_all", nil
 	s.Direct, s.DirectApps = nil, nil
-	s.BypassSites, s.BypassDNS = nil, ""
+	s.BypassSites, s.FallenSites, s.BypassDNS = nil, nil, ""
 	s.LeakProtection = true
 	rules := s.JSONRules
 	s.JSONRules = nil
