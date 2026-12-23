@@ -210,6 +210,15 @@ const (
 	// Filtering Platform's providers, sublayers and callouts; Linux: the
 	// nftables tables and chains). Read-only.
 	OpDiagnostics Op = "diagnostics"
+
+	// OpLookup (Linux) asks a DNS server for the addresses of a VPN server while
+	// a kill-switch block stands with no tunnel under it: between two servers the
+	// block lets out the helper and nothing else, the app included, and without
+	// the next server's address there is no next tunnel. Name is the name,
+	// ServerIPs the one DNS server, asked over HTTPS unless PlainDNS is set.
+	// Refused with a tunnel up — the app's own question goes through it. An older
+	// helper does not know it; its block lets the app ask the router.
+	OpLookup Op = "lookup"
 )
 
 // Request is one line of JSON from the GUI.
@@ -260,6 +269,10 @@ type Request struct {
 	// takes it down itself when no tunnel has come within BlockHandoverSec, or
 	// when the connection that kept it goes away.
 	KeepBlock bool `json:"keep_block,omitempty"`
+
+	// PlainDNS, on lookup, asks over plain DNS on port 53 — for a server the app
+	// has found not to answer over HTTPS.
+	PlainDNS bool `json:"plain_dns,omitempty"`
 
 	// IPv6Around, on start_tun (protocol 5, Windows), leaves IPv6 outside the
 	// session block: the user sent IPv6 around the tunnel, and blocking it
@@ -458,6 +471,11 @@ type Response struct {
 
 	// Diagnostics answers diagnostics.
 	Diagnostics *Diagnostics `json:"diagnostics,omitempty"`
+
+	// Addresses and NoSuchHost answer a lookup: the addresses found, or the
+	// server's word that the name has none.
+	Addresses  []string `json:"addresses,omitempty"`
+	NoSuchHost bool     `json:"no_such_host,omitempty"`
 }
 
 // Diagnostics is what the service adds to a diagnostics report. It names no
@@ -616,6 +634,10 @@ type BlockState struct {
 	// Legacy is a Windows Firewall block of the kind builds before 2.7.0 put
 	// up, with evidence that it was ours.
 	Legacy bool `json:"legacy,omitempty"`
+
+	// Lookups: while the block stands with no tunnel under it, the helper asks
+	// for a VPN server's address (OpLookup). An older helper leaves it out.
+	Lookups bool `json:"lookups,omitempty"`
 }
 
 // Status is what the helper is doing right now.

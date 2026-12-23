@@ -146,8 +146,13 @@ func killSwitchScript(iface string, tunNets, serverIPs []string, allowLAN bool, 
 	}
 	const lan = "    ip daddr { 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 169.254.0.0/16, 224.0.0.0/4 } accept\n" +
 		"    ip6 daddr { fc00::/7, fe80::/10, ff00::/8 } accept\n"
+	// Names do not go to the router: it hands them to the provider. With the
+	// tunnel up the engine has taken these packets by now (the rules above); in
+	// the seconds between two tunnels the local network's exception let them
+	// out. The app has the helper ask for the next server's address (OpLookup).
+	const noDNS = "    meta l4proto { tcp, udp } th dport 53 drop\n"
 	if allowLAN {
-		b.WriteString(lan)
+		b.WriteString(noDNS + lan)
 	}
 	b.WriteString("  }\n")
 	b.WriteString("  chain forward {\n")
@@ -157,7 +162,7 @@ func killSwitchScript(iface string, tunNets, serverIPs []string, allowLAN bool, 
 		fmt.Fprintf(&b, "    iifname %q accept\n", iface)
 	}
 	if allowLAN {
-		b.WriteString(lan)
+		b.WriteString(noDNS + lan)
 	}
 	b.WriteString("  }\n}\n")
 	return b.String()

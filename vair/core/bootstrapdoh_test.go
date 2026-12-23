@@ -67,12 +67,12 @@ func TestTheBootstrapLookupIsEncrypted(t *testing.T) {
 	bootstrapDNSPort = port
 	forgetDoH()
 
-	ips, err := lookupBootstrap(context.Background(), "127.0.0.1", "vpn.example.test")
+	ips, err := ownWay.lookup(context.Background(), "127.0.0.1", "vpn.example.test")
 	if err != nil || len(ips) != 1 || ips[0].String() != "198.51.100.7" {
 		t.Fatalf("over DoH: %v %v", ips, err)
 	}
 	failing.Store(true)
-	if _, err := lookupBootstrap(context.Background(), "127.0.0.1", "vpn.example.test"); err == nil {
+	if _, err := ownWay.lookup(context.Background(), "127.0.0.1", "vpn.example.test"); err == nil {
 		t.Fatal("a failing DoH server gave an answer")
 	}
 	time.Sleep(200 * time.Millisecond)
@@ -240,7 +240,7 @@ func TestPlainDNSOnlyWhereHTTPSNeverWorked(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
 	for i := 0; i < 2; i++ {
-		if ips, err := lookupBootstrap(ctx, known, "vpn.example.test"); err == nil || !strings.Contains(err.Error(), "DNS over HTTPS") {
+		if ips, err := ownWay.lookup(ctx, known, "vpn.example.test"); err == nil || !strings.Contains(err.Error(), "DNS over HTTPS") {
 			t.Fatalf("lookup %d at %s: %v %v", i, known, ips, err)
 		}
 	}
@@ -252,7 +252,7 @@ func TestPlainDNSOnlyWhereHTTPSNeverWorked(t *testing.T) {
 	// HTTPS at the next lookup.
 	tried.Store(0)
 	for i := 0; i < 2; i++ {
-		if ips, err := lookupBootstrap(ctx, "127.0.0.1", "vpn.example.test"); err != nil || len(ips) != 1 {
+		if ips, err := ownWay.lookup(ctx, "127.0.0.1", "vpn.example.test"); err != nil || len(ips) != 1 {
 			t.Fatalf("lookup %d at the user's server: %v %v", i, ips, err)
 		}
 	}
@@ -262,7 +262,7 @@ func TestPlainDNSOnlyWhereHTTPSNeverWorked(t *testing.T) {
 	dohState.Lock()
 	dohState.failed["127.0.0.1"] = time.Now().Add(-dohRetryAfter - time.Second)
 	dohState.Unlock()
-	_, _ = lookupBootstrap(ctx, "127.0.0.1", "vpn.example.test")
+	_, _ = ownWay.lookup(ctx, "127.0.0.1", "vpn.example.test")
 	if n := tried.Load(); n != 2 {
 		t.Errorf("DNS over HTTPS was not tried again after %v", dohRetryAfter)
 	}
@@ -270,7 +270,7 @@ func TestPlainDNSOnlyWhereHTTPSNeverWorked(t *testing.T) {
 	// Once it has answered over HTTPS, that is remembered with the settings and
 	// holds after a restart, when nothing else is known.
 	noteSpeaksDoH("127.0.0.1")
-	if ips, err := lookupBootstrap(ctx, "127.0.0.1", "vpn.example.test"); err == nil {
+	if ips, err := ownWay.lookup(ctx, "127.0.0.1", "vpn.example.test"); err == nil {
 		t.Errorf("asked in plain DNS after HTTPS had worked: %v", ips)
 	}
 }
@@ -304,7 +304,7 @@ func TestAServerWithOnlyIPv6IsFound(t *testing.T) {
 	t.Cleanup(func() { bootstrapDoHURL, bootstrapDoHClient = oldURL, oldClient })
 	bootstrapDoHURL = func(string) string { return doh.URL }
 	bootstrapDoHClient = doh.Client()
-	if ips, err := lookupBootstrap(context.Background(), "9.9.9.9", "v6.example.test"); err != nil || len(ips) != 1 || !ips[0].Equal(want) {
+	if ips, err := ownWay.lookup(context.Background(), "9.9.9.9", "v6.example.test"); err != nil || len(ips) != 1 || !ips[0].Equal(want) {
 		t.Errorf("over HTTPS: %v %v", ips, err)
 	}
 
@@ -327,7 +327,7 @@ func TestAServerWithOnlyIPv6IsFound(t *testing.T) {
 		var d net.Dialer
 		return d.DialContext(ctx, network, pc.LocalAddr().String())
 	}}
-	if ips, err := lookupIP(context.Background(), r, "v6.example.test"); err != nil || len(ips) != 1 || !ips[0].Equal(want) {
+	if ips, err := netprobe.LookupIP(context.Background(), r, "v6.example.test"); err != nil || len(ips) != 1 || !ips[0].Equal(want) {
 		t.Errorf("in plain DNS: %v %v", ips, err)
 	}
 }

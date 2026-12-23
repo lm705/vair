@@ -419,7 +419,7 @@ func (srv *server) handle(s *session, req *api.Request) {
 			st.LeaseExpiresInSec = int(left.Seconds())
 		}
 		s.write(&api.Response{ID: req.ID, OK: true, Status: &st,
-			Block: &api.BlockState{Known: true, Session: killSwitchPresent()}})
+			Block: &api.BlockState{Known: true, Session: killSwitchPresent(), Lookups: true}})
 
 	case api.OpPing:
 		lease := leaseDuration(req.LeaseSec)
@@ -512,6 +512,9 @@ func (srv *server) handle(s *session, req *api.Request) {
 			return
 		}
 		s.write(&api.Response{ID: req.ID, OK: true, DPI: srv.dpiStatus()})
+
+	case api.OpLookup:
+		s.write(srv.lookup(req))
 
 	case api.OpDiagnostics:
 		s.write(&api.Response{ID: req.ID, OK: true, Diagnostics: srv.diagnostics(s)})

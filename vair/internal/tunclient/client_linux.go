@@ -1,6 +1,7 @@
 package tunclient
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net"
@@ -8,6 +9,7 @@ import (
 	"time"
 
 	"vair/helper/api"
+	"vair/internal/netprobe"
 )
 
 // The Linux helper: a unix socket systemd creates for the installing user's
@@ -80,4 +82,56 @@ func Problem() (code, message string) {
 	}
 	h.Close()
 	return "", ""
+}
+
+// BlockWithoutTunnel says whether the helper holds a kill-switch block with no
+// tunnel under it, which this program cannot get past and the helper asks for
+// names under. The block of an older helper lets this program ask the router.
+func BlockWithoutTunnel() bool {
+	if !Installed() {
+		return false
+	}
+	h, err := dial()
+	if err != nil {
+		return false
+	}
+	defer h.Close()
+	resp, err := h.call(&api.Request{Op: api.OpStatus}, 5*time.Second)
+	return err == nil && resp.Block != nil && resp.Block.Session && resp.Block.Lookups && resp.Status != nil && !resp.Status.Running
+}
+
+// LookupDoH has the helper ask server for host's addresses over HTTPS, and
+// LookupPlain over plain DNS (api.OpLookup).
+func LookupDoH(ctx context.Context, server, host string) ([]net.IP, error) {
+	return lookup(ctx, server, host, false)
+}
+
+func LookupPlain(ctx context.Context, server, host string) ([]net.IP, error) {
+	return lookup(ctx, server, host, true)
+}
+
+func lookup(ctx context.Context, server, host string, plain bool) ([]net.IP, error) {
+	h, err := dial()
+	if err != nil {
+		return nil, err
+	}
+	defer h.Close()
+	wait := 5 * time.Second
+	if end, ok := ctx.Deadline(); ok {
+		wait = time.Until(end)
+	}
+	resp, err := h.call(&api.Request{Op: api.OpLookup, Name: host, ServerIPs: []string{server}, PlainDNS: plain}, wait)
+	if err != nil {
+		return nil, err
+	}
+	if resp.NoSuchHost {
+		return nil, netprobe.ErrNoSuchHost
+	}
+	var ips []net.IP
+	for _, a := range resp.Addresses {
+		if ip := net.ParseIP(a); ip != nil {
+			ips = append(ips, ip)
+		}
+	}
+	return ips, nil
 }

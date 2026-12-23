@@ -273,6 +273,9 @@ const (
 	serverIPCacheMax = 4096
 )
 
+// underBlockLookups is lookupsUnderBlock; a variable only for tests.
+var underBlockLookups = lookupsUnderBlock
+
 func lookupServerIPUncached(ctx context.Context, host string) ([]net.IP, error) {
 	// With or without leak protection. It was only with, so turning protection
 	// off also sent the VPN server's own name to the provider's resolver,
@@ -281,12 +284,16 @@ func lookupServerIPUncached(ctx context.Context, host string) ([]net.IP, error) 
 	settingsMu.RLock()
 	strict := appSettings.BootstrapStrict
 	settingsMu.RUnlock()
-	if !strict && !time.Now().After(bootstrapUnreachableUntil.Load().(time.Time)) {
-		return lookupIP(ctx, serverResolver, host)
+	way, underBlock := underBlockLookups()
+	if !underBlock {
+		way = ownWay
+	}
+	if !strict && !underBlock && !time.Now().After(bootstrapUnreachableUntil.Load().(time.Time)) {
+		return netprobe.LookupIP(ctx, serverResolver, host)
 	}
 	server := bootstrapDNSIP()
 	bctx, cancel := context.WithTimeout(ctx, 2500*time.Millisecond)
-	ips, err := lookupBootstrap(bctx, server, host)
+	ips, err := way.lookup(bctx, server, host)
 	cancel()
 	if err == nil && len(ips) > 0 {
 		return ips, nil
@@ -296,6 +303,10 @@ func lookupServerIPUncached(ctx context.Context, host string) ([]net.IP, error) 
 		// to ask the system's resolver — the provider's — the same question.
 		return nil, err
 	}
+	if underBlock {
+		// The system's resolvers are behind the block, the router's included.
+		return nil, fmt.Errorf("the bootstrap DNS %s did not answer (%v), and the kill-switch holds every other question back", server, err)
+	}
 	if strict {
 		// "Bootstrap DNS only": the name is not handed to the system's
 		// resolvers, and the connection says why it did not come up.
@@ -303,7 +314,7 @@ func lookupServerIPUncached(ctx context.Context, host string) ([]net.IP, error) 
 	}
 	bootstrapUnreachableUntil.Store(time.Now().Add(time.Minute))
 	vlog("warning", "resolve %s: the bootstrap DNS %s did not answer (%v) — asking the system resolver", host, server, err)
-	return lookupIP(ctx, serverResolver, host)
+	return netprobe.LookupIP(ctx, serverResolver, host)
 }
 
 var bootstrapUnreachableUntil atomic.Value // time.Time
@@ -315,13 +326,9 @@ func init() { bootstrapUnreachableUntil.Store(time.Time{}) }
 
 // bootstrapResolver asks one DNS server, over plain DNS on port 53, from this
 // process — the one the kill-switch lets through. Only for a server that does
-// not answer DNS over HTTPS (see lookupBootstrap).
+// not answer DNS over HTTPS (see bootstrapWay.lookup).
 func bootstrapResolver(server string) *net.Resolver {
-	addr := net.JoinHostPort(server, bootstrapDNSPort)
-	return &net.Resolver{PreferGo: true, Dial: func(ctx context.Context, network, _ string) (net.Conn, error) {
-		var d net.Dialer
-		return d.DialContext(ctx, network, addr)
-	}}
+	return netprobe.PlainResolver(net.JoinHostPort(server, bootstrapDNSPort))
 }
 
 // preResolveJSON is preResolveHost for a raw outbound: the server's name is

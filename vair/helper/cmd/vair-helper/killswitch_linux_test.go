@@ -94,6 +94,31 @@ func TestKillSwitchHoldsWhatIsForwarded(t *testing.T) {
 	}
 }
 
+// Plain DNS stays in, though the local network is let through: the router would
+// hand the name to the provider. After the engine's own exceptions, or the
+// queries it has taken into the tunnel would be dropped with the rest.
+func TestKillSwitchHoldsDNSToTheRouter(t *testing.T) {
+	s := killSwitchScript("vair0", []string{"172.19.0.0/30"}, []string{"203.0.113.139"}, true, "system.slice/vair-helper.service", 2)
+	out, fwd, _ := strings.Cut(s, "chain forward {")
+	for name, c := range map[string]struct {
+		chain string
+		after []string
+	}{
+		"output":  {out, []string{`oifname "vair0" accept`, "ip daddr 172.19.0.0/30 accept", "cgroupv2", "203.0.113.139"}},
+		"forward": {fwd, []string{`oifname "vair0" accept`, `iifname "vair0" accept`}},
+	} {
+		dns, lan := strings.Index(c.chain, "th dport 53 drop"), strings.Index(c.chain, "192.168.0.0/16")
+		if dns < 0 || lan < 0 || dns > lan {
+			t.Errorf("%s: DNS is not dropped before the local network is let through:\n%s", name, c.chain)
+		}
+		for _, a := range c.after {
+			if i := strings.Index(c.chain, a); i < 0 || i > dns {
+				t.Errorf("%s: %q does not come before the DNS rule:\n%s", name, a, c.chain)
+			}
+		}
+	}
+}
+
 // Without the LAN exception nothing private is reachable — that is the
 // "Block LAN traffic" setting, and it must actually change the ruleset.
 func TestKillSwitchWithoutLAN(t *testing.T) {
