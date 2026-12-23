@@ -22,6 +22,7 @@ import (
 	"encoding/json"
 	"encoding/pem"
 	"math/big"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -501,11 +502,24 @@ func e26Server(t *testing.T, bin string, args []string, cfg map[string]interface
 }
 
 func e26FreePort(t *testing.T) int {
-	p, err := findFreePort()
-	if err != nil {
-		t.Fatal(err)
+	t.Helper()
+	// Free for UDP as well: Windows keeps ranges of its own for either, and a
+	// port free for one was refused for the other.
+	for range 50 {
+		l, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		port := l.Addr().(*net.TCPAddr).Port
+		u, err := net.ListenPacket("udp", l.Addr().String())
+		l.Close()
+		if err == nil {
+			u.Close()
+			return port
+		}
 	}
-	return p
+	t.Fatal("no port free for both TCP and UDP")
+	return 0
 }
 
 // TestEngineEndToEnd pings through local xray and sing-box servers, one link
