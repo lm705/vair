@@ -3,6 +3,7 @@ package core
 import (
 	"testing"
 	"time"
+	"vair/internal/osutil"
 )
 
 // The counters answer the question the probe was being spent on, so what they
@@ -82,49 +83,31 @@ func TestWhatTheByteCountersSayAboutALiveTunnel(t *testing.T) {
 }
 
 // A laptop shut and opened an hour later used to come back to two failed
-// probes and a switch to another server. The clock says what happened: the
-// world moved on and this loop did not.
+// checks and a switch to another server. What says so is the time since the
+// computer was started, and not the clock, which a correction moves.
 func TestAMachineThatWasAwayIsNoticed(t *testing.T) {
-	const tick = 2 * time.Second
-	cases := []struct {
-		name       string
-		wall, mono time.Duration
-		want       bool
+	now := osutil.SinceBoot()
+	for _, c := range []struct {
+		name      string
+		ago, took time.Duration // began so long ago, and takes at most
+		want      bool
 	}{
-		{"an ordinary tick", 2 * time.Second, 2 * time.Second, false},
-		{"a slow tick", 3 * time.Second, 3 * time.Second, false},
-		{"asleep for an hour: the clock ran, the process did not", time.Hour, 2 * time.Second, true},
-		{"asleep for a minute", time.Minute, 2100 * time.Millisecond, true},
-		{"the process itself was frozen", 30 * time.Second, 30 * time.Second, true},
-		{"a clock correction of a few seconds is not a nap", 5 * time.Second, 2 * time.Second, false},
-	}
-	for _, c := range cases {
-		if got := clockJumped(c.wall, c.mono, tick); got != c.want {
-			t.Errorf("%s: wall %s / loop %s → %v, want %v", c.name, c.wall, c.mono, got, c.want)
+		{"an ordinary wait", 2 * time.Second, 2 * time.Second, false},
+		{"a slow one", 5 * time.Second, 2 * time.Second, false},
+		{"asleep for an hour", time.Hour, 2 * time.Second, true},
+		{"the process itself was frozen", 30 * time.Second, 2 * time.Second, true},
+		{"a check of a dead server, which takes as long as its timeouts allow", 16 * time.Second, 20 * time.Second, false},
+	} {
+		if gap, away := sleptThrough(now-c.ago, c.took); away != c.want || gap < c.ago {
+			t.Errorf("%s: %v, away %v, want %v", c.name, gap, away, c.want)
 		}
 	}
 }
 
-// The supervisor's round is a wait and then some work, and only the wait is
-// evidence about the world. A health probe against a server that has stopped
-// answering runs for as long as its timeouts allow — ten seconds — and measured
-// end to end that looked exactly like a machine coming back from sleep: the
-// counters were wiped on every round, "health probe failed (1/2)" repeated
-// forever, and the dead server was never swapped out.
-func TestSlowWorkIsNotMistakenForSleep(t *testing.T) {
-	const tick = 2 * time.Second
-	// A round whose work took ten seconds: the wait itself was the two seconds
-	// it asked for, and nothing was missed.
-	if clockJumped(tick, tick, tick) {
-		t.Error("an ordinary wait was read as a gap")
-	}
-	// The machine really slept: the wall clock ran on while the process did not.
-	if !clockJumped(60*time.Second, tick, tick) {
-		t.Error("an hour of sleep went unnoticed")
-	}
-	// And the process really was frozen through its own wait — a paused virtual
-	// machine — which is the same news to a supervisor.
-	if !clockJumped(30*time.Second, 30*time.Second, tick) {
-		t.Error("a frozen process went unnoticed")
+func TestTheTimeSinceBootRuns(t *testing.T) {
+	a := osutil.SinceBoot()
+	time.Sleep(60 * time.Millisecond)
+	if d := osutil.SinceBoot() - a; a <= 0 || d < 30*time.Millisecond || d > 5*time.Second {
+		t.Errorf("%v since boot, and %v in 60 ms", a, d)
 	}
 }

@@ -3,6 +3,7 @@ package core
 import (
 	"context"
 	"time"
+	"vair/internal/osutil"
 )
 
 // The health of the connection that is up: what may be concluded without asking
@@ -171,8 +172,9 @@ const (
 // It does not count the failure; the caller knows what else is one.
 func (h *linkHealth) check(cs ConnState, cm *connManager) (linkVerdict, time.Duration, string) {
 	h.asked = time.Now()
+	from := osutil.SinceBoot()
 	alive, rtt, why := probeLiveTunnel(context.Background(), cm)
-	if _, away := sleptThrough(h.asked, 20*time.Second); away {
+	if _, away := sleptThrough(from, 20*time.Second); away {
 		h.fails = 0
 		return linkUnknown, 0, ""
 	}
@@ -209,29 +211,16 @@ func markNoAnswer(cm *connManager, session uint64, on bool) bool {
 	return true
 }
 
-// sleptThrough reports whether the machine was away since from, in the middle
-// of something that takes at most limit, and how long ago from is.
-func sleptThrough(from time.Time, limit time.Duration) (time.Duration, bool) {
-	now := time.Now()
-	wall := now.Round(0).Sub(from.Round(0))
-	return wall, clockJumped(wall, now.Sub(from), limit)
-}
-
-// clockJumped reports whether the world moved on without this loop.
+// sleptThrough reports whether this program was stopped since from (as
+// osutil.SinceBoot counts), in the middle of something that takes at most
+// limit, and how long ago from is: the computer slept, or the process stood
+// still — a paused virtual machine, a disk that swaps. What was measured before
+// is no evidence about now.
 //
-// wallGap is how much time passed on the clock on the wall, monoGap how much
-// passed for the process; tick is how long the loop meant to wait. The two
-// disagree when the machine slept — every operating system stops the monotonic
-// clock while it is suspended, and the wall clock comes back with the hours
-// that went by — and the loop alone falls behind when the process was frozen
-// for some other reason: a paused virtual machine, a host swapping heavily.
-//
-// Both mean the same thing to a supervisor: what was measured before it is not
-// evidence about now.
-func clockJumped(wallGap, monoGap, tick time.Duration) bool {
-	const slack = 4 * time.Second
-	if wallGap-monoGap > slack {
-		return true // the clock ran while we did not
-	}
-	return monoGap > tick+slack // we did not run
+// Not by the clock: a clock that is being corrected runs faster than time, and
+// a check of a dead server took longer by it than any check can, so the failed
+// checks were never counted.
+func sleptThrough(from, limit time.Duration) (time.Duration, bool) {
+	gap := osutil.SinceBoot() - from
+	return gap, gap > limit+4*time.Second
 }

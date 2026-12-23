@@ -125,6 +125,7 @@
 - AUTO: серверы вкладки, добавленной в кандидаты, проверяются сразу. Раньше AUTO не выбирал их до следующего обновления или **PING ALL**.
 - AUTO: пауза сервера после неудачи сохраняется и тогда, когда обновление списка меняет его имя.
 - **Switch now / Переключить сейчас** сообщает, что переключаться не на что, если во вкладках-кандидатах есть только текущий сервер. Раньше кнопка ничего не делала.
+- AUTO уходит с переставшего отвечать сервера и тогда, когда часы компьютера в это время подводятся.
 #### Windows
 - Настройки сохраняются и тогда, когда их файл на мгновение занят другой программой — антивирусом или резервным копированием.
 - Команды PowerShell, которые запускает Vair, работают и тогда, когда программа запущена из окна PowerShell 7. Раньше Windows PowerShell 5.1 пытался загрузить модули версии 7 и не находил команды из них.
@@ -253,6 +254,7 @@
 - AUTO: the servers of a tab added to the candidates are tested at once. AUTO did not choose them before the next refresh or **PING ALL**.
 - AUTO: a server's pause after a failure holds when a refresh of the list changes its name.
 - **Switch now** says that there is nothing to switch to when the candidate tabs hold only the current server. The button did nothing.
+- AUTO leaves a server that stopped answering even while the computer's clock is being corrected.
 #### Windows
 - Settings are saved even when another program — an antivirus or a backup — holds their file for a moment.
 - The PowerShell commands Vair runs also work when the program was started from a PowerShell 7 window. Windows PowerShell 5.1 used to try to load version 7's modules and did not find the commands in them.

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"vair/internal/link"
+	"vair/internal/osutil"
 )
 
 // AUTO: connects to the best of the servers it is given, and moves to another
@@ -173,7 +174,7 @@ func startAutoSupervisor() {
 		// check of a dead server, which takes as long as its timeouts allow.
 		// Measured end to end, that read as "the machine was away for 10 s", and
 		// the count of failed checks started again every time.
-		waited := time.Now()
+		waited := osutil.SinceBoot()
 		select {
 		case <-time.After(autoRound):
 		case <-autoWake:
