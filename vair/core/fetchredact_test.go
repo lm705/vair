@@ -1,8 +1,11 @@
 package core
 
 import (
+	"io"
 	"net/http"
+	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -32,5 +35,39 @@ func TestAFailedSourceDoesNotPrintItsToken(t *testing.T) {
 		if got := sourceForLog(in); got != want {
 			t.Errorf("sourceForLog(%q) = %q, want %q", in, got, want)
 		}
+	}
+}
+
+// A redirect is not followed out of encryption, and the server it leads to is
+// not told the address it came from: the address of a subscription is its key.
+func TestARedirectGivesNothingAway(t *testing.T) {
+	var referer atomic.Value
+	plain := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		referer.Store(r.Header.Get("Referer"))
+		io.WriteString(w, "ok")
+	}))
+	defer plain.Close()
+	front := func(w http.ResponseWriter, r *http.Request) { http.Redirect(w, r, plain.URL, http.StatusFound) }
+
+	tls := httptest.NewTLSServer(http.HandlerFunc(front))
+	defer tls.Close()
+	c := ownHTTPClient(5 * time.Second)
+	c.Transport = tls.Client().Transport
+	if _, err := c.Get(tls.URL + "/sub/secret"); err == nil || fetchErrText(err) != errPlainRedirect.Error() {
+		t.Errorf("from https to http: %v", err)
+	}
+	if referer.Load() != nil {
+		t.Error("the address without encryption was asked")
+	}
+
+	open := httptest.NewServer(http.HandlerFunc(front))
+	defer open.Close()
+	resp, err := ownHTTPClient(5 * time.Second).Get(open.URL + "/sub/secret")
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if got := referer.Load(); got != "" {
+		t.Errorf("the next server was told %q", got)
 	}
 }

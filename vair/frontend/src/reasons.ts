@@ -150,6 +150,9 @@ export function srcErrText(r: string, tt: (s: string) => string): string {
     'file not found': tt('file not found'),
     'no permission to read the file': tt('no permission to read the file'),
     'incomplete GitHub config': tt('the GitHub fields are not all filled in'),
+    'the server redirects to an address without encryption (http)': tt(
+      'the server redirects to an address without encryption (http)',
+    ),
   }
   if (known[r]) return known[r]
   if (/no such host/i.test(r)) return tt('the server name was not found') + ' (' + r + ')'

@@ -215,6 +215,7 @@ export const RU: Record<string, string> = {
     "file not found": "файл не найден",
     "no permission to read the file": "нет прав на чтение файла",
     "the GitHub fields are not all filled in": "заполнены не все поля GitHub",
+    "the server redirects to an address without encryption (http)": "сервер перенаправляет на адрес без шифрования (http)",
     "the server name was not found": "имя сервера не найдено",
     "the server did not answer in time": "сервер не ответил вовремя",
     "the server refused the connection": "сервер отклонил соединение",

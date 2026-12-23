@@ -174,6 +174,8 @@
 - Ключ веб-интерфейса больше не остаётся в адресной строке браузера.
 - После **New key / Новый ключ** прежнее устройство не получает ответа и на запрос, который отправило до смены ключа.
 - Веб-интерфейс не принимает запросы от других страниц, открытых в том же браузере.
+- Подписки, списки сайтов и другие загрузки программы не переходят с https на адрес без шифрования. Раньше сервер мог перенаправить туда программу, и список могли прочитать или подменить по дороге.
+- При перенаправлении следующий сервер не получает адрес подписки, с которой пришла программа. В этом адресе обычно есть ключ доступа.
 
 ---
 
@@ -345,6 +347,8 @@
 - The web interface's key no longer stays in the browser's address bar.
 - After **New key** the old device gets no answer to a request it sent before the change either.
 - The web interface does not accept requests from other pages open in the same browser.
+- Subscriptions, site lists and the other downloads of the program do not follow a redirect from https to an address without encryption. Before, a server could send the program there, and the list could be read or replaced on the way.
+- On a redirect the next server is not told the address of the subscription the program came from. That address usually holds the access key.
 
 ## [3.1.0] - 2026-12-21
 
