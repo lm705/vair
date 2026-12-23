@@ -38,3 +38,21 @@ func TestAddedRules(t *testing.T) {
 		t.Errorf("rules that were there before: %+v", got)
 	}
 }
+
+// A start is answered when the interface is there and the engine stayed, or
+// with what the engine said before it ended.
+func TestAStartWaitsForTheTunnel(t *testing.T) {
+	if err := (&tunnel{iface: "lo", exited: make(chan struct{})}).up(); err != nil {
+		t.Errorf("an engine that is up: %v", err)
+	}
+	gone := make(chan struct{})
+	close(gone)
+	for want, tail := range map[string][]string{
+		"FATAL decode config: unknown field":      {"INFO starting", "FATAL decode config: unknown field"},
+		"sing-box stopped right after it started": nil,
+	} {
+		if err := (&tunnel{iface: "lo", exited: gone, tail: tail}).up(); err == nil || err.Error() != want {
+			t.Errorf("got %v, want %q", err, want)
+		}
+	}
+}

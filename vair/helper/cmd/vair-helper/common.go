@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"regexp"
 	"time"
 
@@ -88,3 +89,25 @@ func ifaceFromConfig(raw []byte) string {
 // panel filters behave the same as they do when the GUI spawns the engine
 // itself — as words, see dpirun.LogLevel.
 func engineLevel(line string) string { return dpirun.LogLevel(line) }
+
+// lastWords is why an engine ended, by the last lines it wrote; otherwise is
+// for one that wrote none.
+func lastWords(tail []string, otherwise string) error {
+	why := otherwise
+	if n := len(tail); n > 0 {
+		why = tail[n-1]
+	}
+	if len(why) > 200 {
+		why = "..." + why[len(why)-200:]
+	}
+	return errors.New(why)
+}
+
+// addToTail keeps the last few lines of an engine's output.
+func addToTail(tail []string, line string) []string {
+	tail = append(tail, line)
+	if len(tail) > 8 {
+		tail = tail[len(tail)-8:]
+	}
+	return tail
+}

@@ -606,11 +606,10 @@ func (srv *server) startTUN(s *session, req *api.Request) error {
 		removeKillSwitch()
 	}
 
-	// An engine that could not come up is gone by now, or soon after; the
-	// first is answered as a start that failed, the second is engineDied's.
-	if !srv.tunnel.running() {
+	// An engine that ends later than this is engineDied's.
+	if err := srv.tunnel.up(); err != nil {
 		srv.dropBlock()
-		return errors.New("sing-box stopped right after it started")
+		return err
 	}
 	srv.mu.Lock()
 	srv.owner = s

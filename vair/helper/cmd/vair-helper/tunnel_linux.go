@@ -3,7 +3,9 @@ package main
 import (
 	"bufio"
 	"fmt"
+	"io"
 	"log"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -63,6 +65,8 @@ type tunnel struct {
 	// logf receives engine output and the helper's own notices. Set by the
 	// connection that owns the tunnel; nil once nobody is listening.
 	logf func(api.LogLine)
+
+	tail []string // the last lines it wrote, for a start that fails
 }
 
 func (t *tunnel) status() api.Status {
@@ -130,12 +134,15 @@ func (t *tunnel) start(cfg []byte, iface string, logf func(api.LogLine), onExit 
 	t.logf = logf
 	t.onExit = onExit
 	t.exited = exited
+	t.tail = nil
 	os.WriteFile(pidPath, []byte(fmt.Sprint(cmd.Process.Pid)), 0o600) //nolint:errcheck
 
-	go t.pump(stderr)
 	// The only Wait. It closes exited for whoever is waiting, and if nobody
-	// asked for this exit, it cleans up after the engine and says so.
+	// asked for this exit, it cleans up after the engine and says so. After the
+	// last line, since Wait closes the pipe under the reader: what an engine says
+	// last is why it ended.
 	go func() {
+		t.pump(stderr)
 		cmd.Wait() //nolint:errcheck
 		close(exited)
 
@@ -170,8 +177,45 @@ func (t *tunnel) start(cfg []byte, iface string, logf func(api.LogLine), onExit 
 	return nil
 }
 
-// pump forwards engine output to whoever owns the tunnel.
-func (t *tunnel) pump(r interface{ Read([]byte) (int, error) }) {
+// startupWait is how long an engine gets to bring its interface up before the
+// start is called good without it, and settleWait how long it gets to fail once
+// the interface is there: what it adds last are the routes.
+const (
+	startupWait = 3 * time.Second
+	settleWait  = 300 * time.Millisecond
+)
+
+// up waits for the engine just started to have its interface, and returns why
+// it ended if it did: a configuration sing-box refuses is an error of the start,
+// with sing-box's own words, and not a tunnel that came up and was lost.
+func (t *tunnel) up() error {
+	t.mu.Lock()
+	exited, iface := t.exited, t.iface
+	t.mu.Unlock()
+	end := time.After(startupWait)
+	tick := time.NewTicker(20 * time.Millisecond)
+	defer tick.Stop()
+	for there := false; ; {
+		select {
+		case <-exited:
+			t.mu.Lock()
+			defer t.mu.Unlock()
+			return lastWords(t.tail, "sing-box stopped right after it started")
+		case <-end:
+			return nil
+		case <-tick.C:
+			if !there && iface != "" {
+				if _, err := net.InterfaceByName(iface); err == nil {
+					there, end = true, time.After(settleWait)
+				}
+			}
+		}
+	}
+}
+
+// pump forwards engine output to whoever owns the tunnel, and keeps the last
+// few lines for a start that fails.
+func (t *tunnel) pump(r io.Reader) {
 	sc := bufio.NewScanner(r)
 	sc.Buffer(make([]byte, 0, 8<<10), 64<<10)
 	for sc.Scan() {
@@ -180,12 +224,16 @@ func (t *tunnel) pump(r interface{ Read([]byte) (int, error) }) {
 			continue
 		}
 		t.mu.Lock()
+		t.tail = addToTail(t.tail, line)
 		logf := t.logf
 		t.mu.Unlock()
 		if logf != nil {
 			logf(api.LogLine{Src: "singbox", Lvl: engineLevel(line), Text: line})
 		}
 	}
+	// A line too long to read ends the loop; an engine nobody reads would stop
+	// at its next one.
+	io.Copy(io.Discard, r) //nolint:errcheck
 }
 
 // stop tears the tunnel down and waits for the engine to be gone.

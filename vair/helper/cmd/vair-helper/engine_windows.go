@@ -2,8 +2,8 @@ package main
 
 import (
 	"bufio"
-	"errors"
 	"fmt"
+	"io"
 	"log"
 	"os"
 	"os/exec"
@@ -104,9 +104,11 @@ func (t *engineProc) start(cfg []byte, iface string, logf func(api.LogLine), onE
 	t.exited, t.onExit, t.logf, t.tail = exited, onExit, logf, nil
 	t.mu.Unlock()
 
-	go t.pump(stderr)
-	// The only Wait. Whoever stops the engine waits on exited instead.
+	// The only Wait. Whoever stops the engine waits on exited instead. After the
+	// last line, since Wait closes the pipe under the reader: what an engine says
+	// last is why it ended.
 	go func() {
+		t.pump(stderr)
 		cmd.Wait() //nolint:errcheck
 		close(exited)
 		t.mu.Lock()
@@ -130,18 +132,8 @@ func (t *engineProc) start(cfg []byte, iface string, logf func(api.LogLine), onE
 	select {
 	case <-exited:
 		t.mu.Lock()
-		why := "sing-box stopped at startup"
-		for i := len(t.tail) - 1; i >= 0; i-- {
-			if t.tail[i] != "" {
-				why = t.tail[i]
-				break
-			}
-		}
-		t.mu.Unlock()
-		if len(why) > 200 {
-			why = "..." + why[len(why)-200:]
-		}
-		return errors.New(why)
+		defer t.mu.Unlock()
+		return lastWords(t.tail, "sing-box stopped at startup")
 	case <-time.After(startupWait):
 		return nil
 	}
@@ -149,7 +141,7 @@ func (t *engineProc) start(cfg []byte, iface string, logf func(api.LogLine), onE
 
 // pump forwards engine output to whoever owns the tunnel, and keeps the last
 // few lines for a start that fails.
-func (t *engineProc) pump(r interface{ Read([]byte) (int, error) }) {
+func (t *engineProc) pump(r io.Reader) {
 	sc := bufio.NewScanner(r)
 	sc.Buffer(make([]byte, 0, 8<<10), 64<<10)
 	for sc.Scan() {
@@ -158,16 +150,16 @@ func (t *engineProc) pump(r interface{ Read([]byte) (int, error) }) {
 			continue
 		}
 		t.mu.Lock()
-		t.tail = append(t.tail, line)
-		if len(t.tail) > 8 {
-			t.tail = t.tail[len(t.tail)-8:]
-		}
+		t.tail = addToTail(t.tail, line)
 		logf := t.logf
 		t.mu.Unlock()
 		if logf != nil {
 			logf(api.LogLine{Src: "singbox", Lvl: engineLevel(line), Text: line})
 		}
 	}
+	// A line too long to read ends the loop; an engine nobody reads would stop
+	// at its next one.
+	io.Copy(io.Discard, r) //nolint:errcheck
 }
 
 // stop ends the engine and waits for it to be gone.
