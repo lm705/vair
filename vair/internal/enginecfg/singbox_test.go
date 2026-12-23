@@ -2,6 +2,7 @@ package enginecfg
 
 import (
 	"net/url"
+	"strings"
 	"testing"
 
 	"vair/internal/link"
@@ -48,5 +49,59 @@ func TestQUICIsRefusedWhereTheWayOutDoesNotCarryIt(t *testing.T) {
 		if got != c.want {
 			t.Errorf("%s: QUIC refused = %v, want %v", c.name, got, c.want)
 		}
+	}
+}
+
+// On a computer that shares its connection whatever sing-box sends around the
+// tunnel comes back into it: nothing may be sent there but what the routes keep
+// out of the tunnel to begin with.
+func TestASharedMachineSendsNothingAroundTheTunnel(t *testing.T) {
+	for _, mode := range []string{"proxy_all", "bypass_countries", "only_blocked", "only_blocked_cn", "only_selected"} {
+		for _, json := range []bool{false, true} {
+			s := &Session{
+				Mode: mode, Countries: []string{"ru"}, Order: []string{"direct", "proxy", "block"},
+				Direct: []string{"direct.example", "198.51.100.0/24"}, Block: []string{"blocked.example"},
+				DirectApps: []string{"bank.exe"}, BypassSites: []string{"discord.media"}, AllowLAN: true,
+				JSON: json, JSONRules: []JSONRule{
+					{Outbound: "direct", Domains: []string{"domain:direct.example"}},
+					{Outbound: "block", Domains: []string{"domain:blocked.example"}},
+				},
+				DirectDNS: "77.88.8.8", RemoteDNS: "https://1.1.1.1/dns-query", MTU: 1500, Stack: "gvisor",
+			}
+			s.KeepInTunnel()
+			for name, cfg := range map[string]map[string]interface{}{
+				"hybrid":   s.HybridTUN([]*link.Node{mustNode(t, rawVless)}, "vair-1", 10001),
+				"sing-box": s.SingboxTUN([]*link.Node{mustNode(t, rawHy2)}, "vair-1"),
+			} {
+				route := cfg["route"].(map[string]interface{})
+				if route["final"] != "proxy" {
+					t.Errorf("%s, %s: the rest goes %v", mode, name, route["final"])
+				}
+				server := map[string]string{"hybrid": "1.2.3.4/32", "sing-box": "5.6.7.8/32"}[name]
+				for _, r := range route["rules"].([]interface{}) {
+					rule := r.(map[string]interface{})
+					if rule["outbound"] == "direct" && rule["ip_is_private"] != true && e26ToJSON(rule["ip_cidr"]) != `["`+server+`"]` {
+						t.Errorf("%s, %s: around the tunnel: %s", mode, name, e26ToJSON(rule))
+					}
+				}
+				all := e26ToJSON(cfg)
+				if strings.Contains(all, "direct.example") || !strings.Contains(all, "blocked.example") {
+					t.Errorf("%s, %s: the lists: %s", mode, name, all)
+				}
+				for _, r := range cfg["dns"].(map[string]interface{})["rules"].([]interface{}) {
+					if rule := r.(map[string]interface{}); rule["server"] == "dns-direct" {
+						t.Errorf("%s, %s: a name is asked of the Direct DNS: %s", mode, name, e26ToJSON(rule))
+					}
+				}
+				tun := cfg["inbounds"].([]interface{})[0].(map[string]interface{})
+				if out := e26ToJSON(tun["route_exclude_address"]); !strings.Contains(out, server) || !strings.Contains(out, "192.168.0.0/16") {
+					t.Errorf("%s, %s: kept out of the routes: %s", mode, name, out)
+				}
+			}
+		}
+	}
+	s := &Session{Mode: "proxy_all", MTU: 1500, Stack: "gvisor"}
+	if tun := s.SingboxTUN([]*link.Node{mustNode(t, rawHy2)}, "vair-1")["inbounds"].([]interface{})[0].(map[string]interface{}); tun["route_exclude_address"] != nil {
+		t.Errorf("the routes of an ordinary tunnel have a hole: %v", tun["route_exclude_address"])
 	}
 }

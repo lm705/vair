@@ -403,12 +403,10 @@ func setLabel(set string) string {
 	return "the set " + strconv.Quote(set)
 }
 
-// reconnectForDPI rebuilds the live session's routes by connecting it again,
-// as the user would: the same configuration, tab and mode. A chain or an AUTO
-// session is left to the connection bar's "reconnect to apply".
+// reconnectForDPI rebuilds the live session's routes by connecting it again. A
+// chain or an AUTO session is left to the connection bar's "reconnect to apply".
 func reconnectForDPI(why string) {
-	cm := state.conn
-	cs := cm.snap()
+	cs := state.conn.snap()
 	if cs.Status != ConnConnected {
 		return
 	}
@@ -416,32 +414,7 @@ func reconnectForDPI(why string) {
 		vlog("info", "DPI bypass: %s — reconnect to apply it (the connection bar says so)", why)
 		return
 	}
-	entry, tab, ok := memEntryByRaw(cs.ConnTab, cs.ConnRaw)
-	if !ok {
-		vlog("info", "DPI bypass: %s — reconnect to apply it", why)
-		return
-	}
-	// A user's connect or disconnect in progress goes first; this one waits for
-	// it, and gives up if the session it was for is gone by then.
-	deadline := time.Now().Add(30 * time.Second)
-	for !cm.actionMu.TryLock() {
-		if time.Now().After(deadline) {
-			return
-		}
-		time.Sleep(250 * time.Millisecond)
-	}
-	defer cm.actionMu.Unlock()
-	gen := userConnGen.Load()
-	if now := cm.snap(); now.Status != ConnConnected || now.ConnRaw != cs.ConnRaw || now.Mode != cs.Mode {
-		return
-	}
-	p, no := planConnection([]*ConfigEntry{entry}, tab, cs.Mode)
-	if no != "" {
-		vlog("warning", "DPI bypass: %s — reconnect to apply it (%s)", why, no)
-		return
-	}
-	vlog("info", "DPI bypass: %s — reconnecting to rebuild the routes", why)
-	p.connect(gen)
+	reconnectLive(cs, "DPI bypass: "+why)
 }
 
 // ── the direct path ──────────────────────────────────────────────────────────

@@ -115,6 +115,12 @@ func newSession(engine string, tun bool) *enginecfg.Session {
 		}
 	}
 
+	if tun {
+		if forwards, _ := uplinkForwards(); forwards {
+			s.KeepInTunnel()
+		}
+	}
+
 	block, direct, proxy := s.UsedLists()
 	if engine == "xray" {
 		armRuleStatsProxy(block, direct, proxy)

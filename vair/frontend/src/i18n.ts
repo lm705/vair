@@ -177,6 +177,7 @@ export const RU: Record<string, string> = {
     "Kill-switch (proxy)": "Kill-switch (прокси)",
     "Sites through the proxy": "Сайты через прокси",
     "Sites outside the proxy": "Сайты мимо прокси",
+    "This computer shares its connection with other devices, so everything goes through the VPN: Windows returns what is sent around the tunnel back into it.": "Компьютер раздаёт интернет другим устройствам, поэтому через VPN идёт весь трафик: отправленное мимо туннеля Windows возвращает обратно в него.",
     "On in the settings, but it works only together with TUN DNS leak protection.": "Включён в настройках, но работает только вместе с защитой DNS от утечек в режиме TUN.",
     "the VPN server": "VPN-сервер",
     "Deleted": "Удалено",

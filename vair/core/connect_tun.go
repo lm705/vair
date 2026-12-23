@@ -18,11 +18,12 @@ func (p *connPlan) startTUN(ctx context.Context, cm *connManager) error {
 	if p.engine == "singbox" {
 		// One process has the adapter and the protocol. With no local hop there
 		// is nothing to count bytes on, and the window says so.
-		cfg := singboxTUNConfig(tunSession(), p.nodes, iface)
+		session := tunSession()
+		cfg := singboxTUNConfig(session, p.nodes, iface)
 		if cfg == nil {
 			return errors.New("sing-box: this configuration cannot be built")
 		}
-		return p.openTunnel(ctx, cm, iface, cfg, "singbox-tun", sessionParts{}, captureSessionFacts("sing-box"))
+		return p.openTunnel(ctx, cm, iface, cfg, "singbox-tun", sessionParts{}, tunFacts(session, "sing-box"))
 	}
 	return p.startHybridTUN(ctx, cm, iface)
 }
@@ -46,7 +47,7 @@ func (p *connPlan) startHybridTUN(ctx context.Context, cm *connManager, iface st
 		return errors.New("no free port for the engine")
 	}
 	session := tunSession()
-	facts := captureSessionFacts("xray + sing-box")
+	facts := tunFacts(session, "xray + sing-box")
 	xrayCfg := session.XrayBehindTUN(p.nodes, httpPort, socksPort)
 	if xrayCfg == nil {
 		return errors.New("xray: this configuration cannot be built")

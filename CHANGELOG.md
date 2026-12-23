@@ -67,6 +67,7 @@
 - Команды PowerShell, которые запускает Vair, работают и тогда, когда программа запущена из окна PowerShell 7. Раньше Windows PowerShell 5.1 пытался загрузить модули версии 7 и не находил команды из них.
 - Обновление портативной версии не обрывается на медленном подключении: раньше на загрузку отводилось 20 минут.
 - Если отказать в правах администратора при перезапуске Vair, программа открывается снова без них. Раньше она просто закрывалась.
+- Режим TUN работает, пока компьютер раздаёт интернет: включён мобильный хот-спот или общий доступ к подключению. Раньше VPN-сервер и сайты «без VPN» были недоступны. Пока раздача включена, через VPN идёт весь трафик, в том числе сайты и приложения «без VPN».
 
 ---
 
@@ -131,6 +132,7 @@
 - The PowerShell commands Vair runs also work when the program was started from a PowerShell 7 window. Windows PowerShell 5.1 used to try to load version 7's modules and did not find the commands in them.
 - Updating the portable version is not cut off on a slow connection: the download used to be limited to 20 minutes.
 - When you refuse administrator rights on a restart of Vair, the program opens again without them. Before, it just closed.
+- TUN mode works while the computer shares its connection: Mobile Hotspot or Internet Connection Sharing is on. Before, the VPN server and the sites "without VPN" could not be reached. While it shares, all traffic goes through the VPN, the sites and apps "without VPN" included.
 
 ## [3.1.0] - 2026-12-21
 

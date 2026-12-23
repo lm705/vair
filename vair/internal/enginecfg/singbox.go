@@ -2,7 +2,6 @@ package enginecfg
 
 import (
 	"fmt"
-	"net"
 	"strings"
 
 	"vair/internal/link"
@@ -187,7 +186,7 @@ func (s *Session) SingboxTUN(nodes []*link.Node, iface string) map[string]interf
 	if outs == nil {
 		return nil
 	}
-	cfg := s.singboxTunnel(iface, s.singboxRules(true))
+	cfg := s.singboxTunnel(iface, nodes[0], s.singboxRules(true))
 	cfg["outbounds"] = outs
 	cfg["endpoints"] = eps
 	return cfg
@@ -200,7 +199,6 @@ func (s *Session) HybridTUN(nodes []*link.Node, iface string, xraySOCKSPort int)
 	if len(nodes) == 0 {
 		return nil
 	}
-	serverIP := nodes[0].Host // what xray dials from this machine
 	// Routing rules are shared with the pure-sing-box path; build them via
 	// the common helper. They carry the carve-out for Vair's own engines — the
 	// xray child dialling the real server here, and whichever engine a running
@@ -218,13 +216,9 @@ func (s *Session) HybridTUN(nodes []*link.Node, iface string, xraySOCKSPort int)
 	// a connection before the connection exists, which is an upstream bug we
 	// cannot fix from here. Pinning the server IP to direct is the backstop that
 	// always holds. Prepended so it wins over `final: proxy`.
-	if ip := net.ParseIP(serverIP); ip != nil {
-		bits := "/32"
-		if ip.To4() == nil {
-			bits = "/128"
-		}
+	if servers := hostPrefixes(nodes[0].Host); len(servers) > 0 {
 		rules = append([]interface{}{
-			map[string]interface{}{"ip_cidr": []string{serverIP + bits}, "outbound": "direct"},
+			map[string]interface{}{"ip_cidr": servers, "outbound": "direct"},
 		}, rules...)
 	}
 
@@ -241,7 +235,7 @@ func (s *Session) HybridTUN(nodes []*link.Node, iface string, xraySOCKSPort int)
 		})
 	}
 
-	cfg := s.singboxTunnel(iface, rules)
+	cfg := s.singboxTunnel(iface, nodes[0], rules)
 	cfg["outbounds"] = []interface{}{
 		map[string]interface{}{
 			"type":        "socks",
@@ -292,7 +286,7 @@ func jsonVlessFlow(ob map[string]interface{}) string {
 }
 
 // singboxTunnel is what the two tunnels share: all of the configuration but the
-// way to the server.
+// way to the server, first being the one dialled from this machine.
 //
 // Two protections, each complete on its own (see settings docs):
 //
@@ -308,7 +302,7 @@ func jsonVlessFlow(ob map[string]interface{}) string {
 //     the kill-switch for that reason alone.
 //   - The kill-switch: everything else. Vair's own block, put up with the
 //     session (core, tunnelblock_windows.go); it needs LeakProtection on.
-func (s *Session) singboxTunnel(iface string, rules []interface{}) map[string]interface{} {
+func (s *Session) singboxTunnel(iface string, first *link.Node, rules []interface{}) map[string]interface{} {
 	// The interface takes an IPv6 address unless the user asked for v6 to go
 	// around the tunnel. That address is what makes auto_route claim ::/0 — and
 	// therefore what decides whether v6 can leave this machine outside the
@@ -328,6 +322,9 @@ func (s *Session) singboxTunnel(iface string, rules []interface{}) map[string]in
 		"auto_route":     true,
 		"strict_route":   s.LeakProtection, // on Windows: DNS filters only
 		"stack":          s.Stack,
+	}
+	if s.Shared {
+		tun["route_exclude_address"] = s.routedAround(first)
 	}
 
 	// default_domain_resolver resolves the names sing-box dials itself on the

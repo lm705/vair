@@ -239,8 +239,11 @@ func (s *Session) singboxRules(tun bool) []interface{} {
 	)
 	// Vair's engines never travel through Vair's tunnel — not the live one
 	// (that is the routing loop) and not a test's (that is a measurement of the
-	// tunnel rather than of the server it is testing).
-	rules = append(rules, s.engineCarveOut())
+	// tunnel rather than of the server it is testing). On a machine that shares
+	// its connection there is no way around the tunnel to give them.
+	if !s.Shared {
+		rules = append(rules, s.engineCarveOut())
+	}
 	// The block list goes ahead of every other user choice — the local network
 	// and the apps without VPN included. It used to come after them, so a
 	// program on the apps list reached a blocked site anyway, while the setting

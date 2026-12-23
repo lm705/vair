@@ -34,6 +34,8 @@ func TestMain(m *testing.M) {
 	notifyMuted.Store(true)
 	// And none of them talks to a Vair helper service the machine may have.
 	testWithoutService()
+	// Nor does the connection of the machine they run on change what they build.
+	uplinkForwards = func() (bool, bool) { return false, true }
 	tmp, err := os.MkdirTemp("", "vair-test-")
 	if err != nil {
 		// Without a folder of their own the tests would work in the program's.

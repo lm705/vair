@@ -1,5 +1,10 @@
 package enginecfg
 
+import (
+	"net/netip"
+	"vair/internal/link"
+)
+
 // Logf receives the few lines the building has to say (a setting that cannot be
 // used, a rule set that is not there). core points it at its log; a program
 // that does not, says nothing.
@@ -90,6 +95,10 @@ type Session struct {
 	MTU        int
 	Stack      string
 
+	// Shared: the machine's network card passes other devices' traffic on, and
+	// Windows sends nothing around the tunnel (KeepInTunnel).
+	Shared bool
+
 	// HTTPLogin and SOCKSLogin guard the proxy the user's programs connect to,
 	// Hop the one between two engines of one connection.
 	HTTPLogin, SOCKSLogin, Hop Login
@@ -124,4 +133,44 @@ func (s *Session) UsedLists() (block, direct, proxy []string) {
 		return nil, nil, nil
 	}
 	return s.Block, s.Direct, s.Proxy
+}
+
+// KeepInTunnel is for a tunnel on a Windows machine that shares its connection.
+// There a socket tied to a network card is routed like any other, into the
+// tunnel, so whatever sing-box sends around it comes back, round and round. The
+// addresses that cannot go through the VPN are left out of the tunnel's routes
+// (routedAround); everything else goes through it, the names included.
+func (s *Session) KeepInTunnel() {
+	s.Shared = true
+	s.Mode, s.Countries = "proxy_all", nil
+	s.Direct, s.DirectApps = nil, nil
+	s.BypassSites, s.BypassDNS = nil, ""
+	s.LeakProtection = true
+	rules := s.JSONRules
+	s.JSONRules = nil
+	for _, r := range rules {
+		if r.Outbound != "direct" {
+			s.JSONRules = append(s.JSONRules, r)
+		}
+	}
+}
+
+// routedAround are the addresses kept out of the routes of a shared machine's
+// tunnel: the server first dials, and the local network unless it is blocked.
+func (s *Session) routedAround(first *link.Node) []string {
+	out := hostPrefixes(first.Host)
+	if s.AllowLAN {
+		out = append(out, "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "169.254.0.0/16", "fc00::/7", "fe80::/10")
+	}
+	return out
+}
+
+// hostPrefixes writes addresses as sing-box takes them; names are left out.
+func hostPrefixes(addrs ...string) (out []string) {
+	for _, a := range addrs {
+		if ip, err := netip.ParseAddr(a); err == nil {
+			out = append(out, netip.PrefixFrom(ip, ip.BitLen()).String())
+		}
+	}
+	return out
 }

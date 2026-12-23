@@ -302,3 +302,45 @@ func networkLooksUp() bool {
 	}
 	return false
 }
+
+// reconnectLive makes the connection cs again, as the user would — the same
+// configurations, tab and mode — for the routes, which are written when it
+// starts. why is for the log.
+func reconnectLive(cs ConnState, why string) {
+	raws := cs.ChainRaws
+	if len(raws) == 0 {
+		raws = []string{cs.ConnRaw}
+	}
+	var entries []*ConfigEntry
+	tab := cs.ConnTab
+	for _, raw := range raws {
+		e, in, ok := memEntryByRaw(tab, raw)
+		if !ok {
+			vlog("info", "%s — reconnect to apply it", why)
+			return
+		}
+		entries, tab = append(entries, e), in
+	}
+	// A user's connect or disconnect in progress goes first; this one waits for
+	// it, and gives up if the session it was for is gone by then.
+	cm := state.conn
+	deadline := time.Now().Add(30 * time.Second)
+	for !cm.actionMu.TryLock() {
+		if time.Now().After(deadline) {
+			return
+		}
+		time.Sleep(250 * time.Millisecond)
+	}
+	defer cm.actionMu.Unlock()
+	gen := userConnGen.Load()
+	if !sessionStillOurs(cm, cs.Session) {
+		return
+	}
+	p, no := planConnection(entries, tab, cs.Mode)
+	if no != "" {
+		vlog("warning", "%s — reconnect to apply it (%s)", why, no)
+		return
+	}
+	vlog("info", "%s — reconnecting to rebuild the routes", why)
+	p.connect(gen)
+}

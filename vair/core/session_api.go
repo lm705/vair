@@ -54,6 +54,8 @@ type sessionFacts struct {
 	// AllTunnelled: everything through the VPN, nothing kept out by own rules
 	// or by the programs list. What the bar's "all traffic routed" claims.
 	AllTunnelled bool
+	// Shared: built for a computer that shares its connection (sharing.go).
+	Shared bool
 	// ProxyKS is the proxy-mode kill-switch, shown for a proxy session.
 	ProxyKS bool
 	// XrayResolves: the names a proxy session sends out directly are asked of
@@ -316,8 +318,12 @@ func SessionInfo() SessionInfoDTO {
 	}
 	add("Connection", conn...)
 
+	routing := SessionFactRow{Label: "Mode", Value: f.RoutingMode, Now: cmp(f.RoutingMode, now.RoutingMode)}
+	if f.Shared {
+		routing.Note = sharedNote
+	}
 	add("Routing",
-		SessionFactRow{Label: "Mode", Value: f.RoutingMode, Now: cmp(f.RoutingMode, now.RoutingMode)},
+		routing,
 		// The whole lists are compared, not the first count: the row used to
 		// notice only the without-VPN list growing or shrinking.
 		listRow("Own rules (without VPN / through / blocked)", ruleCounts(f), ruleCounts(now), f.RulesSig, now.RulesSig),
