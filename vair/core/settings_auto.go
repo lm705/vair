@@ -39,28 +39,15 @@ func autoMinDwell() time.Duration {
 // shows. The panel's own limits were only on the arrows: a typed 1000 was saved
 // as a 1000-second health check against a stated maximum of 600.
 func sanitizeAutoSettings(s *AppSettings) {
-	clamp := func(v, lo, hi int) int {
-		if v < lo {
-			return lo
-		}
-		if v > hi {
-			return hi
-		}
-		return v
-	}
-	if s.AutoHealthSec != 0 {
-		s.AutoHealthSec = clamp(s.AutoHealthSec, 5, 600)
-	}
-	if s.AutoFailThreshold != 0 {
-		s.AutoFailThreshold = clamp(s.AutoFailThreshold, 1, 10)
-	}
-	s.AutoMaxLatencyMs = clamp(s.AutoMaxLatencyMs, 0, 10000)
+	keepWithin(&s.AutoHealthSec, 5, 600)
+	keepWithin(&s.AutoFailThreshold, 1, 10)
+	s.AutoMaxLatencyMs = clampInt(s.AutoMaxLatencyMs, 0, 10000)
 	for _, p := range []struct {
 		v      **int
 		lo, hi int
 	}{{&s.AutoSwitchToleranceMs, 0, 5000}, {&s.AutoSwitchSpeedPct, 0, 500}, {&s.AutoMinDwellSec, 0, 3600}} {
 		if *p.v != nil {
-			n := clamp(**p.v, p.lo, p.hi)
+			n := clampInt(**p.v, p.lo, p.hi)
 			*p.v = &n
 		}
 	}

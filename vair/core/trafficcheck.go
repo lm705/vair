@@ -71,7 +71,7 @@ func verifyCarriesTraffic(ctx context.Context, cm *connManager, session uint64, 
 		if overtaken() {
 			return errOvertaken
 		}
-		alive, _, why := probeLiveTunnelWhy(ctx, cm)
+		alive, rtt, why := probeLiveTunnel(ctx, cm)
 		if overtaken() {
 			return errOvertaken
 		}
@@ -82,6 +82,7 @@ func verifyCarriesTraffic(ctx context.Context, cm *connManager, session uint64, 
 			}
 			cm.mu.Unlock()
 			state.broadcast(SSEEvent{Type: "conn_update", Payload: cm.snap()})
+			noteLiveRTT(cm.snap(), rtt)
 			if mode == ModeTUN {
 				go noteIPv6Reachability(cm, session)
 			}
@@ -144,7 +145,7 @@ func verifyCarriesTraffic(ctx context.Context, cm *connManager, session uint64, 
 	// candidate and the next, applications that honour the setting went out
 	// directly with the machine's own address. Left in place, they get a refused
 	// connection instead — the same fail-closed second an ordinary switch has —
-	// and autoConnectFromPool clears it for good once every candidate is spent.
+	// and connectBest clears it for good once every candidate is spent.
 	keepProxy := mode == ModeProxy && autoSweepInFlight.Load()
 	stopConnectionLocked(cm, keepProxy, mode == ModeTUN)
 	return errors.New(msg)

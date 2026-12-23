@@ -1,6 +1,7 @@
 package core
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
@@ -124,8 +125,8 @@ func TestAnyTLSThroughSingbox(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			before := hits.Load()
 			delay := int64(-1)
-			err := withEngine(mustNode(t, c.raw), pingTestBudget(), func(_ int, tr *http.Transport) error {
-				d, e := measurePing(tr, nil)
+			err := withEngine(context.Background(), mustNode(t, c.raw), pingTestBudget(), func(ctx context.Context, tr *http.Transport) error {
+				d, e := measurePing(ctx, tr)
 				delay = d
 				return e
 			})

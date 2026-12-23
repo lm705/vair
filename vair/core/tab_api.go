@@ -116,7 +116,6 @@ func newTabLocked() Tab {
 		tab.ID += "-1"
 	}
 	state.tabs = append(state.tabs, tab)
-	delete(state.cancelledTabs, tab.ID)
 	return tab
 }
 
@@ -125,8 +124,8 @@ func DeleteTab(id string) {
 	if id == "main" {
 		return
 	}
+	stopTests(overTab(id))
 	state.mu.Lock()
-	state.cancelledTabs[id] = true
 	var removed Tab
 	pos := -1
 	for i, t := range state.tabs {

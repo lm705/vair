@@ -367,14 +367,9 @@ func importSettings(body []byte, includeTabs bool, path string) (res string) {
 		})
 	}
 
-	// Take ownership of the new state. Stop any running tests so they don't
-	// reference about-to-be-replaced *ConfigEntry pointers.
-	if atomic.LoadInt32(&state.pingRunning) == 1 {
-		cancelPingAll()
-	}
-	if atomic.LoadInt32(&state.speedRunning) == 1 {
-		cancelSpeedAll()
-	}
+	// Take ownership of the new state. The tests are of rows about to be
+	// replaced.
+	stopTests(func(*testRun) bool { return true })
 	stopConnection()
 
 	// Replace app settings (atomic on disk + in memory). The file goes through

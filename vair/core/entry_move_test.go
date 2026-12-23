@@ -2,7 +2,6 @@ package core
 
 import (
 	"reflect"
-	"sync/atomic"
 	"testing"
 )
 
@@ -81,17 +80,8 @@ func TestMoveEntriesDuringATest(t *testing.T) {
 	const tab = "move-busy-test"
 	withScratchTab(t, tab)
 	PasteChunk(tab, configLines("A", "B", "C"))
-	atomic.StoreInt32(&state.pingRunning, 1)
-	testMu.Lock()
-	prev := testingTab
-	testingTab = tab
-	testMu.Unlock()
-	t.Cleanup(func() {
-		atomic.StoreInt32(&state.pingRunning, 0)
-		testMu.Lock()
-		testingTab = prev
-		testMu.Unlock()
-	})
+	run := beginTest(testPing, tab)
+	defer run.end()
 	if got := MoveEntries(tab, []int{0}, MoveToEnd, false); got == nil {
 		t.Fatal("refused during PING ALL of the tab")
 	}

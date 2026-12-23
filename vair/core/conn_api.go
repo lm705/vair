@@ -51,7 +51,6 @@ func connMode(mode string) ConnMode {
 func Disconnect() {
 	gen := noteUserConnAction()
 	autoWant.Store(false)
-	autoManaged.Store(false)
 	autoLiveRtt.Store(0)
 	noteSessionEndReason("disconnected by hand")
 	broadcastAuto("paused", "", "", "manual")
@@ -89,15 +88,16 @@ func Disconnect() {
 // the configuration instead: a separate engine dialling the server, and only
 // the first server of a chain, so a chain that carried nothing showed a time.
 func PingLive() int64 {
-	if state.conn.snap().Status != ConnConnected {
+	cs := state.conn.snap()
+	if cs.Status != ConnConnected {
 		return -1
 	}
-	alive, rtt := probeLiveTunnel(state.conn)
-	if !alive || rtt <= 0 {
+	alive, rtt, _ := probeLiveTunnel(context.Background(), state.conn)
+	if !alive || rtt <= 0 || !sessionStillOurs(state.conn, cs.Session) {
 		return -1
 	}
-	autoLiveRtt.Store(rtt.Milliseconds())
-	return rtt.Milliseconds()
+	noteLiveRTT(cs, rtt)
+	return max(rtt.Milliseconds(), 1)
 }
 
 // ConnSnapshot returns the current connection state for the UI.

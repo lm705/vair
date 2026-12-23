@@ -4,11 +4,11 @@ import "vair/core"
 
 // TestService runs ping/speed tests over the table tab. Per-config results arrive
 // via the "entry_update" Wails event. An error is why a test did not start: the
-// strategies for the VPN servers are being checked.
+// strategies for the VPN servers are being checked, or there is no network.
 type TestService struct{}
 
 // PingAll tests latency of the configs in the current view — filtered/sorted as
-// on screen (call again to cancel). An empty filter + no proto = the whole tab.
+// on screen (call again to cancel).
 func (t *TestService) PingAll(sort, filter string, proto []string) error {
 	return core.PingAll(sort, filter, proto)
 }
@@ -49,9 +49,3 @@ func (t *TestService) SpeedSelected(idxs []int, raws []string) error {
 func (t *TestService) ExitSelected(idxs []int, raws []string) error {
 	return core.ExitSelected(idxs, raws)
 }
-
-// Cancel stops any running ping/speed test.
-func (t *TestService) Cancel() { core.CancelTests() }
-
-// Running reports whether a test is in progress.
-func (t *TestService) Running() bool { return core.TestsRunning() }

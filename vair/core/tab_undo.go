@@ -120,7 +120,6 @@ func UndoDeleteTab() TabUndoResult {
 	}
 	state.tabs = slices.Insert(slices.Clone(state.tabs), pos, t)
 	state.tabEntries[t.ID] = entries
-	delete(state.cancelledTabs, t.ID)
 	if wasActive {
 		state.activeTab = t.ID
 	}

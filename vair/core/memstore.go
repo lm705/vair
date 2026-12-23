@@ -101,8 +101,10 @@ func resetTabResultsMem(tabID string) int {
 	return len(ents)
 }
 
-// clearResults makes a configuration an untested one. Caller holds e.mu.
+// clearResults makes a configuration an untested one, also for a test of it
+// that is under way: what that one finds is dropped. Caller holds e.mu.
 func (e *ConfigEntry) clearResults() {
+	e.delayTest, e.exitTest = nil, nil
 	e.PingStatus, e.Delay, e.PingErr = StatusPending, -1, ""
 	e.SpeedStatus, e.SpeedMBps, e.SpeedLive, e.SpeedErr = StatusPending, 0, 0, ""
 	e.ExitStatus, e.ExitErr = "", ""

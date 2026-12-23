@@ -126,6 +126,31 @@ func preResolveHost(n *link.Node) error {
 	return nil
 }
 
+// resolveServers is preResolveHost for the servers of a connection or a test,
+// not waited for any longer than ctx: the lookup then ends by itself, and the
+// nodes are not to be used again.
+func resolveServers(ctx context.Context, nodes ...*link.Node) error {
+	done := make(chan error, 1)
+	go func() {
+		for _, n := range nodes {
+			if err := preResolveHost(n); err != nil {
+				if len(nodes) > 1 {
+					err = fmt.Errorf("%s: %w", n.Name, err)
+				}
+				done <- err
+				return
+			}
+		}
+		done <- nil
+	}()
+	select {
+	case err := <-done:
+		return err
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
 // keepHostHeader writes down the Host header a link leaves out, for the
 // transports that send one. An engine takes it from the TLS name, or from the
 // address of the server, and the address is not a name any more: a CDN asked

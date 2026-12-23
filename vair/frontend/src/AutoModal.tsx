@@ -407,6 +407,7 @@ export default function AutoModal({
     if (r === 'manual switch') return tt('manual switch')
     if (r === 'tabs changed') return tt('no longer among the candidates')
     if (r === 'auto-connect') return tt('auto-connected')
+    if (r === 'reconnected') return tt('reconnected: the server had stopped answering')
     return r
   }
   let cls = ''
@@ -431,6 +432,9 @@ export default function AutoModal({
     } else if (st === 'all_down') {
       cls = 'down'
       txt = tt('All candidates are down')
+    } else if (st === 'no_network') {
+      cls = 'warn'
+      txt = tt('No network connection — waiting for it')
     } else if (st === 'needs_admin') {
       cls = 'down'
       txt = tt('Not connecting: TUN mode needs administrator rights')

@@ -1,6 +1,7 @@
 package core
 
 import (
+	"context"
 	"net/http"
 	"strings"
 	"testing"
@@ -52,7 +53,7 @@ func TestTestAddressesAreChecked(t *testing.T) {
 // it used to hand a nil request on and crash PING ALL.
 func TestAnUnparseablePingAddressFailsTheTestOnly(t *testing.T) {
 	withProxySettings(t, func(s *AppSettings) { s.PingTestURL = "https://www.gstatic .com/generate_204" })
-	_, err := measurePing(&http.Transport{}, nil)
+	_, err := measurePing(context.Background(), &http.Transport{})
 	if err == nil || !strings.Contains(err.Error(), "ping URL") {
 		t.Errorf("err %v, want one about the ping URL", err)
 	}
@@ -74,5 +75,34 @@ func TestSingleTestsWaitAsLongAsTheSettingsAsk(t *testing.T) {
 func TestSpeedIsInDecimalMegabytes(t *testing.T) {
 	if bytesPerMB != 1e6 {
 		t.Errorf("bytesPerMB %v", bytesPerMB)
+	}
+}
+
+// A number from a settings file outside the range the window states is put
+// inside it: it was shown as it stood, while the tests ran with the default.
+func TestTheNumbersOfTheTestsStayInTheirRanges(t *testing.T) {
+	s := AppSettings{PingConcurrency: 5000, SpeedConcurrency: -3, PingTimeoutMs: 100, WarmupTimeoutMs: 90000, SpeedDurationSec: 600}
+	sanitizeSettings(&s)
+	if s.PingConcurrency != 200 || s.SpeedConcurrency != 1 || s.ExitConcurrency != 0 ||
+		s.PingTimeoutMs != 200 || s.WarmupTimeoutMs != 20000 || s.SpeedDurationSec != 60 {
+		t.Errorf("saved as %d %d %d %d %d %d", s.PingConcurrency, s.SpeedConcurrency, s.ExitConcurrency, s.PingTimeoutMs, s.WarmupTimeoutMs, s.SpeedDurationSec)
+	}
+	// One saved by an older version.
+	withProxySettings(t, func(s *AppSettings) { s.PingTimeoutMs, s.SpeedDurationSec = 100, 600 })
+	if p, d := currentPingTimeout(), currentSpeedDuration(); p != 200*time.Millisecond || d != time.Minute {
+		t.Errorf("run with %s and %s", p, d)
+	}
+}
+
+func TestTheHostOfTheCheckIPAddress(t *testing.T) {
+	for u, want := range map[string]string{
+		"":                               checkExitHost,
+		"https://ipinfo.io/json":         "ipinfo.io",
+		"http://user@check.invalid:81/x": "check.invalid",
+		"https://[2001:db8::1]/":         "2001:db8::1",
+	} {
+		if got := (&AppSettings{CheckIPURL: u}).checkIPHost(); got != want {
+			t.Errorf("%q: %q", u, got)
+		}
 	}
 }

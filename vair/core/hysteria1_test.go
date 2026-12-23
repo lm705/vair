@@ -1,6 +1,7 @@
 package core
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
@@ -149,8 +150,8 @@ func TestHysteriaV1ThroughSingbox(t *testing.T) {
 	link := "hysteria://127.0.0.1:" + strconv.Itoa(port) + "?auth=s3cret&peer=test.local&insecure=1&upmbps=50&downmbps=50&obfs=xplus&obfsParam=ob"
 	before := hits.Load()
 	delay := int64(-1)
-	err := withEngine(mustNode(t, link), pingTestBudget(), func(_ int, tr *http.Transport) error {
-		d, e := measurePing(tr, nil)
+	err := withEngine(context.Background(), mustNode(t, link), pingTestBudget(), func(ctx context.Context, tr *http.Transport) error {
+		d, e := measurePing(ctx, tr)
 		delay = d
 		return e
 	})

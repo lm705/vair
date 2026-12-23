@@ -1,6 +1,7 @@
 package core
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
@@ -98,8 +99,8 @@ func TestMuxThroughXray(t *testing.T) {
 	}
 	before := hits.Load()
 	delay := int64(-1)
-	err := withEngine(n, pingTestBudget(), func(_ int, tr *http.Transport) error {
-		d, e := measurePing(tr, nil)
+	err := withEngine(context.Background(), n, pingTestBudget(), func(ctx context.Context, tr *http.Transport) error {
+		d, e := measurePing(ctx, tr)
 		delay = d
 		return e
 	})

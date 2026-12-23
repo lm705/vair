@@ -58,25 +58,19 @@ func startAutoRefresh() {
 			if time.Since(lastRefresh[t.ID]) < time.Duration(t.RefreshMin)*time.Minute {
 				continue
 			}
+			// Not under a test of the tab: it puts other rows in the place of
+			// those being tested. The next minute looks again.
+			if testsRun(overTab(t.ID)) {
+				continue
+			}
 			lastRefresh[t.ID] = time.Now()
-			// The per-tab "test after auto-refresh" (runAfterRefreshTest) runs ONLY
-			// here — the auto-refresh path — so a manual RELOAD never triggers it.
-			if t.IsMain {
-				// Scheduled auto-refresh is a background refresh — silent (no spinner).
-				go func() { fetchAndInitSilent(true); runAfterRefreshTest("main") }()
-			} else if len(t.SourceURLs) > 0 || len(t.SourceFiles) > 0 || t.gitHubReady() {
-				id := t.ID
-				go func() {
-					if fetchTab(id, fetchScheduled) {
-						runAfterRefreshTest(id)
-					}
-				}()
-			} else {
-				// Pasted-only tab: no source to re-fetch, but the user set a refresh
-				// interval. Honor it by resetting test results (a real reload would),
-				// then re-test if it's an auto-connect candidate.
-				tabID := t.ID
-				go func() { refreshSourcelessTab(tabID); runAfterRefreshTest(tabID) }()
+			switch {
+			case t.IsMain:
+				go fetchSources(fetchScheduled)
+			case len(t.SourceURLs) > 0 || len(t.SourceFiles) > 0 || t.gitHubReady():
+				go fetchTab(t.ID, fetchScheduled)
+			default:
+				go refreshSourcelessTab(t.ID, true)
 			}
 		}
 	}
@@ -406,48 +400,20 @@ func Reload(tabID string) {
 	hasSource := len(t.SourceURLs) > 0 || len(t.SourceFiles) > 0 || t.gitHubReady()
 	state.mu.RUnlock()
 
-	// Stop an in-flight ping/speed run IMMEDIATELY — but ONLY if it's testing
-	// THIS tab (tests are global, one at a time across all tabs).
-	cancelTestsOnTab(tabID)
-	// Briefly mark the tab cancelled so any bulk loop bound to THIS tab bails
-	// before we re-broadcast the fresh list.
-	state.mu.Lock()
-	state.cancelledTabs[tabID] = true
-	state.mu.Unlock()
-	go func() {
-		time.Sleep(300 * time.Millisecond)
-		state.mu.Lock()
-		delete(state.cancelledTabs, tabID)
-		state.mu.Unlock()
-	}()
-
+	// The tests of this tab stop, and only they. What one still under way finds
+	// goes nowhere: the row it writes to is not in the tab any more, or has been
+	// cleared (rowTest).
+	stopTests(overTab(tabID))
 	if tabID == "main" {
-		go func() {
-			// Let the cancelled tests' in-flight remainder finish BEFORE the fetch
-			// replaces the entries, or their late results stamp the fresh list
-			// (same tab + idx, different configs).
-			waitTestsDrained(tabID, 30*time.Second)
-			fetchAndInit()
-		}()
+		go fetchAndInit()
 	} else if hasSource {
 		go func() {
 			state.broadcast(SSEEvent{Type: "loading", Payload: nil, Tab: tabID})
-			waitTestsDrained(tabID, 30*time.Second) // see above
 			fetchTab(tabID, fetchAsked)
 		}()
 	} else {
-		// No URL: reset all test results for this tab (memory + store).
 		go func() {
-			waitTestsDrained(tabID, 30*time.Second) // late results would undo the reset
-			resetTabResultsMem(tabID)
-			loadedSignal(tabID)
-			// And re-test, exactly as the two branches above end up doing through
-			// fetchAndInit / fetchTab. Without this a paste-only tab in the
-			// candidate pool came out of a RELOAD with every row cleared to
-			// "pending" and nothing to ever fill them back in: AUTO then ranked on
-			// data that had just been deleted. The tab having no source to re-fetch
-			// is not a reason for it to be the one tab a reload leaves untested.
-			autoPingAfterRefresh(tabID)
+			refreshSourcelessTab(tabID, false)
 		}()
 	}
 }

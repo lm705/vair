@@ -1,6 +1,7 @@
 package core
 
 import (
+	"context"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -123,7 +124,7 @@ func TestARunningConnectionKeepsItsCheckAddress(t *testing.T) {
 		t.Fatalf("session facts CheckURL = %q", cm.startedWith.CheckURL)
 	}
 	withCheckSetting(t, "http://changed.invalid/204")
-	if ok, _ := probeLiveTunnel(cm); !ok {
+	if ok, _, _ := probeLiveTunnel(context.Background(), cm); !ok {
 		t.Fatal("the probe failed against a server that answers")
 	}
 	mu.Lock()

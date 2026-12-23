@@ -107,6 +107,23 @@
 - Если стратегия работает с перебоями, запасной путь больше не переподключает VPN каждые несколько минут: после каждого нового сбоя набор возвращается на обход позже.
 - Если списки выбранных наборов не удалось прочитать, панель обхода DPI говорит, что их сайты идут через VPN.
 - Запасной путь через VPN действует во всех режимах маршрутизации. Раньше в режимах, где через VPN идут только выбранные или заблокированные сайты, набор, который обход не открывает, мог идти напрямую.
+- Остановленный тест больше не считается неудачей сервера: в строке остаётся прежний результат, а история замеров не меняется.
+- Тест останавливается сразу, даже если сервер принял соединение и молчит. Раньше **SPEED ALL** и **RELOAD** ждали, пока истечёт время загрузки.
+- Без подключения к сети тесты не запускаются, а начатые останавливаются. Раньше все серверы в таблице отмечались как недоступные.
+- **PING ALL**, **SPEED ALL** и **IP ALL** проверяют строки в том порядке, в котором они стоят на экране, и не проверяют скрытые.
+- Одновременные тесты больше не получают один и тот же порт. Раньше тест мог измерить другой сервер.
+- Если проверить строку кнопкой во время **PING ALL**, в ней остаётся последний результат, а не части двух тестов.
+- После автообновления вкладки её серверы проверяются один раз. Раньше вкладка, из которой выбирает AUTO, проверялась дважды, а если шёл **PING ALL**, не проверялась совсем.
+- **Service check / Проверка доступа** показывает «нет ответа», если сервис ответил «слишком много запросов», сообщил о своей ошибке или потребовал пройти проверку на робота. Раньше это считалось отказом.
+- После остановки и нового запуска **Service check / Проверка доступа** в таблице больше нет ответов прошлой проверки.
+- Фильтр `unlock:` помнит ответы и тогда, когда обновление списка меняет имена конфигураций.
+- AUTO: проверка прежнего подключения больше не влияет на новое. Раньше AUTO мог уйти с сервера, к которому только что подключился.
+- AUTO: без подключения к сети программа ждёт его и показывает это. Раньше она перебирала серверы и отмечала их как недоступные.
+- AUTO: если ни один кандидат не ответил, их проверка повторяется — через минуту, затем реже, до одного раза в 10 минут. Раньше AUTO перебирал их по старым результатам.
+- AUTO: если перестал отвечать единственный кандидат, строка подключения и уведомление говорят об этом, а подключение восстанавливается, как только сервер снова отвечает. Раньше оставалось **connected**.
+- AUTO: серверы вкладки, добавленной в кандидаты, проверяются сразу. Раньше AUTO не выбирал их до следующего обновления или **PING ALL**.
+- AUTO: пауза сервера после неудачи сохраняется и тогда, когда обновление списка меняет его имя.
+- **Switch now / Переключить сейчас** сообщает, что переключаться не на что, если во вкладках-кандидатах есть только текущий сервер. Раньше кнопка ничего не делала.
 #### Windows
 - Настройки сохраняются и тогда, когда их файл на мгновение занят другой программой — антивирусом или резервным копированием.
 - Команды PowerShell, которые запускает Vair, работают и тогда, когда программа запущена из окна PowerShell 7. Раньше Windows PowerShell 5.1 пытался загрузить модули версии 7 и не находил команды из них.
@@ -217,6 +234,23 @@
 - With a strategy that works on and off, the backup route no longer reconnects the VPN every few minutes: after each new failure a set returns to the bypass later.
 - When the lists of the chosen sets could not be read, the DPI panel says that their sites go through the VPN.
 - The backup route through the VPN works in every routing mode. Before, in the modes that send only the chosen or blocked sites through the VPN, a set the bypass does not open could go directly.
+- A test that was stopped no longer counts as a failure of the server: the row keeps its previous result, and the measurement history does not change.
+- A test stops at once, also when a server has taken the connection and sends nothing. **SPEED ALL** and **RELOAD** used to wait until the download's time was up.
+- Without a network connection tests do not start, and those under way stop. Every server in the table used to be marked as failed.
+- **PING ALL**, **SPEED ALL** and **IP ALL** test the rows in the order they have on screen, and leave the hidden ones out.
+- Tests that run at the same time are never given the same port. A test could measure another server.
+- A row tested with its own button during **PING ALL** keeps the later result, not parts of both.
+- After a tab's auto-refresh its servers are tested once. A tab AUTO chooses from used to be tested twice, and not at all while **PING ALL** was running.
+- **Service check** shows "no answer" when a service says that there are too many requests, reports a fault of its own or asks for a check for robots. Those counted as refusals.
+- When **Service check** is stopped and started again, the table no longer holds answers of the last check.
+- The `unlock:` filter keeps the answers when a refresh of the list changes the names of the configurations.
+- AUTO: a check of the last connection no longer counts for the new one. AUTO could leave a server it had only just connected to.
+- AUTO: without a network connection the program waits for one and says so. It used to go through the servers and mark them as failed.
+- AUTO: when no candidate has answered, they are tested again, after a minute and then less often, down to once in 10 minutes. AUTO used to go through them by the old results.
+- AUTO: when the only candidate stops answering, the connection bar and a notification say so, and the connection is made again as soon as the server answers. The bar used to stay at **connected**.
+- AUTO: the servers of a tab added to the candidates are tested at once. AUTO did not choose them before the next refresh or **PING ALL**.
+- AUTO: a server's pause after a failure holds when a refresh of the list changes its name.
+- **Switch now** says that there is nothing to switch to when the candidate tabs hold only the current server. The button did nothing.
 #### Windows
 - Settings are saved even when another program — an antivirus or a backup — holds their file for a moment.
 - The PowerShell commands Vair runs also work when the program was started from a PowerShell 7 window. Windows PowerShell 5.1 used to try to load version 7's modules and did not find the commands in them.

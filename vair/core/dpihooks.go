@@ -5,7 +5,6 @@ import (
 	"net/http"
 	"slices"
 	"strings"
-	"sync/atomic"
 
 	"vair/internal/dpi"
 	"vair/internal/link"
@@ -27,18 +26,16 @@ func init() {
 		return dpi.SessionState{Up: cs.Status == ConnConnected, Coming: cs.Status == ConnConnecting, TUN: cs.Mode == ModeTUN}
 	}
 	dpi.Carries = func() bool {
-		ok, _ := probeLiveTunnel(state.conn)
+		ok, _, _ := probeLiveTunnel(context.Background(), state.conn)
 		return ok
 	}
 	dpi.Reconnect = reconnectForDPI
 
-	dpi.OpenTab = func() []string { return rawsOf(loadTestEntries(activeTabID(), nil)) }
+	dpi.OpenTab = func() []string { return rawsOf(loadTabEntries(activeTabID())) }
 	dpi.Resolve = preResolveHost
 	dpi.Ping = pingOutsideTable
 	dpi.PingWidth = currentPingConcurrency
-	dpi.TestsRunning = func() bool {
-		return atomic.LoadInt32(&state.pingRunning) == 1 || atomic.LoadInt32(&state.speedRunning) == 1 || atomic.LoadInt32(&state.exitRunning) == 1
-	}
+	dpi.TestsRunning = func() bool { return testsRun(ofKind(testPing, testSpeed, testExit, testSites)) }
 
 	dpi.DirectDNS = currentDirectDNS
 	dpi.ChannelClient = ownHTTPClient
@@ -103,7 +100,7 @@ func reconnectForDPI(why string) {
 	if cs.Status != ConnConnected {
 		return
 	}
-	if len(cs.Chain) > 0 || autoManaged.Load() {
+	if len(cs.Chain) > 0 || autoOwns(cs) {
 		vlog("info", "DPI bypass: %s — reconnect to apply it (the connection bar says so)", why)
 		return
 	}
@@ -113,12 +110,13 @@ func reconnectForDPI(why string) {
 // pingOutsideTable is the ping PING ALL makes, with no row to show it in.
 func pingOutsideTable(ctx context.Context, n *link.Node) int64 {
 	ms := int64(-1)
-	withEngine(n, pingTestBudget(), func(_ int, tr *http.Transport) error { //nolint:errcheck — a failure is a dead server
-		if d, err := measurePing(tr, ctx.Done()); err == nil && d >= 0 {
-			ms = d
-		}
-		return nil
+	err := throughServer(ctx, n, pingTestBudget(), func(ctx context.Context, tr *http.Transport) (err error) {
+		ms, err = measurePing(ctx, tr)
+		return err
 	})
+	if err != nil {
+		return -1
+	}
 	return ms
 }
 

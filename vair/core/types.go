@@ -60,6 +60,9 @@ type ConfigEntry struct {
 	// Src is the tab's source the configuration came from (srcKey), 0 for one
 	// that came from none or before sources were noted.
 	Src int64 `json:"-"`
+	// The tests that write the results now (rowTest): one of the ping and the
+	// speed, one of the exit IP.
+	delayTest, exitTest *rowTest
 }
 
 func (e *ConfigEntry) snap() ConfigEntry {
@@ -352,28 +355,23 @@ type AppState struct {
 	//
 	// A configuration's name, link and index are changed with mu held for writing
 	// and its own mutex: a reader holds either.
-	tabEntries    map[string][]*ConfigEntry
-	tabs          []Tab
-	cancelledTabs map[string]bool      // tabs pending cancellation
-	fetching      map[string]bool      // tab_id -> its rows are being loaded: the spinner
-	fetches       map[string]*fetchRun // tab_id -> the fetch of its sources under way
-	activeTab     string
-	xrayBin       string
-	singboxBin    string
-	pingRunning   int32
-	speedRunning  int32
-	exitRunning   int32
-	conn          *connManager
+	tabEntries map[string][]*ConfigEntry
+	tabs       []Tab
+	fetching   map[string]bool      // tab_id -> its rows are being loaded: the spinner
+	fetches    map[string]*fetchRun // tab_id -> the fetch of its sources under way
+	activeTab  string
+	xrayBin    string
+	singboxBin string
+	conn       *connManager
 }
 
 var state = &AppState{
-	conn:          newConnManager(),
-	tabEntries:    make(map[string][]*ConfigEntry),
-	cancelledTabs: make(map[string]bool),
-	fetching:      make(map[string]bool),
-	fetches:       make(map[string]*fetchRun),
-	activeTab:     "main",
-	tabs:          []Tab{{ID: "main", Name: "Sources", IsMain: true, Closable: false}},
+	conn:       newConnManager(),
+	tabEntries: make(map[string][]*ConfigEntry),
+	fetching:   make(map[string]bool),
+	fetches:    make(map[string]*fetchRun),
+	activeTab:  "main",
+	tabs:       []Tab{{ID: "main", Name: "Sources", IsMain: true, Closable: false}},
 }
 
 // tabLocked is the tab with an ID, nil when there is none. Caller holds

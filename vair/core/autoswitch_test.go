@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 	"vair/internal/history"
+	"vair/internal/link"
 )
 
 // setResult puts a finished measurement on a row, the way a test run would.
@@ -129,14 +130,14 @@ func TestCooldownsDoNotLockOutTheWholePool(t *testing.T) {
 	two := setResult(t, tab, 1, 120, 0)
 
 	// One paused, the other free: the pause does its job.
-	cooldown := map[string]time.Time{one.snap().Raw: time.Now().Add(10 * time.Minute)}
+	cooldown := map[string]time.Time{link.NodeBody(one.snap().Raw): time.Now().Add(10 * time.Minute)}
 	cands := autoCandidatesForConnect([]string{tab}, "", cooldown)
 	if len(cands) != 1 || cands[0].raw != two.snap().Raw {
 		t.Fatalf("candidates = %d, want only the one that is not paused", len(cands))
 	}
 
 	// Both paused: try them anyway, in the same ranked order.
-	cooldown[two.snap().Raw] = time.Now().Add(30 * time.Minute)
+	cooldown[link.NodeBody(two.snap().Raw)] = time.Now().Add(30 * time.Minute)
 	cands = autoCandidatesForConnect([]string{tab}, "", cooldown)
 	if len(cands) != 2 {
 		t.Fatalf("candidates = %d, want both tried rather than nothing", len(cands))
@@ -186,8 +187,8 @@ func TestThePanelSeesTheCooldownsAndTheHistoryFlag(t *testing.T) {
 	const tab = "panel-view-test"
 	withScratchTab(t, tab)
 	history.ResetForTest()
-	autoCooldownView.Store(map[string]time.Time{})
-	t.Cleanup(func() { autoCooldownView.Store(map[string]time.Time{}) })
+	(&autoPauses{}).publish()
+	t.Cleanup(func() { (&autoPauses{}).publish() })
 
 	PasteChunk(tab, configLines("ONE", "TWO"))
 	one := setResult(t, tab, 0, 100, 0)
@@ -201,7 +202,8 @@ func TestThePanelSeesTheCooldownsAndTheHistoryFlag(t *testing.T) {
 	history.RecordPing(hash, 95, true)
 	withRankMode(t, rankByPingHistory)
 
-	publishCooldowns(map[string]time.Time{one.snap().Raw: time.Now().Add(9 * time.Minute)})
+	pauses := autoPauses{until: map[string]time.Time{link.NodeBody(one.snap().Raw): time.Now().Add(9 * time.Minute)}}
+	pauses.publish()
 
 	rows := AutoCandidates()
 	if len(rows) != 2 {

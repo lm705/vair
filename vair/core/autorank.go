@@ -1,11 +1,11 @@
 package core
 
 import (
+	"slices"
 	"sort"
 	"strings"
 	"sync/atomic"
 	"time"
-	"vair/internal/enginecfg"
 	"vair/internal/history"
 	"vair/internal/link"
 )
@@ -56,97 +56,43 @@ func autoPool() []string {
 	return pool
 }
 
-// autoPoolHasEntries reports whether any pool tab currently has configs loaded.
-func autoPoolHasEntries(pool []string) bool {
-	state.mu.RLock()
-	defer state.mu.RUnlock()
-	for _, tid := range pool {
-		if len(state.tabEntries[tid]) > 0 {
-			return true
-		}
-	}
-	return false
-}
-
-// autoPoolHasPingData reports whether at least one pool config has a finished
-// ping result (OK or Failed). autoPingTabs pings the whole pool in one
-// synchronous sweep, so "any tested" reliably means "the sweep ran"; a fresh
-// fetch resets entries to Pending, flipping this back to false so the
-// supervisor re-pings before its next connect.
-func autoPoolHasPingData(pool []string) bool {
-	state.mu.RLock()
-	defer state.mu.RUnlock()
-	for _, tid := range pool {
-		for _, e := range state.tabEntries[tid] {
-			st := e.snap().PingStatus
-			if st == StatusOK || st == StatusFailed {
-				return true
-			}
-		}
-	}
-	return false
-}
-
-// autoConnInPool reports whether the currently-connected config belongs to the
-// selected candidate pool. Match is by raw URL within a pool tab (not just
-// ConnTab) so the same config living in multiple tabs still counts. Used to
-// honor a pool change made from the panel while already connected.
+// autoConnInPool reports whether the server of the connection is among the
+// candidates: a tab of the pool holds it — any of them, not only the one it was
+// connected from — and that tab's exclude filter does not hide it.
+//
+// One that has left the tabs altogether still counts as one while the tab it was
+// connected from is in the pool: a refresh dropped it from the list, and the
+// tunnel works. Moving on that alone would be moving for nothing.
 func autoConnInPool(cs ConnState, pool []string) bool {
 	if cs.ConnRaw == "" {
-		return true // nothing to evaluate — don't force a switch
+		return true
 	}
+	server := link.NodeBody(cs.ConnRaw)
 	state.mu.RLock()
 	defer state.mu.RUnlock()
-	// The connected config counts as a candidate where a pool tab holds it and
-	// that tab's exclude filter does not hide it — the same test autoCandidates
-	// applies. Checking only the tab left AUTO on a server the user had just
-	// filtered out of the pool, for as long as that server kept working.
 	rules := autoTabExcludeRulesLocked(pool)
-	found := false
+	listed := false
 	for _, tid := range pool {
 		for _, e := range state.tabEntries[tid] {
-			es := e.snap()
-			if es.Raw != cs.ConnRaw {
-				continue
-			}
-			found = true
-			if !autoEntryExcluded(es, rules[tid]) {
-				return true
+			if es := e.snap(); link.NodeBody(es.Raw) == server {
+				listed = true
+				if !autoEntryExcluded(es, rules[tid]) {
+					return true
+				}
 			}
 		}
 	}
-	if found {
-		return false // present, but hidden everywhere it is
-	}
-	// Not in any pool tab's list at all. A refresh can rewrite the raw of the
-	// very config still connected (a renamed #fragment); its tab being in the
-	// pool is then the best evidence left, and a switch on that alone would be
-	// a switch for nothing.
-	for _, tid := range pool {
-		if tid == cs.ConnTab {
-			return true
-		}
-	}
-	return false
+	return !listed && slices.Contains(pool, cs.ConnTab)
 }
 
-// autoConnRawPresent reports whether the connected config's raw URL still exists
-// among the pool tabs' current entries. After a list refresh a previously-
-// connected config can vanish from the pool while the tunnel stays up; in that
-// case the over-budget guard must not insist on finding something "faster than
-// the current config" (there's no in-list metric for a config that's gone) — it
-// should just switch to the fastest available. Differs from autoConnInPool,
-// which is satisfied as soon as the connection's TAB is in the pool, regardless
-// of whether the specific config is still listed.
-func autoConnRawPresent(pool []string, raw string) bool {
-	if raw == "" {
-		return false
-	}
+// autoListed reports whether a tab of the pool holds the server.
+func autoListed(pool []string, raw string) bool {
+	server := link.NodeBody(raw)
 	state.mu.RLock()
 	defer state.mu.RUnlock()
 	for _, tid := range pool {
 		for _, e := range state.tabEntries[tid] {
-			if e.snap().Raw == raw {
+			if link.NodeBody(e.snap().Raw) == server {
 				return true
 			}
 		}
@@ -189,9 +135,10 @@ func autoEntryExcluded(es ConfigEntry, rules []string) bool {
 // when there is no measurement of any kind to put in its place.
 const unmeasuredScore = 1e6
 
-// autoCandidates collects connectable configs from the pool, skipping the
-// excluded raw, configs still in cooldown, unsupported/unparseable ones, and
-// any config hidden by its tab's exclude filter.
+// autoCandidates collects the servers of the pool that can be connected to,
+// each once. Left out: except (a link; the server is what counts, not what it is
+// called), the ones paused after a failure, those neither engine runs, and any
+// that its tab's exclude filter hides.
 // Ordered: ping-OK first (by descending speed when AutoRankBySpeed is on, else
 // by ascending score), then untested, then ping-failed.
 //
@@ -212,103 +159,111 @@ const unmeasuredScore = 1e6
 //	               figure to go on it falls back to the delay one, which sorts
 //	               behind everything that has a speed and keeps the rest in an
 //	               order that means something
-func autoCandidates(pool []string, excludeRaw string, cooldown map[string]time.Time) []autoCand {
+func autoCandidates(pool []string, except string, paused map[string]time.Time) []autoCand {
 	mode := autoRankMode()
 	rankBySpeed := mode == rankBySpeedLast
 	rankStable := mode == rankByPingHistory
 	rankSpeedHistory := mode == rankBySpeedHistory
 	now := time.Now()
+	type row struct {
+		e     *ConfigEntry
+		es    ConfigEntry
+		tabID string
+	}
+	// The rows first and the links after: reading ten thousand of them takes a
+	// tenth of a second, and nobody else should wait for the tabs that long.
+	var rows []row
 	seen := map[string]bool{}
-	var out []autoCand
+	if except != "" {
+		seen[link.NodeBody(except)] = true
+	}
 	state.mu.RLock()
 	excludeRules := autoTabExcludeRulesLocked(pool)
 	for _, tid := range pool {
-		rules := excludeRules[tid]
 		for _, e := range state.tabEntries[tid] {
 			es := e.snap()
-			if es.Raw == "" || es.Raw == excludeRaw || seen[es.Raw] {
+			server := link.NodeBody(es.Raw)
+			if server == "" || seen[server] || autoEntryExcluded(es, excludeRules[tid]) || now.Before(paused[server]) {
 				continue
 			}
-			if autoEntryExcluded(es, rules) {
-				continue
-			}
-			if t, ok := cooldown[es.Raw]; ok && now.Before(t) {
-				continue
-			}
-			n, err := link.ParseNode(es.Raw)
-			if err != nil || enginecfg.UnsupportedReason(n) != "" {
-				continue
-			}
-			seen[es.Raw] = true
-			rank := 1
-			if es.PingStatus == StatusOK {
-				rank = 0
-			} else if es.PingStatus == StatusFailed {
-				rank = 2
-			}
-			// A speed result counts while it still describes anything. The
-			// history mode has always expired its figure after six hours
-			// (SpeedTrusted); the last-measurement mode took whatever was in the
-			// row, and rows are persisted — so after a restart it ranked on a
-			// number from last Tuesday and called it the fastest server. Same
-			// clock for both: the history row is where a measurement's time is
-			// recorded, whichever mode reads it.
-			spd := 0.0
-			if es.SpeedStatus == StatusOK && history.SpeedFresh(hashBody(es.Raw)) {
-				spd = es.SpeedMBps
-			}
-			c := autoCand{entry: e, tabID: tid, raw: es.Raw, delay: es.Delay, speed: spd, rank: rank}
-			c.score = float64(es.Delay)
-			switch {
-			case rankStable:
-				// One expression for both cases: the history score where there is
-				// a history, the raw delay charged for what is unknown about it
-				// where there is not.
-				hash := hashBody(es.Raw)
-				c.score = history.StableScore(hash, es.Delay)
-				if st, ok := history.For(hash); ok && st.Trusted() {
-					c.stable = true
-				}
-			case rankSpeedHistory:
-				// The speed a server can be relied on, not the best it ever did.
-				// Ranked descending, so it is negated into the same "smaller is
-				// better" score the comparator already uses — one comparator, one
-				// direction, and no second sort to keep in step with the first.
-				st, hasSt := history.For(hashBody(es.Raw))
-				if hasSt && st.SpeedTrusted() {
-					c.score = -st.SpeedScore()
-					c.stable = true
-				} else if spd > 0 {
-					// One or two measurements: the last one is a worse answer to
-					// the same question, and better than no answer — but it is not
-					// the same KIND of answer, and it used to be compared as if it
-					// were. A server measured once has no spread to be charged for,
-					// so it entered the order at face value while a server with a
-					// record entered it at "average less its spread", and the
-					// unmeasured one won on the strength of not being measured.
-					// Charged for what is not known about it, the two are at least
-					// judged by the same standard.
-					c.score = -spd * (1 - history.ThinCharge(st.SpeedSeen))
-				} else {
-					// No speed figure at all. Every candidate that has one has
-					// already sorted ahead — those scores are negative — so this
-					// only orders the rest among themselves, and the delay is the
-					// only thing measured about them. Scoring them all zero, as
-					// this used to, threw that away: after a bulk PING with no
-					// speed test anywhere, every row scored the same and the
-					// order fell back to where the configs happen to sit in the
-					// tab, so a server nobody has ever measured could lead a
-					// server with a month of history behind it.
-					c.score = history.StableScore(hashBody(es.Raw), es.Delay)
-					if c.score <= 0 {
-						c.score = unmeasuredScore
-					}
-				}
-			}
-			out = append(out, c)
+			seen[server] = true
+			rows = append(rows, row{e, es, tid})
 		}
 	}
 	state.mu.RUnlock()
+	var out []autoCand
+	for _, r := range rows {
+		es := r.es
+		if _, err := testableNode(es.Raw); err != nil {
+			continue
+		}
+		rank := 1
+		if es.PingStatus == StatusOK {
+			rank = 0
+		} else if es.PingStatus == StatusFailed {
+			rank = 2
+		}
+		// A speed result counts while it still describes anything. The
+		// history mode has always expired its figure after six hours
+		// (SpeedTrusted); the last-measurement mode took whatever was in the
+		// row, and rows are persisted — so after a restart it ranked on a
+		// number from last Tuesday and called it the fastest server. Same
+		// clock for both: the history row is where a measurement's time is
+		// recorded, whichever mode reads it.
+		spd := 0.0
+		if es.SpeedStatus == StatusOK && history.SpeedFresh(hashBody(es.Raw)) {
+			spd = es.SpeedMBps
+		}
+		c := autoCand{entry: r.e, tabID: r.tabID, raw: es.Raw, delay: es.Delay, speed: spd, rank: rank}
+		c.score = float64(es.Delay)
+		switch {
+		case rankStable:
+			// One expression for both cases: the history score where there is
+			// a history, the raw delay charged for what is unknown about it
+			// where there is not.
+			hash := hashBody(es.Raw)
+			c.score = history.StableScore(hash, es.Delay)
+			if st, ok := history.For(hash); ok && st.Trusted() {
+				c.stable = true
+			}
+		case rankSpeedHistory:
+			// The speed a server can be relied on, not the best it ever did.
+			// Ranked descending, so it is negated into the same "smaller is
+			// better" score the comparator already uses — one comparator, one
+			// direction, and no second sort to keep in step with the first.
+			st, hasSt := history.For(hashBody(es.Raw))
+			if hasSt && st.SpeedTrusted() {
+				c.score = -st.SpeedScore()
+				c.stable = true
+			} else if spd > 0 {
+				// One or two measurements: the last one is a worse answer to
+				// the same question, and better than no answer — but it is not
+				// the same KIND of answer, and it used to be compared as if it
+				// were. A server measured once has no spread to be charged for,
+				// so it entered the order at face value while a server with a
+				// record entered it at "average less its spread", and the
+				// unmeasured one won on the strength of not being measured.
+				// Charged for what is not known about it, the two are at least
+				// judged by the same standard.
+				c.score = -spd * (1 - history.ThinCharge(st.SpeedSeen))
+			} else {
+				// No speed figure at all. Every candidate that has one has
+				// already sorted ahead — those scores are negative — so this
+				// only orders the rest among themselves, and the delay is the
+				// only thing measured about them. Scoring them all zero, as
+				// this used to, threw that away: after a bulk PING with no
+				// speed test anywhere, every row scored the same and the
+				// order fell back to where the configs happen to sit in the
+				// tab, so a server nobody has ever measured could lead a
+				// server with a month of history behind it.
+				c.score = history.StableScore(hashBody(es.Raw), es.Delay)
+				if c.score <= 0 {
+					c.score = unmeasuredScore
+				}
+			}
+		}
+		out = append(out, c)
+	}
 	sort.SliceStable(out, func(i, j int) bool {
 		if out[i].rank != out[j].rank {
 			return out[i].rank < out[j].rank
@@ -346,56 +301,88 @@ func autoCandidates(pool []string, excludeRaw string, cooldown map[string]time.T
 	return out
 }
 
-// autoBumpCooldown puts a raw on an exponential cooldown so a flapping config
-// drops out of the candidate list for a while (30s, doubling, capped 30 min).
-func autoBumpCooldown(raw string, cooldown map[string]time.Time, backoff map[string]time.Duration) {
-	const base = 30 * time.Second
-	const max = 30 * time.Minute
-	d := backoff[raw]
-	if d == 0 {
-		d = base
-	} else {
-		d *= 2
-		if d > max {
-			d = max
-		}
-	}
-	backoff[raw] = d
-	cooldown[raw] = time.Now().Add(d)
-	publishCooldowns(cooldown)
+// anyAnswered and anyTested are about the last test of each: whether one of them
+// answered, and whether there was one at all. cands are in their order.
+func anyAnswered(cands []autoCand) bool { return len(cands) > 0 && cands[0].rank == 0 }
+
+func anyTested(cands []autoCand) bool {
+	return len(cands) > 0 && (cands[0].rank != 1 || cands[len(cands)-1].rank != 1)
 }
 
-// The supervisor's pauses, copied out for the panel.
+// autoCandidatesForConnect is the ranked list to actually try, with the
+// pauses treated as advice rather than as a lock.
 //
-// The map itself belongs to the supervisor goroutine and is not shared — which
-// is why the panel could not see it, and why its candidate list showed a config
-// at the top that AUTO would not touch for another twenty minutes. A copy taken
-// where the map changes costs nothing and lets the list say so.
-var autoCooldownView atomic.Value // map[string]time.Time
-
-func publishCooldowns(cooldown map[string]time.Time) {
-	cp := make(map[string]time.Time, len(cooldown))
-	now := time.Now()
-	for raw, until := range cooldown {
-		if until.After(now) {
-			cp[raw] = until
-		}
+// A pause is stamped on a server that just failed and doubles each time, up to
+// half an hour. That is right when one server is flapping and wrong when the
+// network was down: every candidate failed, every candidate is now paused, and
+// AUTO would sit doing nothing for as long as the longest pause — after the
+// connection came back. "Switch now" walked the same list, so it became a
+// button that did nothing at all.
+//
+// So when the pauses exclude everything, they are ignored for this attempt and
+// the same ranked order is tried anyway. Nothing else changes: the pauses still
+// keep a flapping server out of the way while there is anything else to pick.
+func autoCandidatesForConnect(pool []string, except string, paused map[string]time.Time) []autoCand {
+	cands := autoCandidates(pool, except, paused)
+	if len(cands) > 0 || len(paused) == 0 {
+		return cands
 	}
-	autoCooldownView.Store(cp)
+	if cands = autoCandidates(pool, except, nil); len(cands) > 0 {
+		vlog("info", "auto: every candidate is cooling down — trying them anyway")
+	}
+	return cands
 }
 
-// cooldownLeft is how long a config is still paused for, or zero.
-func cooldownLeft(raw string) time.Duration {
-	m, _ := autoCooldownView.Load().(map[string]time.Time)
-	if m == nil {
-		return 0
+// autoPauses are the servers left alone for a while after a failure, by server
+// (link.NodeBody): 30 seconds, and twice as long each time after, up to half an
+// hour.
+type autoPauses struct {
+	until map[string]time.Time
+	last  map[string]time.Duration // the length the next one grows from
+}
+
+func (p *autoPauses) add(raw string) {
+	server := link.NodeBody(raw)
+	if p.until == nil {
+		p.until, p.last = map[string]time.Time{}, map[string]time.Duration{}
 	}
-	if until, ok := m[raw]; ok {
-		if d := time.Until(until); d > 0 {
-			return d
+	p.last[server] = min(max(2*p.last[server], 30*time.Second), 30*time.Minute)
+	p.until[server] = time.Now().Add(p.last[server])
+	p.publish()
+}
+
+// lift ends a server's pause; forgive also lets the next one start small again.
+func (p *autoPauses) lift(raw string) {
+	delete(p.until, link.NodeBody(raw))
+	p.publish()
+}
+
+func (p *autoPauses) forgive(raw string) { delete(p.last, link.NodeBody(raw)) }
+
+func (p *autoPauses) clear() {
+	*p = autoPauses{}
+	p.publish()
+}
+
+// The pauses, copied out for the panel: the maps are the supervisor's own, and
+// the panel's list showed a server at the top that AUTO would not touch for
+// another twenty minutes.
+var autoPausesView atomic.Value // map[string]time.Time
+
+func (p *autoPauses) publish() {
+	view := make(map[string]time.Time, len(p.until))
+	for server, until := range p.until {
+		if time.Now().Before(until) {
+			view[server] = until
 		}
 	}
-	return 0
+	autoPausesView.Store(view)
+}
+
+// pauseLeft is how long a server is still paused for, or zero.
+func pauseLeft(raw string) time.Duration {
+	view, _ := autoPausesView.Load().(map[string]time.Time)
+	return max(time.Until(view[link.NodeBody(raw)]), 0)
 }
 
 // autoHasFasterCandidate reports whether the candidate pool holds a config
@@ -406,25 +393,19 @@ func cooldownLeft(raw string) time.Duration {
 // config's own metric is unknown (can't prove an improvement → stay put), and
 // compares like-for-like (clean best-of-3 ping vs ping, speed vs speed) so a
 // spiky single live probe can't make a slower candidate look faster.
-func autoHasFasterCandidate(pool []string, cs ConnState, cooldown map[string]time.Time) bool {
+func autoHasFasterCandidate(pool []string, cs ConnState, paused map[string]time.Time) bool {
 	mode := autoRankMode()
 	bySpeed := strings.HasPrefix(mode, "speed")
 	byHistory := mode == rankByPingHistory || mode == rankBySpeedHistory
 	var curDelay int64 = -1
 	var curSpeed float64 = -1
-	state.mu.RLock()
-	for _, tid := range pool {
-		for _, e := range state.tabEntries[tid] {
-			es := e.snap()
-			if es.Raw == cs.ConnRaw {
-				curDelay = es.Delay
-				if es.SpeedStatus == StatusOK {
-					curSpeed = es.SpeedMBps
-				}
-			}
+	if e, _, ok := memEntryByRaw(cs.ConnTab, cs.ConnRaw); ok {
+		es := e.snap()
+		curDelay = es.Delay
+		if es.SpeedStatus == StatusOK {
+			curSpeed = es.SpeedMBps
 		}
 	}
-	state.mu.RUnlock()
 	// For the ping comparison, use the CURRENT LIVE latency (the live probe RTT
 	// that just tripped the budget), not the config's stale clean list-ping.
 	// They differ a lot: list-ping is a best-of-3 on a fresh test engine (e.g.
@@ -473,7 +454,7 @@ func autoHasFasterCandidate(pool []string, cs ConnState, cooldown map[string]tim
 			byHistory = false // nothing to compare against; fall back to the raw figures
 		}
 	}
-	for _, c := range autoCandidates(pool, cs.ConnRaw, cooldown) {
+	for _, c := range autoCandidates(pool, cs.ConnRaw, paused) {
 		es := c.entry.snap()
 		if es.PingStatus != StatusOK {
 			continue

@@ -1,7 +1,6 @@
 package core
 
 import (
-	"net"
 	"net/url"
 	"strconv"
 	"strings"
@@ -25,51 +24,31 @@ const (
 	maxExitConcurrency  = 50
 )
 
-// currentPingConcurrency returns the user's chosen ping concurrency, clamped
-// to [1, maxPingConcurrency]. Used by runPingAll instead of a const so the
-// setting is honored without a restart.
+// atATime is how many tests of a kind run at once. Read as each starts, so a
+// change needs no restart.
+func atATime(chosen, unset, most int) int {
+	if chosen <= 0 {
+		return unset
+	}
+	return min(chosen, most)
+}
+
 func currentPingConcurrency() int {
 	settingsMu.RLock()
-	n := appSettings.PingConcurrency
-	settingsMu.RUnlock()
-	if n <= 0 {
-		return defaultPingConcurrency
-	}
-	if n > maxPingConcurrency {
-		return maxPingConcurrency
-	}
-	return n
+	defer settingsMu.RUnlock()
+	return atATime(appSettings.PingConcurrency, defaultPingConcurrency, maxPingConcurrency)
 }
 
-// currentExitConcurrency is how many exit IP checks IP ALL runs at once,
-// clamped to [1, maxExitConcurrency].
 func currentExitConcurrency() int {
 	settingsMu.RLock()
-	n := appSettings.ExitConcurrency
-	settingsMu.RUnlock()
-	if n <= 0 {
-		return defaultExitConcurrency
-	}
-	if n > maxExitConcurrency {
-		return maxExitConcurrency
-	}
-	return n
+	defer settingsMu.RUnlock()
+	return atATime(appSettings.ExitConcurrency, defaultExitConcurrency, maxExitConcurrency)
 }
 
-// currentSpeedConcurrency mirrors currentPingConcurrency for speed tests.
-// The default is lower (5) because each speed test holds a full data
-// transfer for several seconds — running 200 in parallel saturates anything.
 func currentSpeedConcurrency() int {
 	settingsMu.RLock()
-	n := appSettings.SpeedConcurrency
-	settingsMu.RUnlock()
-	if n <= 0 {
-		return defaultSpeedConcurrency
-	}
-	if n > maxSpeedConcurrency {
-		return maxSpeedConcurrency
-	}
-	return n
+	defer settingsMu.RUnlock()
+	return atATime(appSettings.SpeedConcurrency, defaultSpeedConcurrency, maxSpeedConcurrency)
 }
 
 // currentPingURL returns the URL used by the ping test. Falls back to the
@@ -214,61 +193,73 @@ func parseStatusSet(spec string) (match func(int) bool, ok bool) {
 	}, true
 }
 
-// Sane bounds for the two test-duration knobs. The lower bounds protect
-// the tests from being so short they always fail (one round-trip needs at
-// least a few hundred ms over a real proxy chain). The upper bounds keep
-// "ping all" / "speed all" from blocking forever on dead servers.
+// The bounds of the times. A ping needs a few hundred milliseconds through a
+// real chain of proxies, and a tab of dead servers has to come to an end.
 const (
 	minPingTimeoutMs    = 200
 	maxPingTimeoutMs    = 10000
 	minSpeedDurationSec = 1
 	maxSpeedDurationSec = 60
-	// Warm-up can legitimately take longer than a ping round (it includes the
-	// full TCP + TLS/Reality handshake), so its upper bound is higher.
+	// The first request holds the whole TCP and TLS/Reality handshake, so it may
+	// take longer than a round of the ping.
 	minWarmupTimeoutMs = 200
 	maxWarmupTimeoutMs = 20000
 )
 
-// currentPingTimeout returns the per-round ping timeout. Zero / unset /
-// out-of-range falls back to the compile-time pingTimeout default. Same
-// value is used for the warm-up ping inside speed tests, so changing it
-// affects both ping-only and ping→speed flows.
+// keepWithin puts a number a window or a file gave inside its bounds; 0 is "the
+// default" and stays.
+func keepWithin(v *int, lo, hi int) {
+	if *v != 0 {
+		*v = clampInt(*v, lo, hi)
+	}
+}
+
+// sanitizeTestNumbers keeps the numbers of the tests inside the ranges the
+// window states. The window minds them itself; one from a settings file was
+// shown as it stood, while the tests ran with the default.
+func sanitizeTestNumbers(s *AppSettings) {
+	keepWithin(&s.PingConcurrency, 1, maxPingConcurrency)
+	keepWithin(&s.SpeedConcurrency, 1, maxSpeedConcurrency)
+	keepWithin(&s.ExitConcurrency, 1, maxExitConcurrency)
+	keepWithin(&s.PingTimeoutMs, minPingTimeoutMs, maxPingTimeoutMs)
+	keepWithin(&s.WarmupTimeoutMs, minWarmupTimeoutMs, maxWarmupTimeoutMs)
+	keepWithin(&s.SpeedDurationSec, minSpeedDurationSec, maxSpeedDurationSec)
+}
+
+// currentPingTimeout is the limit of one round of the ping, also of the one
+// before a speed test.
 func currentPingTimeout() time.Duration {
 	settingsMu.RLock()
 	ms := appSettings.PingTimeoutMs
 	settingsMu.RUnlock()
-	if ms < minPingTimeoutMs || ms > maxPingTimeoutMs {
+	if ms <= 0 {
 		return pingTimeout
 	}
-	return time.Duration(ms) * time.Millisecond
+	return time.Duration(clampInt(ms, minPingTimeoutMs, maxPingTimeoutMs)) * time.Millisecond
 }
 
-// currentWarmupTimeout returns the warm-up request timeout — the un-measured
-// priming request that establishes the tunnel before the timed ping rounds.
-// Zero / unset / out-of-range falls back to the compile-time warmupTimeout
-// default (4 s). Raising this is the fix for "slow to connect but works"
-// configs: a server with a long handshake is alive, and a tight warm-up here
-// marks it "timeout".
+// currentWarmupTimeout is the limit of the first, unmeasured request, which
+// sets the connection up. Raising it is the cure for servers that connect
+// slowly but work: too short a limit here reports them as "timeout".
 func currentWarmupTimeout() time.Duration {
 	settingsMu.RLock()
 	ms := appSettings.WarmupTimeoutMs
 	settingsMu.RUnlock()
-	if ms < minWarmupTimeoutMs || ms > maxWarmupTimeoutMs {
+	if ms <= 0 {
 		return warmupTimeout
 	}
-	return time.Duration(ms) * time.Millisecond
+	return time.Duration(clampInt(ms, minWarmupTimeoutMs, maxWarmupTimeoutMs)) * time.Millisecond
 }
 
-// currentSpeedDuration returns the speed-test download window. Zero / unset
-// / out-of-range falls back to the compile-time speedDuration default.
+// currentSpeedDuration is how long the test download runs.
 func currentSpeedDuration() time.Duration {
 	settingsMu.RLock()
 	s := appSettings.SpeedDurationSec
 	settingsMu.RUnlock()
-	if s < minSpeedDurationSec || s > maxSpeedDurationSec {
+	if s <= 0 {
 		return speedDuration
 	}
-	return time.Duration(s) * time.Second
+	return time.Duration(clampInt(s, minSpeedDurationSec, maxSpeedDurationSec)) * time.Second
 }
 
 // currentCheckIPURL is the address the "check IP" button asks, and
@@ -293,18 +284,8 @@ func (s *AppSettings) checkIPURL() string {
 }
 
 func (s *AppSettings) checkIPHost() string {
-	u := s.checkIPURL()
-	if i := strings.Index(u, "://"); i >= 0 {
-		u = u[i+3:]
+	if u, err := url.Parse(s.checkIPURL()); err == nil && u.Hostname() != "" {
+		return u.Hostname()
 	}
-	if i := strings.IndexAny(u, "/?#"); i >= 0 {
-		u = u[:i]
-	}
-	if h, _, err := net.SplitHostPort(u); err == nil {
-		u = h
-	}
-	if u == "" {
-		return checkExitHost
-	}
-	return u
+	return checkExitHost
 }

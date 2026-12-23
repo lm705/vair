@@ -75,7 +75,13 @@ func fetchAndInitSilent(silent bool) {
 //     ones are untested, and the tab is tested again only when the list changed;
 //   - a failure changes nothing and shows nothing (a line in the log): the list
 //     and its results stay, and the next session tries again.
-func refreshSourcesDeferred() { fetchSources(fetchDeferred) }
+//
+// A test of the tab that is under way is let finish: its results are among those
+// that stay.
+func refreshSourcesDeferred() {
+	waitTests(testTurn, overTab("main"))
+	fetchSources(fetchDeferred)
+}
 
 func fetchSources(kind fetchKind) {
 	silent := kind != fetchAsked
@@ -163,7 +169,7 @@ func fetchSources(kind fetchKind) {
 		loadedSignal("main") // keep existing rows; client re-fetches its window
 		// AFTER loadedSignal — see the note in fetchTab.
 		sourceError("main", errs, false)
-		go autoPingAfterRefresh("main")
+		go testAfterRefresh("main", kind == fetchScheduled)
 		return
 	}
 
@@ -212,6 +218,7 @@ func fetchSources(kind fetchKind) {
 	if !done {
 		return
 	}
+	stopTests(overTab("main")) // of the rows that were there
 	memInvalidate("main")
 	run.end()
 	loadedSignal("main") // the window asks for its rows again
@@ -219,13 +226,10 @@ func fetchSources(kind fetchKind) {
 	broadcastTabs()
 	dbPersist("main")
 	saveTabs()
-	// A refresh rebuilds entries with no ping data. If this tab is part of the
-	// auto-connect pool, re-ping it so the supervisor can rank by real delay
-	// (covers auto-refresh, manual refresh and the startup load). No-ops when
-	// auto-connect is off. The deferred refresh kept the results, so the same
-	// list has nothing new to test.
+	// The rows are new and have no results. The deferred refresh kept them, so
+	// the same list has nothing new to test.
 	if kind != fetchDeferred || added > 0 {
-		go autoPingAfterRefresh("main")
+		go testAfterRefresh("main", kind == fetchScheduled)
 	}
 	// Big subscription parses leave Go's heap allocated — nudge the runtime
 	// to release it back to the OS so memory usage doesn't appear to grow

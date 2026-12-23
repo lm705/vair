@@ -2,12 +2,14 @@ package core
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"os"
 	"os/exec"
 	"time"
+
 	"vair/internal/dpi"
 	"vair/internal/enginecfg"
 	"vair/internal/link"
@@ -17,183 +19,140 @@ import (
 // A test's own engine: started for one PING, SPEED or IP check of a
 // configuration, and gone with it.
 
-func withXray(n *link.Node, ttl time.Duration, fn func(httpPort int, tr *http.Transport) error) error {
-	// Through the accessor, not off the struct: a probe runs on its own
-	// goroutine, ten of them at a time, and is the one reader of these paths
-	// that does NOT hold state.mu — every other reader is inside a connect
-	// path, which is called with the lock already held.
-	xrayBin, _ := engineBins()
-	httpPort, err := findFreePort()
-	if err != nil {
-		return fmt.Errorf("no free port")
-	}
-	cfg := dialOptions().XrayTest(n, httpPort)
-	if cfg == nil {
-		return fmt.Errorf("xray: unsupported protocol %s", n.Kind)
-	}
-	traceTest := logTestsEnabled()
-	if traceTest {
-		// Full diagnostics for this probe: force info level and re-enable the
-		// access log so failure reasons (dial timeouts, TLS handshake errors,
-		// …) show in the panel regardless of the global Verbose setting.
-		cfg["log"] = map[string]interface{}{"loglevel": "info"}
-	}
-	tmpPath, err := writeTempJSON(cfg, "xray-test")
-	if err != nil {
-		return fmt.Errorf("config: %w", err)
-	}
-	defer os.Remove(tmpPath)
-	ctx, cancel := context.WithTimeout(context.Background(), ttl)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, xrayBin, "run", "-c", tmpPath)
-	// Both streams into one capped buffer: xray says why it stopped ("Failed
-	// to start: …") on stdout, and its stderr is then empty — with stdout
-	// discarded, all a failed test showed was "exit status 23".
-	out := newEngineOutput()
-	if traceTest {
-		// Also tee both into the panel.
-		label := nodeLogLabel(n)
-		cmd.Stdout = io.MultiWriter(out, &lineSink{engine: "xray", name: label})
-		cmd.Stderr = io.MultiWriter(out, &lineSink{engine: "xray", name: label})
-	} else {
-		cmd.Stdout, cmd.Stderr = out, out
-	}
-	osutil.PrepareProc(cmd)
-	if err = cmd.Start(); err != nil {
-		return fmt.Errorf("xray start: %w", err)
-	}
-	tieToVair(cmd)
-	trackProc(cmd.Process)
-	defer func() {
-		cmd.Process.Kill() //nolint:errcheck
-		untrackProc(cmd.Process)
-	}()
+// engineFault is a test that never got to the server: its engine did not start.
+type engineFault struct{ error }
 
-	exitCh := make(chan error, 1)
-	go func() { exitCh <- cmd.Wait() }()
-	portResult := make(chan bool, 1)
-	go func() {
-		portResult <- waitForPort(httpPort, time.Now().Add(xrayStartupTimeout))
-	}()
-	select {
-	case exitErr := <-exitCh:
-		// cmd.Wait has returned, so the output is all in.
-		errMsg := engineFailure(out.String())
-		if errMsg == "" {
-			if exitErr != nil {
-				errMsg = exitErr.Error()
-			} else {
-				errMsg = "exited unexpectedly"
-			}
-		}
-		return fmt.Errorf("%s", engineErrorText("xray", errMsg))
-	case ready := <-portResult:
-		if !ready {
-			return fmt.Errorf("xray: port not ready after %s", xrayStartupTimeout)
-		}
-	}
-	return fn(httpPort, makeSharedTransport(httpPort, "", ""))
-}
-
-// withSingbox is the sing-box mirror of withXray: it spins up a throwaway
-// sing-box process exposing a local HTTP proxy on a free port, waits for the
-// port to open, then hands a ready *http.Transport to fn for the duration of
-// ttl. Used by the ping/speed runners for UDP-family nodes (Hysteria2/TUIC)
-// that xray can't dial. Same lifecycle contract as withXray — process is
-// killed and PID untracked on return regardless of outcome.
-func withSingbox(n *link.Node, ttl time.Duration, fn func(httpPort int, tr *http.Transport) error) error {
-	// Same as withXray: a probe is the reader that holds no lock.
-	_, singboxBin := engineBins()
-	if singboxBin == "" {
-		return fmt.Errorf("sing-box not found (pass its path as 2nd arg)")
-	}
-	httpPort, err := findFreePort()
-	if err != nil {
-		return fmt.Errorf("no free port")
-	}
-	cfg := dialOptions().SingboxTest(n, httpPort)
-	if cfg == nil {
-		return fmt.Errorf("sing-box: unsupported protocol %s", n.Kind)
-	}
-	traceTest := logTestsEnabled()
-	if traceTest {
-		// Full diagnostics: force info level so failure reasons appear.
-		cfg["log"] = map[string]interface{}{"level": "info", "timestamp": true}
-	}
-	tmpPath, err := writeTempJSON(cfg, "singbox-test")
-	if err != nil {
-		return fmt.Errorf("config: %w", err)
-	}
-	defer os.Remove(tmpPath)
-	ctx, cancel := context.WithTimeout(context.Background(), ttl)
-	defer cancel()
-	// --disable-color: sing-box colours its level words even into a pipe.
-	cmd := exec.CommandContext(ctx, singboxBin, "run", "--disable-color", "-c", tmpPath)
-	// sing-box logs to stderr; both streams go into the buffer the reason is
-	// read from, as for xray.
-	out := newEngineOutput()
-	if traceTest {
-		label := nodeLogLabel(n)
-		cmd.Stdout = io.MultiWriter(out, &lineSink{engine: "singbox", name: label})
-		cmd.Stderr = io.MultiWriter(out, &lineSink{engine: "singbox", name: label})
-	} else {
-		cmd.Stdout, cmd.Stderr = out, out
-	}
-	osutil.PrepareProc(cmd)
-	if err = cmd.Start(); err != nil {
-		return fmt.Errorf("sing-box start: %w", err)
-	}
-	tieToVair(cmd)
-	trackProc(cmd.Process)
-	defer func() {
-		cmd.Process.Kill() //nolint:errcheck
-		untrackProc(cmd.Process)
-	}()
-
-	exitCh := make(chan error, 1)
-	go func() { exitCh <- cmd.Wait() }()
-	portResult := make(chan bool, 1)
-	go func() {
-		portResult <- waitForPort(httpPort, time.Now().Add(singboxStartupTimeout))
-	}()
-	select {
-	case exitErr := <-exitCh:
-		errMsg := engineFailure(out.String())
-		if errMsg == "" {
-			if exitErr != nil {
-				errMsg = exitErr.Error()
-			} else {
-				errMsg = "exited unexpectedly"
-			}
-		}
-		return fmt.Errorf("sing-box: %s", errMsg)
-	case ready := <-portResult:
-		if !ready {
-			return fmt.Errorf("sing-box: port not ready after %s", singboxStartupTimeout)
-		}
-	}
-	return fn(httpPort, makeSharedTransport(httpPort, "", ""))
-}
-
-// withEngine dispatches a throwaway-proxy probe to the right backend based on
-// the node's protocol: xray for the TCP-family, sing-box for the UDP-family.
-// Ping/speed runners call this instead of withXray directly so a mixed list
-// (VLESS + Hysteria2 + …) just works without per-call-site branching.
-func withEngine(n *link.Node, ttl time.Duration, fn func(httpPort int, tr *http.Transport) error) error {
-	// The server's name is asked the way a connection asks it — the bootstrap
-	// server, over DNS over HTTPS (lookupServerIP) — and not left to the engine,
-	// which hands it to the system's DNS client: with no connection, or in
-	// proxy mode, that is the provider's resolver, in the clear, once for every
-	// server a PING ALL or an AUTO sweep touches. The test itself still goes
-	// straight to the server; that is what it measures.
-	if err := preResolveHost(n); err != nil {
+// withEngine runs an engine that carries n and hands use a transport through
+// it. ttl is how long the engine lives at the most, and use's context with it;
+// ctx ends all of it at once. An engineFault is about the engine, any other
+// error about the server's name.
+//
+// The server's name is asked the way a connection asks it — the bootstrap
+// server, over DNS over HTTPS (lookupServerIP) — and not left to the engine,
+// which hands it to the system's DNS client: with no connection, or in proxy
+// mode, that is the provider's resolver, in the clear, once for every server a
+// PING ALL or an AUTO sweep touches. The test itself still goes straight to the
+// server; that is what it measures.
+func withEngine(ctx context.Context, n *link.Node, ttl time.Duration, use func(ctx context.Context, tr *http.Transport) error) error {
+	if err := resolveServers(ctx, n); err != nil {
 		return err
 	}
 	// With the VPN servers' bypass on, the engine has to know this server
 	// before the test's handshake goes out (dpi.EnsureServer).
 	dpi.EnsureServer(n)
-	if enginecfg.EngineForNode(n) == "singbox" {
-		return withSingbox(n, ttl, fn)
+	if err := ctx.Err(); err != nil {
+		return err
 	}
-	return withXray(n, ttl, fn)
+	if enginecfg.EngineForNode(n) == "singbox" {
+		return withSingbox(ctx, n, ttl, use)
+	}
+	return withXray(ctx, n, ttl, use)
+}
+
+func withXray(ctx context.Context, n *link.Node, ttl time.Duration, use func(ctx context.Context, tr *http.Transport) error) error {
+	bin, _ := engineBins()
+	return testEngine{
+		name: "xray", bin: bin, args: []string{"run", "-c"}, ready: xrayStartupTimeout,
+		config: dialOptions().XrayTest,
+		traced: map[string]interface{}{"loglevel": "info"},
+	}.run(ctx, n, ttl, use)
+}
+
+func withSingbox(ctx context.Context, n *link.Node, ttl time.Duration, use func(ctx context.Context, tr *http.Transport) error) error {
+	_, bin := engineBins()
+	return testEngine{
+		// --disable-color: sing-box colours its level words even into a pipe.
+		name: "sing-box", bin: bin, args: []string{"run", "--disable-color", "-c"}, ready: singboxStartupTimeout,
+		config: dialOptions().SingboxTest,
+		traced: map[string]interface{}{"level": "info", "timestamp": true},
+	}.run(ctx, n, ttl, use)
+}
+
+// testEngine is what the two engines differ in here.
+type testEngine struct {
+	name, bin string
+	args      []string // before the configuration's path
+	ready     time.Duration
+	config    func(n *link.Node, httpPort int) map[string]interface{}
+	traced    map[string]interface{} // its log block while the tests are logged
+}
+
+func (t testEngine) run(ctx context.Context, n *link.Node, ttl time.Duration, use func(ctx context.Context, tr *http.Transport) error) error {
+	fault := func(format string, args ...interface{}) error {
+		return engineFault{fmt.Errorf(format, args...)}
+	}
+	if t.bin == "" {
+		return fault("%s not found", t.name)
+	}
+	port, err := findFreePort()
+	if err != nil {
+		return fault("no free port")
+	}
+	cfg := t.config(n, port)
+	if cfg == nil {
+		return fault("%s: unsupported protocol %s", t.name, n.Kind)
+	}
+	// Both streams into one capped buffer: xray says why it stopped ("Failed to
+	// start: …") on stdout, sing-box on stderr.
+	out := newEngineOutput()
+	var sink io.Writer = out
+	if logTestsEnabled() {
+		// In full whatever the log level of the settings, and into the log
+		// panel too: why a test failed is in the engine's own lines.
+		cfg["log"] = t.traced
+		engine := t.name
+		if engine == "sing-box" {
+			engine = "singbox"
+		}
+		sink = io.MultiWriter(out, &lineSink{engine: engine, name: nodeLogLabel(n)})
+	}
+	path, err := writeTempJSON(cfg, t.name+"-test")
+	if err != nil {
+		return fault("config: %w", err)
+	}
+	defer os.Remove(path)
+
+	life, cancel := context.WithTimeout(ctx, ttl)
+	defer cancel()
+	cmd := exec.CommandContext(life, t.bin, append(t.args[:len(t.args):len(t.args)], path)...)
+	cmd.Stdout, cmd.Stderr = sink, sink
+	osutil.PrepareProc(cmd)
+	if err := cmd.Start(); err != nil {
+		return fault("%s start: %w", t.name, err)
+	}
+	tieToVair(cmd)
+	trackProc(cmd.Process)
+	defer func() {
+		cmd.Process.Kill() //nolint:errcheck
+		untrackProc(cmd.Process)
+	}()
+
+	gone := make(chan error, 1)
+	go func() { gone <- cmd.Wait() }()
+	listening := make(chan bool, 1)
+	go func() { listening <- waitForPort(life, port, t.ready) }()
+	select {
+	case err := <-gone: // cmd.Wait has returned, so the output is all in
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		why := engineFailure(out.String())
+		if why == "" {
+			why = "exited unexpectedly"
+			if err != nil {
+				why = err.Error()
+			}
+		}
+		return engineFault{errors.New(engineErrorText(t.name, why))}
+	case up := <-listening:
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		if !up {
+			return fault("%s: port not ready after %s", t.name, t.ready)
+		}
+	}
+	tr := makeSharedTransport(port, "", "")
+	defer tr.CloseIdleConnections()
+	return use(life, tr)
 }

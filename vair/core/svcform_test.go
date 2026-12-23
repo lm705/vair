@@ -1,6 +1,7 @@
 package core
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -38,7 +39,7 @@ func TestTheServiceCheckJudgesWhereARedirectEnds(t *testing.T) {
 		{unlockService{URL: srv.URL + "/to-home"}, unlockOpen},
 	}
 	for _, c := range cases {
-		if got := probeService(client, c.svc); got != c.want {
+		if got := probeService(context.Background(), client, c.svc); got != c.want {
 			t.Errorf("%s: %s, want %s", c.svc.URL, got, c.want)
 		}
 	}

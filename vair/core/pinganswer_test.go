@@ -1,6 +1,7 @@
 package core
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -44,7 +45,7 @@ func TestPingDoesNotCountTheEnginesOwnErrorPage(t *testing.T) {
 			pu, _ := url.Parse(proxy.URL)
 			tr := &http.Transport{Proxy: http.ProxyURL(pu)}
 			defer tr.CloseIdleConnections()
-			d, err := measurePing(tr, nil)
+			d, err := measurePing(context.Background(), tr)
 			if c.counts {
 				if err != nil || d < 0 {
 					t.Fatalf("HTTP %d: ping %d, %v — want a measurement", c.code, d, err)

@@ -291,7 +291,7 @@ func fetchTab(tabID string, kind fetchKind) bool {
 		// emitting this first would wipe the very error we're reporting.
 		sourceError(tabID, got.errs, false)
 		saveTabs()
-		go autoPingAfterRefresh(tabID)
+		go testAfterRefresh(tabID, kind == fetchScheduled)
 		return true
 	}
 
@@ -320,6 +320,7 @@ func fetchTab(tabID string, kind fetchKind) bool {
 	if !done {
 		return false
 	}
+	stopTests(overTab(tabID)) // of the rows that were there
 	memInvalidate(tabID)
 	// The rows are in memory and on screen: the tab is not loading any more,
 	// whatever the disk still has to do.
@@ -337,9 +338,7 @@ func fetchTab(tabID string, kind fetchKind) bool {
 	}
 	saveTabs()
 	if len(got.parts) > 0 {
-		// Re-ping this tab if it's in the auto-connect pool (entries were rebuilt
-		// with no ping data). No-ops when auto-connect is off.
-		go autoPingAfterRefresh(tabID)
+		go testAfterRefresh(tabID, kind == fetchScheduled) // the rows are new and have no results
 	}
 	// Hint at returning the parse spike's memory to the OS right away.
 	debug.FreeOSMemory()

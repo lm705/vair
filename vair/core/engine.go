@@ -3,6 +3,7 @@ package core
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -11,6 +12,7 @@ import (
 	"net/url"
 	"os"
 	"strings"
+	"sync"
 	"time"
 
 	"vair/internal/enginecfg"
@@ -30,14 +32,41 @@ func bootstrapDNSIP() string {
 
 // ─────────────────────────── helpers ─────────────────────────────
 
+// portsGiven are the ports findFreePort has given out, and when. Between its
+// look and the engine's own listening nothing holds a port, and of the tests
+// that start side by side two could get the same one: the second engine did not
+// start, or its test went through the first one's server.
+var portsGiven = struct {
+	sync.Mutex
+	at map[int]time.Time
+}{at: map[int]time.Time{}}
+
+// portGivenFor is longer than an engine takes to start.
+const portGivenFor = 30 * time.Second
+
+// findFreePort is a local TCP port nothing listens on and nobody else has been
+// given lately.
 func findFreePort() (int, error) {
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		return 0, err
+	portsGiven.Lock()
+	defer portsGiven.Unlock()
+	for port, at := range portsGiven.at {
+		if time.Since(at) > portGivenFor {
+			delete(portsGiven.at, port)
+		}
 	}
-	port := ln.Addr().(*net.TCPAddr).Port
-	ln.Close()
-	return port, nil
+	for range 100 {
+		ln, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			return 0, err
+		}
+		port := ln.Addr().(*net.TCPAddr).Port
+		ln.Close()
+		if _, given := portsGiven.at[port]; !given {
+			portsGiven.at[port] = time.Now()
+			return port, nil
+		}
+	}
+	return 0, errors.New("every free port offered is taken by an engine that is starting")
 }
 
 func portFree(port int) bool {
@@ -49,14 +78,18 @@ func portFree(port int) bool {
 	return true
 }
 
-func waitForPort(port int, deadline time.Time) bool {
+// waitForPort waits until something listens on port, for at most limit and no
+// longer than ctx, and reports whether it does.
+func waitForPort(ctx context.Context, port int, limit time.Duration) bool {
 	addr := fmt.Sprintf("127.0.0.1:%d", port)
-	for time.Now().Before(deadline) {
+	for deadline := time.Now().Add(limit); time.Now().Before(deadline); {
 		if c, err := net.DialTimeout("tcp", addr, 200*time.Millisecond); err == nil {
 			c.Close()
 			return true
 		}
-		time.Sleep(80 * time.Millisecond)
+		if !pause(ctx, 80*time.Millisecond) {
+			return false
+		}
 	}
 	return false
 }
@@ -111,11 +144,6 @@ func checkURLOr(stored string) string {
 	return autoProbeURL
 }
 
-func probeLiveTunnel(cm *connManager) (bool, time.Duration) {
-	ok, rtt, _ := probeLiveTunnelWhy(context.Background(), cm)
-	return ok, rtt
-}
-
 // liveCheckURL is the address the live connection is checked against: the one
 // it was started with. Its routes take that one through the tunnel, and a
 // changed setting waits for the next connection.
@@ -129,9 +157,10 @@ func liveCheckURL(cm *connManager) string {
 	return u
 }
 
-// probeLiveTunnelWhy is probeLiveTunnel with the reason a failed check failed:
-// how far its last request got (netprobe.Trace.why). Empty when it passed.
-func probeLiveTunnelWhy(ctx context.Context, cm *connManager) (bool, time.Duration, string) {
+// probeLiveTunnel asks the check address through the connection that is up: whether
+// it answers, how fast, and when not, how far the last request got
+// (netprobe.Trace.Why).
+func probeLiveTunnel(ctx context.Context, cm *connManager) (bool, time.Duration, string) {
 	cs := cm.snap()
 	if cs.Status != ConnConnected {
 		return true, 0, ""
@@ -186,7 +215,7 @@ func probeLiveTunnelWhy(ctx context.Context, cm *connManager) (bool, time.Durati
 			why = pt.Why(err, client.Timeout)
 			return false, 0, err
 		}
-		rtt := time.Since(start)
+		rtt := max(time.Since(start), time.Millisecond) // 0 is "not measured"
 		io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
 		resp.Body.Close()
 		if resp.StatusCode >= 500 {

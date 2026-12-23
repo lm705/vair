@@ -270,20 +270,20 @@ func TestASweepEndsWhenTheUserConnects(t *testing.T) {
 	appSettings.AutoConnect = true
 	settingsMu.Unlock()
 	autoWant.Store(true)
-	cooldown, backoff := map[string]time.Time{}, map[string]time.Duration{}
+	s := newAutoSupervisor()
 	gen := userConnGen.Load()
 	done := make(chan bool, 1)
 	go func() {
 		state.conn.actionMu.Lock()
 		defer state.conn.actionMu.Unlock()
-		done <- autoConnectFromPool(gen, []string{"connect-t"}, "", "", ModeProxy, "test", cooldown, backoff)
+		done <- s.connectBest(autoRules{pool: []string{"connect-t"}, mode: ModeProxy}, gen, "", "", "test")
 	}()
 	waitForStatus(t, ConnConnecting, 3*time.Second)
 	noteUserConnAction()
 	select {
 	case ok := <-done:
-		if ok || len(cooldown) != 0 {
-			t.Errorf("returned %v with %d servers put aside", ok, len(cooldown))
+		if ok || len(s.pauses.until) != 0 {
+			t.Errorf("returned %v with %d servers put aside", ok, len(s.pauses.until))
 		}
 	case <-time.After(3 * time.Second):
 		t.Fatal("the sweep goes on")

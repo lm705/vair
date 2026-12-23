@@ -45,7 +45,12 @@ func TestExitCheckThroughTheConfigsEngine(t *testing.T) {
 	}, port)
 
 	entry := &ConfigEntry{Raw: "vless://" + e26UUID + "@127.0.0.1:" + strconv.Itoa(port) + "?type=ws&path=%2Fws#exit"}
-	runExitForEntry(entry, make(chan struct{}))
+	runTheRow := func(e *ConfigEntry) {
+		run := beginTest(testOne, "")
+		defer run.end()
+		run.row(e, "", testExit)
+	}
+	runTheRow(entry)
 	got := entry.snap()
 	if got.ExitStatus != StatusOK || got.ExitIP != "198.51.100.23" || got.ExitCC != "NL" || got.ExitCity != "Amsterdam" {
 		t.Fatalf("exit check = %+v (err %q)", got, got.ExitErr)
@@ -56,7 +61,7 @@ func TestExitCheckThroughTheConfigsEngine(t *testing.T) {
 
 	// A server that is not there: a failed check with a reason, no address.
 	dead := &ConfigEntry{Raw: "vless://" + e26UUID + "@127.0.0.1:" + strconv.Itoa(e26FreePort(t)) + "?type=ws&path=%2Fws#dead"}
-	runExitForEntry(dead, make(chan struct{}))
+	runTheRow(dead)
 	if d := dead.snap(); d.ExitStatus != StatusFailed || d.ExitIP != "" || d.ExitErr == "" {
 		t.Fatalf("dead server = %+v", d)
 	}
@@ -80,14 +85,14 @@ func TestExitCheckThroughTheConfigsEngine(t *testing.T) {
 		}
 		state.mu.Unlock()
 	})
-	runExitAll(nil)
+	beginTest(testExit, tab).list([]*ConfigEntry{good, gone}, tab)
 	if g := good.snap(); g.ExitStatus != StatusOK || g.ExitIP != "198.51.100.23" {
 		t.Fatalf("IP ALL, live server = %+v", g)
 	}
 	if g := gone.snap(); g.ExitStatus != StatusFailed {
 		t.Fatalf("IP ALL, dead server = %+v", g)
 	}
-	if atomic.LoadInt32(&state.exitRunning) != 0 {
+	if testsRun(ofKind(testExit)) {
 		t.Fatal("IP ALL still marked running after it ended")
 	}
 }

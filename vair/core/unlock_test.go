@@ -1,10 +1,10 @@
 package core
 
 import (
+	"context"
 	"net/http"
 	"os"
 	"testing"
-	"time"
 )
 
 // Reading the answer is the whole feature: a refusal for the country arrives as
@@ -39,7 +39,7 @@ func TestVerdictsReadTheAnswer(t *testing.T) {
 		if !ok {
 			t.Fatalf("no service %q", tc.id)
 		}
-		if got := s.verdict(tc.status, tc.body); got != tc.want {
+		if got := s.verdict(tc.status, tc.body, false); got != tc.want {
 			t.Errorf("%s (%d, %.20q) = %s, want %s", tc.id, tc.status, tc.body, got, tc.want)
 		}
 	}
@@ -47,10 +47,10 @@ func TestVerdictsReadTheAnswer(t *testing.T) {
 
 // A run refuses what it cannot do rather than starting and finding out.
 func TestCheckRefusesWhatItCannotRun(t *testing.T) {
-	if got := UnlockCheck("no-such-tab", "", "", nil, nil, nil); got != "no services selected" {
+	if got := UnlockCheck("no-such-tab", "", "", nil, nil, nil, nil); got != "no services selected" {
 		t.Errorf("no services → %q", got)
 	}
-	if got := UnlockCheck("no-such-tab", "", "", nil, nil, []string{"chatgpt"}); got != "nothing to check" {
+	if got := UnlockCheck("no-such-tab", "", "", nil, nil, nil, []string{"chatgpt"}); got != "nothing to check" {
 		t.Errorf("empty tab → %q", got)
 	}
 	if s := UnlockState(); s.Running {
@@ -64,12 +64,9 @@ func TestUnlockProbesAgainstTheRealServices(t *testing.T) {
 	if os.Getenv("VAIR_LIVE") == "" {
 		t.Skip("network test: VAIR_LIVE=1 to run")
 	}
-	client := &http.Client{
-		Timeout:       10 * time.Second,
-		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
-	}
+	client := unlockClient(http.DefaultTransport.(*http.Transport).Clone())
 	for _, s := range effectiveUnlockServices() {
-		t.Logf("%-8s %-46s → %s", s.ID, s.URL, probeService(client, s))
+		t.Logf("%-8s %-46s → %s", s.ID, s.URL, probeService(context.Background(), client, s))
 	}
 }
 
@@ -110,7 +107,7 @@ func TestCustomServicesAreJudgedLikeTheBuiltInOnes(t *testing.T) {
 		{403, "", unlockBlocked},
 		{0, "", unlockFailed},
 	} {
-		if got := bank.verdict(tc.status, tc.body); got != tc.want {
+		if got := bank.verdict(tc.status, tc.body, false); got != tc.want {
 			t.Errorf("bank (%d, %.20q) = %s, want %s", tc.status, tc.body, got, tc.want)
 		}
 	}

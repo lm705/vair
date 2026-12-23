@@ -204,13 +204,14 @@ export default function ConnBar({
           {tt('save diagnostics')}
         </button>
       )}
-      {/* The server stopped answering and nothing is set to act on it (no
-          AUTO, no "Disconnect when the server stops answering"): the connection stays up,
-          and this is the only place that says it carries nothing. */}
+      {/* The server stopped answering and nothing acts on it — AUTO is off or has
+          no other server, and "Disconnect when the server stops answering" is off:
+          the connection stays up, and this is the only place that says it carries
+          nothing. */}
       {connected && conn?.no_answer && (
         <span
           className="pchip silent-chip"
-          title={tt('Nothing has come back from the server for a while. The connection is still open: connect to another server, or turn on “Disconnect when the server stops answering” to have such a connection closed.')}
+          title={tt('Nothing has come back from the server for a while. The connection is still open. Connect to another server: AUTO does it by itself when its candidate tabs have one. With AUTO off, “Disconnect when the server stops answering” closes such a connection.')}
         >
           {tt('server not answering')}
         </span>

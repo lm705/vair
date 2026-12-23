@@ -275,7 +275,7 @@ var userConnGen atomic.Int64
 // has an address that is not link-local. Read from the system's interface
 // table; nothing is sent. Virtual adapters (Hyper-V, VirtualBox) count as a
 // network here — the retries cover what this cannot tell.
-func networkLooksUp() bool {
+var networkLooksUp = func() bool {
 	ifs, err := net.Interfaces()
 	if err != nil {
 		return true // cannot tell: attempt, as before

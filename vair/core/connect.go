@@ -111,9 +111,7 @@ func (p *connPlan) connectByUser() {
 	// The user connected, so AUTO keeps the connection up from here on — but
 	// does not move it to another server on its own account.
 	autoWant.Store(true)
-	autoManaged.Store(false)
 	autoLiveRtt.Store(0)
-	autoProbeNow.Store(true)
 	go func() {
 		state.conn.actionMu.Lock()
 		defer state.conn.actionMu.Unlock()
@@ -195,28 +193,11 @@ func (p *connPlan) start(ctx context.Context, cm *connManager) error {
 // resolve looks the servers' names up, so that the engines get addresses: under
 // the kill-switch and strict_route they could not ask for them themselves.
 func (p *connPlan) resolve(ctx context.Context) error {
-	done := make(chan error, 1)
-	go func() {
-		for _, n := range p.nodes {
-			if err := preResolveHost(n); err != nil {
-				if len(p.nodes) > 1 {
-					err = fmt.Errorf("%s: %w", n.Name, err)
-				}
-				done <- err
-				return
-			}
-		}
-		done <- nil
-	}()
-	select {
-	case err := <-done:
-		if err != nil {
-			return fmt.Errorf("resolve server: %w", err)
-		}
-		return nil
-	case <-ctx.Done():
-		return ctx.Err() // the lookup ends by itself; the plan is not used again
+	err := resolveServers(ctx, p.nodes...)
+	if err != nil && ctx.Err() == nil {
+		return fmt.Errorf("resolve server: %w", err)
 	}
+	return err
 }
 
 // state is the connection as the window sees it.

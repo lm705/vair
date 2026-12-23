@@ -639,6 +639,7 @@ export default function App() {
           lang={lang}
           tabId={activeTab}
           selected={[...sel.selected]}
+          raws={[...sel.selected].map(sel.rawOf)}
           total={v.total}
           sort={v.sort}
           filter={v.filter}

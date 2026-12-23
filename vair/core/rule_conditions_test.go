@@ -1,6 +1,7 @@
 package core
 
 import (
+	"context"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -98,7 +99,7 @@ func TestRuleConditionsThroughEngines(t *testing.T) {
 				tr := makeSharedTransport(httpPort, "", "")
 				defer tr.CloseIdleConnections()
 				before := hits.Load()
-				d, err := measurePing(tr, nil)
+				d, err := measurePing(context.Background(), tr)
 				reached := hits.Load() > before
 				if c.pass && (err != nil || d < 0 || !reached) {
 					t.Fatalf("the site should be reached: %v (reached %v)", err, reached)

@@ -255,7 +255,7 @@ func TestAResultIsStoredWithItsConfiguration(t *testing.T) {
 	b.mu.Lock()
 	b.PingStatus, b.Delay = StatusOK, 42
 	b.mu.Unlock()
-	mirrorPingResult("t", b)
+	recordResult("t", b, testPing, true)
 	MoveEntries("t", []int{2}, MoveToStart, false) // C A B
 	stored := func() string {
 		rows, err := store.allEntriesOrdered("t")

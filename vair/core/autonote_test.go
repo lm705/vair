@@ -28,7 +28,7 @@ func TestAFailedAutoAttemptIsWrittenOnTheRow(t *testing.T) {
 		t.Fatal("no entry to mark")
 	}
 	es := e.snap()
-	autoNoteFailedAttempt(autoCand{entry: e, tabID: tab, raw: es.Raw})
+	autoNoteFailureOn(e, tab, "did not connect")
 
 	got := e.snap()
 	if got.PingStatus != StatusFailed || got.Delay != -1 {

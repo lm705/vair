@@ -112,7 +112,7 @@ func TestATestResolvesTheServerItself(t *testing.T) {
 		t.Fatal(err)
 	}
 	ran := false
-	err = withEngine(n, time.Second, func(int, *http.Transport) error { ran = true; return nil })
+	err = withEngine(context.Background(), n, time.Second, func(context.Context, *http.Transport) error { ran = true; return nil })
 	if err == nil || !strings.Contains(err.Error(), "resolve") || ran {
 		t.Fatalf("err=%v ran=%v — the test went ahead without the bootstrap lookup", err, ran)
 	}

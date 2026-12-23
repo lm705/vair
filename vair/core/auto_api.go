@@ -2,6 +2,7 @@ package core
 
 import (
 	"context"
+	"slices"
 	"vair/internal/dpi"
 	"vair/internal/link"
 )
@@ -13,59 +14,50 @@ func AutoEnabled() bool {
 	return appSettings.AutoConnect
 }
 
-// SetAuto flips the auto-connect master toggle. Enabling arms the supervisor to
-// connect to the fastest working config (and tests the candidate pool);
-// disabling stops the supervision and leaves the connection as it is.
+// SetAuto flips the auto-connect master toggle. Enabling has the servers tested
+// and the fastest working one connected; disabling stops the supervision and
+// leaves the connection as it is.
 func SetAuto(enabled bool) {
 	settingsMu.Lock()
 	was := appSettings.AutoConnect
 	appSettings.AutoConnect = enabled
 	settingsMu.Unlock()
-	// The ranking mode is the setting. The two pre-2.6 booleans are kept in step
-	// with it for a downgrade and must not be read as if they were the source —
-	// one write path that forgets to sync them and this silently stops measuring
-	// speed in the modes that rank by it.
-	withSpeed := rankModeUsesSpeed()
-
-	if enabled && !was {
+	switch {
+	case enabled && !was:
 		autoAdminNoted.Store(false) // say it again if the rights are still missing
+		autoTestFirst.Store(true)
 		autoWant.Store(true)
-		if ecs := state.conn.snap(); ecs.Status == ConnConnected {
-			autoProbeNow.Store(true)
-			broadcastAuto("health", ecs.EntryName, ecs.ConnRaw, "")
+		if cs := state.conn.snap(); cs.Status == ConnConnected {
+			broadcastAuto("health", cs.EntryName, cs.ConnRaw, "")
 		} else {
 			broadcastAuto("idle", "", "", "")
 		}
-		go autoTestTabs(autoPool(), withSpeed)
-	}
-	if !enabled && was {
+	case !enabled && was:
 		// The connection stays. Switching AUTO off used to disconnect whatever was
 		// up — a server connected by hand included — which neither the switch's
-		// description nor the wiki said. Off means no longer supervised; the
-		// connection is ended by Disconnect, as any other.
+		// description nor the wiki said.
+		autoTestFirst.Store(false)
 		autoWant.Store(false)
-		autoManaged.Store(false)
-		// Turning it on is announced above; turning it off has to be as well.
-		// The switch lives in the AUTO window, and without this the main
-		// window's AUTO button went on showing the mode as on.
+		stopTests(ofKind(testAuto))
+		// The switch lives in the AUTO window, and without this the main window's
+		// AUTO button went on showing the mode as on.
 		broadcastAuto("off", "", "", "")
 	}
 	autoKick()
 	saveSettings()
 }
 
-// AutoSwitch forces an immediate failover/connect on the supervisor's next tick
-// (the panel's "Switch now"). Returns why it cannot, or "": a request with
-// nothing to act on used to stay armed and fire whenever the pool next had
-// configs.
+// AutoSwitch is the panel's "Switch now": another server in the supervisor's
+// next round. It returns why it cannot, or "".
 func AutoSwitch() string {
-	settingsMu.RLock()
-	on := appSettings.AutoConnect
-	settingsMu.RUnlock()
-	if !on {
+	if !AutoEnabled() {
 		return switchAutoOff
 	}
-	if !autoPoolHasEntries(autoPool()) {
+	now := ""
+	if cs := state.conn.snap(); cs.Status == ConnConnected {
+		now = cs.ConnRaw
+	}
+	if len(autoCandidates(autoPool(), now, nil)) == 0 {
 		return switchNoCandidates
 	}
 	autoWant.Store(true)
@@ -77,7 +69,7 @@ func AutoSwitch() string {
 // Why "Switch now" did nothing, for the panel.
 const (
 	switchAutoOff      = "auto-connect is off"
-	switchNoCandidates = "there is nothing to switch to: the candidate tabs have no configurations"
+	switchNoCandidates = "there is nothing to switch to: the candidate tabs have no other configurations"
 )
 
 // AutoCandDTO is one row of the AUTO panel's ranked candidate list.
@@ -128,7 +120,7 @@ func AutoCandidates() []AutoCandDTO {
 			Speed:       c.speed,
 			Current:     connBody != "" && link.NodeBody(es.Raw) == connBody,
 			Stable:      c.stable,
-			CooldownSec: int(cooldownLeft(es.Raw).Seconds()),
+			CooldownSec: int(pauseLeft(es.Raw).Seconds()),
 		})
 	}
 	return out
@@ -137,17 +129,14 @@ func AutoCandidates() []AutoCandDTO {
 // AutoConnectCand connects to a specific candidate chosen in the AUTO panel
 // (by raw URL, across tabs). Returns as Connect does.
 func AutoConnectCand(raw, mode string) string {
-	var found *autoCand
-	for _, c := range autoCandidates(autoPool(), "", nil) {
-		if c.entry.snap().Raw == raw {
-			cc := c
-			found = &cc
-			break
-		}
-	}
-	if found == nil {
+	// By the server: a refresh can have given it another name since the panel
+	// read the list.
+	cands := autoCandidates(autoPool(), "", nil)
+	i := slices.IndexFunc(cands, func(c autoCand) bool { return link.NodeBody(c.raw) == link.NodeBody(raw) })
+	if i < 0 {
 		return "the configuration is no longer among the candidates"
 	}
+	found := cands[i]
 	// An empty mode means "whatever AUTO would use" — which is the only answer
 	// that makes sense from AUTO's own panel, and the one the panel now asks
 	// for. It used to pass the proxy/tun pill from the main window instead, so

@@ -11,6 +11,7 @@ package core
 //	go test ./core/ -run 'Engine|Xray26|Singbox14' -v
 
 import (
+	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
@@ -495,7 +496,7 @@ func e26Server(t *testing.T, bin string, args []string, cfg map[string]interface
 	}
 	t.Cleanup(func() { cmd.Process.Kill(); cmd.Wait() })
 	for _, p := range ports {
-		if !waitForPort(p, time.Now().Add(10*time.Second)) {
+		if !waitForPort(context.Background(), p, 10*time.Second) {
 			t.Fatalf("%s server did not open port %d:\n%s", filepath.Base(bin), p, out.String())
 		}
 	}
@@ -640,12 +641,12 @@ func TestEngineEndToEnd(t *testing.T) {
 		cases = append(cases, e2e{"vless encryption on xray",
 			"vless://" + u + "@127.0.0.1:" + itoa(pEnc) + "?type=tcp&encryption=" + url.QueryEscape(enc), "xray"})
 	}
-	ping := func(t *testing.T, run func(time.Duration, func(int, *http.Transport) error) error) {
+	ping := func(t *testing.T, run func(time.Duration, func(context.Context, *http.Transport) error) error) {
 		t.Helper()
 		delay := int64(-1)
 		before := hits.Load()
-		err := run(pingTestBudget(), func(_ int, tr *http.Transport) error {
-			d, e := measurePing(tr, nil)
+		err := run(pingTestBudget(), func(ctx context.Context, tr *http.Transport) error {
+			d, e := measurePing(ctx, tr)
 			delay = d
 			return e
 		})
@@ -663,7 +664,9 @@ func TestEngineEndToEnd(t *testing.T) {
 			if got := enginecfg.EngineForNode(n); got != c.engine {
 				t.Fatalf("engine %s, want %s", got, c.engine)
 			}
-			ping(t, func(ttl time.Duration, fn func(int, *http.Transport) error) error { return withEngine(n, ttl, fn) })
+			ping(t, func(ttl time.Duration, fn func(context.Context, *http.Transport) error) error {
+				return withEngine(context.Background(), n, ttl, fn)
+			})
 		})
 	}
 	// What sing-box runs in xray's place on a public address, forced here onto
@@ -676,7 +679,9 @@ func TestEngineEndToEnd(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			n := mustNode(t, c.raw)
-			ping(t, func(ttl time.Duration, fn func(int, *http.Transport) error) error { return withSingbox(n, ttl, fn) })
+			ping(t, func(ttl time.Duration, fn func(context.Context, *http.Transport) error) error {
+				return withSingbox(context.Background(), n, ttl, fn)
+			})
 		})
 	}
 	// A server that is not there fails the ping on either engine. The ping
@@ -686,7 +691,7 @@ func TestEngineEndToEnd(t *testing.T) {
 	dead := e26FreePort(t)
 	for _, c := range []struct {
 		name string
-		run  func(n *link.Node, ttl time.Duration, fn func(int, *http.Transport) error) error
+		run  func(ctx context.Context, n *link.Node, ttl time.Duration, fn func(context.Context, *http.Transport) error) error
 	}{
 		{"dead server fails the ping on xray", withXray},
 		{"dead server fails the ping on sing-box", withSingbox},
@@ -695,8 +700,8 @@ func TestEngineEndToEnd(t *testing.T) {
 			n := mustNode(t, "vless://"+u+"@127.0.0.1:"+itoa(dead)+"?type=ws&path=%2Fws")
 			before := hits.Load()
 			delay := int64(-1)
-			err := c.run(n, pingTestBudget(), func(_ int, tr *http.Transport) error {
-				d, e := measurePing(tr, nil)
+			err := c.run(context.Background(), n, pingTestBudget(), func(ctx context.Context, tr *http.Transport) error {
+				d, e := measurePing(ctx, tr)
 				delay = d
 				return e
 			})
@@ -713,7 +718,7 @@ func TestEngineEndToEnd(t *testing.T) {
 	t.Run("xray failure reason", func(t *testing.T) {
 		n := mustNode(t, "vless://"+u+"@127.0.0.1:"+itoa(pWS)+"?type=ws&path=%2Fws")
 		n.Vless.Host = "1.2.3.4" // public, without TLS: xray stops
-		err := withXray(n, 10*time.Second, func(int, *http.Transport) error { return nil })
+		err := withXray(context.Background(), n, 10*time.Second, func(context.Context, *http.Transport) error { return nil })
 		if err == nil || !strings.Contains(err.Error(), "prohibited") {
 			t.Fatalf("err = %v, want xray's own reason", err)
 		}

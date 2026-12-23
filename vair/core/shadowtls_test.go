@@ -1,6 +1,7 @@
 package core
 
 import (
+	"context"
 	"encoding/base64"
 	"net"
 	"net/http"
@@ -128,7 +129,7 @@ func TestShadowTLSThroughSingbox(t *testing.T) {
 			tr := makeSharedTransport(httpPort, "", "")
 			defer tr.CloseIdleConnections()
 			before := hits.Load()
-			d, err := measurePing(tr, nil)
+			d, err := measurePing(context.Background(), tr)
 			reached := hits.Load() > before
 			if c.works && (err != nil || d < 0 || !reached) {
 				t.Fatalf("ping failed: %v (delay %d, reached %v)", err, d, reached)

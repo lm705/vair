@@ -1,6 +1,7 @@
 package core
 
 import (
+	"context"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -45,7 +46,7 @@ func TestAnHTTPErrorFromTheTestFileIsNotAFailedConfig(t *testing.T) {
 
 	// A rate limit with the retry on: the second file is measured instead.
 	set(srv.URL+"/limited", srv.URL+"/file")
-	if _, err := measureSpeed(tr, nil, nil); err != nil || fileHits != 1 {
+	if _, err := measureSpeed(context.Background(), tr, nil); err != nil || fileHits != 1 {
 		t.Fatalf("429 with a fallback: err %v, fallback hits %d; want a measurement from the fallback", err, fileHits)
 	}
 
@@ -55,7 +56,7 @@ func TestAnHTTPErrorFromTheTestFileIsNotAFailedConfig(t *testing.T) {
 		code int
 	}{{"/limited", 429}, {"/down", 503}} {
 		set(srv.URL+c.main, "__none")
-		_, err := measureSpeed(tr, nil, nil)
+		_, err := measureSpeed(context.Background(), tr, nil)
 		if got := testFileStatus(err); got != c.code {
 			t.Errorf("%s: test file status %d (err %v), want %d", c.main, got, err, c.code)
 		}
@@ -69,7 +70,7 @@ func TestAnHTTPErrorFromTheTestFileIsNotAFailedConfig(t *testing.T) {
 	dead := srv2.URL
 	srv2.Close()
 	set(dead+"/file", "__none")
-	if _, err := measureSpeed(tr, nil, nil); err == nil || testFileStatus(err) != 0 {
+	if _, err := measureSpeed(context.Background(), tr, nil); err == nil || testFileStatus(err) != 0 {
 		t.Errorf("unreachable test file: err %v, want a connect failure, not a test-file answer", err)
 	}
 }
@@ -165,13 +166,13 @@ func TestAListedStatusUsesTheFallback(t *testing.T) {
 		settingsMu.Unlock()
 	}()
 	tr := &http.Transport{}
-	if _, err := measureSpeed(tr, nil, nil); testFileStatus(err) != 503 || fileHits != 0 {
+	if _, err := measureSpeed(context.Background(), tr, nil); testFileStatus(err) != 503 || fileHits != 0 {
 		t.Fatalf("503 with the default list: err %v, fallback hits %d; want no retry", err, fileHits)
 	}
 	settingsMu.Lock()
 	appSettings.SpeedFallbackOn = "429, 5xx"
 	settingsMu.Unlock()
-	if _, err := measureSpeed(tr, nil, nil); err != nil || fileHits != 1 {
+	if _, err := measureSpeed(context.Background(), tr, nil); err != nil || fileHits != 1 {
 		t.Errorf("503 with 5xx listed: err %v, fallback hits %d; want a measurement from the fallback", err, fileHits)
 	}
 }

@@ -1,6 +1,8 @@
 package core
 
 import (
+	"fmt"
+	"sync/atomic"
 	"time"
 	"vair/internal/history"
 )
@@ -8,42 +10,19 @@ import (
 // What AUTO finds out about a server, written where the user and the ranking
 // read it.
 
-// autoNoteDeadConfig records that a config AUTO was connected to stopped
-// carrying traffic.
+// autoNoteFailure writes a server's failure down: a config AUTO was connected to
+// has stopped carrying traffic, or one it tried has not come up.
 //
-// The health probe used to leave no trace anywhere: the row kept the "ok" from
-// its last bulk ping, the measurement history never heard about the failure,
-// and so the ranking went on offering the same dead server as its best
-// candidate — pick it, watch it fail, switch away, come back a minute later.
-// Writing the failure where a failed ping test would write it fixes both at
-// once: the row drops out of the "answered last time" group until something
-// re-tests it, and the history's success rate falls the way it would for any
+// A failure used to leave no trace: the row kept the "ok" from its last bulk
+// ping, the measurement history never heard of it, and the ranking went on
+// offering the same dead server as its best candidate — pick it, watch it fail,
+// switch away, come back a minute later. Written where a failed ping test
+// writes it, the row drops out of the "answered last time" group until
+// something tests it again, and the success rate falls the way it would for any
 // other failed check.
 //
-// Once per failover, not once per probe: the probe runs every fifteen seconds
-// and folding all of that in would swamp a history built from occasional tests.
-func autoNoteDeadConfig(cs ConnState) {
-	autoNoteFailure(cs.ConnTab, cs.ConnRaw, "no traffic")
-}
-
-// autoNoteFailedAttempt records that AUTO tried this config and it did not come
-// up — the engine never started, the tunnel never appeared, or it appeared and
-// carried nothing.
-//
-// A failed attempt used to be written down nowhere the user could see: the
-// candidate went on a cooldown inside the supervisor and its row kept the ping
-// from its last bulk test. Opening the window then showed a healthy 80 ms next
-// to a server the program had just refused to use — the two disagreed, and the
-// row was the one being read.
-func autoNoteFailedAttempt(c autoCand) {
-	if c.entry == nil {
-		autoNoteFailure("", c.raw, "did not connect")
-		return
-	}
-	autoNoteFailureOn(c.entry, c.tabID, c.raw, "did not connect")
-}
-
-// autoNoteFailure marks the config identified by raw, looking the row up first.
+// Once per failover, not once per check: they run every fifteen seconds, and
+// folding all of that in would swamp a history built from occasional tests.
 func autoNoteFailure(tabHint, raw, why string) {
 	if raw == "" {
 		return
@@ -55,24 +34,18 @@ func autoNoteFailure(tabHint, raw, why string) {
 		history.RecordPing(hashBody(raw), 0, false)
 		return
 	}
-	autoNoteFailureOn(entry, tabID, raw, why)
+	autoNoteFailureOn(entry, tabID, why)
 }
 
 // autoNoteFailureOn writes the failure where a failed manual test writes it:
 // the row, the persisted copy of it, and the measurement history.
-func autoNoteFailureOn(entry *ConfigEntry, tabID, raw, why string) {
+func autoNoteFailureOn(entry *ConfigEntry, tabID, why string) {
 	entry.mu.Lock()
 	entry.PingStatus = StatusFailed
 	entry.Delay = -1
 	entry.PingErr = why
 	entry.mu.Unlock()
-	if store != nil {
-		// The same path a failed manual test takes: it persists the row AND folds
-		// the failure into the history, once.
-		mirrorPingResult(tabID, entry)
-	} else {
-		history.RecordPing(hashBody(raw), 0, false)
-	}
+	recordResult(tabID, entry, testPing, true)
 	state.broadcast(SSEEvent{Type: "entry_update", Payload: entryPayload(entry.snap()), Tab: tabID})
 }
 
@@ -104,10 +77,7 @@ func autoNoteLivePing(cs ConnState, rtt time.Duration) {
 	if len(cs.ChainRaws) > 1 {
 		return
 	}
-	ms := rtt.Milliseconds()
-	if ms < 1 {
-		ms = 1 // a sub-millisecond link still answered; 0 means "no result"
-	}
+	ms := max(rtt.Milliseconds(), 1) // a sub-millisecond link still answered; 0 means "no result"
 	entry, tabID, _ := memEntryByRaw(cs.ConnTab, cs.ConnRaw)
 	if entry == nil {
 		return
@@ -120,4 +90,91 @@ func autoNoteLivePing(cs ConnState, rtt time.Duration) {
 
 	store.queueResult(tabID, entry) // the row, not the history
 	state.broadcast(SSEEvent{Type: "entry_update", Payload: entryPayload(entry.snap()), Tab: tabID})
+}
+
+// noteLiveRTT is a round trip measured through the connection that is up: for
+// the AUTO panel, and on the server's row.
+func noteLiveRTT(cs ConnState, rtt time.Duration) {
+	if rtt <= 0 {
+		return
+	}
+	autoLiveRtt.Store(max(rtt.Milliseconds(), 1))
+	autoNoteLivePing(cs, rtt)
+	broadcastAuto("health", cs.EntryName, cs.ConnRaw, "")
+}
+
+// ── what AUTO says ───────────────────────────────────────────────────────────
+
+func autoLabel(e *ConfigEntry) string {
+	es := e.snap()
+	if es.Name != "" {
+		return es.Name
+	}
+	return fmt.Sprintf("#%d", es.Index)
+}
+
+// broadcastAuto tells the window what AUTO is doing: switching, connected,
+// health (a check of the connection), all_down, no_network, paused, idle, off,
+// or what TUN lacks (autoTUNMissing).
+func broadcastAuto(stateStr, name, raw, reason string) {
+	state.broadcast(SSEEvent{Type: "auto_update", Payload: map[string]interface{}{
+		"enabled":      AutoEnabled(),
+		"state":        stateStr,
+		"current_name": name,
+		"current_raw":  raw,
+		"reason":       reason,
+		"rtt_ms":       autoLiveRtt.Load(),
+	}})
+}
+
+// autoNeedsAdmin is the mode auto-connect is set to — TUN — and the rights the
+// program runs with — none to create a tunnel.
+func autoNeedsAdmin(mode ConnMode) bool {
+	return mode == ModeTUN && !tunAvailable()
+}
+
+// autoAdminNoted keeps the "TUN is not available" notice to once per time AUTO
+// is switched on (SetAuto clears it) or the program starts.
+var autoAdminNoted atomic.Bool
+
+// autoNoteNeedsAdmin says why AUTO does not connect in TUN mode, with the way
+// out that fits this copy (autoTUNMissing): administrator rights for a
+// portable copy on Windows, the helper service for an installed one, the
+// helper on Linux. Telling an installed copy to run as administrator sent
+// people round the service the setup program put there for exactly this.
+func autoNoteNeedsAdmin() {
+	if autoAdminNoted.Swap(true) {
+		return
+	}
+	state := autoTUNMissing()
+	switch state {
+	case "needs_service":
+		vlog("warning", "auto: the connection mode is TUN and the Vair helper service is missing — auto-connect does not connect. Repair it in Settings → System, or set auto-connect's connection mode to proxy")
+	case "needs_helper":
+		vlog("warning", "auto: the connection mode is TUN and the helper is not installed — auto-connect does not connect. Install it from the TUN switch, or set auto-connect's connection mode to proxy")
+	default:
+		vlog("warning", "auto: the connection mode is TUN and Vair runs without administrator rights — auto-connect does not connect. Restart Vair as administrator, or set auto-connect's connection mode to proxy")
+	}
+	broadcastAuto(state, "", "", "")
+	desktopNotify("Vair", notifyAutoNeedsAdmin(state))
+}
+
+func notifyAutoNeedsAdmin(state string) string {
+	settingsMu.RLock()
+	lang := appSettings.Language
+	settingsMu.RUnlock()
+	ru := lang == "ru"
+	switch {
+	case state == "needs_service" && ru:
+		return "Авто-подключение не подключается: для режима TUN нужна служба Vair, а её нет. Восстановите её в «Настройки → Система» или выберите режим «Proxy» в окне AUTO"
+	case state == "needs_service":
+		return "Auto-connect is not connecting: TUN mode needs the Vair helper service, and it is missing. Repair it in Settings → System, or choose proxy mode in the AUTO window"
+	case state == "needs_helper" && ru:
+		return "Авто-подключение не подключается: для режима TUN нужна служба Vair. Установите её кнопкой у переключателя TUN или выберите режим «Proxy» в окне AUTO"
+	case state == "needs_helper":
+		return "Auto-connect is not connecting: TUN mode needs the helper. Install it with the button next to the TUN switch, or choose proxy mode in the AUTO window"
+	case ru:
+		return "Авто-подключение не подключается: для режима TUN нужны права администратора. Перезапустите Vair от имени администратора или выберите режим «Proxy» в окне AUTO"
+	}
+	return "Auto-connect is not connecting: TUN mode needs administrator rights. Restart Vair as administrator, or choose proxy mode in the AUTO window"
 }

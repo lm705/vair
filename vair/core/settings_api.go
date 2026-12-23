@@ -129,6 +129,7 @@ func changeSettings(change func(s *AppSettings)) (was, now AppSettings) {
 // by a window or by a settings file.
 func sanitizeSettings(s *AppSettings) {
 	sanitizeAutoSettings(s)
+	sanitizeTestNumbers(s)
 	sanitizeTableColumns(s)
 	sanitizeTheme(s)
 	// The ranking mode is the setting; the two old booleans are kept in step so a
