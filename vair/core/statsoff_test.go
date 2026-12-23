@@ -1,6 +1,10 @@
 package core
 
-import "testing"
+import (
+	"sync"
+	"testing"
+	"time"
+)
 
 // Statistics switched off record nothing: not while they are off, and not
 // later either — turning them back on used to fold the whole off period into
@@ -55,5 +59,41 @@ func TestTrafficWhileStatisticsAreOffIsNeverCounted(t *testing.T) {
 	// The raw counter stays whole for the liveness checks.
 	if c.Down.Load() != 6200 {
 		t.Errorf("raw counter %d, want 6200", c.Down.Load())
+	}
+
+	// Off again, and the session ends before the next tick: its record in the
+	// session log leaves the last second out as well.
+	settingsMu.Lock()
+	appSettings.StatsDisabled = true
+	settingsMu.Unlock()
+	c.Down.Add(300)
+	noteSessionEnded(ConnState{StartedAt: time.Now(), EntryName: "stats-off"}, c)
+	sessions.Lock()
+	last := sessions.rows[len(sessions.rows)-1]
+	sessions.rows = sessions.rows[:len(sessions.rows)-1]
+	sessions.Unlock()
+	if last.Down != 1200 {
+		t.Errorf("the session log says %d, want 1200", last.Down)
+	}
+}
+
+// The ticker and the end of the session fold the same traffic in at the same
+// moment: it is counted once.
+func TestTrafficIsCountedOnce(t *testing.T) {
+	isolateSettings(t)
+	settingsMu.Lock()
+	appSettings.StatsTotalDown = 0
+	settingsMu.Unlock()
+	c := &trafficCounter{}
+	for range 50 {
+		c.Down.Add(1000)
+		var wg sync.WaitGroup
+		for range 4 {
+			wg.Go(func() { persistCounterDelta(c) })
+		}
+		wg.Wait()
+	}
+	if got := GetSettings().StatsTotalDown; got != 50000 {
+		t.Errorf("total %d, want 50000", got)
 	}
 }

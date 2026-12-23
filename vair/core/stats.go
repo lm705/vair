@@ -41,6 +41,10 @@ type trafficCounter struct {
 	Up   atomic.Int64
 	Down atomic.Int64
 
+	// fold is held while bytes move from here into the lifetime total: the
+	// ticker and a disconnect did it at the same moment, and the total got them
+	// twice.
+	fold              sync.Mutex
 	LastPersistedUp   atomic.Int64
 	LastPersistedDown atomic.Int64
 
@@ -69,11 +73,19 @@ const serverReplyMin = 512
 // it to the lifetime total. Called every tick while statistics are off, so
 // switching them back on does not bring the off period into the total.
 func skipUncounted(c *trafficCounter) {
+	c.fold.Lock()
+	defer c.fold.Unlock()
 	up, down := c.Up.Load(), c.Down.Load()
 	c.SkippedUp.Add(up - c.LastPersistedUp.Load())
 	c.SkippedDown.Add(down - c.LastPersistedDown.Load())
 	c.LastPersistedUp.Store(up)
 	c.LastPersistedDown.Store(down)
+}
+
+// counted is the session's traffic as statistics saw it: without what crossed
+// while they were off.
+func (c *trafficCounter) counted() (up, down int64) {
+	return c.Up.Load() - c.SkippedUp.Load(), c.Down.Load() - c.SkippedDown.Load()
 }
 
 // statsTick is one second of the stats ticker, apart from the broadcast: it
@@ -319,6 +331,10 @@ func nameRelayRow(e *connEntry, name string) {
 // Without this fold-in, the displayed total would only tick once
 // every 30 s (and on disconnect), confusing users who watch it.
 func statsSnapshot(counter *trafficCounter) map[string]interface{} {
+	if counter != nil {
+		counter.fold.Lock()
+		defer counter.fold.Unlock()
+	}
 	settingsMu.RLock()
 	totalUp := appSettings.StatsTotalUp
 	totalDown := appSettings.StatsTotalDown
@@ -326,10 +342,7 @@ func statsSnapshot(counter *trafficCounter) map[string]interface{} {
 	settingsMu.RUnlock()
 	var sessUp, sessDown int64
 	if counter != nil {
-		// The session as statistics saw it: what crossed while they were off
-		// is not part of it.
-		sessUp = counter.Up.Load() - counter.SkippedUp.Load()
-		sessDown = counter.Down.Load() - counter.SkippedDown.Load()
+		sessUp, sessDown = counter.counted()
 		// Fold in the not-yet-persisted portion of this session so the
 		// displayed total grows in lockstep with session bytes. The
 		// next persist run will move these bytes into appSettings and
@@ -383,22 +396,19 @@ func startStatsTicker(cm *connManager, session uint64) {
 // so the same bytes aren't counted again. Safe to call from anywhere;
 // no-op when there's nothing new.
 func persistCounterDelta(counter *trafficCounter) {
-	curUp := counter.Up.Load()
-	curDown := counter.Down.Load()
-	deltaUp := curUp - counter.LastPersistedUp.Load()
-	deltaDown := curDown - counter.LastPersistedDown.Load()
-	if deltaUp <= 0 && deltaDown <= 0 {
-		return
+	counter.fold.Lock()
+	up, down := counter.Up.Load(), counter.Down.Load()
+	newUp, newDown := up-counter.LastPersistedUp.Load(), down-counter.LastPersistedDown.Load()
+	if newUp > 0 || newDown > 0 {
+		settingsMu.Lock()
+		appSettings.StatsTotalUp += newUp
+		appSettings.StatsTotalDown += newDown
+		settingsMu.Unlock()
+		counter.LastPersistedUp.Store(up)
+		counter.LastPersistedDown.Store(down)
 	}
-	settingsMu.Lock()
-	if deltaUp > 0 {
-		appSettings.StatsTotalUp += deltaUp
+	counter.fold.Unlock()
+	if newUp > 0 || newDown > 0 {
+		saveSettings()
 	}
-	if deltaDown > 0 {
-		appSettings.StatsTotalDown += deltaDown
-	}
-	settingsMu.Unlock()
-	counter.LastPersistedUp.Store(curUp)
-	counter.LastPersistedDown.Store(curDown)
-	saveSettings()
 }

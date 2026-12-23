@@ -109,7 +109,10 @@ func noteSessionEnded(cs ConnState, counter *trafficCounter) {
 		Reason:    takeSessionEndReason(),
 	}
 	if counter != nil {
-		row.Up, row.Down = counter.Up.Load(), counter.Down.Load()
+		if !statsEnabled() {
+			skipUncounted(counter) // up to a second of it, since the last tick
+		}
+		row.Up, row.Down = counter.counted()
 	}
 	sessions.Lock()
 	sessions.rows = append(sessions.rows, row)
