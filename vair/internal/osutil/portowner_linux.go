@@ -80,3 +80,8 @@ func listeningInodes(port uint16) map[string]bool {
 func BindRefusedBySystem(err error) bool {
 	return errors.Is(err, syscall.EACCES)
 }
+
+// PortTaken is EADDRINUSE: something listens on the port already.
+func PortTaken(err error) bool {
+	return errors.Is(err, syscall.EADDRINUSE)
+}

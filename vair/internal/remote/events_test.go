@@ -17,7 +17,7 @@ func TestTheEventStreamShowsThatItIsAlive(t *testing.T) {
 	old := streamPingEvery
 	streamPingEvery = 20 * time.Millisecond
 	defer func() { streamPingEvery = old }()
-	hub := &sseHub{clients: map[chan []byte]struct{}{}}
+	hub := newHub()
 	srv := httptest.NewServer(http.HandlerFunc(hub.serve))
 	defer srv.Close()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -45,4 +45,45 @@ func TestTheEventStreamShowsThatItIsAlive(t *testing.T) {
 	if !sawPing || !sawEvent {
 		t.Errorf("ping seen: %v, event seen: %v", sawPing, sawEvent)
 	}
+}
+
+// A page that does not keep up loses events, and is told to ask for everything
+// again once it has read the ones that did reach it.
+func TestAPageThatMissedEventsIsToldSo(t *testing.T) {
+	hub := newHub()
+	srv := httptest.NewServer(http.HandlerFunc(hub.serve))
+	defer srv.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, srv.URL, nil)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	var c *sseClient
+	hub.mu.Lock()
+	for c = range hub.clients {
+	}
+	hub.mu.Unlock()
+	c.lost.Store(true) // what broadcast does when the channel is full
+	hub.broadcast([]byte(`{"name":"x"}`))
+	var got []string
+	for sc := bufio.NewScanner(resp.Body); len(got) < 2 && sc.Scan(); {
+		if l := sc.Text(); strings.HasPrefix(l, "data: {") {
+			got = append(got, strings.TrimPrefix(l, "data: "))
+		}
+	}
+	if len(got) != 2 || got[0] != `{"name":"x"}` || got[1] != string(resync) {
+		t.Errorf("the page read %q", got)
+	}
+
+	full := hub.add()
+	for range cap(full.ch) + 1 {
+		hub.broadcast([]byte("1"))
+	}
+	if !full.lost.Load() {
+		t.Error("an event that did not fit was dropped without a trace")
+	}
+	hub.closeAll()
 }

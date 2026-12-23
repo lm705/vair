@@ -34,3 +34,9 @@ func BindRefusedBySystem(err error) bool {
 	var errno syscall.Errno
 	return errors.As(err, &errno) && errno == 10013
 }
+
+// PortTaken is WSAEADDRINUSE: something listens on the port already.
+func PortTaken(err error) bool {
+	var errno syscall.Errno
+	return errors.As(err, &errno) && errno == 10048
+}
