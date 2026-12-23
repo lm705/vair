@@ -55,9 +55,9 @@ var keepOutbound = keepSpec{
 	// xray
 	"protocol": true,
 	"settings": keepSpec{
-		"vnext":   keepSpec{"address": true, "port": true, "users": keepSpec{"flow": true, "encryption": true}},
-		"servers": keepSpec{"address": true, "port": true, "method": true},
-		"address": true, "port": true, "flow": true, "encryption": true, "domainStrategy": true, "network": true,
+		"address": true, "port": true, "flow": true, "encryption": true, "method": true, "domainStrategy": true, "network": true,
+		"firewall":  keepSpec{"action": true, "delay": true},
+		"multiplex": keepSpec{"maxInnerConns": true, "xudpMaxInnerConns": true, "xudpProxyUDP443": true},
 	},
 	"streamSettings": keepSpec{
 		"network": true, "security": true,
@@ -65,7 +65,6 @@ var keepOutbound = keepSpec{
 		"tlsSettings":     keepSpec{"fingerprint": true, "serverName": true, "allowInsecure": true, "alpn": true},
 		"sockopt":         keepSpec{"domainStrategy": true, "mark": true, "interface": true, "dialerProxy": true, "tcpFastOpen": true},
 	},
-	"mux":           keepSpec{"enabled": true, "concurrency": true, "xudpConcurrency": true},
 	"proxySettings": keepSpec{"tag": true},
 }
 

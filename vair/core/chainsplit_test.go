@@ -59,8 +59,7 @@ func TestSplitChainHalvesAreJoined(t *testing.T) {
 		}
 		if ob["tag"] == "upstream" {
 			set := ob["settings"].(map[string]interface{})
-			srv := set["servers"].([]interface{})[0].(map[string]interface{})
-			hasUpstream = srv["port"] == bridge
+			hasUpstream = set["port"] == bridge
 		}
 	}
 	if !viaBridge {

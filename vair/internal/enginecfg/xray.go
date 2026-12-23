@@ -79,7 +79,8 @@ func (o *Options) xrayShell(httpPort, socksPort int, http, socks Login) map[stri
 				"settings": map[string]interface{}{},
 				"streamSettings": map[string]interface{}{
 					"sockopt": map[string]interface{}{"domainStrategy": o.xrayDirectStrategy()}}},
-			map[string]interface{}{"tag": "block", "protocol": "blackhole", "settings": map[string]interface{}{}},
+			map[string]interface{}{"tag": "block", "protocol": "freedom", "settings": map[string]interface{}{
+				"firewall": []interface{}{map[string]interface{}{"action": "block", "delay": 0}}}},
 		},
 	}
 }
@@ -255,20 +256,15 @@ func xrayKCPFinalMask(headerType, seed, host string) map[string]interface{} {
 
 // xrayOutboundVless builds the xray outbound stanza for a VLESS node.
 func (o *Options) xrayOutboundVless(p *link.VlessParams) map[string]interface{} {
-	user := map[string]interface{}{"id": p.UUID, "encryption": "none"}
+	settings := map[string]interface{}{"address": p.Host, "port": p.Port, "id": p.UUID, "encryption": "none"}
 	if p.HasEncryption() {
 		// VLESS Encryption (mlkem768x25519plus.…): xray counts it as
 		// encryption, so such a link connects without TLS even to a public
 		// address (xrayRefusesPlaintext).
-		user["encryption"] = p.Encryption
+		settings["encryption"] = p.Encryption
 	}
 	if p.Flow != "" {
-		user["flow"] = p.Flow
-	}
-	settings := map[string]interface{}{
-		"vnext": []interface{}{map[string]interface{}{
-			"address": p.Host, "port": p.Port, "users": []interface{}{user},
-		}},
+		settings["flow"] = p.Flow
 	}
 	return map[string]interface{}{
 		"tag":            "proxy",
@@ -279,18 +275,8 @@ func (o *Options) xrayOutboundVless(p *link.VlessParams) map[string]interface{} 
 }
 
 // xrayOutboundTrojan builds the xray outbound stanza for a Trojan node.
-// xray's trojan outbound uses `servers: [{address, port, password}]` (note:
-// "servers", not "vnext" — the schema differs from VLESS/VMess).
 func (o *Options) xrayOutboundTrojan(p *link.TrojanParams) map[string]interface{} {
-	settings := map[string]interface{}{
-		"servers": []interface{}{
-			map[string]interface{}{
-				"address":  p.Host,
-				"port":     p.Port,
-				"password": p.Password,
-			},
-		},
-	}
+	settings := map[string]interface{}{"address": p.Host, "port": p.Port, "password": p.Password}
 	return map[string]interface{}{
 		"tag":            "proxy",
 		"protocol":       "trojan",
@@ -300,20 +286,8 @@ func (o *Options) xrayOutboundTrojan(p *link.TrojanParams) map[string]interface{
 }
 
 // xrayOutboundVmess builds the xray outbound stanza for a VMess node.
-// xray's vmess outbound uses `vnext: [{address, port, users: [{id, alterId,
-// security}]}]` (similar to VLESS, with `alterId` + `security` per-user
-// instead of VLESS's `encryption` + `flow`).
 func (o *Options) xrayOutboundVmess(p *link.VmessParams) map[string]interface{} {
-	user := map[string]interface{}{
-		"id":       p.UUID,
-		"alterId":  p.AlterID,
-		"security": p.Scy,
-	}
-	settings := map[string]interface{}{
-		"vnext": []interface{}{map[string]interface{}{
-			"address": p.Host, "port": p.Port, "users": []interface{}{user},
-		}},
-	}
+	settings := map[string]interface{}{"address": p.Host, "port": p.Port, "id": p.UUID, "security": p.Scy}
 	// VMess has no REALITY: the parsers fold its security to tls or none and
 	// read no REALITY keys, so the shared builder writes TLS or nothing.
 	return map[string]interface{}{
@@ -328,27 +302,15 @@ func (o *Options) xrayOutboundVmess(p *link.VmessParams) map[string]interface{} 
 // node (covers both legacy SS ciphers and SS2022 — xray-core's
 // `protocol: "shadowsocks"` handles them interchangeably as of 1.8+).
 //
-// Shape: `servers: [{address, port, method, password, uot: true}]`. No
-// `streamSettings.security`/transport — SS is raw TCP, the cipher *is* the
-// security layer. uot=true (UDP-over-TCP) lets UDP-dependent traffic (QUIC,
-// DNS) tunnel through even on TCP-only paths; harmless when not needed.
+// No `streamSettings.security`/transport — SS is raw TCP, the cipher *is* the
+// security layer.
 //
 // Plugin-bearing nodes (UnsupportedPlugin=true) reach this point only if
 // the connect path forgot to fail-fast. We still emit a config (so users
 // who add an external plugin runner manually can experiment), but obfs/
 // v2ray-plugin/shadow-tls won't activate without their respective binaries.
 func xrayOutboundShadowsocks(p *link.SSParams) map[string]interface{} {
-	settings := map[string]interface{}{
-		"servers": []interface{}{
-			map[string]interface{}{
-				"address":  p.Host,
-				"port":     p.Port,
-				"method":   p.Method,
-				"password": p.Password,
-				"uot":      true,
-			},
-		},
-	}
+	settings := map[string]interface{}{"address": p.Host, "port": p.Port, "method": p.Method, "password": p.Password}
 	return map[string]interface{}{
 		"tag":      "proxy",
 		"protocol": "shadowsocks",
@@ -503,9 +465,9 @@ func (o *Options) xrayOutbound(n *link.Node) map[string]interface{} {
 // xrayOutboundProxy builds the xray outbound. Both protocols take the same
 // shape: one server, one optional account.
 func (o *Options) xrayOutboundProxy(p *link.ProxyParams) map[string]interface{} {
-	server := map[string]interface{}{"address": p.Host, "port": p.Port}
+	settings := map[string]interface{}{"address": p.Host, "port": p.Port}
 	if p.User != "" || p.Password != "" {
-		server["users"] = []interface{}{map[string]interface{}{"user": p.User, "pass": p.Password}}
+		settings["user"], settings["pass"] = p.User, p.Password
 	}
 	proto := "socks"
 	if p.Kind == link.KindHTTP {
@@ -513,7 +475,7 @@ func (o *Options) xrayOutboundProxy(p *link.ProxyParams) map[string]interface{} 
 	}
 	out := map[string]interface{}{
 		"protocol": proto,
-		"settings": map[string]interface{}{"servers": []interface{}{server}},
+		"settings": settings,
 		"tag":      "proxy",
 	}
 	if p.TLS {

@@ -11,6 +11,7 @@
 - Если Windows считает текущую сеть общедоступной, настройки предупреждают, что другие устройства могут не подключиться к веб-интерфейсу и локальному прокси.
 
 ### Изменено
+- Движки обновлены: xray 26.12.22, sing-box 1.14.11.
 - После выключения **Save logs to a file / Сохранять логи в файл** файл журнала удаляется: в нём записаны адреса посещённых сайтов.
 - Строка **Server certificate / Проверка сертификата** на вкладке **session** называет способ проверки: **включена**, **выключена (allowInsecure)**, **по закреплённому SHA-256**, **по имени из ссылки**, **по ключу REALITY**.
 
@@ -126,6 +127,7 @@
 - AUTO: пауза сервера после неудачи сохраняется и тогда, когда обновление списка меняет его имя.
 - **Switch now / Переключить сейчас** сообщает, что переключаться не на что, если во вкладках-кандидатах есть только текущий сервер. Раньше кнопка ничего не делала.
 - AUTO уходит с переставшего отвечать сервера и тогда, когда часы компьютера в это время подводятся.
+- **Mux** собирает в одно соединение с сервером столько соединений, сколько указано в настройке, а не всегда до 128.
 #### Windows
 - Настройки сохраняются и тогда, когда их файл на мгновение занят другой программой — антивирусом или резервным копированием.
 - Команды PowerShell, которые запускает Vair, работают и тогда, когда программа запущена из окна PowerShell 7. Раньше Windows PowerShell 5.1 пытался загрузить модули версии 7 и не находил команды из них.
@@ -140,6 +142,7 @@
 - When Windows treats the current network as public, the settings warn that other devices may not be able to reach the web interface and the local proxy.
 
 ### Changed
+- Engines updated: xray 26.12.22, sing-box 1.14.11.
 - Turning **Save logs to a file** off deletes the log file: it holds the addresses of the sites that were visited.
 - In Russian, the **Server certificate** row on the **session** tab names how the certificate is checked: «Проверка сертификата: включена» rather than «Сертификат сервера: проверяется».
 
@@ -255,6 +258,7 @@
 - AUTO: a server's pause after a failure holds when a refresh of the list changes its name.
 - **Switch now** says that there is nothing to switch to when the candidate tabs hold only the current server. The button did nothing.
 - AUTO leaves a server that stopped answering even while the computer's clock is being corrected.
+- **Mux** packs into one connection to the server as many connections as the setting says, and not always up to 128.
 #### Windows
 - Settings are saved even when another program — an antivirus or a backup — holds their file for a moment.
 - The PowerShell commands Vair runs also work when the program was started from a PowerShell 7 window. Windows PowerShell 5.1 used to try to load version 7's modules and did not find the commands in them.

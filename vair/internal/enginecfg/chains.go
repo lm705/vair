@@ -212,11 +212,7 @@ func withXrayUpstream(cfg map[string]interface{}, seg ChainSegment, upstreamPort
 	cfg["outbounds"] = append(outs, map[string]interface{}{
 		"tag":      upstreamTag,
 		"protocol": "socks",
-		"settings": map[string]interface{}{
-			"servers": []interface{}{
-				map[string]interface{}{"address": "127.0.0.1", "port": upstreamPort},
-			},
-		},
+		"settings": map[string]interface{}{"address": "127.0.0.1", "port": upstreamPort},
 	})
 	return cfg
 }

@@ -7,7 +7,7 @@
 #   scripts/download-engines.sh                     # linux/amd64, the pinned engines (adds nfqws2)
 #   scripts/download-engines.sh --os windows        # cross-fetch for a Windows build (adds winws2)
 #   scripts/download-engines.sh --arch arm64
-#   scripts/download-engines.sh --xray v26.11.9 --singbox v1.14.10 --zapret v1.0.9
+#   scripts/download-engines.sh --xray v26.12.22 --singbox v1.14.11 --zapret v1.0.9
 #
 # The geo files are OS-independent, so they are fetched once regardless of --os.
 #
@@ -30,20 +30,20 @@ ZAPRET_VERSION=""
 # configurations run on sing-box — see download-engines.ps1. The Windows pins
 # are also in download-engines.ps1; scripts/enginepins checks that the two
 # scripts agree.
-PINNED_XRAY=v26.11.9
-PINNED_SINGBOX=v1.14.10
+PINNED_XRAY=v26.12.22
+PINNED_SINGBOX=v1.14.11
 # zapret2 (bol-van): winws2, the Windows DPI engine, fetched only for --os windows.
 PINNED_ZAPRET=v1.0.9
 
 # pinned_sha256 prints the SHA-256 GitHub lists for a pinned release asset.
 pinned_sha256() {
   case "$1" in
-    XTLS/Xray-core/v26.11.9/Xray-linux-64.zip)        echo b651f7e1d9966ee2c1b1ee1bf8b52c72771824d3065dce96bbc8bcc19ed95f82 ;;
-    XTLS/Xray-core/v26.11.9/Xray-linux-arm64-v8a.zip) echo 64ed6858982a7f5eb85d88b811089063bd4f17561f4c8f44e0f1dc8e6f6430be ;;
-    XTLS/Xray-core/v26.11.9/Xray-windows-64.zip)      echo 1262522266337b824f07beb8e1375786b437683b3890105469088f8e17e0a69d ;;
-    SagerNet/sing-box/v1.14.10/sing-box-1.14.10-linux-amd64.tar.gz) echo 735c69efe07748af75f29ab5cb6c75b233980cc8591cb8439b037e2d1d1d00ef ;;
-    SagerNet/sing-box/v1.14.10/sing-box-1.14.10-linux-arm64.tar.gz) echo 93eb704158172adbc85b44670a3dc547db43efd4613a99400e84fdc079de7578 ;;
-    SagerNet/sing-box/v1.14.10/sing-box-1.14.10-windows-amd64.zip)  echo d7511909646e200c4e37ca518755d9c111d890eb41db7314e88c92c5f8005a77 ;;
+    XTLS/Xray-core/v26.12.22/Xray-linux-64.zip)        echo 70d9c5eaee8950b117c1a00ee118ae1e65d3bfd4217c7447a4b37b0cb9d7d34e ;;
+    XTLS/Xray-core/v26.12.22/Xray-linux-arm64-v8a.zip) echo 8285bb6947cd549abdee391ec022860bdf1230a410b4fc57bd2ecbedbe9c4bd6 ;;
+    XTLS/Xray-core/v26.12.22/Xray-windows-64.zip)      echo 911102b2e68f91e38c44a54081657c25c586a1f4119a809b68e24c2e382a369d ;;
+    SagerNet/sing-box/v1.14.11/sing-box-1.14.11-linux-amd64.tar.gz) echo 4ee312005becc6cdb9315508f42238d2908eac62cde895d2000aa278ec7feeec ;;
+    SagerNet/sing-box/v1.14.11/sing-box-1.14.11-linux-arm64.tar.gz) echo ec4d676f4f92b6f75065eb9b8e5ea9a3f4181d0624ba1517b5bebd4409bf4182 ;;
+    SagerNet/sing-box/v1.14.11/sing-box-1.14.11-windows-amd64.zip)  echo 8cccfc8e6c8f1fe5c52095f62140b86c0b507a94b94010db4281b7dec7c27405 ;;
     bol-van/zapret2/v1.0.9/zapret2-v1.0.9.zip)                      echo e0c9bcc6044e285717bab15a2d32f9cb2ea1c266f51bcea03277d6509e47789f ;;
   esac
 }

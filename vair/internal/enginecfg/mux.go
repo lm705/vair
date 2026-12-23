@@ -50,7 +50,7 @@ func (o *Options) withXrayMux(ob map[string]interface{}, n *link.Node) map[strin
 		return nil
 	}
 	if o.Mux > 0 && muxEligible(n) {
-		ob["mux"] = map[string]interface{}{"enabled": true, "concurrency": o.Mux}
+		ob["settings"].(map[string]interface{})["multiplex"] = map[string]interface{}{"maxInnerConns": o.Mux}
 	}
 	return ob
 }

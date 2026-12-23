@@ -248,7 +248,7 @@ func TestRedactConfigHidesCredentials(t *testing.T) {
 	     "transport": {"type": "ws", "path": "/s3cretpath", "headers": {"Host": "cdn.example.com"}}},
 	    {"type": "shadowsocks", "tag": "ss", "server": "198.51.100.9", "server_port": 8388, "method": "2022-blake3-aes-128-gcm", "password": "sspass"},
 	    {"type": "hysteria2", "tag": "hy", "server": "198.51.100.10", "server_port": 443, "obfs": {"type": "salamander", "password": "obfspass"}, "newfield": "newsecret"},
-	    {"protocol": "vless", "tag": "x", "settings": {"vnext": [{"address": "203.0.113.8", "port": 443, "users": [{"id": "2b671a64-40d5-491e-99b0-da01ff1f3341", "flow": "xtls-rprx-vision", "encryption": "none"}]}]},
+	    {"protocol": "vless", "tag": "x", "settings": {"address": "203.0.113.8", "port": 443, "id": "2b671a64-40d5-491e-99b0-da01ff1f3341", "flow": "xtls-rprx-vision", "encryption": "none"},
 	     "streamSettings": {"network": "tcp", "security": "reality", "realitySettings": {"fingerprint": "chrome", "serverName": "www.example.org", "publicKey": "kNXHt1yRo0vDuchQlIP6Z0ZvjT3KtzVI-T4E7RoLJS0", "shortId": "9876fedc", "spiderX": "/x"}}}
 	  ],
 	  "endpoints": [{"type": "wireguard", "tag": "wg", "address": ["10.66.66.2/32"], "private_key": "cNXHt1yRo0vDuchQlIP6Z0ZvjT3KtzVI+T4E7RoLJS0=",

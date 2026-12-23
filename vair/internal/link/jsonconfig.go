@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net"
 	"strconv"
 	"strings"
@@ -503,7 +504,56 @@ func JSONOutboundFor(p *JSONParams, engine string) map[string]interface{} {
 	}
 	ob := cloneJSONValue(p.Outbound).(map[string]interface{})
 	ob["tag"] = "proxy"
+	if engine == "xray" {
+		flattenXray(ob, p.Protocol)
+	}
 	return ob
+}
+
+// flattenXray rewrites an outbound the way xray has wanted it since 26.12: the
+// server and the user in the settings themselves, not under "vnext" or
+// "servers", which it refuses, and multiplexing in the settings too, not in a
+// "mux" of the outbound, which it ignores. Most configurations around are
+// written the old way.
+func flattenXray(ob map[string]interface{}, proto string) {
+	settings, _ := ob["settings"].(map[string]interface{})
+	if settings == nil {
+		return
+	}
+	for _, key := range []string{"vnext", "servers"} {
+		list, _ := settings[key].([]interface{})
+		delete(settings, key)
+		if len(list) != 1 || JSONStr(settings["address"]) != "" {
+			continue // written both ways: the new one is what inspectOutbound read
+		}
+		server, _ := list[0].(map[string]interface{})
+		users, _ := server["users"].([]interface{})
+		delete(server, "users")
+		maps.Copy(settings, server)
+		if len(users) > 0 {
+			user, _ := users[0].(map[string]interface{})
+			maps.Copy(settings, user)
+		}
+	}
+	mux, _ := ob["mux"].(map[string]interface{})
+	delete(ob, "mux")
+	if !JSONBool(mux["enabled"]) || proto != "vless" && proto != "vmess" || settings["multiplex"] != nil {
+		return
+	}
+	multiplex := map[string]interface{}{}
+	switch n := jsonInt(mux["concurrency"]); {
+	case n == 0:
+		multiplex["maxInnerConns"] = 8 // what it stood for
+	case n > 0:
+		multiplex["maxInnerConns"] = n
+	} // below zero: only UDP
+	if n := jsonInt(mux["xudpConcurrency"]); n > 0 {
+		multiplex["xudpMaxInnerConns"] = n
+	}
+	if v := JSONStr(mux["xudpProxyUDP443"]); v != "" {
+		multiplex["xudpProxyUDP443"] = v
+	}
+	settings["multiplex"] = multiplex
 }
 
 // jsonFormToURL is FormToURL for a JSON config: the text in the form must hold

@@ -157,7 +157,7 @@ func TestXray26KCPFinalMask(t *testing.T) {
 func TestXray26BuilderCarriesNewParams(t *testing.T) {
 	enc := "mlkem768x25519plus.native.0rtt.KEY"
 	ob, _ := e26XrayOutbound(t, "vless://"+e26UUID+"@1.2.3.4:80?type=tcp&encryption="+enc)
-	if e26ToJSON(ob["settings"]) != `{"vnext":[{"address":"1.2.3.4","port":80,"users":[{"encryption":"`+enc+`","id":"`+e26UUID+`"}]}]}` {
+	if e26ToJSON(ob["settings"]) != `{"address":"1.2.3.4","encryption":"`+enc+`","id":"`+e26UUID+`","port":80}` {
 		t.Errorf("vless encryption: %s", e26ToJSON(ob["settings"]))
 	}
 	_, s := e26XrayOutbound(t, "vless://"+e26UUID+"@1.2.3.4:443?type=grpc&serviceName=g&mode=multi&authority=a.com&security=tls&sni=a.com")
@@ -280,7 +280,7 @@ func TestSingbox14Outbounds(t *testing.T) {
 // ─────────────────────────── engine errors ──────────────────────
 
 func TestEngineFailureLine(t *testing.T) {
-	xrayOut := "Xray 26.11.9 (Xray, Penetrates Everything.)\nA unified platform for anti-censorship.\n" +
+	xrayOut := "Xray 26.12.22 (Xray, Penetrates Everything.)\nA unified platform for anti-censorship.\n" +
 		"2026/11/27 17:46:14.249308 [Warning] common/errors: The feature WebSocket transport is deprecated\n" +
 		"Failed to start: main: failed to load config files: [x.json] > infra/conf: failed to build outbound config with tag proxy > infra/conf: vless without TLS or other encryption is prohibited unless the server address is a private IP or domain\n"
 	if got := engineFailure(xrayOut); got != "vless without TLS or other encryption is prohibited unless the server address is a private IP or domain" {
@@ -317,8 +317,12 @@ func TestEngineOutputIsCapped(t *testing.T) {
 
 // ─────────────────────────── real engines ───────────────────────
 
+// e26Old is what xray says of a setting it no longer has, or will not have for
+// long: it starts all the same, without what the setting asked for.
+var e26Old = regexp.MustCompile(`(?i).*(deprecated|removed|ignored|migrated).*`)
+
 // e26Check runs a configuration through the engine's own check and returns its
-// complaint ("" when the configuration is accepted).
+// complaint ("" when the configuration is accepted without one).
 func e26Check(t *testing.T, engine, bin string, cfg map[string]interface{}) string {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), engine+".json")
@@ -334,6 +338,12 @@ func e26Check(t *testing.T, engine, bin string, cfg map[string]interface{}) stri
 	osutil.PrepareProc(cmd)
 	out, err := cmd.CombinedOutput()
 	if engine == "xray" {
+		for _, line := range e26Old.FindAllString(string(out), -1) {
+			// "Not recommended for using" is its opinion of a server's protocol.
+			if !strings.Contains(line, "not recommended for using") {
+				return strings.TrimSpace(line)
+			}
+		}
 		if strings.Contains(string(out), "Configuration OK") {
 			return ""
 		}
@@ -412,6 +422,18 @@ func e26Links(xray string) []string {
 		"hysteria2://pw@1.2.3.4:443?sni=a.com&insecure=1&obfs=salamander&obfs-password=o#hy2",
 		"hy2://pw@example.com:443#hy2-domain",
 		"tuic://" + u + ":pw@1.2.3.4:443?congestion_control=bbr&udp_relay_mode=native&alpn=h3&sni=a.com#tuic",
+	}
+	// Outbounds as they were written for the xray of before 26.12.
+	for _, ob := range []string{
+		`{"tag":"json-vless","protocol":"vless","settings":{"vnext":[{"address":"1.2.3.4","port":443,"users":[{"id":"` + u + `","encryption":"none","flow":"","level":8}]}]},"streamSettings":{"network":"ws","security":"tls","tlsSettings":{"serverName":"a.com"},"wsSettings":{"path":"/","host":"a.com"}},"mux":{"enabled":true,"concurrency":8}}`,
+		`{"tag":"json-vmess","protocol":"vmess","settings":{"vnext":[{"address":"1.2.3.4","port":80,"users":[{"id":"` + u + `","alterId":0,"security":"auto"}]}]},"mux":{"enabled":false,"concurrency":-1}}`,
+		`{"tag":"json-trojan","protocol":"trojan","settings":{"servers":[{"address":"1.2.3.4","port":443,"password":"pw"}]},"streamSettings":{"network":"tcp","security":"tls","tlsSettings":{"serverName":"a.com"}}}`,
+		`{"tag":"json-ss","protocol":"shadowsocks","settings":{"servers":[{"address":"1.2.3.4","port":8388,"method":"aes-256-gcm","password":"pw","uot":true}]}}`,
+		`{"tag":"json-socks","protocol":"socks","settings":{"servers":[{"address":"1.2.3.4","port":1080,"users":[{"user":"n","pass":"p"}]}]}}`,
+	} {
+		if l, ok := link.JSONConfigsInText(ob); ok {
+			links = append(links, l...)
+		}
 	}
 	if pqv != "" {
 		links = append(links, "vless://"+u+"@1.2.3.4:443?type=tcp&security=reality&pbk=f0t9RFXG_pGhn8pfk3eo5ht1sjKXvnZSrgfvmrORpHY&sid=ab&sni=a.com&pqv="+pqv+"#reality-pqv")

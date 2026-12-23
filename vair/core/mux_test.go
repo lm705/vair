@@ -39,8 +39,8 @@ func TestMuxIsWrittenOnlyWhereTheServerTakesIt(t *testing.T) {
 	withMux(t, true, 0)
 	for _, c := range cases {
 		ob := xrayOutboundForNode(mustNode(t, c.raw))
-		got := e26ToJSON(ob["mux"])
-		if c.mux && got != `{"concurrency":8,"enabled":true}` {
+		got := e26ToJSON(ob["settings"].(map[string]interface{})["multiplex"])
+		if c.mux && got != `{"maxInnerConns":8}` {
 			t.Errorf("%s: mux %s, want it on with 8", c.raw, got)
 		}
 		if !c.mux && got != "null" {
@@ -49,7 +49,7 @@ func TestMuxIsWrittenOnlyWhereTheServerTakesIt(t *testing.T) {
 	}
 	// Off: nowhere. And the number is kept within xray's range.
 	withMux(t, false, 0)
-	if ob := xrayOutboundForNode(mustNode(t, cases[0].raw)); ob["mux"] != nil {
+	if ob := xrayOutboundForNode(mustNode(t, cases[0].raw)); ob["settings"].(map[string]interface{})["multiplex"] != nil {
 		t.Error("mux written with the setting off")
 	}
 	for in, want := range map[int]int{0: 8, -3: 8, 16: 16, 5000: 1024} {
