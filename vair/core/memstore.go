@@ -738,6 +738,16 @@ func memTabVisibleCount(tabID string) int {
 	return n
 }
 
+// loadTabEntries returns a COPY of a tab's in-memory config slice, in
+// idx order. A copy, so that what a caller does to it does not reach a read
+// going on at the same time.
+// (The entry pointers are shared; result fields are read via e.snap().)
+func loadTabEntries(tabID string) []*ConfigEntry {
+	state.mu.RLock()
+	defer state.mu.RUnlock()
+	return append([]*ConfigEntry(nil), state.tabEntries[tabID]...)
+}
+
 // memEntryByRaw finds a config by its raw URL in memory, preferring preferTab
 // then any tab. Exact raw match first; if none, falls back to matching by node
 // BODY — a source refresh re-disambiguates names and rewrites the raw's #name
