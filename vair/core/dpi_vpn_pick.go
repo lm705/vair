@@ -177,7 +177,7 @@ func StartDPIVPNPick(kind, group string) error {
 	if len(servers) == 0 {
 		return fail(errors.New(map[string]string{
 			"":                    "the open tab has no configuration over TLS or REALITY to check",
-			api.VPNProtoQUIC:      "the open tab has no Hysteria, Hysteria2 or TUIC configuration to check",
+			api.VPNProtoQUIC:      "the open tab has no QUIC configuration to check",
 			api.VPNProtoWireGuard: "the open tab has no WireGuard configuration to check",
 		}[kind]))
 	}

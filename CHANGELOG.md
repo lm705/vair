@@ -100,6 +100,9 @@
 - Если во время подбора стратегии для сайтов включается TUN или kill-switch, подбор останавливается и называет причину. Раньше он продолжался и давал неверный результат.
 - Во время подбора стратегии для VPN-серверов PING ALL, SPEED ALL, IP ALL и проверка отдельных серверов не запускаются: их результат зависел бы от проверяемой стратегии.
 - Подбор стратегии для серверов QUIC и WireGuard проверяет до 15 конфигураций: больше серверов по UDP движок обхода не держит, и остальные проверялись без обхода.
+- Одна строка подписки с адресом 127.0.0.1 или недопустимым именем сервера больше не отключает обход DPI целиком.
+- Обход для VPN-серверов действует также на SOCKS поверх TLS, Shadowsocks с ShadowTLS или v2ray-plugin поверх TLS, XHTTP через HTTP/3 и на серверы QUIC и WireGuard, заданные через JSON.
+- Панель session показывает стратегию обхода для вида сервера, к которому вы подключены, а если обход на него не действует — называет причину.
 #### Windows
 - Настройки сохраняются и тогда, когда их файл на мгновение занят другой программой — антивирусом или резервным копированием.
 - Команды PowerShell, которые запускает Vair, работают и тогда, когда программа запущена из окна PowerShell 7. Раньше Windows PowerShell 5.1 пытался загрузить модули версии 7 и не находил команды из них.
@@ -203,6 +206,9 @@
 - If TUN or the kill-switch comes on while a strategy for sites is being found, the check stops and says why. Before, it went on and gave a wrong result.
 - PING ALL, SPEED ALL, IP ALL and tests of single servers do not start while a strategy for VPN servers is being found: their results would depend on the strategy being tried.
 - Finding a strategy for QUIC and WireGuard servers tests up to 15 configurations: the bypass engine holds no more UDP servers, and the rest were tested without the bypass.
+- One line of a subscription with the address 127.0.0.1 or a server name that is not valid no longer turns the whole DPI bypass off.
+- The bypass for VPN servers also works for SOCKS over TLS, Shadowsocks with ShadowTLS or v2ray-plugin over TLS, XHTTP over HTTP/3, and QUIC and WireGuard servers given as JSON.
+- The session panel shows the bypass strategy for the kind of server you are connected to, or says why the bypass does not act on it.
 #### Windows
 - Settings are saved even when another program — an antivirus or a backup — holds their file for a moment.
 - The PowerShell commands Vair runs also work when the program was started from a PowerShell 7 window. Windows PowerShell 5.1 used to try to load version 7's modules and did not find the commands in them.

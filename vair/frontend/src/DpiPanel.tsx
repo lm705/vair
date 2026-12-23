@@ -250,9 +250,9 @@ const memo: { tab: DpiTab; filt: Record<string, string>; more: boolean; udp: Rec
   udp: {},
 }
 
-// The kinds of VPN server, each with its own strategies (3.1.0): TLS and
-// REALITY over TCP, QUIC (Hysteria, Hysteria2, TUIC) and WireGuard. The UDP
-// ones are off until turned on; their setting holds the strategy, "" for off.
+// The kinds of VPN server, each with its own strategies: TLS and REALITY over
+// TCP, QUIC and WireGuard. The UDP ones are off until turned on; their setting
+// holds the strategy, "" for off.
 type VpnKind = 'tls' | 'quic' | 'wireguard'
 const UDP_KINDS: { kind: VpnKind; key: string; title: string }[] = [
   { kind: 'quic', key: 'dpi_vpn_quic', title: 'QUIC' },
@@ -1087,7 +1087,7 @@ export default function DpiPanel({
                 </div>
                 {quic ? (
                   <Hint
-                    en="For Hysteria, Hysteria2 and TUIC configurations: the engine changes the first packet of the connection to the server, its QUIC Initial; the data of the tunnel goes out unchanged. Hysteria2 with salamander obfuscation, and Hysteria with obfuscation or over anything but plain UDP, are left alone: their first packet is not a QUIC Initial. It works while the bypass for the VPN servers is on."
+                    en="For configurations over QUIC — Hysteria, Hysteria2, TUIC, XHTTP over HTTP/3: the engine changes the first packet of the connection to the server, its QUIC Initial; the data of the tunnel goes out unchanged. Hysteria2 with salamander obfuscation, and Hysteria with obfuscation or over anything but plain UDP, are left alone: their first packet is not a QUIC Initial. It works while the bypass for the VPN servers is on."
                     opts={[whenOn('the first packets of the QUIC servers are changed.'), whenOff('they go out unchanged.', true)]}
                   />
                 ) : (
@@ -1144,7 +1144,7 @@ export default function DpiPanel({
                     {!(vpnPicking && vpnPickKind === k) &&
                       !vHasResultOf(k) &&
                       (quic ? (
-                        <Hint en="Pings up to 15 Hysteria, Hysteria2 and TUIC configurations of the open tab, first without the bypass, then with each strategy in the list above, and shows how many servers answer. It takes several minutes; the current connection can stay up." />
+                        <Hint en="Pings up to 15 QUIC configurations of the open tab, first without the bypass, then with each strategy in the list above, and shows how many servers answer. It takes several minutes; the current connection can stay up." />
                       ) : (
                         <Hint en="Pings up to 15 WireGuard configurations of the open tab, first without the bypass, then with each strategy in the list above, and shows how many servers answer. It takes several minutes; the current connection can stay up." />
                       ))}

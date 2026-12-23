@@ -43,6 +43,14 @@ func TestVPNTargetOf(t *testing.T) {
 		{"vless://" + vlessUUID + "@203.0.113.9:80?security=none&type=tcp#plain", false, api.DPIVPNTarget{}},
 		{"trojan://pw@203.0.113.10:443#trojan", true, api.DPIVPNTarget{IP: "203.0.113.10", Port: 443}},
 		{"ss://YWVzLTI1Ni1nY206cHc@203.0.113.11:8388#ss", false, api.DPIVPNTarget{}},
+		// Lines a subscription may have, for which the service would refuse the
+		// servers of every other one: a notice at no server, and a name no
+		// hostlist can match, which leaves the address.
+		{"vless://" + vlessUUID + "@127.0.0.1:443?security=tls&sni=a.example&type=tcp#expires in 3 days", false, api.DPIVPNTarget{}},
+		{"trojan://pw@0.0.0.0:443?sni=a.example#notice", false, api.DPIVPNTarget{}},
+		{"trojan://pw@203.0.113.12:443?sni=localhost#not a site", true, api.DPIVPNTarget{IP: "203.0.113.12", Port: 443}},
+		{"vless://" + vlessUUID + "@203.0.113.13:443?security=tls&sni=a.example,b.example&type=ws#two names", true,
+			api.DPIVPNTarget{IP: "203.0.113.13", Port: 443}},
 		// A name, not yet resolved: no address to match.
 		{"vless://" + vlessUUID + "@vpn.example.com:443?security=tls&sni=vpn.example.com&type=tcp#name", false, api.DPIVPNTarget{}},
 	} {
@@ -170,6 +178,14 @@ func TestVPNBypassRow(t *testing.T) {
 		dpi.run = savedRun
 		dpi.Unlock()
 	})
+	withEmptyVPNTargets(t)
+	connect := func(raw string) {
+		n := mustNode(t, raw)
+		ensureVPNConnTarget(n)
+		if tg, ok := vpnTargetOf(n); ok {
+			setVPNSent([]api.DPIVPNTarget{tg})
+		}
+	}
 	set := func(on bool, run dpiRun) SessionFactRow {
 		settingsMu.Lock()
 		appSettings.DPIVPN = on
@@ -179,20 +195,35 @@ func TestVPNBypassRow(t *testing.T) {
 		dpi.Unlock()
 		return vpnBypassRow()
 	}
+	connect("trojan://pw@203.0.113.10:443")
 	if r := set(false, dpiRun{}); r.Value != "off" || r.Note != "" {
 		t.Errorf("off: %+v", r)
 	}
 	if r := set(true, dpiRun{}); r.Value != "off" || r.Note != vpnNoteEngineOff {
 		t.Errorf("on, engine off: %+v", r)
 	}
-	if r := set(true, dpiRun{on: true}); r.Note != vpnNoteNoServers {
-		t.Errorf("on, no servers: %+v", r)
+	kinds := vpnKinds{TLS: "golden-1", WireGuard: "wg-1"}
+	running := dpiRun{on: true, vpn: kinds, vpnWant: kinds}
+	if r := set(true, running); r.Value != "golden-1" || r.Note != "" {
+		t.Errorf("a TLS server: %+v", r)
 	}
-	if r := set(true, dpiRun{on: true, vpn: vpnKinds{TLS: "golden-1"}}); r.Value != "golden-1" {
-		t.Errorf("running: %+v", r)
+	// Each server by its own kind: the row said "golden-1" of any.
+	connect("wireguard://cHJpdmF0ZWtleXByaXZhdGVrZXlwcml2YXRla2V5MDA%3D@203.0.113.11:2408?publickey=cHVibGlja2V5cHVibGlja2V5cHVibGlja2V5cHViMDA%3D&address=172.16.0.2%2F32")
+	if r := set(true, running); r.Value != "wg-1" {
+		t.Errorf("a WireGuard server: %+v", r)
 	}
-	if r := set(true, dpiRun{on: true, vpn: vpnKinds{TLS: "golden-1", WireGuard: "wg-1"}}); r.Value != "TLS golden-1, WireGuard wg-1" {
-		t.Errorf("running with a UDP kind: %+v", r)
+	connect("hysteria2://pw@203.0.113.12:443")
+	if r := set(true, running); r.Value != "off" || r.Note != vpnNoteNoStrategy {
+		t.Errorf("a QUIC server with its switch off: %+v", r)
+	}
+	connect("ss://YWVzLTI1Ni1nY206cHc@203.0.113.13:8388")
+	if r := set(true, running); r.Value != "off" || r.Note != vpnNoteNoHandshake {
+		t.Errorf("a Shadowsocks server: %+v", r)
+	}
+	connect("trojan://pw@203.0.113.14:443")
+	setVPNSent(nil)
+	if r := set(true, running); r.Value != "off" || r.Note != vpnNoteNotTaken {
+		t.Errorf("a server the engine did not take: %+v", r)
 	}
 }
 

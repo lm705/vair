@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"vair/helper/api"
+	"vair/helper/zapret"
 
 	"vair/internal/link"
 
@@ -24,14 +25,12 @@ import (
 // A server becomes a target when this program is about to dial it — a
 // connection, a PING or SPEED test, an AUTO sweep — after its name has been
 // resolved the way those resolve it (preResolveHost: the bootstrap resolver,
-// not the system's). Only a server whose handshake the engine can tell apart:
+// not the system's). Only a server whose handshake the engine can tell apart
+// (link.Node.Handshake):
 //
-//   - TLS: VLESS and Trojan over TLS or REALITY, VMess over TLS, an HTTPS
-//     proxy, AnyTLS, a raw configuration that says TLS or REALITY — its address,
-//     port and the server name the handshake carries;
-//   - QUIC: Hysteria2, Hysteria over UDP, TUIC — its address, port and the
-//     ports it hops between. Not with obfuscation (salamander, xplus): there is
-//     no QUIC Initial to recognise then, for the engine or for a DPI;
+//   - TLS over TCP, REALITY included — its address, port and the server name
+//     the handshake carries;
+//   - QUIC — its address, port and the ports it hops between;
 //   - WireGuard, WARP included — its address and port.
 //
 // They go to the helper (see helper/zapret/vpn.go) for the kinds whose
@@ -75,21 +74,6 @@ type vpnKinds struct {
 
 func (k vpnKinds) any() bool { return k.TLS != "" || k.QUIC != "" || k.WireGuard != "" }
 
-// String is the strategies as the session panel shows them: the TLS one
-// alone, as before 3.1.0, or each with its kind once a UDP one runs.
-func (k vpnKinds) String() string {
-	if k.QUIC == "" && k.WireGuard == "" {
-		return k.TLS
-	}
-	var parts []string
-	for _, p := range []struct{ kind, id string }{{"TLS", k.TLS}, {"QUIC", k.QUIC}, {"WireGuard", k.WireGuard}} {
-		if p.id != "" {
-			parts = append(parts, p.kind+" "+p.id)
-		}
-	}
-	return strings.Join(parts, ", ")
-}
-
 // of is the strategy for a target's kind (api.VPNProto*, "" for TLS).
 func (k vpnKinds) of(proto string) string {
 	switch proto {
@@ -122,97 +106,45 @@ func (k vpnKinds) onlyWith(ts []api.DPIVPNTarget) vpnKinds {
 // has put an address in place of its name; false when it has no handshake the
 // bypass works on, or no address.
 func vpnTargetOf(n *link.Node) (api.DPIVPNTarget, bool) {
-	if n == nil {
+	h := n.Handshake()
+	if h.Kind == link.NoHandshake {
 		return api.DPIVPNTarget{}, false
 	}
-	var host, sni, security, proto, hops string
-	var port int
-	switch n.Kind {
-	case link.KindVLESS:
-		if n.Vless == nil {
-			return api.DPIVPNTarget{}, false
-		}
-		host, sni, security, port = n.Vless.Host, n.Vless.SNI, n.Vless.Security, n.Vless.Port
-	case link.KindTrojan:
-		if n.Trojan == nil {
-			return api.DPIVPNTarget{}, false
-		}
-		host, sni, security, port = n.Trojan.Host, n.Trojan.SNI, n.Trojan.Security, n.Trojan.Port
-		if security == "" {
-			security = "tls" // Trojan is TLS unless it says otherwise
-		}
-	case link.KindVMess:
-		if n.Vmess == nil {
-			return api.DPIVPNTarget{}, false
-		}
-		host, sni, security, port = n.Vmess.Host, n.Vmess.SNI, n.Vmess.Security, n.Vmess.Port
-	case link.KindHTTP:
-		if n.Proxy == nil || !n.Proxy.TLS {
-			return api.DPIVPNTarget{}, false
-		}
-		host, sni, security, port = n.Proxy.Host, n.Proxy.SNI, "tls", n.Proxy.Port
-	case link.KindAnyTLS:
-		// One TLS connection over TCP, like the others here.
-		if n.AnyTLS == nil {
-			return api.DPIVPNTarget{}, false
-		}
-		host, sni, security, port = n.AnyTLS.Host, n.AnyTLS.SNI, "tls", n.AnyTLS.Port
-	case link.KindJSON:
-		if n.JSON == nil {
-			return api.DPIVPNTarget{}, false
-		}
-		// A raw configuration names its server name deep in its own JSON; it is
-		// matched by its address alone.
-		host, security, port = n.JSON.Host, n.JSON.Security, n.JSON.Port
-	case link.KindHysteria2:
-		// Salamander makes every packet noise: no QUIC Initial to act on.
-		if n.Hysteria2 == nil || n.Hysteria2.ObfsType != "" {
-			return api.DPIVPNTarget{}, false
-		}
-		host, port, proto, hops = n.Hysteria2.Host, n.Hysteria2.Port, api.VPNProtoQUIC, n.Hysteria2.Ports
-	case link.KindHysteria:
-		// Hysteria 1 over plain UDP only: xplus obfuscation hides the Initial,
-		// and its other transports are not QUIC on the wire.
-		if n.Hysteria == nil || n.Hysteria.Obfs != "" || (n.Hysteria.Protocol != "" && n.Hysteria.Protocol != "udp") {
-			return api.DPIVPNTarget{}, false
-		}
-		host, port, proto, hops = n.Hysteria.Host, n.Hysteria.Port, api.VPNProtoQUIC, n.Hysteria.Ports
-	case link.KindTUIC:
-		if n.TUIC == nil {
-			return api.DPIVPNTarget{}, false
-		}
-		host, port, proto = n.TUIC.Host, n.TUIC.Port, api.VPNProtoQUIC
-	case link.KindWireGuard:
-		if n.WireGuard == nil {
-			return api.DPIVPNTarget{}, false
-		}
-		host, port, proto = n.WireGuard.Host, n.WireGuard.Port, api.VPNProtoWireGuard
-	default:
+	ip, err := netip.ParseAddr(strings.TrimSpace(n.Host))
+	if err != nil || n.Port < 1 || n.Port > 65535 {
 		return api.DPIVPNTarget{}, false
 	}
-	if proto == "" {
-		switch strings.ToLower(security) {
-		case "tls", "reality", "xtls":
-		default:
-			return api.DPIVPNTarget{}, false
-		}
+	t := api.DPIVPNTarget{IP: ip.Unmap().String(), Port: n.Port}
+	switch h.Kind {
+	case link.QUICHandshake:
+		t.Proto = api.VPNProtoQUIC
+	case link.WireGuardHandshake:
+		t.Proto = api.VPNProtoWireGuard
 	}
-	ip, err := netip.ParseAddr(strings.TrimSpace(host))
-	if err != nil || port < 1 || port > 65535 {
-		return api.DPIVPNTarget{}, false
-	}
-	t := api.DPIVPNTarget{IP: ip.Unmap().String(), Port: port, Proto: proto}
-	if proto != "" {
+	if t.Proto != "" {
 		// A UDP server is matched by address and ports alone.
-		t.Ports = vpnHopPorts(hops, port)
-		return t, true
-	}
-	if s := strings.ToLower(strings.TrimSpace(sni)); s != "" {
+		t.Ports = vpnHopPorts(h.Ports, n.Port)
+	} else if s := strings.ToLower(strings.TrimSpace(h.SNI)); s != "" {
 		if _, err := netip.ParseAddr(s); err != nil {
 			t.SNI = s
 		}
 	}
+	// The service refuses the whole list over one server it does not accept, and
+	// the bypass with it — and subscriptions have such lines: a notice at
+	// 127.0.0.1, a server name that is not a name. The first is no server; the
+	// second goes by its address alone.
+	if !vpnTargetAccepted(t) {
+		t.SNI = ""
+		if !vpnTargetAccepted(t) {
+			return api.DPIVPNTarget{}, false
+		}
+	}
 	return t, true
+}
+
+func vpnTargetAccepted(t api.DPIVPNTarget) bool {
+	_, err := zapret.CleanVPNTargets([]api.DPIVPNTarget{t})
+	return err == nil
 }
 
 // vpnHopPorts is the ports a server hops between as the helper takes them —
@@ -504,80 +436,7 @@ func collectVPNTargets(entries []*ConfigEntry, budget time.Duration) bool {
 // resolved — so a lookup is made only for a server the bypass would take.
 func vpnTargetBeforeResolve(n *link.Node) (api.DPIVPNTarget, bool) {
 	c := *n
-	switch n.Kind {
-	case link.KindVLESS:
-		if n.Vless == nil {
-			return api.DPIVPNTarget{}, false
-		}
-		v := *n.Vless
-		v.Host = "192.0.2.1"
-		c.Vless = &v
-	case link.KindTrojan:
-		if n.Trojan == nil {
-			return api.DPIVPNTarget{}, false
-		}
-		v := *n.Trojan
-		v.Host = "192.0.2.1"
-		c.Trojan = &v
-	case link.KindVMess:
-		if n.Vmess == nil {
-			return api.DPIVPNTarget{}, false
-		}
-		v := *n.Vmess
-		v.Host = "192.0.2.1"
-		c.Vmess = &v
-	case link.KindHTTP:
-		if n.Proxy == nil {
-			return api.DPIVPNTarget{}, false
-		}
-		v := *n.Proxy
-		v.Host = "192.0.2.1"
-		c.Proxy = &v
-	case link.KindAnyTLS:
-		if n.AnyTLS == nil {
-			return api.DPIVPNTarget{}, false
-		}
-		v := *n.AnyTLS
-		v.Host = "192.0.2.1"
-		c.AnyTLS = &v
-	case link.KindJSON:
-		if n.JSON == nil {
-			return api.DPIVPNTarget{}, false
-		}
-		v := *n.JSON
-		v.Host = "192.0.2.1"
-		c.JSON = &v
-	case link.KindHysteria2:
-		if n.Hysteria2 == nil {
-			return api.DPIVPNTarget{}, false
-		}
-		v := *n.Hysteria2
-		v.Host = "192.0.2.1"
-		c.Hysteria2 = &v
-	case link.KindHysteria:
-		if n.Hysteria == nil {
-			return api.DPIVPNTarget{}, false
-		}
-		v := *n.Hysteria
-		v.Host = "192.0.2.1"
-		c.Hysteria = &v
-	case link.KindTUIC:
-		if n.TUIC == nil {
-			return api.DPIVPNTarget{}, false
-		}
-		v := *n.TUIC
-		v.Host = "192.0.2.1"
-		c.TUIC = &v
-	case link.KindWireGuard:
-		if n.WireGuard == nil {
-			return api.DPIVPNTarget{}, false
-		}
-		v := *n.WireGuard
-		v.Host = "192.0.2.1"
-		c.WireGuard = &v
-	default:
-		return api.DPIVPNTarget{}, false
-	}
+	c.Host = "192.0.2.1"
 	return vpnTargetOf(&c)
 }
 
@@ -624,6 +483,11 @@ func ensureVPNConnTarget(n *link.Node) { ensureVPNTargetFor(n, vpnConnectWait, t
 func ensureVPNTargetFor(n *link.Node, wait time.Duration, conn bool) {
 	t, ok := vpnTargetOf(n)
 	if !ok {
+		if conn {
+			dpiVPN.Lock()
+			dpiVPN.conn = api.DPIVPNTarget{} // the session panel says so
+			dpiVPN.Unlock()
+		}
 		return
 	}
 	fresh := noteVPNTargets(t)
@@ -779,22 +643,29 @@ func restartForVPN(why string) {
 	}
 }
 
-// vpnBypassRow is the session panel's line for the VPN servers' bypass: the
-// strategy the engine runs with, or off — and why, when it is switched on and
-// still not running.
+// vpnBypassRow is the session panel's line for the bypass of the server it is
+// connected to: the strategy the engine runs with for a server of its kind, or
+// off — and why, when the bypass is switched on.
 func vpnBypassRow() SessionFactRow {
 	on, _ := dpiVPNSelection()
-	dpi.Lock()
-	run := dpi.run
-	dpi.Unlock()
+	run := dpiRunNow()
+	dpiVPN.Lock()
+	server := dpiVPN.conn
+	taken := dpiVPN.sent[server]
+	dpiVPN.Unlock()
 	r := SessionFactRow{Label: "DPI bypass for the VPN server", Value: "off"}
-	switch {
-	case run.on && run.vpn.any():
-		r.Value = run.vpn.String()
-	case on && !run.on:
+	switch strategy := run.vpn.of(server.Proto); {
+	case !on:
+	case server.IP == "":
+		r.Note = vpnNoteNoHandshake
+	case !run.on:
 		r.Note = vpnNoteEngineOff
-	case on:
-		r.Note = vpnNoteNoServers
+	case strategy != "" && taken:
+		r.Value = strategy
+	case run.vpnWant.of(server.Proto) == "":
+		r.Note = vpnNoteNoStrategy
+	default:
+		r.Note = vpnNoteNotTaken
 	}
 	return r
 }
@@ -814,8 +685,10 @@ func sitesBypassRow() SessionFactRow {
 
 // The notes under that line.
 const (
-	vpnNoteEngineOff = "On in the settings; the DPI bypass itself is off."
-	vpnNoteNoServers = "On in the settings; it starts with the first VPN server connected or tested."
+	vpnNoteEngineOff   = "On in the settings; the DPI bypass itself is off."
+	vpnNoteNoHandshake = "On in the settings; it does not act on servers of this kind."
+	vpnNoteNoStrategy  = "On in the settings; its switch for servers of this kind is off."
+	vpnNoteNotTaken    = "On in the settings; the bypass engine has not taken this server."
 )
 
 // How long a test and a connection wait for the engine to take a new server.
