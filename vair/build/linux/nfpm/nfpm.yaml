@@ -178,6 +178,13 @@ overrides:
       - libappindicator-gtk3
       - nftables
 
+# pacman runs neither of the scripts below on an update, only these. Without it
+# the caches were not refreshed and the helper went on running the old code until
+# the next boot.
+archlinux:
+  scripts:
+    postupgrade: "./build/linux/nfpm/scripts/postinstall.sh"
+
 scripts:
   postinstall: "./build/linux/nfpm/scripts/postinstall.sh"
   # The AppArmor profile has to be unloaded BEFORE its file is deleted, which is
