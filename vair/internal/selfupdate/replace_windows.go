@@ -7,7 +7,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strings"
 	"syscall"
 	"time"
 
@@ -35,7 +34,7 @@ func ReplaceAndRelaunch(newExe string, stop func()) error {
 	}
 	script := updateHelperScript(os.Getpid(), exe, newExe, osutil.Privileged())
 
-	cmd := exec.Command("powershell.exe", winsys.PSArgs(script)...)
+	cmd := exec.Command(winsys.PowerShell(), winsys.PSArgs(script)...)
 	cmd.Env = winsys.PSEnv()
 	cmd.SysProcAttr = &syscall.SysProcAttr{
 		HideWindow:    true,
@@ -56,7 +55,7 @@ func ReplaceAndRelaunch(newExe string, stop func()) error {
 // gone, and puts the old one back when the new one fails to start.
 func updateHelperScript(pid int, exe, newExe string, elevated bool) string {
 	dir := filepath.Dir(exe)
-	esc := func(s string) string { return strings.ReplaceAll(s, "'", "''") }
+	esc := winsys.PSQuote
 	verb := ""
 	if elevated {
 		verb = " -Verb RunAs"

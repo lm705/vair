@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 	"unsafe"
+	"vair/helper/winsys"
 
 	"golang.org/x/sys/windows"
 )
@@ -561,7 +562,7 @@ func ReleaseScript(scriptPath, markerPath string) string {
 	}
 	removeMarker := ""
 	if markerPath != "" {
-		removeMarker = "Remove-Item -LiteralPath '" + strings.ReplaceAll(markerPath, "'", "''") + "' -ErrorAction SilentlyContinue\n"
+		removeMarker = "Remove-Item -LiteralPath '" + winsys.PSQuote(markerPath) + "' -ErrorAction SilentlyContinue\n"
 	}
 	return `# Takes Vair's kill-switch block down without Vair. Run as administrator:
 #   powershell -ExecutionPolicy Bypass -File "` + scriptPath + `"

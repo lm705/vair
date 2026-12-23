@@ -165,7 +165,7 @@ func netshDeleteRule(name string) {
 // Netsh runs a netsh command with no console window, ignoring failures (e.g.
 // not elevated). netsh itself is trusted; the arguments are program-controlled.
 func Netsh(args ...string) {
-	cmd := exec.Command("netsh", args...)
+	cmd := exec.Command(SystemProgram("netsh.exe"), args...)
 	Hide(cmd)
 	_ = cmd.Run()
 }

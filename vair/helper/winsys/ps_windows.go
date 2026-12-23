@@ -45,8 +45,19 @@ func PSArgs(script string) []string {
 	return []string{"-NoProfile", "-NonInteractive", "-Command", script}
 }
 
-// PSQuote escapes a value for a single-quoted PowerShell string.
-func PSQuote(s string) string { return strings.ReplaceAll(s, "'", "''") }
+// PSQuote escapes a value for a single-quoted PowerShell string. PowerShell
+// takes the typographic quotes for the plain one, and all of them are allowed in
+// a file name: a folder called ‘x’ would have ended the string, and the rest of
+// its name would have run as a command.
+func PSQuote(s string) string { return psQuotes.Replace(s) }
+
+var psQuotes = strings.NewReplacer(
+	"'", "''",
+	"\u2018", "\u2018\u2018",
+	"\u2019", "\u2019\u2019",
+	"\u201a", "\u201a\u201a",
+	"\u201b", "\u201b\u201b",
+)
 
 // PSTimeout bounds every PowerShell run. None of ours takes more than a few
 // seconds; one that does is stuck — on a firewall cmdlet waiting for a service
@@ -72,7 +83,7 @@ func PS(script string) (string, error) { return PSFor(script, PSTimeout) }
 func PSFor(script string, limit time.Duration) (string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), limit)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, "powershell.exe", PSArgs("$ProgressPreference = 'SilentlyContinue'"+NL+script)...)
+	cmd := exec.CommandContext(ctx, PowerShell(), PSArgs("$ProgressPreference = 'SilentlyContinue'"+NL+script)...)
 	cmd.Env = PSEnv()
 	Hide(cmd)
 	out, err := cmd.CombinedOutput()

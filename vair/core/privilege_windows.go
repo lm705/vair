@@ -7,7 +7,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strings"
 	"syscall"
 	"time"
 
@@ -44,7 +43,7 @@ func EnsurePrivilege() string {
 	}
 
 	script := elevateScript(os.Getpid(), exe)
-	cmd := exec.Command("powershell.exe", winsys.PSArgs(script)...)
+	cmd := exec.Command(winsys.PowerShell(), winsys.PSArgs(script)...)
 	cmd.Env = winsys.PSEnv()
 	cmd.SysProcAttr = &syscall.SysProcAttr{
 		HideWindow:    true,
@@ -66,12 +65,11 @@ func EnsurePrivilege() string {
 // pid has gone — a copy still running would send the new one away — and starts
 // it as before when the user says no.
 func elevateScript(pid int, exe string) string {
-	esc := func(s string) string { return strings.ReplaceAll(s, "'", "''") }
 	return fmt.Sprintf("$vpid=%d; $exe='%s'; $dir='%s'; "+
 		"for($i=0;$i -lt 100;$i++){ if(-not (Get-Process -Id $vpid -ErrorAction SilentlyContinue)){break}; Start-Sleep -Milliseconds 150 }; "+
 		"try{ Start-Process -FilePath $exe -WorkingDirectory $dir -Verb RunAs -ErrorAction Stop }"+
 		"catch{ Start-Process -FilePath $exe -WorkingDirectory $dir }",
-		pid, esc(exe), esc(filepath.Dir(exe)))
+		pid, winsys.PSQuote(exe), winsys.PSQuote(filepath.Dir(exe)))
 }
 
 // ensureService brings the helper service back: started when it is only
@@ -91,8 +89,7 @@ func ensureService() string {
 	if why := winsys.ChangeableByOthers(helper); why != "" {
 		return "the Vair helper service is not repaired from a folder other accounts can change (" + why + ") — reinstall Vair"
 	}
-	esc := func(s string) string { return strings.ReplaceAll(s, "'", "''") }
-	script := "$p = Start-Process -FilePath '" + esc(helper) + "' -ArgumentList '-repair' -Verb RunAs -WindowStyle Hidden -Wait -PassThru; exit $p.ExitCode"
+	script := "$p = Start-Process -FilePath '" + winsys.PSQuote(helper) + "' -ArgumentList '-repair' -Verb RunAs -WindowStyle Hidden -Wait -PassThru; exit $p.ExitCode"
 	if _, err := winsys.PSFor(script, 5*time.Minute); err != nil {
 		return "the Vair helper service could not be repaired: " + err.Error()
 	}

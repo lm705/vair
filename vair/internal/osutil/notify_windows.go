@@ -34,10 +34,10 @@ import (
 // (winsys.PSArgs, TestToastTextArrivesIntact).
 func notifyScript(title, body string) string {
 	// Single-quoted PowerShell literals: nothing inside is expanded, and the
-	// only escape needed is a doubled quote.
+	// only escape needed is a doubled quote (winsys.PSQuote).
 	q := func(s string) string {
 		s = strings.ReplaceAll(s, "\n", " ")
-		return "'" + strings.ReplaceAll(s, "'", "''") + "'"
+		return "'" + winsys.PSQuote(s) + "'"
 	}
 	return fmt.Sprintf(`try{
 [void][Windows.UI.Notifications.ToastNotificationManager,Windows.UI.Notifications,ContentType=WindowsRuntime]
@@ -103,7 +103,7 @@ func NotificationsAllowed() bool {
 func Notify(title, body string) {
 	go func() {
 		ensureAUMID()
-		cmd := RunHidden("powershell.exe", winsys.PSArgs(notifyScript(title, body))...)
+		cmd := RunHidden(winsys.PowerShell(), winsys.PSArgs(notifyScript(title, body))...)
 		cmd.Env = winsys.PSEnv()
 		if err := cmd.Start(); err != nil {
 			return

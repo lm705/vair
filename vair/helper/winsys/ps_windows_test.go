@@ -147,3 +147,19 @@ func TestPSIgnoresAnInheritedModulePath(t *testing.T) {
 		t.Fatalf("no policy in the output:\n%s", out)
 	}
 }
+
+// Every quote PowerShell takes for the end of a string stays inside the string:
+// a folder's name may hold any of them, and none starts a command.
+func TestPSQuoteHoldsEveryQuote(t *testing.T) {
+	for _, q := range []string{"'", "\u2018", "\u2019", "\u201a", "\u201b", "\u201c", "\u201d", `"`} {
+		s := `C:\a` + q + `; 'ran' #` + q + `b`
+		out, err := PS("([int[]][char[]]'" + PSQuote(s) + "') -join ','")
+		if err != nil {
+			t.Errorf("U+%04X: %v", []rune(q)[0], err)
+			continue
+		}
+		if got := strings.TrimSpace(out); got != codePoints(s) {
+			t.Errorf("U+%04X: PowerShell read %s, want %s", []rune(q)[0], got, codePoints(s))
+		}
+	}
+}

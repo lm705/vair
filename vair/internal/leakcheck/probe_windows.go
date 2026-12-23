@@ -5,9 +5,7 @@ import (
 	"encoding/base64"
 	"fmt"
 	"net/netip"
-	"os"
 	"os/exec"
-	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -45,7 +43,7 @@ func Probe(c Claim) Result {
 		return Result{Verdict: Cannot, Detail: err.Error()}
 	}
 	if c.Traffic {
-		ping := filepath.Join(os.Getenv("SystemRoot"), "System32", "PING.EXE")
+		ping := winsys.SystemProgram("PING.EXE")
 		for _, s := range srcs {
 			for ttl := 1; ttl <= 3; ttl++ {
 				args := []string{"-n", "1", "-w", "1500", "-i", strconv.Itoa(ttl), "-S", s.Addr.String()}
@@ -102,7 +100,7 @@ type dnsLeakAsk struct {
 // probe uses ping.exe: a program no filter lets out on purpose. The query is
 // for a name anyone can answer, so silence means the question did not leave.
 func dnsLeakProbe(srcs []Source) ([]dnsLeakAsk, error) {
-	ps := filepath.Join(os.Getenv("SystemRoot"), "System32", "WindowsPowerShell", "v1.0", "powershell.exe")
+	ps := winsys.PowerShell()
 	query := base64.StdEncoding.EncodeToString(dnsProbeQuery())
 	var out []dnsLeakAsk
 	setupFailed := 0

@@ -15,7 +15,7 @@ import (
 func TestTheElevationScriptParses(t *testing.T) {
 	const exe = `C:\It's $here\Vair.exe`
 	script := elevateScript(4242, exe)
-	quoted := "'" + strings.ReplaceAll(script, "'", "''") + "'"
+	quoted := "'" + winsys.PSQuote(script) + "'"
 	cmd := exec.Command("powershell.exe", winsys.PSArgs(
 		"$e=$null; $t=$null; $a=[System.Management.Automation.Language.Parser]::ParseInput("+quoted+",[ref]$t,[ref]$e); "+
 			"if($e.Count){ $e[0].Message; exit 1 }; "+
