@@ -201,7 +201,12 @@ func (s *Session) dnsDirectRules(servers *[]interface{}, tunnelled string) []int
 		})
 	}
 
-	// 1a. The names only the local network knows.
+	// 1a. The names only the local network knows, and ahead of them the sites'
+	// that only look like it. With every name going to the system resolver there
+	// is nothing to keep from it.
+	if tunnelled != "dns-local" {
+		rules = append(rules, s.dnsSearchedSiteRules(tunnelled)...)
+	}
 	rules = append(rules, dnsLocalRule())
 
 	// 1b. The tunnel check's name, the way tunnelled names resolve: the route
@@ -374,7 +379,9 @@ func (s *Session) singboxDNSDirect(tunnelled, tunnelledSets []string) map[string
 		rules = append(rules, map[string]interface{}{"domain": domainList, "server": "dns-hosts"})
 	}
 	// The names only the local network knows: to the system resolver, not to
-	// the public one that is this module's default.
+	// the public one that is this module's default. Not a site's with the
+	// network's ending after it.
+	rules = append(rules, s.dnsSearchedSiteRules(tunServer)...)
 	rules = append(rules, dnsLocalRule())
 	// The tunnel check's name through the tunnel, as its route goes, ahead of
 	// the direct lists and the DPI sites (CheckTarget).

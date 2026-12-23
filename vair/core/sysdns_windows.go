@@ -4,7 +4,10 @@ package core
 
 import (
 	"net/netip"
+	"strings"
 	"vair/internal/leakcheck"
+
+	"golang.org/x/sys/windows/registry"
 )
 
 // proxyBlockStopsSystemDNS: the proxy kill-switch's block lets the engines out
@@ -35,4 +38,25 @@ func systemDNSAddrs() []string {
 		}
 	}
 	return append(v4, v6...)
+}
+
+// searchDomains are the endings the system tries after a name it did not find:
+// each network's own, the list set for the whole computer, and its domain.
+func searchDomains() []string {
+	var out []string
+	srcs, _ := leakcheck.PhysicalSources()
+	for _, s := range srcs {
+		out = append(out, s.Search...)
+	}
+	k, err := registry.OpenKey(registry.LOCAL_MACHINE, `SYSTEM\CurrentControlSet\Services\Tcpip\Parameters`, registry.QUERY_VALUE)
+	if err != nil {
+		return out
+	}
+	defer k.Close()
+	for _, name := range []string{"SearchList", "Domain"} {
+		if v, _, err := k.GetStringValue(name); err == nil {
+			out = append(out, strings.FieldsFunc(v, func(r rune) bool { return r == ',' || r == ' ' })...)
+		}
+	}
+	return out
 }

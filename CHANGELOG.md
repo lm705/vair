@@ -168,6 +168,7 @@
 - Режим PROXY на движке sing-box: запросы DNS, которые программы отправляют через прокси, идут через VPN. Раньше на них отвечал системный DNS.
 - PROXY Kill-switch на движке sing-box: адреса сайтов мимо прокси узнаются у сервера **TUN Direct DNS**, а сайтов обхода DPI — у сервера из **DNS for these sites / DNS для этих сайтов**. Раньше так было только на xray.
 - Режим PROXY: имена устройств локальной сети, например `printer.lan`, больше не отправляются VPN-серверу, и эти устройства открываются.
+- Режим TUN: имена сайтов с окончанием локальной сети, например `example.com.lan`, больше не отправляются роутеру, а в режимах, где через VPN идёт только часть сайтов, — и серверу **TUN Direct DNS**. Система сама составляет такие имена, если сайт не найден, и по ним было видно, какой сайт вы открывали. Устройство с похожим именем (`git.dev.lan`) добавьте в **Static hosts / Статические хосты**.
 
 ---
 
@@ -333,6 +334,7 @@
 - PROXY mode on sing-box: the DNS queries programs send through the proxy go through the VPN. Before, the system DNS answered them.
 - PROXY Kill-switch on sing-box: the addresses of sites outside the proxy are asked of **TUN Direct DNS**, and those of the DPI bypass's sites of the server in **DNS for these sites**. Before, only xray did so.
 - PROXY mode: the names of devices on the local network, such as `printer.lan`, are no longer sent to the VPN server, and these devices open.
+- TUN mode: the names of sites with the local network's ending, such as `example.com.lan`, are no longer sent to the router nor, in the modes where only some sites use the VPN, to **TUN Direct DNS**. The system makes up such names when a site is not found, and they showed which site you were opening. Add a device whose name looks the same (`git.dev.lan`) to **Static hosts**.
 
 ## [3.1.0] - 2026-12-21
 

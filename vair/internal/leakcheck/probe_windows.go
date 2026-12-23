@@ -161,6 +161,9 @@ type Source struct {
 	// DNS is the resolvers this adapter was given — where Windows sends its
 	// parallel lookups.
 	DNS []netip.Addr
+	// Search is the endings Windows tries on this adapter's network after a
+	// name it did not find.
+	Search []string
 }
 
 // PhysicalSources finds the addresses a leak would leave from: every adapter
@@ -199,6 +202,15 @@ func PhysicalSources() ([]Source, error) {
 				dns = append(dns, ip.Unmap())
 			}
 		}
+		var search []string
+		if s := windows.UTF16PtrToString(a.DnsSuffix); s != "" {
+			search = append(search, s)
+		}
+		for d := a.FirstDnsSuffix; d != nil; d = d.Next {
+			if s := windows.UTF16ToString(d.String[:]); s != "" {
+				search = append(search, s)
+			}
+		}
 		var got4, got6 bool
 		for u := a.FirstUnicastAddress; u != nil; u = u.Next {
 			ip, ok := netip.AddrFromSlice(u.Address.IP())
@@ -208,10 +220,10 @@ func PhysicalSources() ([]Source, error) {
 			ip = ip.Unmap()
 			switch {
 			case ip.Is4() && !got4 && !ip.IsLinkLocalUnicast():
-				out = append(out, Source{name, ip, dns})
+				out = append(out, Source{name, ip, dns, search})
 				got4 = true
 			case ip.Is6() && !got6 && ip.IsGlobalUnicast() && !isULA(ip):
-				out = append(out, Source{name, ip, dns})
+				out = append(out, Source{name, ip, dns, search})
 				got6 = true
 			}
 		}

@@ -94,6 +94,9 @@ type Session struct {
 	// SystemDNS are the system's resolvers, for it to ask.
 	EngineResolves bool
 	SystemDNS      []string
+	// SearchDomains are the endings the system tries after a name it did not
+	// find (searchdomains.go).
+	SearchDomains []string
 
 	// TunnelIPv6: the tunnel's interface takes an IPv6 address. HostIPv6: this
 	// machine has an IPv6 address of its own to send from.

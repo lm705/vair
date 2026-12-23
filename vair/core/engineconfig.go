@@ -110,6 +110,7 @@ func newSession(engine string, tun bool) *enginecfg.Session {
 			s.SystemDNS = systemDNSAddrs()
 		}
 	} else {
+		s.SearchDomains = searchDomains()
 		s.TunnelIPv6 = tunTakesIPv6(s.IPv6)
 		if set.TunShareProxy {
 			s.Share = &enginecfg.Share{Bind: set.proxyBind()}
