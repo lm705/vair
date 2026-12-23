@@ -210,6 +210,15 @@ func (srv *server) keepBlock() {
 	srv.kept = t
 }
 
+// handOverBlock keeps the block for the tunnel that comes next, if one stands.
+func (srv *server) handOverBlock() {
+	if killSwitchPresent() {
+		srv.keepBlock()
+	} else {
+		srv.dropBlock()
+	}
+}
+
 // adoptBlock takes over the kill-switch of a helper that was killed with a
 // tunnel up. It stands on for the grace a block kept by a teardown has: the app
 // comes back within it, or the block comes down.
@@ -313,7 +322,11 @@ func (srv *server) leaveTunnel(s *session, peer string) {
 	if owned {
 		log.Printf("owner disconnected (%s): tearing the tunnel down", peer)
 		srv.tunnel.stop()
-		srv.dropBlock() // the tunnel is gone; a block over nothing is a machine offline
+		// Handed over rather than dropped, as on Windows: an app that crashed
+		// comes back within the grace, and until then nothing leaves outside
+		// the tunnel it was protecting. One that quit has asked for a stop
+		// first, and that took the block down.
+		srv.handOverBlock()
 	}
 	// Staged rule-sets belong to the session that sent them, and this is where
 	// they go — NOT in stop(). Switching servers is stop-then-start on one
@@ -401,8 +414,8 @@ func (srv *server) handle(s *session, req *api.Request) {
 			return
 		}
 		srv.tunnel.stop()
-		if req.KeepBlock && killSwitchPresent() {
-			srv.keepBlock()
+		if req.KeepBlock {
+			srv.handOverBlock()
 		} else {
 			srv.dropBlock()
 		}
@@ -561,6 +574,7 @@ func (srv *server) startTUN(s *session, req *api.Request) error {
 		return err
 	}
 
+	hadBlock := killSwitchPresent()
 	srv.mu.Lock()
 	other := srv.owner != nil && srv.owner != s
 	if !other && srv.kept != nil {
@@ -579,6 +593,17 @@ func (srv *server) startTUN(s *session, req *api.Request) error {
 	}
 	srv.run++
 	run := srv.run
+	// What a failed start leaves: a block that stood before it (a switch, an
+	// AUTO candidate) stays for its grace — a failed candidate must not let
+	// traffic out before the next one. One this start put up comes down.
+	failed := func(err error) error {
+		if hadBlock {
+			srv.handOverBlock()
+		} else {
+			srv.dropBlock()
+		}
+		return err
+	}
 
 	iface := ifaceFromConfig(cfg)
 	nets := tunNetsFromConfig(cfg)
@@ -595,15 +620,13 @@ func (srv *server) startTUN(s *session, req *api.Request) error {
 	// is held from its next packet on.
 	if req.KillSwitch {
 		if err := installKillSwitch("", nets, req.ServerIPs, req.AllowLAN, logf); err != nil {
-			srv.dropBlock() // a kept block included: nothing is coming to take it over
-			return err
+			return failed(err)
 		}
 	}
 	if err := srv.tunnel.start(cfg, iface,
 		logf,
 		func() { srv.engineDied(s, run) }); err != nil {
-		srv.dropBlock() // never leave a block over a tunnel that did not start
-		return err
+		return failed(err)
 	}
 
 	srv.mu.Lock()
@@ -613,8 +636,7 @@ func (srv *server) startTUN(s *session, req *api.Request) error {
 	// With every tunnel, whatever the settings: see guard_linux.go.
 	if err := installGuard(iface, nets); err != nil {
 		srv.tunnel.stop()
-		srv.dropBlock()
-		return fmt.Errorf("tunnel guard: %w", err)
+		return failed(fmt.Errorf("tunnel guard: %w", err))
 	}
 
 	// Now with the interface the engine has created, replacing the table from
@@ -622,8 +644,7 @@ func (srv *server) startTUN(s *session, req *api.Request) error {
 	if req.KillSwitch {
 		if err := installKillSwitch(iface, nets, req.ServerIPs, req.AllowLAN, logf); err != nil {
 			srv.tunnel.stop()
-			srv.dropBlock() // a kept block included: nothing is coming to take it over
-			return err
+			return failed(err)
 		}
 	} else {
 		removeKillSwitch()
@@ -631,8 +652,7 @@ func (srv *server) startTUN(s *session, req *api.Request) error {
 
 	// An engine that ends later than this is engineDied's.
 	if err := srv.tunnel.up(); err != nil {
-		srv.dropBlock()
-		return err
+		return failed(err)
 	}
 	srv.mu.Lock()
 	srv.owner = s
@@ -667,9 +687,7 @@ func (srv *server) engineDied(s *session, run int) {
 		return
 	}
 	s.write(&api.Response{Status: &api.Status{Running: false}})
-	if killSwitchPresent() {
-		srv.keepBlock()
-	}
+	srv.handOverBlock()
 }
 
 // watchLease tears the tunnel down when the pings stop.
@@ -727,11 +745,7 @@ func (srv *server) leaseLapsed(s *session) bool {
 	// goes after BlockHandoverSec. Dropped here, it let every program out with
 	// its own address the moment the tunnel went — found in the VM, where a
 	// 25-second freeze of the machine outran the 10-second pings.
-	if killSwitchPresent() {
-		srv.keepBlock()
-	} else {
-		srv.dropBlock()
-	}
+	srv.handOverBlock()
 	srv.mu.Lock()
 	srv.owner = nil
 	srv.mu.Unlock()
