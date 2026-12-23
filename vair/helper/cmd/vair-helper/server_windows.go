@@ -365,7 +365,7 @@ func (srv *server) handle(s *session, req *api.Request) {
 		s.write(&api.Response{ID: req.ID, OK: true, Block: srv.blockState(false)})
 
 	case api.OpFirewall:
-		if err := srv.firewall(req); err != nil {
+		if err := srv.firewall(s, req); err != nil {
 			fail(err)
 			return
 		}
@@ -877,7 +877,10 @@ func (srv *server) persistentBlock(s *session, req *api.Request) error {
 
 // firewall opens or closes the rules for the web interface and the LAN-shared
 // proxy. The client says ports; the rules name this installation's programs.
-func (srv *server) firewall(req *api.Request) error {
+func (srv *server) firewall(s *session, req *api.Request) error {
+	if ok, holder := srv.mayDrive(s); !ok {
+		return fmt.Errorf("the tunnel belongs to %s's session", holder)
+	}
 	for _, p := range []int{req.RemotePort, req.LANHTTPPort, req.LANSocksPort} {
 		if p != 0 && (p < 1024 || p > 65535) {
 			return fmt.Errorf("port %d is outside 1024–65535", p)

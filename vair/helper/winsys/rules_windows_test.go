@@ -82,8 +82,8 @@ func TestFirewallRulesCycleOnThisMachine(t *testing.T) {
 	if e, k := RuleExists(RemoteRule); !e || !k {
 		t.Fatalf("a rule netsh made is not seen by RuleExists: %v %v", e, k)
 	}
-	if n := count(LANProxyRule); n != 3 {
-		t.Fatalf("LAN proxy rules: %d, want 3 (TCP + UDP for two programs)", n)
+	if n := count(LANProxyRule); n != 4 {
+		t.Fatalf("LAN proxy rules: %d, want 4 (TCP and UDP for two programs)", n)
 	}
 	RemoveRemoteRule()
 	RemoveLANProxyRule()
@@ -92,6 +92,27 @@ func TestFirewallRulesCycleOnThisMachine(t *testing.T) {
 	}
 	RemoveRemoteRule()
 	RemoveLANProxyRule()
+}
+
+// Every rule for the shared proxy names a program and admits the local subnet
+// only; with no program to name there is no rule.
+func TestLANProxyRulesNameThePrograms(t *testing.T) {
+	rules := lanProxyRules(10819, 10818, `C:\Vair\Vair.exe`, "", `C:\Vair\bin\sing-box.exe`)
+	if len(rules) != 4 {
+		t.Fatalf("%d rules, want 4", len(rules))
+	}
+	for _, r := range rules {
+		line := strings.Join(r, " ")
+		if !strings.Contains(line, `program=C:\Vair\`) || !strings.Contains(line, remoteScope) || !strings.Contains(line, trusted) {
+			t.Errorf("a rule open to too much: %s", line)
+		}
+		if strings.Contains(line, "protocol=TCP") != strings.Contains(line, "localport=10819,10818") {
+			t.Errorf("the ports belong to the TCP rules: %s", line)
+		}
+	}
+	if r := lanProxyRules(10819, 10818); len(r) != 0 {
+		t.Errorf("rules without a program: %v", r)
+	}
 }
 
 func atoiTrim(s string) int {

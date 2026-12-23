@@ -156,6 +156,7 @@
 ### Безопасность
 - Служба Vair запускает sing-box только с той конфигурацией, которую может создать программа. Раньше другая программа, запущенная от имени того же пользователя, могла обойти эту проверку и записать файл или запустить программу с правами системы (Windows) или root (Linux).
 - Windows: служба и программа запускают системные программы (PowerShell, netsh) по полному пути. Раньше они искались по переменной PATH, и вместо них могла запуститься чужая программа с правами службы.
+- Windows: правила брандмауэра для общего прокси в локальной сети открывают порты только для Vair и sing-box. Раньше TCP-порты открывались для любой программы, которая их займёт.
 
 ---
 
@@ -309,6 +310,7 @@
 ### Security
 - The Vair service runs sing-box only with a configuration the program itself could have made. Before, another program running as the same user could get past that check and write a file or start a program with the rights of the system (Windows) or root (Linux).
 - Windows: the service and the program start system programs (PowerShell, netsh) by their full path. Before, they were looked up in PATH, and another program could have started in their place with the rights of the service.
+- Windows: the firewall rules for the proxy shared over the local network open the ports for Vair and sing-box only. Before, the TCP ports were open for any program that took them.
 
 ## [3.1.0] - 2026-12-21
 

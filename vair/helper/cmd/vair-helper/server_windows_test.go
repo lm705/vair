@@ -713,6 +713,31 @@ func TestFirewallTakesPortsOnly(t *testing.T) {
 	}
 }
 
+// While one account's tunnel runs, another account's Vair does not close the
+// ports it shares or open others.
+func TestFirewallIsTheTunnelOwners(t *testing.T) {
+	srv, _, sys := testServer(t)
+	a, b, boss := connect(t, srv, alice), connect(t, srv, bob), connect(t, srv, admin)
+	if r := a.do(t, srv, &api.Request{Op: api.OpStartTUN, Config: tunConfig("vair-14"), KillSwitch: true}); !r.OK {
+		t.Fatal(r.Error)
+	}
+	if r := b.do(t, srv, &api.Request{Op: api.OpFirewall}); r.OK {
+		t.Error("another account closed the ports")
+	}
+	sys.mu.Lock()
+	for _, e := range sys.events {
+		if e == "remote-removed" || e == "lan-removed" {
+			t.Errorf("%s for another account", e)
+		}
+	}
+	sys.mu.Unlock()
+	for name, c := range map[string]*conn{"the owner": a, "an administrator": boss} {
+		if r := c.do(t, srv, &api.Request{Op: api.OpFirewall}); !r.OK {
+			t.Errorf("%s was refused: %s", name, r.Error)
+		}
+	}
+}
+
 // A rule-set goes into the service's own directory under a name that cannot
 // express a path, and the answer says where.
 func TestRuleSetsLandInTheServicesDirectory(t *testing.T) {

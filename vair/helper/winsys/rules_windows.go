@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 )
 
@@ -127,25 +128,33 @@ func EnsureRemoteRule(port int, program string) {
 // RemoveRemoteRule deletes it (idempotent).
 func RemoveRemoteRule() { netshDeleteRule(RemoteRule) }
 
-// EnsureLANProxyRule (re)creates the rules for the LAN-shared proxy: one TCP
-// rule for both ports, and for SOCKS over UDP one rule per program. Each UDP
-// association gets a relay port of its own, so those rules name programs rather
-// than ports — Vair, whose relay serves proxy mode, and sing-box, which serves
-// the LAN-shared proxy in TUN mode itself. Same rule name, so one delete
-// removes them all.
+// EnsureLANProxyRule (re)creates the rules for the LAN-shared proxy, two for
+// each program that serves it — Vair, whose relay is in front of the engine in
+// proxy mode, and sing-box, which listens itself in TUN mode: TCP on the two
+// ports, and UDP on any, because each SOCKS association gets a relay port of
+// its own. The same name for all, so one delete removes them.
 func EnsureLANProxyRule(httpPort, socksPort int, programs ...string) {
 	RemoveLANProxyRule()
-	Netsh("advfirewall", "firewall", "add", "rule",
-		"name="+LANProxyRule, "dir=in", "action=allow",
-		"protocol=TCP", fmt.Sprintf("localport=%d,%d", httpPort, socksPort), remoteScope, trusted)
+	for _, args := range lanProxyRules(httpPort, socksPort, programs...) {
+		Netsh(args...)
+	}
+}
+
+// lanProxyRules is what EnsureLANProxyRule asks of netsh. Every rule names a
+// program: the TCP one used to open the ports for whatever listened on them.
+func lanProxyRules(httpPort, socksPort int, programs ...string) [][]string {
+	var out [][]string
 	for _, p := range programs {
 		if p == "" {
 			continue
 		}
-		Netsh("advfirewall", "firewall", "add", "rule",
-			"name="+LANProxyRule, "dir=in", "action=allow",
-			"protocol=UDP", "program="+p, remoteScope, trusted)
+		rule := []string{"advfirewall", "firewall", "add", "rule",
+			"name=" + LANProxyRule, "dir=in", "action=allow", "program=" + p, remoteScope, trusted}
+		out = append(out,
+			append(slices.Clone(rule), "protocol=TCP", fmt.Sprintf("localport=%d,%d", httpPort, socksPort)),
+			append(slices.Clone(rule), "protocol=UDP"))
 	}
+	return out
 }
 
 // RemoveLANProxyRule deletes them (idempotent).

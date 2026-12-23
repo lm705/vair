@@ -38,7 +38,7 @@ func RemoveFirewallRule() {
 }
 
 // EnsureProxyFirewallRule (re)creates the rules for the LAN-shared proxy: TCP
-// on both ports, and UDP for Vair's own relay (proxy mode) and sing-box (TUN
+// on both ports and UDP, for Vair's own relay (proxy mode) and sing-box (TUN
 // mode).
 func EnsureProxyFirewallRule(httpPort, socksPort int) {
 	if tunclient.Installed() {
