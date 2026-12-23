@@ -286,11 +286,9 @@ func watchIdleConnection(cm *connManager, fails *int, lastProbe *time.Time, live
 	// would have them wondering why nothing loads.
 	blocked := trafficHeldNow()
 	desktopNotify("Vair", notifyServerGone(cs.EntryName, blocked))
-	reason := "the server stopped responding — connection closed"
-	if blocked && blockWillLapse() {
-		reason = "the server stopped responding — traffic stays blocked for 20 s (kill-switch), then the normal connection returns"
-	} else if blocked {
-		reason = "the server stopped responding — traffic stays blocked (kill-switch); disconnect to release it"
+	reason := "the server stopped responding"
+	if !blocked {
+		reason += " — connection closed"
 	}
 	connectionLost(reason, sameSession(cs))
 }
@@ -1944,11 +1942,9 @@ func startAutoSupervisor() {
 				failCount = 0
 				blocked := trafficHeldNow()
 				desktopNotify("Vair", notifyChainGone(cs.EntryName, blocked))
-				why := "the chain stopped responding — connection closed (auto-connect does not rebuild a chain)"
-				if blocked && blockWillLapse() {
-					why = "the chain stopped responding — traffic stays blocked for 20 s (kill-switch), then the normal connection returns"
-				} else if blocked {
-					why = "the chain stopped responding — traffic stays blocked (kill-switch); disconnect to release it"
+				why := "the chain stopped responding"
+				if !blocked {
+					why += " — connection closed (auto-connect does not rebuild a chain)"
 				}
 				noteSessionEndReason("auto: " + reason)
 				connectionLost(why, sameSession(cs))

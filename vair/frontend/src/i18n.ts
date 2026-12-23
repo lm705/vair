@@ -60,10 +60,6 @@ export const RU: Record<string, string> = {
       "не восстановлено: конфигурации больше нет ни в одной вкладке",
     "not restored: a configuration of the chain is no longer in any tab":
       "не восстановлено: одной из конфигураций цепочки больше нет ни в одной вкладке",
-    "not restored: the configuration is no longer in any tab — traffic stays blocked (kill-switch); disconnect to release it":
-      "не восстановлено: конфигурации больше нет ни в одной вкладке — трафик остаётся заблокированным (kill-switch); отключитесь, чтобы снять блокировку",
-    "not restored: a configuration of the chain is no longer in any tab — traffic stays blocked (kill-switch); disconnect to release it":
-      "не восстановлено: одной из конфигураций цепочки больше нет ни в одной вкладке — трафик остаётся заблокированным (kill-switch); отключитесь, чтобы снять блокировку",
     "xray no longer allows turning off the certificate check (allowInsecure) — pin the certificate instead: pinnedPeerCertSha256 in the configuration":
       "xray больше не позволяет отключать проверку сертификата (allowInsecure) — закрепите сертификат: pinnedPeerCertSha256 в конфигурации",
     "xray no longer connects to a public address without TLS, and sing-box does not run this transport":
@@ -1346,10 +1342,10 @@ export const RU: Record<string, string> = {
     "came up but carried no traffic": "подключилось, но трафик не шёл",
     "Vair's service folder can be changed by other accounts": "Папку службы Vair могут изменять другие учётные записи",
     "The service does not run programs from it with system rights. Reinstall Vair: the setup puts the service in Program Files.": "Служба не запускает из неё программы с правами системы. Переустановите Vair: установщик поместит службу в Program Files.",
+    "the server stopped responding": "сервер перестал отвечать",
+    "the chain stopped responding": "цепочка перестала отвечать",
     "the server stopped responding — connection closed": "сервер перестал отвечать — подключение закрыто",
-    "the server stopped responding — traffic stays blocked (kill-switch); disconnect to release it": "сервер перестал отвечать — трафик остаётся заблокирован (kill-switch); отключитесь, чтобы снять блокировку",
     "the chain stopped responding — connection closed (auto-connect does not rebuild a chain)": "цепочка перестала отвечать — подключение закрыто (авто-подключение не пересобирает цепочку)",
-    "the chain stopped responding — traffic stays blocked (kill-switch); disconnect to release it": "цепочка перестала отвечать — трафик остаётся заблокирован (kill-switch); отключитесь, чтобы снять блокировку",
     "unknown error": "неизвестная ошибка",
     "Check the public exit IP and country as seen from the other end of the tunnel": "Проверить внешний IP и страну, какими их видно на другом конце туннеля",
     "service unreachable": "сервис недоступен",
@@ -1608,10 +1604,6 @@ export const RU: Record<string, string> = {
     "Saving configurations:": "Сохранение конфигураций:",
     "Imported from": "Импортировано из",
     "Import failed:": "Импорт не удался:",
-    "the server stopped responding — traffic stays blocked for 20 s (kill-switch), then the normal connection returns":
-      "сервер перестал отвечать — трафик заблокирован ещё на 20 с (kill-switch), затем вернётся обычное соединение",
-    "the chain stopped responding — traffic stays blocked for 20 s (kill-switch), then the normal connection returns":
-      "цепочка перестала отвечать — трафик заблокирован ещё на 20 с (kill-switch), затем вернётся обычное соединение",
     // Setting descriptions: the description, then each state.
     "Enabled": "Включено",
     "Disabled": "Выключено",

@@ -158,10 +158,7 @@ func restoreLostMessage(chain, held bool) string {
 	if chain {
 		what = "not restored: a configuration of the chain is no longer in any tab"
 	}
-	if held {
-		return what + " — traffic stays blocked (kill-switch); disconnect to release it"
-	}
-	return what
+	return what + heldNote(held)
 }
 
 // restoreBudget is how long a start keeps trying to bring the last session

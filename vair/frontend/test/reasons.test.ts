@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { dropText, privilegeErrText } from '../src/reasons.ts'
+import { dropText, endReasonText, privilegeErrText } from '../src/reasons.ts'
 
 const tt = (s: string) => '<' + s + '>' // what goes through the dictionary
 
@@ -24,4 +24,24 @@ test('why the service could not be installed', () => {
     ['the installer finished but /run/x.sock never appeared — check: journalctl -u vair-helper', '<The installer finished, but the Vair service did not start. Check>: journalctl -u vair-helper'],
   ])
     assert.equal(privilegeErrText(said, tt), shown)
+})
+
+// Whatever ended the connection, the word about the block after it is
+// translated on its own (core heldNote).
+test('why a connection ended, with the block still up', () => {
+  const lapses = 'traffic stays blocked for 20 s (kill-switch), then the normal connection returns'
+  const stays = 'traffic stays blocked (kill-switch); disconnect to release it'
+  for (const why of [
+    'the engine stopped',
+    'the tunnel engine stopped unexpectedly',
+    'the server stopped responding',
+    'the chain stopped responding',
+    'the tunnel started but no traffic goes through it',
+    'the chain started but no traffic goes through it — test its configs one by one to find the one that does not answer',
+    'not restored: the configuration is no longer in any tab',
+  ]) {
+    assert.equal(endReasonText(why, tt), '<' + why + '>')
+    for (const held of [lapses, stays]) assert.equal(endReasonText(why + ' — ' + held, tt), '<' + why + '> — <' + held + '>')
+  }
+  assert.equal(endReasonText('sing-box: some error — ' + stays, tt), 'sing-box: some error — <' + stays + '>')
 })

@@ -142,7 +142,8 @@ func setConnError(cm *connManager, entry *ConfigEntry, tab, msg string) {
 }
 
 // connectionLost tears down a connection that is up on paper but is not
-// carrying traffic, and leaves the reason where the user will see it.
+// carrying traffic, and leaves the reason where the user will see it, with a
+// word about the block when that still holds traffic in (heldNote).
 //
 // ours says whether the connection up now is still the one the caller means. It
 // is asked here, under cm.mu and with every other connect and disconnect kept
@@ -161,8 +162,7 @@ func connectionLost(reason string, ours func(cm *connManager) bool) {
 
 	cm.mu.Lock()
 	live := cm.state.Status == ConnConnected && ours(cm)
-	entryRaw := cm.state.ConnRaw
-	connTab := cm.state.ConnTab
+	name, entryRaw, connTab := cm.state.EntryName, cm.state.ConnRaw, cm.state.ConnTab
 	cm.mu.Unlock()
 	if !live {
 		return // already torn down, or never up
@@ -171,11 +171,11 @@ func connectionLost(reason string, ours func(cm *connManager) bool) {
 	vlog("error", "connection lost: %s", reason)
 	noteSessionEndReason(reason)
 	stopConnectionLocked(cm, false, true)
-	if e, tab, ok := memEntryByRaw(connTab, entryRaw); ok {
-		setConnError(cm, e, tab, reason)
-	} else {
-		state.broadcast(SSEEvent{Type: "conn_update", Payload: cm.snap()})
+	e, tab, ok := memEntryByRaw(connTab, entryRaw)
+	if !ok { // a refresh of the source dropped the row
+		e, tab = &ConfigEntry{Index: -1, Name: name, Raw: entryRaw}, connTab
 	}
+	setConnError(cm, e, tab, reason+heldNote(trafficHeldNow()))
 }
 
 // sameSession is connectionLost's ours for a caller that knows the connection by

@@ -173,6 +173,19 @@ func blockWillLapse() bool {
 // block still held everything for twenty seconds.
 func trafficHeldNow() bool { return killswitch.Standing() || killswitch.SessionHeld() }
 
+// heldNote follows the reason a connection ended with, when the block still
+// holds traffic in: until when it does. "" otherwise. Fixed phrases, which the
+// window translates apart from the reason (endReasonText).
+func heldNote(held bool) string {
+	switch {
+	case !held:
+		return ""
+	case blockWillLapse():
+		return " — traffic stays blocked for 20 s (kill-switch), then the normal connection returns"
+	}
+	return " — traffic stays blocked (kill-switch); disconnect to release it"
+}
+
 // releasePersistentKillSwitch lifts the block. Called where the user has said
 // they are done — an explicit disconnect or a clean exit — and NOT when a
 // connection merely dies, which is the whole reason the block exists.

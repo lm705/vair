@@ -214,13 +214,7 @@ func noTrafficMessageWith(mode ConnMode, blocked, chain bool, cause noTrafficCau
 	case causeThisComputer:
 		what = "the server answers, but programs' traffic does not get through the tunnel — an antivirus, a firewall, a DNS filter or another VPN on this computer may be in the way"
 	}
-	if blocked && blockWillLapse() {
-		return what + " — traffic stays blocked for 20 s (kill-switch), then the normal connection returns"
-	}
-	if blocked {
-		return what + " — traffic stays blocked (kill-switch); disconnect to release it"
-	}
-	return what
+	return what + heldNote(blocked)
 }
 
 // serverAnswersAround asks for the check address through the hybrid session's

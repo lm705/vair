@@ -29,27 +29,12 @@ export function endReasonText(r: string, tt: (s: string) => string): string {
     const tail = port[4].startsWith(',') ? tt('and no other port is free') : tt('choose another port in Settings → Local proxy')
     return tt('The proxy port is in use') + ': ' + port[1] + ' (' + port[2] + '), ' + owner + ' — ' + tail
   }
-  // "came up and carried nothing", with the kill-switch's half after it when a
-  // block holds (core noTrafficMessage). Two halves, each translated.
-  for (const head of [
-    'the proxy started but no traffic goes through it',
-    'the tunnel started but no traffic goes through it',
-    'the chain started but no traffic goes through it — test its configs one by one to find the one that does not answer',
-    // What the check found out, when it could (core noTrafficMessageWith).
-    'the tunnel started, but Windows sends traffic past it — another VPN or a network program holds the routes',
-    "the server answers, but programs' traffic does not get through the tunnel — an antivirus, a firewall, a DNS filter or another VPN on this computer may be in the way",
+  // The kill-switch's half, after any reason (core heldNote).
+  for (const held of [
+    'traffic stays blocked for 20 s (kill-switch), then the normal connection returns',
+    'traffic stays blocked (kill-switch); disconnect to release it',
   ]) {
-    if (r.startsWith(head)) {
-      const tail = r.slice(head.length)
-      const tails: Record<string, string> = {
-        '': '',
-        ' — traffic stays blocked for 20 s (kill-switch), then the normal connection returns':
-          ' — ' + tt('traffic stays blocked for 20 s (kill-switch), then the normal connection returns'),
-        ' — traffic stays blocked (kill-switch); disconnect to release it':
-          ' — ' + tt('traffic stays blocked (kill-switch); disconnect to release it'),
-      }
-      if (tail in tails) return tt(head) + tails[tail]
-    }
+    if (r.endsWith(' — ' + held)) return endReasonText(r.slice(0, -held.length - 3), tt) + ' — ' + tt(held)
   }
   // "resolve server: <the resolver's own words>"
   if (r.startsWith('resolve server: ')) return tt('could not resolve the server name') + ': ' + r.slice('resolve server: '.length)
@@ -68,27 +53,30 @@ export function endReasonText(r: string, tt: (s: string) => string): string {
     'the tunnel interface is gone': tt('the tunnel interface is gone'),
     'the tunnel engine stopped unexpectedly': tt('the tunnel engine stopped unexpectedly'),
     'came up but carried no traffic': tt('came up but carried no traffic'),
-    'the server stopped responding — connection closed': tt('the server stopped responding — connection closed'),
-    'the server stopped responding — traffic stays blocked (kill-switch); disconnect to release it': tt(
-      'the server stopped responding — traffic stays blocked (kill-switch); disconnect to release it',
+    // Came up and carried nothing (core noTrafficMessageWith), the last two
+    // with what the check found out.
+    'the proxy started but no traffic goes through it': tt('the proxy started but no traffic goes through it'),
+    'the tunnel started but no traffic goes through it': tt('the tunnel started but no traffic goes through it'),
+    'the chain started but no traffic goes through it — test its configs one by one to find the one that does not answer': tt(
+      'the chain started but no traffic goes through it — test its configs one by one to find the one that does not answer',
     ),
+    'the tunnel started, but Windows sends traffic past it — another VPN or a network program holds the routes': tt(
+      'the tunnel started, but Windows sends traffic past it — another VPN or a network program holds the routes',
+    ),
+    "the server answers, but programs' traffic does not get through the tunnel — an antivirus, a firewall, a DNS filter or another VPN on this computer may be in the way": tt(
+      "the server answers, but programs' traffic does not get through the tunnel — an antivirus, a firewall, a DNS filter or another VPN on this computer may be in the way",
+    ),
+    'the server stopped responding': tt('the server stopped responding'),
+    'the server stopped responding — connection closed': tt('the server stopped responding — connection closed'),
+    'the chain stopped responding': tt('the chain stopped responding'),
     'the chain stopped responding — connection closed (auto-connect does not rebuild a chain)': tt(
       'the chain stopped responding — connection closed (auto-connect does not rebuild a chain)',
-    ),
-    'the chain stopped responding — traffic stays blocked (kill-switch); disconnect to release it': tt(
-      'the chain stopped responding — traffic stays blocked (kill-switch); disconnect to release it',
     ),
     'not restored: the configuration is no longer in any tab': tt(
       'not restored: the configuration is no longer in any tab',
     ),
     'not restored: a configuration of the chain is no longer in any tab': tt(
       'not restored: a configuration of the chain is no longer in any tab',
-    ),
-    'not restored: the configuration is no longer in any tab — traffic stays blocked (kill-switch); disconnect to release it': tt(
-      'not restored: the configuration is no longer in any tab — traffic stays blocked (kill-switch); disconnect to release it',
-    ),
-    'not restored: a configuration of the chain is no longer in any tab — traffic stays blocked (kill-switch); disconnect to release it': tt(
-      'not restored: a configuration of the chain is no longer in any tab — traffic stays blocked (kill-switch); disconnect to release it',
     ),
     'xray no longer allows turning off the certificate check (allowInsecure) — pin the certificate instead: pinnedPeerCertSha256 in the configuration': tt(
       'xray no longer allows turning off the certificate check (allowInsecure) — pin the certificate instead: pinnedPeerCertSha256 in the configuration',

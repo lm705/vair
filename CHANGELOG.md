@@ -55,6 +55,8 @@
 - Конфигурация, которую нельзя подключить, больше не обрывает текущее подключение: причина показывается сообщением.
 - Если во время подключения выбрать другой сервер или нажать **disconnect**, начатая попытка сразу прекращается. Раньше все попытки выполнялись по очереди.
 - Если аварийно завершился любой из движков подключения, программа закрывает его и называет причину. Раньше без xray в режиме TUN или без одного из движков цепочки она продолжала показывать **connected**.
+- Когда соединение обрывается, а kill-switch ещё держит блокировку, строка подключения говорит об этом при любой причине обрыва. Это сообщение теперь всегда переведено на русский.
+- Причина обрыва показывается и тогда, когда подключённая конфигурация за это время пропала из вкладки.
 - Если движок не запустился, строка подключения всегда показывает его сообщение об ошибке. Иногда вместо него было только «остановился».
 - Цепочка, подключённая в режиме TUN, восстанавливается при запуске целиком. Раньше программа подключалась напрямую к её первому серверу.
 - После неудачной смены сервера в режиме PROXY системный прокси возвращается к прежней настройке. Раньше он оставался направлен на порт, где уже никто не отвечает.
@@ -121,6 +123,8 @@
 - A configuration that cannot be connected no longer ends the current connection: a message says why.
 - Choosing another server or pressing **disconnect** while a connection is being made ends that attempt at once. Before, the attempts were all made one after another.
 - When any engine of a connection crashes, the program closes the connection and says why. Without xray in TUN mode, or without one of a chain's engines, it went on showing **connected**.
+- When a connection is lost and the kill-switch still holds the block, the connection bar says so whatever the reason was. In Russian this message is now always translated.
+- The reason for a lost connection is shown also when the connected configuration has left its tab meanwhile.
 - When an engine does not start, the connection bar always shows its error message. At times it only said that the engine had stopped.
 - A chain connected in TUN mode is restored whole at the next start. Before, the program connected straight to its first server.
 - After a failed switch of servers in PROXY mode the system proxy goes back to the previous setting. It used to stay pointed at a port where nothing answers any more.

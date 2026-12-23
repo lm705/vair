@@ -34,9 +34,6 @@ func connectedFixture(t *testing.T, iface string) (session uint64, engines []*en
 		{name: "xray", cmd: &exec.Cmd{}, gone: make(chan struct{})},
 	}
 	session = lastSession.Add(1)
-	// The row has to exist for the reason to land on it: connectionLost writes
-	// the message onto the configuration's row, and only logs it when the row
-	// is gone (a source refresh dropped it).
 	raw := "vless://x@h:1#T"
 	state.mu.Lock()
 	state.tabEntries["watch-t"] = []*ConfigEntry{{Index: 0, Raw: raw, Name: "T"}}
@@ -78,6 +75,19 @@ func TestEngineExitEndsTheSession(t *testing.T) {
 		if cs.ErrMsg == "" {
 			t.Errorf("%s: the session ended without saying why", engines[i].name)
 		}
+	}
+}
+
+// The reason is said also when the configuration has left its tab meanwhile, as
+// it does when the source is refreshed.
+func TestALossIsExplainedWithTheRowGone(t *testing.T) {
+	connectedFixture(t, "")
+	state.mu.Lock()
+	state.tabEntries["watch-t"] = nil
+	state.mu.Unlock()
+	connectionLost("the engine stopped", sameSession(state.conn.snap()))
+	if cs := state.conn.snap(); cs.Status != ConnError || cs.ErrMsg != "the engine stopped" || cs.EntryName != "T" || cs.EntryIndex != -1 {
+		t.Errorf("state = %+v", cs)
 	}
 }
 
