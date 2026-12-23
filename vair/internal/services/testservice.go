@@ -15,12 +15,13 @@ func (t *TestService) SpeedAll(sort, filter string, proto []string) {
 	core.SpeedAll(sort, filter, proto)
 }
 
-// PingOne / SpeedOne test a single config (the per-row buttons).
-func (t *TestService) PingOne(idx int)  { core.PingOne(idx) }
-func (t *TestService) SpeedOne(idx int) { core.SpeedOne(idx) }
+// PingOne / SpeedOne test a single config (the per-row buttons); raw is the
+// configuration the table showed at idx.
+func (t *TestService) PingOne(idx int, raw string)  { core.PingOne(idx, raw) }
+func (t *TestService) SpeedOne(idx int, raw string) { core.SpeedOne(idx, raw) }
 
 // ExitOne checks a single config's exit IP (the per-row IP button).
-func (t *TestService) ExitOne(idx int) { core.ExitOne(idx) }
+func (t *TestService) ExitOne(idx int, raw string) { core.ExitOne(idx, raw) }
 
 // ExitAll checks the exit IP of the configs in the current view (IP ALL);
 // call again to stop.

@@ -54,7 +54,7 @@ type Props = {
   lit: Lit
   lastKey: string
   mode: 'proxy' | 'tun'
-  onConnect: (idx: number) => void
+  onConnect: (idx: number, raw: string) => void
   loading: { op?: string } | null
   actTab: any
   srcErr: string | undefined
@@ -243,7 +243,7 @@ function ConfigTable(p: Props) {
   const kbdNow = useRef(-1)
   const connect = useEvent((r: HeldRow) => {
     if (lit.status === 'connected' && lit.connRaw === r.raw) return
-    p.onConnect(r.index)
+    p.onConnect(r.index, r.raw)
   })
   const rowAtPos = (at: number, then: (r: HeldRow) => void, tries = 30) => {
     const r = store.rows.get(at)

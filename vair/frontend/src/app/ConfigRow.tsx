@@ -33,7 +33,7 @@ type Props = {
   act: RowActions
   tt: TT
   mode: 'proxy' | 'tun' // what CONNECT starts
-  onConnect: (idx: number) => void
+  onConnect: (idx: number, raw: string) => void
   selected: boolean
   stale: boolean // see RowStore.stale: drawn, not to be acted on
   isNew: boolean
@@ -188,7 +188,7 @@ function ConfigRow(p: Props) {
               onClick={(e) => {
                 e.stopPropagation()
                 if (stale) return
-                ConfigService.ToggleFavorite(r.index)
+                ConfigService.ToggleFavorite(r.index, r.raw)
               }}
             >
               {r.fav ? '★' : '☆'}
@@ -312,7 +312,7 @@ function ConfigRow(p: Props) {
                 className="btn sm ghost"
                 title={p.mode === 'tun' ? 'TUN mode (all traffic)' : 'System Proxy (HTTP/SOCKS)'}
                 disabled={stale}
-                onClick={() => p.onConnect(r.index)}
+                onClick={() => p.onConnect(r.index, r.raw)}
               >
                 <span className="lbl-full">connect</span>
                 <span className="lbl-short">conn</span>
@@ -327,15 +327,15 @@ function ConfigRow(p: Props) {
             another configuration now. Only the selection click had this
             guard; the buttons, double-click, the star and the menu acted
             on whatever the index pointed at. */}
-            <button className="btn sm ghost act-ip" title="Exit IP: the address this configuration leaves from" disabled={stale} onClick={() => TestService.ExitOne(r.index)}>
+            <button className="btn sm ghost act-ip" title="Exit IP: the address this configuration leaves from" disabled={stale} onClick={() => TestService.ExitOne(r.index, r.raw)}>
               <span className="lbl-full">ip</span>
               <span className="lbl-short">IP</span>
             </button>
-            <button className="btn sm ghost act-ping" title="Ping" disabled={stale} onClick={() => TestService.PingOne(r.index)}>
+            <button className="btn sm ghost act-ping" title="Ping" disabled={stale} onClick={() => TestService.PingOne(r.index, r.raw)}>
               <span className="lbl-full">ping</span>
               <span className="lbl-short">⏱︎</span>
             </button>
-            <button className="btn sm ghost act-speed" title="Speed" disabled={stale} onClick={() => TestService.SpeedOne(r.index)}>
+            <button className="btn sm ghost act-speed" title="Speed" disabled={stale} onClick={() => TestService.SpeedOne(r.index, r.raw)}>
               <span className="lbl-full">speed</span>
               <span className="lbl-short">⚡︎</span>
             </button>

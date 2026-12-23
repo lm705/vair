@@ -87,9 +87,10 @@ func (c *ConfigService) DeleteFailed(tabId string) int {
 	return core.DeleteFailed(tabId)
 }
 
-// ToggleFavorite stars/unstars a config; returns the new state.
-func (c *ConfigService) ToggleFavorite(idx int) bool {
-	return core.ToggleFavorite(idx)
+// ToggleFavorite stars/unstars a config; returns the new state. raw is the
+// configuration the table showed at idx.
+func (c *ConfigService) ToggleFavorite(idx int, raw string) bool {
+	return core.ToggleFavorite(idx, raw)
 }
 
 // Favorites is every starred configuration, whether or not a tab still holds
@@ -98,9 +99,10 @@ func (c *ConfigService) ToggleFavorite(idx int) bool {
 func (c *ConfigService) Favorites() []core.FavoriteDTO { return core.Favorites() }
 
 // RemoveFavorites unstars the given node bodies; returns how many went.
-func (c *ConfigService) RestoreFavorites(bodies []string) int { return core.RestoreFavorites(bodies) }
-
 func (c *ConfigService) RemoveFavorites(bodies []string) int { return core.RemoveFavorites(bodies) }
+
+// RestoreFavorites stars them again (Undo); returns how many came back.
+func (c *ConfigService) RestoreFavorites(bodies []string) int { return core.RestoreFavorites(bodies) }
 
 // RenameEntry renames config idx in the active tab; returns false if not allowed.
 // raw is the configuration the table showed at idx.

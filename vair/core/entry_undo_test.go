@@ -4,6 +4,8 @@ import (
 	"strings"
 	"testing"
 	"unicode/utf8"
+
+	"vair/internal/link"
 )
 
 func rowNames(tabID string) string {
@@ -169,5 +171,41 @@ func TestUndoPutsFailedRowsBack(t *testing.T) {
 	}
 	if got := indicesOf(tab); got[0] != 0 || got[1] != 1 || got[2] != 2 {
 		t.Errorf("indices %v", got)
+	}
+}
+
+// The same for the buttons of a row: they go to the configuration that was
+// pressed, wherever a refresh has put it.
+func TestARowsButtonsFollowItsConfig(t *testing.T) {
+	const tab = "buttons-stale"
+	withScratchTab(t, tab)
+	PasteChunk(tab, configLines("AAA", "BBB", "CCC"))
+	idxB, rawB := rawOf(tab, "BBB")
+	renumberWithNewFirst(t, tab)
+
+	settingsMu.Lock()
+	saved := appSettings.Favorites
+	appSettings.Favorites = nil
+	settingsMu.Unlock()
+	t.Cleanup(func() { settingsMu.Lock(); appSettings.Favorites = saved; settingsMu.Unlock() })
+
+	if !ToggleFavorite(idxB, rawB) {
+		t.Fatal("the star was not put on")
+	}
+	before := GetSettings()
+	if len(before.Favorites) != 1 || before.Favorites[0] != link.NodeBody(rawB) {
+		t.Errorf("starred %q, want B", before.Favorites)
+	}
+	// Settings handed out earlier keep what they said.
+	_, rawC := rawOf(tab, "CCC")
+	ToggleFavorite(0, rawC)
+	both := GetSettings()
+	ToggleFavorite(idxB, rawB)
+	if len(both.Favorites) != 2 || both.Favorites[0] != link.NodeBody(rawB) {
+		t.Errorf("a copy of the settings changed after the fact: %q", both.Favorites)
+	}
+
+	if why := Connect(idxB, "vless://gone", "proxy"); why != configGone {
+		t.Errorf("connecting to a configuration that is gone said %q", why)
 	}
 }

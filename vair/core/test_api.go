@@ -85,10 +85,10 @@ func SpeedSelected(idxs []int, raws []string) {
 // PingOne tests a SINGLE config on its own manual-test channel (1.10
 // handlePingOne) — NOT the bulk runner. So it emits only entry_update (no
 // bulk_ping_* events → no table reload) and doesn't cancel a running bulk test.
-func PingOne(idx int) {
+func PingOne(idx int, raw string) {
 	setTableActive()
 	tabID := activeTabID()
-	entry, ok := memEntry(tabID, idx)
+	entry, ok := entryFor(tabID, idx, raw)
 	if !ok {
 		return
 	}
@@ -124,10 +124,10 @@ func PingOne(idx int) {
 
 // SpeedOne tests a SINGLE config's download speed on its own manual-test
 // channel (1.10 handleSpeedOne) — no bulk events, no table reload.
-func SpeedOne(idx int) {
+func SpeedOne(idx int, raw string) {
 	setTableActive()
 	tabID := activeTabID()
-	entry, ok := memEntry(tabID, idx)
+	entry, ok := entryFor(tabID, idx, raw)
 	if !ok {
 		return
 	}
@@ -174,10 +174,10 @@ func SpeedOne(idx int) {
 // ExitOne checks the exit IP of a SINGLE config — the row's IP button: the
 // address the check IP service sees when asked through the configuration's
 // own test engine, as a ping is. On its own manual-test channel, like PingOne.
-func ExitOne(idx int) {
+func ExitOne(idx int, raw string) {
 	setTableActive()
 	tabID := activeTabID()
-	entry, ok := memEntry(tabID, idx)
+	entry, ok := entryFor(tabID, idx, raw)
 	if !ok {
 		return
 	}

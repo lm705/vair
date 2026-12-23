@@ -72,6 +72,7 @@
 - Если веб-интерфейс не запустился, настройки называют верную причину. Раньше там всегда было написано, что порт занят другой программой.
 - В адресах веб-интерфейса больше нет адреса самого туннеля Vair.
 - Ссылка `vair://`, с которой запущена программа, открывается в её окне, а не на открытой странице веб-интерфейса.
+- Подключение, тесты и звезда в строке действуют на ту конфигурацию, которую вы нажали, даже если список в этот момент обновился.
 #### Windows
 - Настройки сохраняются и тогда, когда их файл на мгновение занят другой программой — антивирусом или резервным копированием.
 - Команды PowerShell, которые запускает Vair, работают и тогда, когда программа запущена из окна PowerShell 7. Раньше Windows PowerShell 5.1 пытался загрузить модули версии 7 и не находил команды из них.
@@ -147,6 +148,7 @@
 - When the web interface does not start, the settings name the right reason. Before, they always said that another program had taken the port.
 - The addresses offered for the web interface no longer include the Vair tunnel's own.
 - The `vair://` link the program was started with opens in its window, not on a web interface page that happens to be open.
+- Connecting, the tests and the star in a row act on the configuration you pressed, also when the list was refreshed at that moment.
 #### Windows
 - Settings are saved even when another program — an antivirus or a backup — holds their file for a moment.
 - The PowerShell commands Vair runs also work when the program was started from a PowerShell 7 window. Windows PowerShell 5.1 used to try to load version 7's modules and did not find the commands in them.

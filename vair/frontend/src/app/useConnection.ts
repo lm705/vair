@@ -73,11 +73,11 @@ export function useConnection(tt: TT, showToast: ShowToast, holdSetting: (patch:
     })
   }
 
-  // connect starts row idx in the chosen mode. A configuration that cannot be
-  // connected leaves the current connection as it is, with the bar still its
-  // own, so the reason is said here.
-  const connect = useEvent((idx: number) => {
-    ConnService.Connect(idx, selectedMode).then((why) => {
+  // connect starts row idx, which shows the configuration raw, in the chosen
+  // mode. A configuration that cannot be connected leaves the current
+  // connection as it is, with the bar still its own, so the reason is said here.
+  const connect = useEvent((idx: number, raw: string) => {
+    ConnService.Connect(idx, raw, selectedMode).then((why) => {
       if (why) showToast(tt('Not connected') + ': ' + endReasonText(why, tt))
     })
   })

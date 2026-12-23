@@ -3,6 +3,7 @@ package core
 import (
 	"fmt"
 	"os"
+	"slices"
 	"time"
 
 	"vair/internal/link"
@@ -281,8 +282,8 @@ func Stats(tabID, filter string, proto []string) StatsDTO {
 
 // ToggleFavorite stars/unstars row idx (keyed by node body so it survives rename
 // and works across tabs), persists, and re-sorts. Returns the new favorite state.
-func ToggleFavorite(idx int) bool {
-	e, ok := memEntry(TableTab(), idx)
+func ToggleFavorite(idx int, raw string) bool {
+	e, ok := entryFor(TableTab(), idx, raw)
 	if !ok {
 		return false
 	}
@@ -297,10 +298,12 @@ func ToggleFavorite(idx int) bool {
 		}
 	}
 	nowFav := found < 0
+	// A new list each time: the old one is in every copy of the settings handed
+	// out so far, and those are read without the lock.
 	if nowFav {
-		appSettings.Favorites = append(favs, body)
+		appSettings.Favorites = append(slices.Clone(favs), body)
 	} else {
-		appSettings.Favorites = append(favs[:found], favs[found+1:]...)
+		appSettings.Favorites = slices.Delete(slices.Clone(favs), found, found+1)
 	}
 	settingsMu.Unlock()
 	saveSettings()

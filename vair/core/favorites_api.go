@@ -121,7 +121,8 @@ func RemoveFavorites(bodies []string) int {
 		drop[link.NodeBody(b)] = struct{}{}
 	}
 	settingsMu.Lock()
-	kept := appSettings.Favorites[:0]
+	// A new list: the old one is in every copy of the settings handed out.
+	kept := make([]string, 0, len(appSettings.Favorites))
 	removed := 0
 	for _, f := range appSettings.Favorites {
 		if _, gone := drop[link.NodeBody(f)]; gone {
@@ -130,7 +131,7 @@ func RemoveFavorites(bodies []string) int {
 		}
 		kept = append(kept, f)
 	}
-	appSettings.Favorites = append([]string(nil), kept...)
+	appSettings.Favorites = kept
 	settingsMu.Unlock()
 	if removed == 0 {
 		return 0

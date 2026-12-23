@@ -14,9 +14,10 @@ import (
 )
 
 // Connect starts a connection to entry idx of the displayed table tab using the
-// given mode ("proxy" — default — or "tun"). Returns why it did not, when the
-// connection bar cannot say it (see refused), "" otherwise.
-func Connect(idx int, mode string) string {
+// given mode ("proxy" — default — or "tun"); raw is the configuration the table
+// showed there (see resolveRows). Returns why it did not, when the connection
+// bar cannot say it (see refused), "" otherwise.
+func Connect(idx int, raw, mode string) string {
 	// Align the active tab with the displayed table tab so the connection's
 	// connTab is correct (the v3 stop-gap until the real tab bar lands).
 	tab := TableTab()
@@ -25,7 +26,7 @@ func Connect(idx int, mode string) string {
 	state.entries = state.tabEntries[tab]
 	state.mu.Unlock()
 
-	entry, ok := memEntry(tab, idx)
+	entry, ok := entryFor(tab, idx, raw)
 	if !ok {
 		return configGone
 	}
