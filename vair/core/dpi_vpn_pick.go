@@ -80,8 +80,14 @@ var (
 )
 
 // maxVPNPickServers bounds the servers a pass pings: enough to compare, few
-// enough that a run of every strategy stays within minutes.
-const maxVPNPickServers = 30
+// enough that a run of every strategy stays within minutes. Fewer of the UDP
+// ones: the engine holds so many addresses of theirs, the connection's server
+// among them, and the servers past them would be pinged without the strategy
+// and count against it.
+const (
+	maxVPNPickServers    = 30
+	maxVPNPickUDPServers = api.MaxVPNUDPServers - 1
+)
 
 // DPIVPNPickStatus is the picker's state now.
 func DPIVPNPickStatus() DPIVPNPickState {
@@ -102,11 +108,15 @@ func broadcastVPNPick() {
 
 // vpnPickServers are the servers a run pings: the open tab's configurations
 // the bypass works on with the strategies of one kind ("" for TLS), in the
-// table's order, at most maxVPNPickServers.
+// table's order, at most maxVPNPickServers (maxVPNPickUDPServers).
 func vpnPickServers(kind string) []*ConfigEntry {
+	limit := maxVPNPickServers
+	if kind != "" {
+		limit = maxVPNPickUDPServers
+	}
 	var out []*ConfigEntry
 	for _, e := range loadTestEntries(activeTabID(), nil) {
-		if len(out) >= maxVPNPickServers {
+		if len(out) >= limit {
 			break
 		}
 		e.mu.Lock()
@@ -145,14 +155,11 @@ func StartDPIVPNPick(kind, group string) error {
 	if !ok {
 		return errors.New("no such kind of VPN server")
 	}
-	if dpiPicking.Load() {
-		return errors.New("the strategies for sites are being checked — wait for the check to finish, or cancel it")
+	if atomic.LoadInt32(&state.pingRunning) == 1 || atomic.LoadInt32(&state.speedRunning) == 1 || atomic.LoadInt32(&state.exitRunning) == 1 {
+		return errors.New("PING ALL, SPEED ALL or IP ALL is running — wait for it to finish")
 	}
-	if atomic.LoadInt32(&state.pingRunning) == 1 || atomic.LoadInt32(&state.speedRunning) == 1 {
-		return errors.New("PING ALL or SPEED ALL is running — wait for it to finish")
-	}
-	if !dpiVPNPicking.CompareAndSwap(false, true) {
-		return errors.New("the strategies are already being checked")
+	if err := beginStrategyCheck(&dpiVPNPicking); err != nil {
+		return err
 	}
 	fail := func(err error) error {
 		dpiVPNPicking.Store(false)
@@ -217,21 +224,10 @@ func runDPIVPNPick(ctx context.Context, kind string, servers []*ConfigEntry, str
 	// starts with all of them.
 	collectVPNTargets(servers, 15*time.Second)
 
-	dpiOp.Lock()
-	dpi.Lock()
-	wasOn := dpi.run.on
-	dpi.Unlock()
+	giveBack := borrowDPI()
 	defer func() {
 		vpnOverride.set, vpnOverride.kind, vpnOverride.strategy = false, "", ""
-		if wasOn {
-			if err := startDPILocked(); err != nil {
-				syncDPIAfterFailure()
-				vlog("warning", "VPN strategy check: the bypass did not come back on: %v", err)
-			}
-		} else {
-			stopDPILocked()
-		}
-		dpiOp.Unlock()
+		giveBack()
 		dpiVPNPick.Lock()
 		dpiVPNPick.st.Running, dpiVPNPick.st.Current = false, ""
 		dpiVPNPick.st.Finished = time.Now().Unix()
@@ -403,6 +399,9 @@ func bestVPNRow(rows []DPIVPNPickRow) string {
 // turns the VPN servers' bypass on with it — what the picker's "use" does. A
 // running engine restarts on it; a stopped one is started.
 func UseDPIVPNStrategy(id string) error {
+	if err := strategyCheckRunning(); err != nil {
+		return err
+	}
 	m := DPIManifest()
 	settingsMu.Lock()
 	old := appSettings

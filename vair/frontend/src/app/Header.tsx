@@ -20,6 +20,7 @@ export default function Header({
   setAutoEnabled,
   dpi: d,
   tests,
+  runTest,
   dock,
   inspTab,
   openInspector,
@@ -36,6 +37,7 @@ export default function Header({
   setAutoEnabled: (on: boolean) => void
   dpi: Dpi
   tests: ReturnType<typeof useBulkTests>
+  runTest: (started: Promise<void>) => void
   dock: Dock
   inspTab: InspTab | null
   openInspector: (tab: InspTab) => void
@@ -232,8 +234,8 @@ export default function Header({
             title={tests.exitRunning ? 'Click to stop' : 'Exit IP: the address each configuration in view leaves from'}
             onClick={() =>
               tests.exitRunning
-                ? TestService.ExitAll('', '', []) // re-call stops; skip the index scan
-                : TestService.ExitAll(sort, filter, protos)
+                ? runTest(TestService.ExitAll('', '', [])) // re-call stops; skip the index scan
+                : runTest(TestService.ExitAll(sort, filter, protos))
             }
           >
             {tests.exitRunning ? 'stop ip' : 'ip all'}
@@ -244,8 +246,8 @@ export default function Header({
             title={tests.pingRunning ? 'Click to stop' : d.vpnBypassTitle}
             onClick={() =>
               tests.pingRunning
-                ? TestService.PingAll('', '', []) // re-call cancels; skip the index scan
-                : TestService.PingAll(sort, filter, protos)
+                ? runTest(TestService.PingAll('', '', [])) // re-call cancels; skip the index scan
+                : runTest(TestService.PingAll(sort, filter, protos))
             }
           >
             {tests.pingRunning ? 'stop ping' : 'ping all'}
@@ -256,8 +258,8 @@ export default function Header({
             title={tests.speedRunning ? 'Click to stop' : d.vpnBypassTitle}
             onClick={() =>
               tests.speedRunning
-                ? TestService.SpeedAll('', '', []) // re-call cancels; skip the index scan
-                : TestService.SpeedAll(sort, filter, protos)
+                ? runTest(TestService.SpeedAll('', '', [])) // re-call cancels; skip the index scan
+                : runTest(TestService.SpeedAll(sort, filter, protos))
             }
           >
             {tests.speedRunning ? 'stop speed' : 'speed all'}

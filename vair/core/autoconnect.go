@@ -1335,7 +1335,7 @@ func testTabs(tabIDs []string, withSpeed bool, keepGoing func() bool, progress f
 		testMu.Unlock()
 		return sweepSet[tt]
 	}
-	if manualBulkOverlaps() {
+	if manualBulkOverlaps() || testsAllowed() != nil {
 		return false
 	}
 	if !atomic.CompareAndSwapInt32(&autoPingRunning, 0, 1) {
@@ -1418,8 +1418,9 @@ func testTabs(tabIDs []string, withSpeed bool, keepGoing func() bool, progress f
 		}
 		// Step aside only when a manual bulk test targets a tab THIS sweep covers
 		// (same tab → don't double-test / fight over its rows). A manual test on
-		// another tab is left to run alongside.
-		if manualBulkOverlaps() {
+		// another tab is left to run alongside. And for a check of the VPN servers'
+		// strategies, which is no moment to measure a server (testsAllowed).
+		if manualBulkOverlaps() || testsAllowed() != nil {
 			break
 		}
 		// Bail early when the caller's predicate says so. For AUTO this fires when

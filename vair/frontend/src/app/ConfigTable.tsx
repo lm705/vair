@@ -1,7 +1,7 @@
 import { memo, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import type { Dispatch, KeyboardEvent, SetStateAction } from 'react'
 import { useVirtualizer } from '@tanstack/react-virtual'
-import { ConfigService } from '../../bindings/vair/internal/services'
+import { ConfigService, TestService } from '../../bindings/vair/internal/services'
 import { copyText } from '../clipboard'
 import ColumnsMenu from '../ColumnsMenu'
 import { openMenuFromKeyboard } from '../FloatingMenu'
@@ -45,6 +45,7 @@ type Props = {
   setTotal: (n: number) => void
   setStats: (s: any) => void
   onResult: () => void // a test's result landed on a row
+  runTest: (started: Promise<void>) => void
   reload: () => void
   setSort: (s: Sort) => void
   clearFilter: () => void
@@ -331,6 +332,7 @@ function ConfigTable(p: Props) {
     menu: openRowMenu,
     connect,
     history: useEvent((r) => p.onHistory(r.index, r.raw || '')),
+    test: useEvent((r, what) => p.runTest(TestService[what](r.index, r.raw || ''))),
     copy: useEvent((r) => {
       copyText(r.raw)
       p.flashCopied([r.index])

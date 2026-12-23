@@ -1,6 +1,6 @@
 import { memo, useState } from 'react'
 import type { MouseEvent, PointerEvent } from 'react'
-import { ConfigService, ConnService, TestService } from '../../bindings/vair/internal/services'
+import { ConfigService, ConnService } from '../../bindings/vair/internal/services'
 import { flagEmoji } from '../exitcheck'
 import { fmtSpeed, protoLabel, shortReason, stabTitle } from '../format'
 import type { HeldRow } from './rowstore'
@@ -16,6 +16,7 @@ export type RowActions = {
   menu: (r: HeldRow, x: number, y: number) => void
   connect: (r: HeldRow) => void
   history: (r: HeldRow) => void
+  test: (r: HeldRow, what: 'PingOne' | 'SpeedOne' | 'ExitOne') => void
   copy: (r: HeldRow) => void
   drag: (r: HeldRow, e: PointerEvent) => void
   rename: (name: string | null) => void // null gives the rename up
@@ -327,15 +328,15 @@ function ConfigRow(p: Props) {
             another configuration now. Only the selection click had this
             guard; the buttons, double-click, the star and the menu acted
             on whatever the index pointed at. */}
-            <button className="btn sm ghost act-ip" title="Exit IP: the address this configuration leaves from" disabled={stale} onClick={() => TestService.ExitOne(r.index, r.raw)}>
+            <button className="btn sm ghost act-ip" title="Exit IP: the address this configuration leaves from" disabled={stale} onClick={() => act.test(r, 'ExitOne')}>
               <span className="lbl-full">ip</span>
               <span className="lbl-short">IP</span>
             </button>
-            <button className="btn sm ghost act-ping" title="Ping" disabled={stale} onClick={() => TestService.PingOne(r.index, r.raw)}>
+            <button className="btn sm ghost act-ping" title="Ping" disabled={stale} onClick={() => act.test(r, 'PingOne')}>
               <span className="lbl-full">ping</span>
               <span className="lbl-short">⏱︎</span>
             </button>
-            <button className="btn sm ghost act-speed" title="Speed" disabled={stale} onClick={() => TestService.SpeedOne(r.index, r.raw)}>
+            <button className="btn sm ghost act-speed" title="Speed" disabled={stale} onClick={() => act.test(r, 'SpeedOne')}>
               <span className="lbl-full">speed</span>
               <span className="lbl-short">⚡︎</span>
             </button>

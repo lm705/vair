@@ -85,11 +85,12 @@ type DPIPickState struct {
 	// Working are the presets that opened every blocked address; Best is the one
 	// offered first (most opened, then fastest). Empty when nothing is blocked
 	// or no preset helped.
-	Working   []string `json:"working"`
-	Best      string   `json:"best,omitempty"`
-	Error     string   `json:"error,omitempty"`
-	Cancelled bool     `json:"cancelled,omitempty"`
-	Finished  int64    `json:"finished,omitempty"`
+	Working []string `json:"working"`
+	Best    string   `json:"best,omitempty"`
+	// Error is why the check stopped by itself before its end.
+	Error     string `json:"error,omitempty"`
+	Cancelled bool   `json:"cancelled,omitempty"`
+	Finished  int64  `json:"finished,omitempty"`
 }
 
 var (
@@ -121,6 +122,9 @@ var pickSites struct {
 	on       bool
 	services []string
 	own      []string
+	// bare leaves the sites out altogether: the pass without the bypass, with
+	// the VPN servers' half still running.
+	bare bool
 }
 
 // dpiPickChoice is what a check opens, as chosen: the picker's own sets and
@@ -228,11 +232,8 @@ func dpiPickTargets(m api.DPIManifest, sets, sites []string, voice bool) []DPIPi
 // were a check of the better part of an hour, and the ones being compared are
 // the ones in view. Progress and the result arrive as dpi_pick events.
 func StartDPIPick(group string) error {
-	if dpiVPNPicking.Load() {
-		return errors.New("the strategies for the VPN servers are being checked — wait for the check to finish, or cancel it")
-	}
-	if !dpiPicking.CompareAndSwap(false, true) {
-		return errors.New("the strategies for sites are already being checked")
+	if err := beginStrategyCheck(&dpiPicking); err != nil {
+		return err
 	}
 	fail := func(err error) error {
 		dpiPicking.Store(false)
@@ -291,27 +292,15 @@ func CancelDPIPick() {
 }
 
 func runDPIPick(ctx context.Context, targets []DPIPickTarget, presets, sets, sites []string) {
-	dpiOp.Lock()
-	dpi.Lock()
-	wasOn := dpi.run.on
-	dpi.Unlock()
+	giveBack := borrowDPI()
 	pickSites.Lock()
 	pickSites.on, pickSites.services, pickSites.own = true, sets, sites
 	pickSites.Unlock()
 	defer func() {
 		pickSites.Lock()
-		pickSites.on, pickSites.services, pickSites.own = false, nil, nil
+		pickSites.on, pickSites.services, pickSites.own, pickSites.bare = false, nil, nil, false
 		pickSites.Unlock()
-		// Put the bypass back as it was: on the chosen preset, or off.
-		if wasOn {
-			if err := startDPILocked(); err != nil {
-				syncDPIAfterFailure()
-				vlog("warning", "DPI preset check: the bypass did not come back on: %v", err)
-			}
-		} else {
-			stopDPILocked()
-		}
-		dpiOp.Unlock()
+		giveBack()
 		dpiPick.Lock()
 		dpiPick.st.Running = false
 		dpiPick.st.Current = ""
@@ -329,9 +318,17 @@ func runDPIPick(ctx context.Context, targets []DPIPickTarget, presets, sets, sit
 		dpiPick.Unlock()
 		broadcastPick()
 	}
-	cancelled := func() bool {
+	// stopped is asked after every pass, before it counts: the user has cancelled
+	// the check, or something has come up meanwhile that it cannot run beside — a
+	// tun session, whose tunnel its requests would have gone into.
+	stopped := func() bool {
 		if ctx.Err() != nil {
 			set(func(s *DPIPickState) { s.Cancelled = true })
+			return true
+		}
+		if err := dpiPickAllowed(); err != nil {
+			set(func(s *DPIPickState) { s.Error = err.Error() })
+			vlog("warning", "DPI strategy check stopped: %v", err)
 			return true
 		}
 		return false
@@ -348,9 +345,16 @@ func runDPIPick(ctx context.Context, targets []DPIPickTarget, presets, sets, sit
 		}
 	}
 
-	// The baseline: which addresses are blocked at all.
-	stopDPILocked()
+	// The baseline: which addresses are blocked at all. The VPN servers' bypass
+	// goes on when it was running: a connection may be alive only thanks to it,
+	// and opens new ones to its server all the time.
+	if !startVPNHalfAlone() {
+		stopDPILocked()
+	}
 	base := probeTargets(ctx, targets, voice)
+	if stopped() {
+		return
+	}
 	set(func(s *DPIPickState) {
 		row := scoreRow("", base, nil)
 		s.Baseline = &row
@@ -361,9 +365,6 @@ func runDPIPick(ctx context.Context, targets []DPIPickTarget, presets, sets, sit
 			}
 		}
 	})
-	if cancelled() {
-		return
-	}
 
 	for _, id := range presets {
 		set(func(s *DPIPickState) { s.Current = id })
@@ -379,7 +380,7 @@ func runDPIPick(ctx context.Context, targets []DPIPickTarget, presets, sets, sit
 				row = scoreRow(id, probeTargets(ctx, targets, voice), base)
 			}
 		}
-		if cancelled() {
+		if stopped() {
 			return
 		}
 		set(func(s *DPIPickState) {
@@ -388,7 +389,25 @@ func runDPIPick(ctx context.Context, targets []DPIPickTarget, presets, sets, sit
 			s.Working, s.Best = rankPick(s.Rows, s.Blocked)
 		})
 	}
-	vlog("info", "DPI preset check: %d of %d addresses blocked without the bypass; working presets: %v", dpiPick.st.Blocked, len(targets), dpiPick.st.Working)
+	st := DPIPickStatus()
+	vlog("info", "DPI preset check: %d of %d addresses blocked without the bypass; working presets: %v", st.Blocked, len(targets), st.Working)
+}
+
+// startVPNHalfAlone restarts the engine without the sites, for a check's pass
+// without the bypass; false when it ran without the VPN servers' half anyway,
+// or would not start like this. dpiOp is held.
+func startVPNHalfAlone() bool {
+	if run := dpiRunNow(); !run.on || !run.vpn.any() {
+		return false
+	}
+	bare := func(on bool) {
+		pickSites.Lock()
+		pickSites.bare = on
+		pickSites.Unlock()
+	}
+	bare(true)
+	defer bare(false)
+	return startDPILocked() == nil
 }
 
 // scoreRow totals one pass. base is the baseline (nil for the baseline itself):
@@ -538,6 +557,9 @@ func classifyProbeErr(err error) string {
 // UseDPIPreset makes id the chosen preset and turns the bypass on with it — what
 // the picker's "use" does. A running bypass restarts on it.
 func UseDPIPreset(id string) error {
+	if err := strategyCheckRunning(); err != nil {
+		return err
+	}
 	m := DPIManifest()
 	if reconcileDPIPreset(id, m) != id {
 		return errors.New("the installed package has no such strategy")

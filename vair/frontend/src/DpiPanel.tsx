@@ -815,6 +815,8 @@ export default function DpiPanel({
                   <div className="pick-line pick-sum">
                     {pick.cancelled ? (
                       <span className="dpi-dim">{tt('The check was cancelled; the result is partial.')}</span>
+                    ) : pick.error ? (
+                      <span className="dpi-dim">{tt('The result is partial.')}</span>
                     ) : blocked === 0 ? (
                       <span>{tt('Without the bypass every checked site opens here — there is nothing to choose between.')}</span>
                     ) : (pick.working || []).length > 0 ? (
@@ -924,6 +926,9 @@ export default function DpiPanel({
                     </div>
                   )}
                 </div>
+              )}
+              {!picking && pick?.error && (
+                <div className="dpi-pop-state warn">{tt('The check was stopped') + ': ' + tt(pick.error)}</div>
               )}
               {pickMsg && <div className="dpi-pop-state warn">{tt(pickMsg)}</div>}
             </div>
@@ -1139,9 +1144,9 @@ export default function DpiPanel({
                     {!(vpnPicking && vpnPickKind === k) &&
                       !vHasResultOf(k) &&
                       (quic ? (
-                        <Hint en="Pings up to 30 Hysteria, Hysteria2 and TUIC configurations of the open tab, first without the bypass, then with each strategy in the list above, and shows how many servers answer. It takes several minutes; the current connection can stay up." />
+                        <Hint en="Pings up to 15 Hysteria, Hysteria2 and TUIC configurations of the open tab, first without the bypass, then with each strategy in the list above, and shows how many servers answer. It takes several minutes; the current connection can stay up." />
                       ) : (
-                        <Hint en="Pings up to 30 WireGuard configurations of the open tab, first without the bypass, then with each strategy in the list above, and shows how many servers answer. It takes several minutes; the current connection can stay up." />
+                        <Hint en="Pings up to 15 WireGuard configurations of the open tab, first without the bypass, then with each strategy in the list above, and shows how many servers answer. It takes several minutes; the current connection can stay up." />
                       ))}
                   </DepPanel>
                 )}

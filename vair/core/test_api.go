@@ -1,6 +1,7 @@
 package core
 
 import (
+	"errors"
 	"sync/atomic"
 	"time"
 )
@@ -14,21 +15,40 @@ func setTableActive() {
 	state.mu.Unlock()
 }
 
+// testsAllowed is why no test may start now; nil when one may. While the
+// strategies for the VPN servers are being checked, the engine is on another of
+// them every half a minute, or on none: a test would measure that, and the
+// table would keep the result as the server's.
+func testsAllowed() error {
+	if dpiVPNPicking.Load() {
+		return errors.New("the strategies for the VPN servers are being checked — wait for the check to finish, or cancel it")
+	}
+	return nil
+}
+
 // PingAll tests latency of the configs CURRENTLY IN VIEW (toggles off if a test
 // is already running). When a filter/proto is active it tests only the matching,
 // on-screen subset — not the whole tab — in the displayed sort order; with no
 // filter it falls back to the whole tab (nil, cheaper than materialising every
 // index). Per-config results stream via "entry_update" events.
-func PingAll(sort, filter string, proto []string) {
+func PingAll(sort, filter string, proto []string) error {
+	if err := testsAllowed(); err != nil {
+		return err
+	}
 	setTableActive()
 	go runPingAll(viewIndices(sort, filter, proto))
+	return nil
 }
 
 // SpeedAll tests download speed of the configs currently in view (same filtered/
 // sorted scope as PingAll).
-func SpeedAll(sort, filter string, proto []string) {
+func SpeedAll(sort, filter string, proto []string) error {
+	if err := testsAllowed(); err != nil {
+		return err
+	}
 	setTableActive()
 	go runSpeedAll(viewIndices(sort, filter, proto))
+	return nil
 }
 
 // viewIndices returns the entry indices the bulk testers should cover for the
@@ -47,9 +67,13 @@ func viewIndices(sort, filter string, proto []string) []int {
 
 // ExitAll checks the exit IP of the configs currently in view (IP ALL; same
 // filtered/sorted scope as PingAll). A re-call stops a run in progress.
-func ExitAll(sort, filter string, proto []string) {
+func ExitAll(sort, filter string, proto []string) error {
+	if err := testsAllowed(); err != nil {
+		return err
+	}
 	setTableActive()
 	go runExitAll(viewIndices(sort, filter, proto))
+	return nil
 }
 
 // PingSelected / SpeedSelected test a chosen set (the row context menu) via the
@@ -58,38 +82,53 @@ func ExitAll(sort, filter string, proto []string) {
 // The configurations travel with the indices, as for a delete: a refresh of the
 // tab's source numbers the rows again, and the test went to whatever rows had
 // taken the selected ones' places (resolveRows).
-func PingSelected(idxs []int, raws []string) {
+func PingSelected(idxs []int, raws []string) error {
+	if err := testsAllowed(); err != nil {
+		return err
+	}
 	setTableActive()
 	if rows := resolveRows(activeTabID(), idxs, raws); len(rows) > 0 {
 		go runPingAll(rows)
 	}
+	return nil
 }
 
 // ExitSelected checks the exit IP of a chosen set (the row context menu), as
 // IP ALL does; a re-call stops a run in progress.
-func ExitSelected(idxs []int, raws []string) {
+func ExitSelected(idxs []int, raws []string) error {
+	if err := testsAllowed(); err != nil {
+		return err
+	}
 	setTableActive()
 	if rows := resolveRows(activeTabID(), idxs, raws); len(rows) > 0 {
 		go runExitAll(rows)
 	}
+	return nil
 }
 
-func SpeedSelected(idxs []int, raws []string) {
+func SpeedSelected(idxs []int, raws []string) error {
+	if err := testsAllowed(); err != nil {
+		return err
+	}
 	setTableActive()
 	if rows := resolveRows(activeTabID(), idxs, raws); len(rows) > 0 {
 		go runSpeedAll(rows)
 	}
+	return nil
 }
 
 // PingOne tests a SINGLE config on its own manual-test channel (1.10
 // handlePingOne) — NOT the bulk runner. So it emits only entry_update (no
 // bulk_ping_* events → no table reload) and doesn't cancel a running bulk test.
-func PingOne(idx int, raw string) {
+func PingOne(idx int, raw string) error {
+	if err := testsAllowed(); err != nil {
+		return err
+	}
 	setTableActive()
 	tabID := activeTabID()
 	entry, ok := entryFor(tabID, idx, raw)
 	if !ok {
-		return
+		return nil
 	}
 	cancelCh := make(chan struct{})
 	registerManualTest(tabID, cancelCh)
@@ -119,16 +158,20 @@ func PingOne(idx int, raw string) {
 		mirrorPingResult(tabID, entry)
 		state.broadcast(SSEEvent{Type: "entry_update", Payload: entryPayload(entry.snap()), Tab: tabID})
 	}()
+	return nil
 }
 
 // SpeedOne tests a SINGLE config's download speed on its own manual-test
 // channel (1.10 handleSpeedOne) — no bulk events, no table reload.
-func SpeedOne(idx int, raw string) {
+func SpeedOne(idx int, raw string) error {
+	if err := testsAllowed(); err != nil {
+		return err
+	}
 	setTableActive()
 	tabID := activeTabID()
 	entry, ok := entryFor(tabID, idx, raw)
 	if !ok {
-		return
+		return nil
 	}
 	cancelCh := make(chan struct{})
 	registerManualTest(tabID, cancelCh)
@@ -168,17 +211,21 @@ func SpeedOne(idx int, raw string) {
 		mirrorSpeedResult(tabID, entry)
 		state.broadcast(SSEEvent{Type: "entry_update", Payload: entryPayload(entry.snap()), Tab: tabID})
 	}()
+	return nil
 }
 
 // ExitOne checks the exit IP of a SINGLE config — the row's IP button: the
 // address the check IP service sees when asked through the configuration's
 // own test engine, as a ping is. On its own manual-test channel, like PingOne.
-func ExitOne(idx int, raw string) {
+func ExitOne(idx int, raw string) error {
+	if err := testsAllowed(); err != nil {
+		return err
+	}
 	setTableActive()
 	tabID := activeTabID()
 	entry, ok := entryFor(tabID, idx, raw)
 	if !ok {
-		return
+		return nil
 	}
 	cancelCh := make(chan struct{})
 	registerManualTest(tabID, cancelCh)
@@ -209,6 +256,7 @@ func ExitOne(idx int, raw string) {
 		entry.mu.Unlock()
 		state.broadcast(SSEEvent{Type: "entry_update", Payload: entryPayload(entry.snap()), Tab: tabID})
 	}()
+	return nil
 }
 
 // CancelTests stops any running ping/speed test.

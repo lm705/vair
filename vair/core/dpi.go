@@ -43,6 +43,10 @@ var dpi struct {
 	// run is what the engine was started with; the zero value while it is not
 	// running. Routing reads it: the sites it names leave around the VPN.
 	run dpiRun
+	// held is the run a check of strategies has taken the engine from, and gives
+	// it back to when it is over (borrowDPI); nil when none runs. What the bypass
+	// sends around the VPN is read from it meanwhile (routedRunLocked).
+	held *dpiRun
 	// note says why the bypass is not running although it was turned on — the
 	// engine stopped on its own, the service went away. Shown by the window in
 	// place of a switch that silently went dark; cleared by the next start or
@@ -266,10 +270,64 @@ func strategyCheckRunning() error {
 	if dpiPicking.Load() {
 		return errors.New("the strategies for sites are being checked — wait for the check to finish, or cancel it")
 	}
-	if dpiVPNPicking.Load() {
-		return errors.New("the strategies for the VPN servers are being checked — wait for the check to finish, or cancel it")
+	return testsAllowed()
+}
+
+// strategyCheckGate lets one check begin at a time.
+var strategyCheckGate sync.Mutex
+
+// beginStrategyCheck makes flag's check (dpiPicking, dpiVPNPicking) the one
+// that runs, or says why it cannot be: they share the engine.
+func beginStrategyCheck(flag *atomic.Bool) error {
+	strategyCheckGate.Lock()
+	defer strategyCheckGate.Unlock()
+	if err := strategyCheckRunning(); err != nil {
+		return err
 	}
+	flag.Store(true)
 	return nil
+}
+
+// borrowDPI takes the engine for a check of strategies. dpiOp is held until
+// giveBack, which puts the bypass back as it was: on the chosen strategies, or
+// off.
+func borrowDPI() (giveBack func()) {
+	dpiOp.Lock()
+	dpi.Lock()
+	was := dpi.run
+	dpi.held = &was
+	dpi.Unlock()
+	return func() {
+		var err error
+		if was.on {
+			err = startDPILocked()
+		}
+		if !was.on || err != nil {
+			// Refused, the engine is still on the strategy tried last.
+			stopDPILocked()
+		}
+		dpi.Lock()
+		dpi.held = nil
+		if err != nil {
+			dpi.note = "the bypass could not be restarted: " + err.Error()
+		}
+		dpi.Unlock()
+		dpiOp.Unlock()
+		if err != nil {
+			vlog("warning", "DPI bypass: it did not come back on after the check of strategies: %v", err)
+		}
+	}
+}
+
+// routedRunLocked is the run that says which sites leave around the VPN. During
+// a check of strategies it is the one the check gives the engine back to: a
+// connection made then would otherwise get routes for the sites being checked,
+// and a live one was told to reconnect at every strategy. dpi is held.
+func routedRunLocked() dpiRun {
+	if dpi.held != nil {
+		return *dpi.held
+	}
+	return dpi.run
 }
 
 // SetDPIEnabled turns the bypass on or off. Whether it is on is the engine's to
@@ -391,7 +449,10 @@ type dpiPlan struct {
 // host names, and the game filter only where the preset has a game section.
 func planDPI(m api.DPIManifest) dpiPlan {
 	p, over := planDPISelection(m)
-	if !over && !dpiSitesSelected() {
+	pickSites.Lock()
+	bare := pickSites.bare
+	pickSites.Unlock()
+	if bare || (!over && !dpiSitesSelected()) {
 		// The sites' half is off: the engine has the VPN servers only.
 		p.services, p.own, p.subnets, p.game = []string{}, nil, nil, false
 	}
@@ -817,15 +878,11 @@ func DPIStatus() DPIInfo {
 // them: its sites go where the routing mode sends them until the bypass opens
 // them again.
 func dpiRoutedDomains() []string {
-	dpi.Lock()
-	if !dpi.run.on {
-		dpi.Unlock()
+	run := dpiRunNow()
+	if !run.on {
 		return nil
 	}
-	routed := append([]string(nil), dpi.run.routed...)
-	bySet := dpi.run.bySet
-	dpi.Unlock()
-	return withoutFallenSets(routed, bySet, dpiFallbackVia())
+	return withoutFallenSets(append([]string(nil), run.routed...), run.bySet, dpiFallbackVia())
 }
 
 // dpiRoutedSig is a short signature of what the bypass routes around the VPN —
@@ -834,24 +891,22 @@ func dpiRoutedDomains() []string {
 // or changing its sites, reaches a live connection only when it reconnects. The
 // sets the fallback has sent through the VPN are part of it.
 func dpiRoutedSig() string {
-	dpi.Lock()
-	sig, on := dpi.run.sig, dpi.run.on
-	dpi.Unlock()
-	if !on || sig == "" {
-		return sig
+	run := dpiRunNow()
+	if !run.on || run.sig == "" {
+		return ""
 	}
 	if via := dpiFallbackViaList(); len(via) > 0 {
-		return sig + "/" + strings.Join(via, ",")
+		return run.sig + "/" + strings.Join(via, ",")
 	}
-	return sig
+	return run.sig
 }
 
-// dpiRunNow is a copy of what the bypass runs with (the slices are shared, and
-// never written after a start).
+// dpiRunNow is a copy of what the bypass runs with, or comes back to after a
+// check of strategies (the slices are shared, and never written after a start).
 func dpiRunNow() dpiRun {
 	dpi.Lock()
 	defer dpi.Unlock()
-	return dpi.run
+	return routedRunLocked()
 }
 
 // listSignature is a short, order-sensitive signature of a list.

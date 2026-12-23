@@ -47,6 +47,7 @@ import { useTabs } from './app/useTabs'
 import { useToast } from './app/useToast'
 import { useView } from './app/useView'
 import AutoModal from './AutoModal'
+import { callError } from './callerr'
 import { copyText } from './clipboard'
 import ConfigModal from './ConfigModal'
 import HistoryModal from './HistoryModal'
@@ -294,12 +295,16 @@ export default function App() {
     }
     return '#' + (i + 1)
   }
+  // A test that could not start says why.
+  const runTest = useEvent((started: Promise<void>) => {
+    started.catch((e: any) => showToast(tt(callError(e))))
+  })
   const test = (idx: number, what: 'ping' | 'speed' | 'exit') => {
     const idxs = sel.or(idx)
     const raws = idxs.map(sel.rawOf)
-    if (what === 'speed') TestService.SpeedSelected(idxs, raws)
-    else if (what === 'exit') TestService.ExitSelected(idxs, raws)
-    else TestService.PingSelected(idxs, raws)
+    if (what === 'speed') runTest(TestService.SpeedSelected(idxs, raws))
+    else if (what === 'exit') runTest(TestService.ExitSelected(idxs, raws))
+    else runTest(TestService.PingSelected(idxs, raws))
   }
 
   // ── adding and editing configurations, QR codes ─────────────────────
@@ -444,6 +449,7 @@ export default function App() {
         setAutoEnabled={a.setAutoEnabled}
         dpi={d}
         tests={tests}
+        runTest={runTest}
         dock={dock}
         inspTab={insp.inspTab}
         openInspector={insp.openInspector}
@@ -497,6 +503,7 @@ export default function App() {
             setTotal={v.setTotal}
             setStats={v.setStats}
             onResult={v.statsSoon}
+            runTest={runTest}
             reload={v.reload}
             setSort={v.setSort}
             clearFilter={v.clearFilter}
