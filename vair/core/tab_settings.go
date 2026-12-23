@@ -222,6 +222,21 @@ func githubKey(enabled bool, owner, repo, file, pat string) string {
 	return owner + "\x00" + repo + "\x00" + file + "\x00" + pat
 }
 
+// KnownTabFiles keeps of files the ones the tab already has, as it has them;
+// only whether each is switched on is taken from files.
+func KnownTabFiles(id string, files []TabFile) []TabFile {
+	has := TabDetail(id).SourceFiles
+	var out []TabFile
+	for _, f := range files {
+		if i := slices.IndexFunc(has, func(h TabFile) bool { return h.Path == f.Path }); i >= 0 {
+			k := has[i]
+			k.Disabled = f.Disabled
+			out = append(out, k)
+		}
+	}
+	return out
+}
+
 // SetTabSettings applies the tab-settings modal state (1.10 handleTabSetURL):
 // updates the tab, re-fetches sources when they changed, applies delete-dedup
 // on transition, or clears the store when all sources were removed.

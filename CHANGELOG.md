@@ -169,6 +169,11 @@
 - PROXY Kill-switch на движке sing-box: адреса сайтов мимо прокси узнаются у сервера **TUN Direct DNS**, а сайтов обхода DPI — у сервера из **DNS for these sites / DNS для этих сайтов**. Раньше так было только на xray.
 - Режим PROXY: имена устройств локальной сети, например `printer.lan`, больше не отправляются VPN-серверу, и эти устройства открываются.
 - Режим TUN: имена сайтов с окончанием локальной сети, например `example.com.lan`, больше не отправляются роутеру, а в режимах, где через VPN идёт только часть сайтов, — и серверу **TUN Direct DNS**. Система сама составляет такие имена, если сайт не найден, и по ним было видно, какой сайт вы открывали. Устройство с похожим именем (`git.dev.lan`) добавьте в **Static hosts / Статические хосты**.
+- Веб-интерфейс управляет только Vair. С другого устройства нельзя прочитать буфер обмена компьютера, снять его экран, указать файл на нём или закрыть программу. Раньше страница не показывала таких кнопок, но сервер выполнял эти запросы, если в них был ключ.
+- Веб-интерфейс отвечает только устройствам из локальных сетей компьютера. Раньше на Linux и в портативной версии он отвечал и на внешнем адресе компьютера, если такой есть; ключ при этом тоже требовался.
+- Ключ веб-интерфейса больше не остаётся в адресной строке браузера.
+- После **New key / Новый ключ** прежнее устройство не получает ответа и на запрос, который отправило до смены ключа.
+- Веб-интерфейс не принимает запросы от других страниц, открытых в том же браузере.
 
 ---
 
@@ -335,6 +340,11 @@
 - PROXY Kill-switch on sing-box: the addresses of sites outside the proxy are asked of **TUN Direct DNS**, and those of the DPI bypass's sites of the server in **DNS for these sites**. Before, only xray did so.
 - PROXY mode: the names of devices on the local network, such as `printer.lan`, are no longer sent to the VPN server, and these devices open.
 - TUN mode: the names of sites with the local network's ending, such as `example.com.lan`, are no longer sent to the router nor, in the modes where only some sites use the VPN, to **TUN Direct DNS**. The system makes up such names when a site is not found, and they showed which site you were opening. Add a device whose name looks the same (`git.dev.lan`) to **Static hosts**.
+- The web interface controls Vair alone. From another device it is not possible to read the computer's clipboard, take a picture of its screen, name a file on it or quit the program. Before, the page did not show such buttons, but the server carried these requests out when they had the key.
+- The web interface answers only devices on the computer's local networks. Before, on Linux and in the portable version, it also answered on the computer's public address, if there is one; the key was needed then too.
+- The web interface's key no longer stays in the browser's address bar.
+- After **New key** the old device gets no answer to a request it sent before the change either.
+- The web interface does not accept requests from other pages open in the same browser.
 
 ## [3.1.0] - 2026-12-21
 

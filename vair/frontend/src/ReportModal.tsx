@@ -8,6 +8,7 @@ import { t10 } from './i18n'
 import { callError } from './callerr'
 import CloseX from './closex'
 import Check from './Check'
+import { IS_REMOTE } from './remote'
 import { SettingsService } from '../bindings/vair/internal/services'
 
 export default function ReportModal({
@@ -72,9 +73,12 @@ export default function ReportModal({
                 : tt('Attach this file to an issue on GitHub or send it in Telegram. Vair sends nothing itself.')}
             </div>
             <div className="modal-btns">
-              <button className="btn ghost" onClick={() => SettingsService.OpenReportFolder()}>
-                {tt('Show the folder')}
-              </button>
+              {/* The folder opens on the computer: not from a web page. */}
+              {!IS_REMOTE && (
+                <button className="btn ghost" onClick={() => SettingsService.OpenReportFolder()}>
+                  {tt('Show the folder')}
+                </button>
+              )}
               <button className="btn primary" onClick={onClose}>
                 {tt('Done')}
               </button>

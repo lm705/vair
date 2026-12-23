@@ -29,7 +29,9 @@ func TestAStopDoesNotWaitForOpenPages(t *testing.T) {
 	srv := newServer(ln, testKey, testUI)
 	go srv.serve()
 	addr := ln.Addr().String()
-	resp, err := http.Get("http://" + addr + "/wails/events?key=" + testKey)
+	req, _ := http.NewRequest(http.MethodGet, "http://"+addr+"/wails/events", nil)
+	req.AddCookie(&http.Cookie{Name: remoteCookie, Value: testKey})
+	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -54,6 +56,9 @@ func TestAStopDoesNotWaitForOpenPages(t *testing.T) {
 	case <-ended:
 	case <-time.After(3 * time.Second):
 		t.Error("an open page's event stream outlived the server")
+	}
+	if srv.hub.add() != nil {
+		t.Error("a page that asks after the stop gets a stream")
 	}
 }
 

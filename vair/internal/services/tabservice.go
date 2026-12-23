@@ -1,10 +1,12 @@
 package services
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 
 	"vair/core"
+	"vair/internal/remote"
 	"vair/internal/shell"
 )
 
@@ -53,7 +55,12 @@ func (t *TabService) AddSourceURL(id, url string) bool { return core.AddTabSourc
 
 // SetSettings applies the tab-settings modal state (live apply — re-fetches
 // sources when they changed, etc.; the 1.10 /api/tab/set-url).
-func (t *TabService) SetSettings(id string, req core.TabSettingsReq) {
+func (t *TabService) SetSettings(ctx context.Context, id string, req core.TabSettingsReq) {
+	if remote.FromWeb(ctx) {
+		// Files are chosen on the computer. A page may switch off or remove the
+		// ones the tab has, not name another path for the program to open.
+		req.Files = core.KnownTabFiles(id, req.Files)
+	}
 	core.SetTabSettings(id, req)
 }
 

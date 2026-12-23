@@ -2,19 +2,20 @@
 // shows, over HTTP on the local network, so a phone or another computer can
 // drive a running Vair.
 //
-// Access is a single secret key. Everything the desktop UI can call is callable
-// here, which is why the key is treated as a credential rather than a
-// convenience — see remoteAuth.
+// Access is a single secret key. Nearly everything the desktop UI can do can be
+// done here, which is why the key is treated as a credential rather than a
+// convenience — see server.ServeHTTP.
 package remote
 
 import (
 	"context"
+	"crypto/sha256"
 	"crypto/subtle"
+	"encoding/base64"
 	"fmt"
 	"io"
 	"io/fs"
 	"log"
-	"log/slog"
 	"net"
 	"net/http"
 	"os"
@@ -22,9 +23,8 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
-
-	"github.com/wailsapp/wails/v3/pkg/application"
 
 	"vair/core"
 	"vair/internal/osutil"
@@ -38,17 +38,17 @@ import (
 //
 // How the unchanged frontend works in a plain browser:
 //   - Config calls: the bundled @wailsio/runtime posts every Call.ByID to
-//     `<origin>/wails/runtime`. We hand that to a real Wails HTTPTransport +
-//     MessageProcessor, which dispatches to the SAME bound services (they resolve
-//     through the process-global binding registry), so no per-method wiring.
+//     `<origin>/wails/runtime`, and they reach the SAME bound services (calls.go).
 //   - Events: the webview normally pushes them via injected IPC, which a browser
 //     doesn't get. Instead we stream them as Server-Sent Events on /wails/events;
 //     a tiny client shim (main.tsx) feeds each one to window._wails
 //     .dispatchWailsEvent, which drives the existing Events.On listeners.
 //
-// Security: bound to all interfaces (so the phone can reach it) but gated by a
-// random per-install token — the first request must carry ?key=<token>, after
-// which an auth cookie carries it. No token, no access; disabled by default.
+// Security: bound to all interfaces (so the phone can reach it), it answers only
+// devices on the computer's local networks (near.go) and only with a random
+// per-install token — the first request must carry ?key=<token>, after which an
+// auth cookie carries it — and does for them what concerns Vair, not the
+// computer (calls.go). Disabled by default.
 
 var (
 	// applyMu lets one change of the server through at a time. A new port and a
@@ -67,15 +67,16 @@ var (
 	// could not start used to leave a link and a QR code there that led
 	// nowhere, with the reason only on stderr.
 	listenErr string
-
-	remoteHub = newHub()
 )
 
 // server is one run of the web interface: on one port, with one key.
 type server struct {
 	http  *http.Server
 	ln    net.Listener
-	calls *application.HTTPTransport
+	token string
+	hub   *sseHub
+	next  *http.ServeMux // what a request with the key gets
+	ended atomic.Bool    // told to stop: whoever is still connected gets nothing more
 }
 
 // closeWithin is how long requests already accepted may take to finish once
@@ -87,17 +88,24 @@ const closeWithin = 10 * time.Second
 // close frees the port at once and ends the rest behind the caller's back.
 func (s *server) close() {
 	_ = s.ln.Close()
+	s.ended.Store(true)
 	// The event streams end only when told to: left open, they kept Shutdown
 	// waiting for its whole time.
-	remoteHub.closeAll()
+	s.hub.closeAll()
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), closeWithin)
 		defer cancel()
 		if s.http.Shutdown(ctx) != nil {
 			_ = s.http.Close()
 		}
-		_ = s.calls.Stop()
 	}()
+}
+
+// current is the server that runs now, or nil.
+func current() *server {
+	remoteMu.Lock()
+	defer remoteMu.Unlock()
+	return remoteServer
 }
 
 // Status reports whether the server is accepting connections and, when it
@@ -172,27 +180,27 @@ func start() {
 
 // newServer is the web interface for ln, answering to token.
 func newServer(ln net.Listener, token string, ui fs.FS) *server {
+	s := &server{ln: &nearListener{Listener: ln}, token: token, hub: newHub(), next: http.NewServeMux()}
+	s.http = &http.Server{
+		Handler: s,
+		// Before the key is known to be right a connection gets this long to ask
+		// for something: held open without limit, a few hundred of them were
+		// enough to keep the program busy.
+		ReadHeaderTimeout: 10 * time.Second,
+		IdleTimeout:       2 * time.Minute,
+		MaxHeaderBytes:    16 << 10,
+	}
 	fileServer := http.FileServer(http.FS(ui))
-
-	// Reuse Wails' own call machinery: a MessageProcessor resolves Call.ByID
-	// against the process-global bindings; the HTTP transport decodes the
-	// /wails/runtime POST body and invokes it.
-	quiet := slog.New(slog.NewTextHandler(io.Discard, nil))
-	calls := application.NewHTTPTransport()
-	_ = calls.Start(context.Background(), application.NewMessageProcessor(quiet))
-
-	mux := http.NewServeMux()
-	mux.HandleFunc("/wails/events", remoteHub.serve)
-	// Everything else: the transport's middleware (answers /wails/runtime)
-	// falling back to the static frontend.
-	mux.Handle("/", calls.Handler()(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	s.next.Handle("/wails/runtime", newCalls(&s.ended))
+	s.next.HandleFunc("/wails/events", s.hub.serve)
+	s.next.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		if isIndexRequest(r.URL.Path) {
 			serveRemoteIndex(w, r, ui)
 			return
 		}
 		fileServer.ServeHTTP(w, r)
-	})))
-	return &server{http: &http.Server{Handler: remoteAuth(token, mux)}, ln: ln, calls: calls}
+	})
+	return s
 }
 
 // serve answers requests until the server is closed.
@@ -302,30 +310,76 @@ func sameSecret(a, b string) bool {
 	return subtle.ConstantTimeCompare([]byte(a), []byte(b)) == 1
 }
 
-// remoteAuth gates every request on the token: a valid ?key= (which then sets an
-// auth cookie so subsequent asset/API requests pass) or the cookie itself.
-func remoteAuth(token string, next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if token == "" {
-			http.Error(w, "remote access not configured", http.StatusServiceUnavailable)
-			return
-		}
-		// Constant time: the comparison is against a secret, and a byte-by-byte
-		// one answers a little faster the earlier it differs.
-		if key := r.URL.Query().Get("key"); sameSecret(key, token) {
-			http.SetCookie(w, &http.Cookie{
-				Name: remoteCookie, Value: token, Path: "/",
-				HttpOnly: true, SameSite: http.SameSiteLaxMode, MaxAge: 30 * 24 * 3600,
-			})
-			next.ServeHTTP(w, r)
-			return
-		}
-		if c, err := r.Cookie(remoteCookie); err == nil && sameSecret(c.Value, token) {
-			next.ServeHTTP(w, r)
-			return
-		}
+// pagePolicy is what the page may load and who may show it: everything from
+// this server, nothing from elsewhere, and in nobody's frame. The styles are
+// React's, the pictures the background and the QR codes.
+var pagePolicy = "default-src 'self'; script-src 'self' '" + scriptHash(remoteMarkerJS) + "'; " +
+	"style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; object-src 'none'; " +
+	"base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+
+func scriptHash(js string) string {
+	sum := sha256.Sum256([]byte(js))
+	return "sha256-" + base64.StdEncoding.EncodeToString(sum[:])
+}
+
+// ServeHTTP lets a request through with the key: in the link (?key=), which
+// gets an auth cookie, or in that cookie.
+func (s *server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	h := w.Header()
+	h.Set("Content-Security-Policy", pagePolicy)
+	h.Set("Referrer-Policy", "no-referrer")
+	h.Set("X-Content-Type-Options", "nosniff")
+	h.Set("X-Frame-Options", "DENY")
+
+	index := isIndexRequest(r.URL.Path)
+	key := ""
+	if index {
+		key = r.URL.Query().Get("key")
+	}
+	// Constant time: the comparison is against a secret, and a byte-by-byte
+	// one answers a little faster the earlier it differs.
+	ok := key != "" && sameSecret(key, s.token)
+	for _, c := range r.CookiesNamed(remoteCookie) {
+		ok = ok || sameSecret(c.Value, s.token)
+	}
+	if !ok || s.token == "" || s.ended.Load() {
+		refuse(w, index)
+		return
+	}
+	if index {
+		// Again with every opening: the 30 days count from the last one.
+		http.SetCookie(w, &http.Cookie{
+			Name: remoteCookie, Value: s.token, Path: "/",
+			HttpOnly: true, SameSite: http.SameSiteLaxMode, MaxAge: 30 * 24 * 3600,
+		})
+	}
+	if key != "" {
+		// The key does not stay in the address bar and the history, where it is
+		// read over a shoulder, synced to other devices and sent with a shared
+		// link.
+		h.Set("Cache-Control", "no-store")
+		http.Redirect(w, r, "/", http.StatusSeeOther)
+		return
+	}
+	s.next.ServeHTTP(w, r)
+}
+
+// refusal is what a browser without the key is shown.
+const refusal = `<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width">` +
+	`<title>Vair</title></head><body style="font:16px sans-serif;margin:2em;max-width:40em">` +
+	`<p>This link has no valid key. Open the link or the QR code from Vair on the computer: Settings → Remote access.</p>` +
+	`<p lang="ru">В ссылке нет действующего ключа. Откройте ссылку или QR-код из Vair на компьютере: Настройки → Удалённый доступ.</p>` +
+	`</body></html>`
+
+func refuse(w http.ResponseWriter, page bool) {
+	if !page {
 		http.Error(w, "forbidden", http.StatusForbidden)
-	})
+		return
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(http.StatusForbidden)
+	_, _ = io.WriteString(w, refusal)
 }
 
 // LocalIPv4s returns the machine's non-loopback IPv4 addresses (for the
@@ -396,7 +450,10 @@ func isOwnTunnel(name string) bool { return strings.HasPrefix(strings.ToLower(na
 // The signal is now explicit and set by the only party that actually knows: the
 // remote server stamps the pages IT serves. Anything without the stamp is the
 // native window, on every platform.
-const remoteMarker = `<script>window.__VAIR_REMOTE__=true</script>`
+const (
+	remoteMarkerJS = `window.__VAIR_REMOTE__=true`
+	remoteMarker   = "<script>" + remoteMarkerJS + "</script>"
+)
 
 func isIndexRequest(p string) bool {
 	return p == "/" || p == "/index.html"

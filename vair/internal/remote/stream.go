@@ -28,6 +28,7 @@ var resync = []byte(`{"name":"remote_resync","data":null}`)
 type sseHub struct {
 	mu      sync.Mutex
 	clients map[*sseClient]struct{}
+	closed  bool // no more streams: the server is stopping
 }
 
 type sseClient struct {
@@ -43,7 +44,8 @@ func newHub() *sseHub { return &sseHub{clients: map[*sseClient]struct{}{}} }
 // Wails event ({name,data}) so the browser shim can hand it straight to
 // window._wails.dispatchWailsEvent. No-op when nothing is connected.
 func Emit(event string, data any) {
-	if !remoteHub.hasClients() {
+	s := current()
+	if s == nil || !s.hub.hasClients() {
 		return
 	}
 	b, err := json.Marshal(struct {
@@ -53,7 +55,7 @@ func Emit(event string, data any) {
 	if err != nil {
 		return
 	}
-	remoteHub.broadcast(b)
+	s.hub.broadcast(b)
 }
 
 func (h *sseHub) hasClients() bool {
@@ -62,11 +64,16 @@ func (h *sseHub) hasClients() bool {
 	return len(h.clients) > 0
 }
 
+// add is a new stream, or nil once the hub is closed: a page asking at that
+// moment would have gone on hearing the program after its key was taken back.
 func (h *sseHub) add() *sseClient {
 	c := &sseClient{ch: make(chan []byte, 256)}
 	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.closed {
+		return nil
+	}
 	h.clients[c] = struct{}{}
-	h.mu.Unlock()
 	return c
 }
 
@@ -81,6 +88,7 @@ func (h *sseHub) remove(c *sseClient) {
 
 func (h *sseHub) closeAll() {
 	h.mu.Lock()
+	h.closed = true
 	for c := range h.clients {
 		delete(h.clients, c)
 		close(c.ch)
@@ -105,12 +113,16 @@ func (h *sseHub) serve(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "streaming unsupported", http.StatusInternalServerError)
 		return
 	}
+	c := h.add()
+	if c == nil {
+		http.Error(w, "forbidden", http.StatusForbidden)
+		return
+	}
+	defer h.remove(c)
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.Header().Set("Cache-Control", "no-cache")
 	w.Header().Set("Connection", "keep-alive")
 	w.Header().Set("X-Accel-Buffering", "no")
-	c := h.add()
-	defer h.remove(c)
 
 	rc := http.NewResponseController(w)
 	send := func(s string) bool {

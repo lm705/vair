@@ -68,6 +68,7 @@ func main() {
 	// "frontend/dist/index.html".
 	if dist, err := fs.Sub(assets, "frontend/dist"); err == nil {
 		remote.SetAssets(dist)
+		remote.SetMethods(services.WebMethods())
 	} else {
 		log.Printf("embedded frontend: %v", err)
 	}
