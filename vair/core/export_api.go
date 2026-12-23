@@ -378,24 +378,22 @@ func importSettings(body []byte, includeTabs bool, path string) (res string) {
 	stopConnection()
 
 	// Replace app settings (atomic on disk + in memory). The file goes through
-	// the checks a settings save makes — it was taken whole, so a value the
-	// window refuses (a test address without a scheme)
-	// arrived from a file unchecked. Two things stay this machine's own: its
-	// traffic totals, and the session mark — the import has just ended the
-	// connection, and the mark carried in the file was the other computer's,
-	// which made the next start restore a session this one never had.
+	// checks a change made in a window does. Four things stay this machine's own:
+	// its traffic totals, its background picture, whether the DPI bypass is
+	// running, and the session mark — the import has just ended the connection,
+	// and the mark carried in the file was the other computer's, which made the
+	// next start restore a session this one never had.
 	settingsMu.Lock()
 	next := imp.AppSettings
-	sanitizeTestURLs(&next, appSettings)
-	// Colours reach a stylesheet, so a file's go through the same checks; the
-	// background picture is this machine's file, and stays.
-	sanitizeTheme(&next)
-	sanitizeBackground(&next, appSettings)
-	next.StatsTotalUp, next.StatsTotalDown = appSettings.StatsTotalUp, appSettings.StatsTotalDown
-	next.LastSessionActive = false
 	// A file exported by an older version is brought up to date as one read
 	// at a start would be.
 	migrateSettings(&next)
+	sanitizeTestURLs(&next, appSettings)
+	sanitizeBackground(&next, appSettings)
+	sanitizeSettings(&next)
+	next.DPIEnabled = appSettings.DPIEnabled
+	next.StatsTotalUp, next.StatsTotalDown = appSettings.StatsTotalUp, appSettings.StatsTotalDown
+	next.LastSessionActive = false
 	appSettings = next
 	settingsMu.Unlock()
 	saveSettings()

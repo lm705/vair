@@ -83,6 +83,7 @@
 - Если в форме правки указать другой сервер, внешний IP прежнего сервера со строки пропадает.
 - Настройка, изменённая в одном окне, больше не возвращает прежние значения настроек, которые в это время изменили в другом: в панели AUTO или веб-интерфейсе.
 - Порты локального прокси по умолчанию не совпадают с портом удалённого доступа.
+- После импорта настроек из файла переключатель обхода DPI показывает, работает ли обход на этом компьютере, а не на том, где сделан файл.
 #### Windows
 - Настройки сохраняются и тогда, когда их файл на мгновение занят другой программой — антивирусом или резервным копированием.
 - Команды PowerShell, которые запускает Vair, работают и тогда, когда программа запущена из окна PowerShell 7. Раньше Windows PowerShell 5.1 пытался загрузить модули версии 7 и не находил команды из них.
@@ -169,6 +170,7 @@
 - Putting another server into the edit form clears the exit IP of the previous one from the row.
 - A setting changed in one window no longer puts back the previous values of settings that were changed meanwhile in another: in the AUTO panel or the web interface.
 - The local proxy's default ports keep clear of the remote access port.
+- After settings are imported from a file, the DPI bypass switch shows whether the bypass runs on this computer, not on the one the file came from.
 #### Windows
 - Settings are saved even when another program — an antivirus or a backup — holds their file for a moment.
 - The PowerShell commands Vair runs also work when the program was started from a PowerShell 7 window. Windows PowerShell 5.1 used to try to load version 7's modules and did not find the commands in them.
