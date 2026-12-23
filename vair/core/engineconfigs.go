@@ -46,7 +46,7 @@ func lastEngineConfigs() []report.EngineConfig {
 }
 
 // leftoverConfig is the name of a file writeTempJSON makes, of the copies kept
-// for the report before 3.2.0, or of the sing-box log kept with them.
+// for the report before 3.1.1, or of the sing-box log kept with them.
 var leftoverConfig = regexp.MustCompile(`^(?:[a-z][a-z0-9-]*-[0-9]+\.json|last-[a-z0-9-]+\.json|last-singbox\.log)$`)
 
 // removeLeftoverConfigs deletes the engine configurations a run that ended

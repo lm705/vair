@@ -19,7 +19,7 @@
 
 ## Проверка скачанных файлов
 
-С версии 3.2.0 файлы релиза собирает GitHub Actions из кода этой версии, и у каждого файла есть аттестация происхождения: какой workflow и из какого коммита его собрал. Проверка (нужен [GitHub CLI](https://cli.github.com/)):
+С версии 3.1.1 файлы релиза собирает GitHub Actions из кода этой версии, и у каждого файла есть аттестация происхождения: какой workflow и из какого коммита его собрал. Проверка (нужен [GitHub CLI](https://cli.github.com/)):
 
 ```
 gh attestation verify Vair.exe -R lm705/vair
@@ -58,7 +58,7 @@ Only the latest version on the [Releases](https://github.com/lm705/vair/releases
 
 ## Checking a downloaded file
 
-From version 3.2.0 on, the release files are built by GitHub Actions from that version's code, and each has a provenance attestation: which workflow built it and from which commit. To check one (needs the [GitHub CLI](https://cli.github.com/)):
+From version 3.1.1 on, the release files are built by GitHub Actions from that version's code, and each has a provenance attestation: which workflow built it and from which commit. To check one (needs the [GitHub CLI](https://cli.github.com/)):
 
 ```
 gh attestation verify Vair.exe -R lm705/vair

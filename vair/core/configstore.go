@@ -181,7 +181,7 @@ func openConfigStore() (*configStore, error) {
 	}
 	migrateBodyHash(db)                      // legacy `body TEXT` column → compact body_hash (one-time)
 	migrateDedupKeys(db)                     // rehash when the dedup algorithm changes (one-time)
-	if !columnExists(db, "configs", "src") { // before 3.2.0; 0 is "not known"
+	if !columnExists(db, "configs", "src") { // before 3.1.1; 0 is "not known"
 		if _, err := db.Exec(`ALTER TABLE configs ADD COLUMN src INTEGER NOT NULL DEFAULT 0`); err != nil {
 			db.Close()
 			return nil, fmt.Errorf("add src: %w", err)
@@ -339,7 +339,7 @@ func migrateBodyHash(db *sql.DB) (migrated bool) {
 //	3 — 3.0.0:   + VLESS Encryption, xhttp extra=, fm=, ech=, pqv=, gRPC
 //	             authority=, vmess insecure/pcs/vcn; security=false read as
 //	             none. Only links carrying one of them get another key.
-//	4 — 3.2.0:   + port hopping, headerType=, the gRPC/xhttp mode, the mKCP
+//	4 — 3.1.1:   + port hopping, headerType=, the gRPC/xhttp mode, the mKCP
 //	             seed; parameters with a ";" or a bad escape are read.
 const dedupKeyVersion = 4
 
