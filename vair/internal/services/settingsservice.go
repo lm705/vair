@@ -32,12 +32,15 @@ func (s *SettingsService) ClearBackgroundImage() core.AppSettings { return core.
 // BackgroundImage is the background picture as a data URL, "" with none.
 func (s *SettingsService) BackgroundImage() string { return core.BackgroundImage() }
 
-// Set applies a settings save and returns the applied settings.
-func (s *SettingsService) Set(ns core.AppSettings) core.AppSettings {
-	old := core.GetSettings()
-	applied := core.SetSettings(ns)
-	afterSettingsChange(old, applied)
-	return applied
+// Change sets the settings named in patch, as the settings file names them, and
+// returns them all as they are now.
+func (s *SettingsService) Change(patch map[string]any) (core.AppSettings, error) {
+	was, now, err := core.ChangeSettings(patch)
+	if err != nil {
+		return now, err
+	}
+	afterSettingsChange(was, now)
+	return now, nil
 }
 
 // afterSettingsChange carries out what a changed setting does outside the

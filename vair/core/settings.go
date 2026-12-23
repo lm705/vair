@@ -632,9 +632,6 @@ const (
 	maxExitConcurrency  = 50
 )
 
-// currentPingConcurrency returns the user's chosen ping concurrency, clamped
-// to [1, maxPingConcurrency]. Used by runPingAll instead of a const so the
-// setting is honored without a restart.
 // currentProxyPorts is proxyPorts for the settings as they are now, with a line
 // in the log when what is set cannot be used.
 func currentProxyPorts() (httpPort, socksPort int) {
@@ -648,25 +645,31 @@ func currentProxyPorts() (httpPort, socksPort int) {
 
 // proxyPorts returns the local HTTP/SOCKS proxy listen ports, falling back to
 // the built-in defaults for unset/invalid values; ok is false when a port that
-// was set is not the one used. The two are forced distinct and never collide
-// with the web-UI port; on a conflict the offending one reverts to its default.
-// Read on every connect, so a change applies on the next one.
+// was set is not the one used. The two are different, and neither is taken by
+// Vair itself. Read on every connect, so a change applies on the next one.
 func (s *AppSettings) proxyPorts() (hp, sp int, ok bool) {
-	hp, sp = s.HttpPort, s.SocksPort
-	// Not the remote-access port either: that listener is up from the start,
-	// and a proxy on the same port could not bind.
+	// Not the remote-access port: that listener is up from the start, and a
+	// proxy on the same port could not bind.
 	valid := func(p int) bool { return p >= 1 && p <= 65535 && p != webPort && p != s.RemotePort }
-	ok = !((hp != 0 && !valid(hp)) || (sp != 0 && !valid(sp)) || (hp != 0 && hp == sp))
+	// A default can be the remote-access port too.
+	usual := func(p, other int) int {
+		for !valid(p) || p == other {
+			p++
+		}
+		return p
+	}
+	hp, sp = s.HttpPort, s.SocksPort
 	if !valid(hp) {
-		hp = connHTTPPort
+		hp = usual(connHTTPPort, 0)
 	}
 	if !valid(sp) {
-		sp = connSOCKSPort
+		sp = usual(connSOCKSPort, hp)
 	}
 	if hp == sp { // can't share one port
-		hp, sp = connHTTPPort, connSOCKSPort
+		hp = usual(connHTTPPort, 0)
+		sp = usual(connSOCKSPort, hp)
 	}
-	return hp, sp, ok
+	return hp, sp, (s.HttpPort == 0 || s.HttpPort == hp) && (s.SocksPort == 0 || s.SocksPort == sp)
 }
 
 func proxyBindHost() string {
@@ -693,6 +696,9 @@ func (s *AppSettings) proxyBind() string {
 	return b
 }
 
+// currentPingConcurrency returns the user's chosen ping concurrency, clamped
+// to [1, maxPingConcurrency]. Used by runPingAll instead of a const so the
+// setting is honored without a restart.
 func currentPingConcurrency() int {
 	settingsMu.RLock()
 	n := appSettings.PingConcurrency
@@ -1009,10 +1015,13 @@ func broadcastSettings(s AppSettings) {
 // secret to gate on). Idempotent.
 func EnsureRemoteToken() string {
 	settingsMu.Lock()
-	if appSettings.RemoteToken == "" {
-		appSettings.RemoteToken = randomHex(16)
-	}
 	tok := appSettings.RemoteToken
+	if tok != "" {
+		settingsMu.Unlock()
+		return tok
+	}
+	tok = randomHex(16)
+	appSettings.RemoteToken = tok
 	settingsMu.Unlock()
 	saveSettings()
 	return tok

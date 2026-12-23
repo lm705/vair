@@ -231,9 +231,9 @@ func hasFlag(args []string, want string) bool {
 // about a program that starts by itself — and the first time the user touched
 // that switch, it would turn autostart off by "turning it on".
 func RunEnableAutostart() {
-	s := core.GetSettings()
-	s.AutostartEnabled = true
-	core.SetSettings(s)
+	if _, _, err := core.ChangeSettings(map[string]any{"autostart_enabled": true}); err != nil {
+		log.Printf("autostart: %v", err)
+	}
 	if err := ApplyAutostart(true); err != nil {
 		log.Printf("autostart: %v", err)
 	}

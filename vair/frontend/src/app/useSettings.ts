@@ -95,46 +95,46 @@ export function useSettings(onApplied: (s: any) => void) {
     applyFonts(s)
   }
 
-  // Changes are numbered, and only the answer to the last one is shown: that of
-  // the one before it would take it back. The same for what the program tells
-  // every window of a change (settings_update) while an answer is awaited; it is
-  // asked for again afterwards.
-  const sent = useRef(0)
-  const answered = useRef(0)
+  // Changes go one after another, and what is changed while one is on its way
+  // goes with the next: two at once could be stored in either order. What the
+  // program tells every window of a change (settings_update) meanwhile would
+  // take the ones on their way back; it is asked for again afterwards.
+  const waiting = useRef<Record<string, any>>({})
+  const sending = useRef(false)
   const missed = useRef(false)
-  const awaiting = () => answered.current < sent.current
-  const send = () => {
-    const n = ++sent.current
-    const done = () => {
-      answered.current = n
-      if (missed.current) load()
-      missed.current = false
+  const send = async (patch: Record<string, any>) => {
+    Object.assign(waiting.current, patch)
+    if (sending.current) return
+    sending.current = true
+    let applied: any
+    while (Object.keys(waiting.current).length > 0) {
+      const next = waiting.current
+      waiting.current = {}
+      // An undefined would be left out of the message; a null sets the default.
+      for (const k in next) next[k] ??= null
+      try {
+        applied = await SettingsService.Change(next)
+        keep({ ...applied, ...waiting.current })
+      } catch {
+        missed.current = true // not stored: show what is
+      }
     }
-    SettingsService.Set(now.current).then(
-      (applied: any) => {
-        if (n !== sent.current) return
-        keep(applied)
-        onApplied(applied)
-        done()
-      },
-      () => {
-        // Not stored: show what is.
-        missed.current = true
-        if (n === sent.current) done()
-      },
-    )
+    sending.current = false
+    if (applied) onApplied(applied)
+    if (missed.current) load()
+    missed.current = false
   }
 
   const load = useEvent(() =>
     SettingsService.Get().then((s: any) => {
       if (STANDALONE_AUTO) document.body.classList.add('auto-standalone')
-      if (!awaiting()) show(s)
+      if (!sending.current) show(s)
       return s
     }),
   )
   const refresh = useEvent(() =>
     SettingsService.Get().then((s: any) => {
-      if (!awaiting()) keep(s)
+      if (!sending.current) keep(s)
     }),
   )
   const apply = useEvent((patch: Record<string, any>) => {
@@ -146,7 +146,7 @@ export function useSettings(onApplied: (s: any) => void) {
       setFontVar('--modal-fs-base', patch.modal_font_size || 12)
     if ('app_font_size' in patch) setFontVar('--app-fs-base', patch.app_font_size || 13)
     if ('hide_hints' in patch) applyHints(patch.hide_hints)
-    send()
+    send(patch)
   })
   // hold keeps a field that was written through a setter of its own.
   const hold = useEvent((patch: Record<string, any>) => {
@@ -161,7 +161,7 @@ export function useSettings(onApplied: (s: any) => void) {
   useWailsEvent('settings_update', (e: any) => {
     const s = e?.data?.payload
     if (!s) return
-    if (awaiting()) missed.current = true
+    if (sending.current) missed.current = true
     else show(s)
   })
 

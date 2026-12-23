@@ -22,7 +22,7 @@ func TestNoLogFileWithItsSettingOff(t *testing.T) {
 		"settings window": func() {
 			s := GetSettings()
 			s.LogToFile = false
-			SetSettings(s)
+			changeSettings(func(to *AppSettings) { *to = s })
 		},
 		"imported settings": func() {
 			s := GetSettings()
@@ -35,7 +35,7 @@ func TestNoLogFileWithItsSettingOff(t *testing.T) {
 	} {
 		s := GetSettings()
 		s.LogToFile = true
-		SetSettings(s)
+		changeSettings(func(to *AppSettings) { *to = s })
 		vlog("info", "a line for the file")
 		if _, err := os.Stat(logFilePath()); err != nil {
 			t.Fatalf("%s: no log file with the setting on: %v", name, err)

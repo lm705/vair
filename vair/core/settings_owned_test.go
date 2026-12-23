@@ -2,34 +2,44 @@ package core
 
 import (
 	"encoding/json"
+	"reflect"
+	"strings"
 	"testing"
 
 	"vair/internal/enginecfg"
-
-	"vair/internal/osutil"
 )
 
-// A settings save carries the whole object from the copy a window loaded. The
-// fields the program keeps itself must survive a save made from an older copy.
-func TestASettingsSaveDoesNotRewindWhatTheProgramKeeps(t *testing.T) {
-	dir := t.TempDir()
-	oldRoot := osutil.SetAppRootForTest(dir)
-	defer osutil.SetAppRootForTest(oldRoot)
+// Two windows change settings: each change is of what it names, and the other
+// window's, made since this one loaded its copy, stays.
+func TestAChangeIsOfTheSettingsItNames(t *testing.T) {
+	isolateSettings(t)
 	settingsMu.Lock()
-	prev := appSettings
+	appSettings.Theme, appSettings.HttpPort, appSettings.DNSLeakProtection = "dark", 2080, true
+	appSettings.TunnelCheckURL = "https://example.com/204"
 	settingsMu.Unlock()
-	defer func() {
-		settingsMu.Lock()
-		appSettings = prev
-		settingsMu.Unlock()
-	}()
+	was, now, err := ChangeSettings(map[string]any{"theme": "light", "ping_concurrency": float64(7)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if was.Theme != "dark" || now.Theme != "light" || now.PingConcurrency != 7 {
+		t.Errorf("theme %q to %q, pings %d", was.Theme, now.Theme, now.PingConcurrency)
+	}
+	if now.HttpPort != 2080 || !now.DNSLeakProtection || now.TunnelCheckURL != "https://example.com/204" {
+		t.Errorf("the others: port %d, leak protection %v, address %q", now.HttpPort, now.DNSLeakProtection, now.TunnelCheckURL)
+	}
+	// Taken away: the setting is as if it was never set.
+	if _, now, _ = ChangeSettings(map[string]any{"tunnel_check_url": nil}); now.TunnelCheckURL != "" {
+		t.Errorf("cleared, it is %q", now.TunnelCheckURL)
+	}
+	// One that cannot be read changes nothing.
+	if _, now, err = ChangeSettings(map[string]any{"theme": "dark", "http_port": "x"}); err == nil || now.Theme != "light" {
+		t.Errorf("a wrong type: %v, theme %q", err, now.Theme)
+	}
+}
 
-	// The copy a window loaded before any of the program's own changes.
-	stale := GetSettings()
-	stale.Favorites, stale.LastSessionActive, stale.SelectedMode = nil, false, "proxy"
-	stale.LastConnectedRaw, stale.RemoteToken = "vless://old", "old-key"
-
-	// What the program then recorded on its own.
+// What the program keeps itself is not a window's to change.
+func TestAWindowDoesNotChangeWhatTheProgramKeeps(t *testing.T) {
+	isolateSettings(t)
 	settingsMu.Lock()
 	appSettings.Favorites = []string{"vless://starred"}
 	appSettings.LastSessionActive = true
@@ -37,18 +47,48 @@ func TestASettingsSaveDoesNotRewindWhatTheProgramKeeps(t *testing.T) {
 	appSettings.LastConnectedRaw = "vless://new"
 	appSettings.RemoteToken = "new-key"
 	settingsMu.Unlock()
-
-	// The user changes one setting in that window.
-	stale.Theme = "light"
-	got := SetSettings(stale)
-
-	if got.Theme != "light" {
-		t.Error("the setting the user changed was not applied")
+	_, got, err := ChangeSettings(map[string]any{
+		"favorites": nil, "last_session_active": false, "selected_mode": "proxy",
+		"last_connected_raw": "vless://old", "remote_token": "old-key",
+	})
+	if err != nil {
+		t.Fatal(err)
 	}
 	if len(got.Favorites) != 1 || !got.LastSessionActive || got.SelectedMode != "tun" ||
 		got.LastConnectedRaw != "vless://new" || got.RemoteToken != "new-key" {
-		t.Errorf("the save rewound the program's own record: favorites %v, session %v, mode %q, last %q, key %q",
+		t.Errorf("favorites %v, session %v, mode %q, last %q, key %q",
 			got.Favorites, got.LastSessionActive, got.SelectedMode, got.LastConnectedRaw, got.RemoteToken)
+	}
+}
+
+// Every setting has a name a window can change it by, and no two share one.
+func TestEverySettingHasAName(t *testing.T) {
+	seen := map[string]bool{}
+	typ := reflect.TypeOf(AppSettings{})
+	for i := range typ.NumField() {
+		name, _, _ := strings.Cut(typ.Field(i).Tag.Get("json"), ",")
+		if name == "" || name == "-" || seen[name] {
+			t.Errorf("%s is named %q", typ.Field(i).Name, name)
+		}
+		seen[name] = true
+	}
+}
+
+// The proxy never takes the port of remote access, its own defaults included.
+func TestProxyPortsAreFree(t *testing.T) {
+	for _, c := range []struct {
+		http, socks, remote int
+		ok                  bool
+	}{
+		{0, 0, 0, true}, {2080, 2081, 0, true}, {2080, 2080, 0, false}, {70000, 0, 0, false},
+		{0, 0, connHTTPPort, true}, {0, 0, connSOCKSPort, true}, {2080, 0, 2080, false},
+		{connSOCKSPort, 0, 0, true}, {0, connHTTPPort, 0, false},
+	} {
+		s := AppSettings{HttpPort: c.http, SocksPort: c.socks, RemotePort: c.remote}
+		h, sp, ok := s.proxyPorts()
+		if h == sp || h == webPort || sp == webPort || h == c.remote || sp == c.remote || ok != c.ok {
+			t.Errorf("%+v: %d and %d, %v", c, h, sp, ok)
+		}
 	}
 }
 

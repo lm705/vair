@@ -1,7 +1,10 @@
 package core
 
 import (
+	"encoding/json"
 	"net"
+	"reflect"
+	"strings"
 	"vair/internal/osutil"
 )
 
@@ -41,18 +44,10 @@ func GetSettings() AppSettings {
 	return appSettings
 }
 
-// keepProgramOwned copies into a settings save the fields the program keeps
-// itself, which no settings screen edits.
-//
-// A save carries the whole object, built from the copy a window loaded — and
-// nothing tells a window when the program changes one of these: a star, the
-// last connection, "a session was active", the mode picked on the main window,
-// a new remote-access key, the service-check list. So a window opened before
-// such a change sent the old value back with whatever setting was actually
-// changed, and the program's own record went back in time: a star vanished,
-// "restore the connection on start" restored nothing or the wrong server, AUTO
-// came up in the mode the pill no longer showed, a freshly issued remote key
-// was replaced by the one it had just revoked.
+// keepProgramOwned leaves the fields the program keeps itself as they are, for
+// a change that comes from a window: a star, the last connection, "a session was
+// active", the mode picked on the main window, the remote-access key, the
+// service-check list, AUTO. Each has a setter of its own.
 func keepProgramOwned(s *AppSettings, cur AppSettings) {
 	s.StatsTotalUp, s.StatsTotalDown = cur.StatsTotalUp, cur.StatsTotalDown
 	s.AutoConnect, s.AutoSwitch, s.AutoConnectOnStart = cur.AutoConnect, cur.AutoSwitch, cur.AutoConnectOnStart
@@ -70,20 +65,7 @@ func keepProgramOwned(s *AppSettings, cur AppSettings) {
 	s.DPIEnabled = cur.DPIEnabled
 }
 
-// SetSettings applies a generic settings save and persists it. It never flips the
-// AUTO master toggle (that's a dedicated AutoService action) and preserves
-// server-authoritative traffic counters. Returns the applied settings; the shell
-// layer reconciles autostart / deeplink (Windows-registry side effects) by
-// comparing the result against the previous GetSettings().
 // SetSelectedMode records the proxy/tun pill on the main window.
-//
-// One field, not a settings save. The pill used to write the whole settings
-// object back, built from whatever the window had loaded — and a click before
-// that load finished sent an object with every other field at its zero value.
-// SetSettings replaces wholesale, so that was every setting reset at once, and
-// the firewall block released along with them because the switch that asked for
-// it had just gone from true to false. A setter that can only touch one field
-// cannot do any of that.
 func SetSelectedMode(mode string) {
 	if mode != "proxy" && mode != "tun" {
 		return
@@ -97,24 +79,62 @@ func SetSelectedMode(mode string) {
 	}
 }
 
-func SetSettings(s AppSettings) AppSettings {
+// ChangeSettings sets the settings a window changed, named as in the settings
+// file, and leaves every other one alone. It returns them as they were and as
+// they are, for what a change does outside the file (see afterSettingsChange).
+//
+// A window used to send all of them back as it had them, and with two windows
+// open — the AUTO panel, the web interface on a phone — a change made in one put
+// back what had just been changed in the other.
+func ChangeSettings(patch map[string]any) (was, now AppSettings, err error) {
+	data, err := json.Marshal(patch)
+	if err != nil {
+		return GetSettings(), GetSettings(), err
+	}
+	var given AppSettings
+	if err := json.Unmarshal(data, &given); err != nil {
+		return GetSettings(), GetSettings(), err
+	}
+	was, now = changeSettings(func(s *AppSettings) {
+		from, to := reflect.ValueOf(&given).Elem(), reflect.ValueOf(s).Elem()
+		for i := range to.NumField() {
+			name, _, _ := strings.Cut(to.Type().Field(i).Tag.Get("json"), ",")
+			if _, ok := patch[name]; ok {
+				to.Field(i).Set(from.Field(i))
+			}
+		}
+	})
+	return was, now, nil
+}
+
+// changeSettings makes a change to the settings, puts right what cannot be used
+// as given, saves them and tells every window.
+func changeSettings(change func(s *AppSettings)) (was, now AppSettings) {
 	settingsMu.Lock()
-	keepProgramOwned(&s, appSettings)
-	sanitizeTestURLs(&s, appSettings)
-	sanitizeAutoSettings(&s)
-	sanitizeTableColumns(&s)
-	sanitizeTheme(&s)
-	sanitizeBackground(&s, appSettings)
-	// The ranking mode is the setting; the two old booleans are kept in step so a
-	// downgrade lands on the nearest equivalent instead of the default.
-	syncAutoRankLegacy(&s)
-	appSettings = s
+	was = appSettings
+	now = was
+	change(&now)
+	keepProgramOwned(&now, was)
+	sanitizeTestURLs(&now, was)
+	sanitizeBackground(&now, was)
+	sanitizeSettings(&now)
+	appSettings = now
 	settingsMu.Unlock()
 	saveSettings()
 	// Opening/closing the log file is a side effect of the save, not of a
 	// connection — apply it here so the toggle takes effect immediately.
-	SetFileLogging(s.LogToFile)
-	// Every window, not just the one that made the change.
-	broadcastSettings(s)
-	return s
+	SetFileLogging(now.LogToFile)
+	broadcastSettings(now)
+	return was, now
+}
+
+// sanitizeSettings puts right the values that cannot be used as they are given,
+// by a window or by a settings file.
+func sanitizeSettings(s *AppSettings) {
+	sanitizeAutoSettings(s)
+	sanitizeTableColumns(s)
+	sanitizeTheme(s)
+	// The ranking mode is the setting; the two old booleans are kept in step so a
+	// downgrade lands on the nearest equivalent instead of the default.
+	syncAutoRankLegacy(s)
 }
