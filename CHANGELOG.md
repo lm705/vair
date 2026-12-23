@@ -34,6 +34,7 @@
 - Правило, на котором xray или sing-box не запускается, больше не мешает подключению: опечатка в `geosite:` или `geoip:`, неверный адрес или выражение в правилах JSON, ещё не скачанный список режима **Только заблокированное в РФ**. Такое правило пропускается с записью в журнале, а поле правил сразу сообщает, что категории нет в базах xray.
 - Списки сайтов по ссылке в формате hosts читаются правильно: комментарий в конце строки больше не принимается за сайт, из строки берутся все имена.
 - HTTPUpgrade с `?ed=` в пути и VMess с шифром, которого нет в sing-box, работают, когда конфигурацию запускает sing-box.
+- Конфигурации с транспортом ws, httpupgrade или xhttp без TLS и без `host=` передают серверу его имя, а не IP-адрес: подключения через CDN по таким ссылкам работают.
 - WireGuard: `keepalive` из ссылки и `persistent-keepalive` из Clash передаются движку.
 - После быстрой смены вкладки, фильтра или подключения больше не появляются счётчики, сведения о подписке, выделение, пинг и внешний IP, запрошенные до неё.
 - Две настройки, изменённые одна сразу за другой, сохраняются обе.
@@ -95,6 +96,7 @@
 - A rule xray or sing-box does not start on no longer stops the connection: a misspelt `geosite:` or `geoip:`, a wrong address or expression in the JSON rules, a list of the **Only blocked-in-Russia resources** mode that has not been downloaded yet. Such a rule is left out with a line in the log, and the rules field says at once when a category is not in xray's databases.
 - Site lists by URL in the hosts format are read correctly: a comment at the end of a line is no longer taken for a site, and every name on a line counts.
 - HTTPUpgrade with `?ed=` in its path, and VMess with a cipher sing-box does not have, work when sing-box runs the configuration.
+- Configurations over ws, httpupgrade or xhttp without TLS and without `host=` send the server its name rather than its IP address: connections through a CDN work with such links.
 - WireGuard: `keepalive` in a link and `persistent-keepalive` in a Clash entry reach the engine.
 - After a quick change of tab, filter or connection, the counters, the subscription line, the selection, the ping and the exit IP asked for before it no longer show up.
 - Two settings changed one right after the other are both kept.

@@ -34,8 +34,12 @@ func preResolveHost(n *link.Node) error {
 	// A TLS link without sni= presents the Host header's name, as v2rayN does
 	// (StreamParams.TLSServerName) — before the server's address can be put
 	// there below, which would otherwise win.
-	if sp := n.Stream(); sp != nil && sp.Security == "tls" && sp.SNI == "" {
+	sp := n.Stream()
+	if sp != nil && sp.Security == "tls" && sp.SNI == "" {
 		sp.SNI = sp.TLSServerName()
+	}
+	if sp != nil {
+		defer keepHostHeader(sp, n.Host)
 	}
 	switch n.Kind {
 	case link.KindVLESS:
@@ -120,6 +124,26 @@ func preResolveHost(n *link.Node) error {
 		n.Host = n.JSON.Host
 	}
 	return nil
+}
+
+// keepHostHeader writes down the Host header a link leaves out, for the
+// transports that send one. An engine takes it from the TLS name, or from the
+// address of the server, and the address is not a name any more: a CDN asked
+// for "192.0.2.1" does not know whose site it is.
+func keepHostHeader(sp *link.StreamParams, server string) {
+	switch sp.TransportName() {
+	case "ws", "httpupgrade", "xhttp", "h2":
+	default:
+		return
+	}
+	if sp.Host2 != "" {
+		return
+	}
+	if sp.Security == "tls" || sp.Security == "reality" {
+		sp.Host2 = sp.SNI
+	} else if net.ParseIP(server) == nil {
+		sp.Host2 = server
+	}
 }
 
 // resolveHostIntoSNI is the protocol-agnostic core of preResolveHost: takes
@@ -290,6 +314,7 @@ func preResolveJSON(p *link.JSONParams) error {
 	if host == p.Host {
 		return nil
 	}
+	link.KeepJSONHostHeader(p, p.Host) // as keepHostHeader does for links
 	link.SetJSONServer(p, host)
 	if sni != before && link.JSONUsesTLS(p) {
 		link.SetJSONSNI(p, sni)

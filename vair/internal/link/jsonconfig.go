@@ -412,6 +412,55 @@ func SetJSONSNI(p *JSONParams, sni string) {
 	ensureMap(p.Outbound, "tls")["server_name"] = sni
 }
 
+// KeepJSONHostHeader writes name, the server's own, into the Host header of a
+// transport that sends one and leaves it to the engine, which would take it
+// from the server's address (or, in xray, from the TLS name first).
+func KeepJSONHostHeader(p *JSONParams, name string) {
+	hasHeader := func(m map[string]interface{}) bool {
+		for k := range jsonMap(m, "headers") {
+			if strings.EqualFold(k, "Host") {
+				return true
+			}
+		}
+		return false
+	}
+	if p.Engine == "xray" {
+		ss := jsonMap(p.Outbound, "streamSettings")
+		if sec := strings.ToLower(JSONStr(ss["security"])); sec == "tls" || sec == "reality" {
+			return
+		}
+		key := StreamNetwork(strings.ToLower(JSONStr(ss["network"]))) + "Settings"
+		switch key {
+		case "wsSettings", "httpupgradeSettings":
+		case "xhttpSettings":
+			if _, old := ss["splithttpSettings"]; old {
+				key = "splithttpSettings"
+			}
+		default:
+			return
+		}
+		if t := ensureMap(ss, key); JSONStr(t["host"]) == "" && !hasHeader(t) {
+			t["host"] = name
+		}
+		return
+	}
+	t := jsonMap(p.Outbound, "transport")
+	switch JSONStr(t["type"]) {
+	case "ws":
+		if !hasHeader(t) {
+			ensureMap(t, "headers")["Host"] = name
+		}
+	case "httpupgrade":
+		if JSONStr(t["host"]) == "" && !hasHeader(t) {
+			t["host"] = name
+		}
+	case "http":
+		if t["host"] == nil && !hasHeader(t) {
+			t["host"] = []interface{}{name}
+		}
+	}
+}
+
 // SetJSONServer writes the server address back where inspectOutbound found it.
 func SetJSONServer(p *JSONParams, host string) {
 	if p.Engine == "singbox" {
