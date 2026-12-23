@@ -1,6 +1,10 @@
 package osutil
 
-import "path/filepath"
+import (
+	"os"
+	"path/filepath"
+	"strings"
+)
 
 // appRootDir is %LOCALAPPDATA%\vair, falling back to %APPDATA%\vair — the layout
 // the 1.10 release used, so an upgrading user's data is found in place.
@@ -25,3 +29,11 @@ func appRootDir() string {
 // of the app's own tree is both private enough and easier to reason about. This
 // keeps generated engine configs inside one directory tree we fully control.
 func volatileRootDir() string { return filepath.Join(AppDir(), "runtime") }
+
+// NetworkPath reports whether reading path may go to another computer:
+// \\server\share in any spelling, and the \\?\ and \\.\ forms, which can name
+// one too. A drive letter is the user's own, a network one included.
+func NetworkPath(path string) bool {
+	path = strings.TrimSpace(path)
+	return len(path) >= 2 && os.IsPathSeparator(path[0]) && os.IsPathSeparator(path[1])
+}

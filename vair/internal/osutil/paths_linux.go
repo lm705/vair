@@ -38,3 +38,6 @@ func volatileRootDir() string {
 	}
 	return filepath.Join(AppDir(), "runtime")
 }
+
+// NetworkPath: here a path does not name a computer, whatever it looks like.
+func NetworkPath(string) bool { return false }

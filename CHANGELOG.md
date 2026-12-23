@@ -176,6 +176,9 @@
 - Веб-интерфейс не принимает запросы от других страниц, открытых в том же браузере.
 - Подписки, списки сайтов и другие загрузки программы не переходят с https на адрес без шифрования. Раньше сервер мог перенаправить туда программу, и список могли прочитать или подменить по дороге.
 - При перенаправлении следующий сервер не получает адрес подписки, с которой пришла программа. В этом адресе обычно есть ключ доступа.
+- Удалённый доступ не попадает в файл экспорта и не берётся из файла при импорте. Раньше чужой файл мог включить веб-интерфейс с известным его автору ключом.
+- Импорт не выключает настройки, которых нет в файле. Раньше файл от старой версии мог выключить kill-switch и защиту от утечек DNS.
+- Windows: файлы-источники на других компьютерах сети импортируются выключенными. Чтобы прочитать такой файл, Windows входит на тот компьютер под вашей учётной записью; включите файл в настройках вкладки, если компьютер вам знаком.
 
 ---
 
@@ -349,6 +352,9 @@
 - The web interface does not accept requests from other pages open in the same browser.
 - Subscriptions, site lists and the other downloads of the program do not follow a redirect from https to an address without encryption. Before, a server could send the program there, and the list could be read or replaced on the way.
 - On a redirect the next server is not told the address of the subscription the program came from. That address usually holds the access key.
+- Remote access is not written to an export file and is not taken from one on import. Before, someone else's file could switch the web interface on with a key its author knows.
+- An import does not switch off settings the file does not mention. Before, a file from an older version could switch off the kill-switch and the DNS leak protection.
+- Windows: source files on other computers of the network are imported switched off. To read such a file, Windows signs in to that computer with your account; switch the file on in the tab settings if you know the computer.
 
 ## [3.1.0] - 2026-12-21
 

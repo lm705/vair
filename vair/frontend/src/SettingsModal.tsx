@@ -3090,12 +3090,18 @@ export default function SettingsModal({
                     {tt(bk.op === 'import' ? 'Imported from' : 'Exported to')} <span className="bk-path">{bk.path}</span>
                   </div>
                 )}
+                {!bk?.running && bk?.network_files > 0 && (
+                  <div className="set-note">
+                    {tt('Source files on other computers of the network, switched off in the tabs:')} {bk.network_files}.{' '}
+                    {tt('To read such a file, Windows signs in to that computer with your account. Switch it on in the tab settings if you know the computer.')}
+                  </div>
+                )}
                 {!bk?.running && bk?.error && (
                   <div className="set-note bk-fail">
                     {tt(bk.op === 'import' ? 'Import failed:' : 'Export failed:')} {bk.error}
                   </div>
                 )}
-                {hint('Export writes the tabs, their settings and the app settings to a JSON file. Import reads one back and replaces what is there now, ending the current connection first — the way to move Vair to another computer. The file holds in the clear your configurations, the local proxy passwords, GitHub access tokens and the remote-access key, so keep it as you would keep them.')}
+                {hint('Export writes the tabs, their settings and the app settings to a JSON file. Import reads one back and replaces what is there now, ending the current connection first — the way to move Vair to another computer. Remote access is not carried over: its switch, port and key stay as they are on this computer. The file holds in the clear your configurations, the local proxy passwords and GitHub access tokens, so keep it as you would keep them.')}
                 <div className="modal-row">
                   <span className="modal-row-label">{tt('Import tabs and tab settings')}</span>
                   <Toggle on={importTabs} onChange={setImportTabs} />

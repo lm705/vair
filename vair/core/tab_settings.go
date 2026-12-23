@@ -283,9 +283,13 @@ func SetTabSettings(id string, req TabSettingsReq) {
 		if f.Name == "" {
 			f.Name = filepath.Base(f.Path)
 		}
-		if info, err := os.Stat(f.Path); err == nil {
-			f.Size = info.Size()
-			f.Mtime = info.ModTime().Unix()
+		// Not one that is switched off: looking at a file on another computer
+		// signs in to it (see switchOffNetworkFiles).
+		if !f.Disabled {
+			if info, err := os.Stat(f.Path); err == nil {
+				f.Size = info.Size()
+				f.Mtime = info.ModTime().Unix()
+			}
 		}
 		cleanFiles = append(cleanFiles, f)
 	}

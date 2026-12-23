@@ -51,6 +51,7 @@ func buildSettingsExport() settingsExport {
 	settingsMu.RLock()
 	settingsCopy := appSettings
 	settingsMu.RUnlock()
+	keepRemoteAccess(&settingsCopy, AppSettings{})
 	return settingsExport{
 		Version:     settingsExportVersion,
 		ExportedAt:  time.Now().UTC().Format(time.RFC3339),
@@ -58,6 +59,15 @@ func buildSettingsExport() settingsExport {
 		AppSettings: settingsCopy,
 		Tabs:        tabs,
 	}
+}
+
+// keepRemoteAccess leaves remote access as cur has it. It is not in an export
+// and is not taken from one: with the key in the file, whoever has the file
+// controls this Vair, and whoever made the file controls the one it is
+// imported into.
+func keepRemoteAccess(s *AppSettings, cur AppSettings) {
+	s.RemoteEnabled, s.RemoteToken = cur.RemoteEnabled, cur.RemoteToken
+	s.RemotePort, s.RemoteIP = cur.RemotePort, cur.RemoteIP
 }
 
 // ExportSettingsFilename is the name the save dialog suggests
@@ -84,7 +94,10 @@ type BackupProgress struct {
 	Total   int    `json:"total"`
 	Path    string `json:"path,omitempty"`
 	Error   string `json:"error,omitempty"`
-	Seq     uint64 `json:"seq"`
+	// NetworkFiles is how many source files an import switched off (see
+	// switchOffNetworkFiles).
+	NetworkFiles int    `json:"network_files,omitempty"`
+	Seq          uint64 `json:"seq"`
 }
 
 var backupProg struct {
@@ -336,15 +349,18 @@ func ImportSettingsFromFile(path string, includeTabs bool) string {
 
 func importSettings(body []byte, includeTabs bool, path string) (res string) {
 	setBackupProgress(BackupProgress{Op: "import", Phase: "read", Running: true})
-	total := 0
+	total, networkFiles := 0, 0
 	defer func() {
 		if res != "" {
 			setBackupProgress(BackupProgress{Op: "import", Total: total, Error: res})
 		} else {
-			setBackupProgress(BackupProgress{Op: "import", Done: total, Total: total, Path: path})
+			setBackupProgress(BackupProgress{Op: "import", Done: total, Total: total, Path: path, NetworkFiles: networkFiles})
 		}
 	}()
-	var imp settingsExport
+	// Over the defaults, as the settings file is read: what an older or a
+	// shortened file does not mention is not switched off by it, the kill-switch
+	// and the DNS leak protection among it.
+	imp := settingsExport{AppSettings: defaultSettings()}
 	// The most hand-carried file of the three: an export is mailed, edited and
 	// re-saved, and a mark picked up on the way would make it "not valid JSON".
 	if err := json.Unmarshal(trimBOM(body), &imp); err != nil {
@@ -363,6 +379,7 @@ func importSettings(body []byte, includeTabs bool, path string) (res string) {
 	var imported map[string][]*ConfigEntry // tabID → parsed configs
 	if includeTabs {
 		fixTabIDs(imp.Tabs)
+		networkFiles = switchOffNetworkFiles(imp.Tabs)
 		imported, total = parseImportedTabs(imp.Tabs, func(done, total int) {
 			setBackupProgress(BackupProgress{Op: "import", Phase: "parse", Running: true, Done: done, Total: total})
 		})
@@ -374,11 +391,11 @@ func importSettings(body []byte, includeTabs bool, path string) (res string) {
 	stopConnection()
 
 	// Replace app settings (atomic on disk + in memory). The file goes through
-	// checks a change made in a window does. Three things stay this machine's
-	// own: its traffic totals, its background picture, and the session mark — the
-	// import has just ended the connection, and the mark carried in the file was
-	// the other computer's, which made the next start restore a session this one
-	// never had.
+	// checks a change made in a window does. Four things stay this machine's own:
+	// its traffic totals, its background picture, remote access, and the session
+	// mark — the import has just ended the connection, and the mark carried in the
+	// file was the other computer's, which made the next start restore a session
+	// this one never had.
 	settingsMu.Lock()
 	next := imp.AppSettings
 	// A file exported by an older version is brought up to date as one read
@@ -387,6 +404,7 @@ func importSettings(body []byte, includeTabs bool, path string) (res string) {
 	sanitizeTestURLs(&next, appSettings)
 	sanitizeBackground(&next, appSettings)
 	sanitizeSettings(&next)
+	keepRemoteAccess(&next, appSettings)
 	next.StatsTotalUp, next.StatsTotalDown = appSettings.StatsTotalUp, appSettings.StatsTotalDown
 	next.LastSessionActive = false
 	appSettings = next

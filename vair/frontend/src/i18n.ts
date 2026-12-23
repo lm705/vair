@@ -1491,8 +1491,8 @@ export const RU: Record<string, string> = {
       "Всё, что прошло через туннель с последнего сброса этого счётчика; сохраняется между запусками. «Сбросить итог» обнуляет его; сессионный счётчик рядом обнуляется сам при каждом подключении.",
     "Opens the folder holding the whole state of the program — settings, tabs, measurement history, logs and the downloaded routing lists. Copy it to move Vair by hand, or open it to read a log.":
       "Открывает папку со всеми данными программы — настройками, вкладками, историей замеров, логами и скачанными списками маршрутизации. Скопируйте её, чтобы перенести Vair вручную, или откройте, чтобы просмотреть журнал.",
-    "Export writes the tabs, their settings and the app settings to a JSON file. Import reads one back and replaces what is there now, ending the current connection first — the way to move Vair to another computer. The file holds in the clear your configurations, the local proxy passwords, GitHub access tokens and the remote-access key, so keep it as you would keep them.":
-      "Export записывает вкладки, их настройки и настройки программы в JSON-файл. Import читает такой файл и заменяет то, что есть сейчас, предварительно разорвав текущее подключение, — так Vair переносят на другой компьютер. В файле в открытом виде лежат конфигурации, пароли локального прокси, токены доступа GitHub и ключ удалённого доступа, поэтому храните его так же, как хранили бы их.",
+    "Export writes the tabs, their settings and the app settings to a JSON file. Import reads one back and replaces what is there now, ending the current connection first — the way to move Vair to another computer. Remote access is not carried over: its switch, port and key stay as they are on this computer. The file holds in the clear your configurations, the local proxy passwords and GitHub access tokens, so keep it as you would keep them.":
+      "Export записывает вкладки, их настройки и настройки программы в JSON-файл. Import читает такой файл и заменяет то, что есть сейчас, предварительно разорвав текущее подключение, — так Vair переносят на другой компьютер. Удалённый доступ не переносится: переключатель, порт и ключ остаются такими, как на этом компьютере. В файле в открытом виде лежат конфигурации, пароли локального прокси и токены доступа GitHub, поэтому храните его так же, как хранили бы их.",
     "Update now fetches that build — through the tunnel when you are connected — checks it against the published checksum, puts it in place of this program and restarts it. Settings, tabs and history stay where they are.":
       "«Update now» скачивает эту сборку — через туннель, если вы подключены, — проверяет её по опубликованной контрольной сумме, ставит на место этой программы и перезапускает. Настройки, вкладки и история остаются на месте.",
     "Which mode auto-connect brings a server up in, including when it switches on its own. \"Remember last\" uses whichever mode you connected in last, so an auto switch does not change it under you.":
@@ -1629,6 +1629,10 @@ export const RU: Record<string, string> = {
     "Saving configurations:": "Сохранение конфигураций:",
     "Imported from": "Импортировано из",
     "Import failed:": "Импорт не удался:",
+    "Source files on other computers of the network, switched off in the tabs:":
+      "Файлы-источники на других компьютерах сети, выключенные во вкладках:",
+    "To read such a file, Windows signs in to that computer with your account. Switch it on in the tab settings if you know the computer.":
+      "Чтобы прочитать такой файл, Windows входит на тот компьютер под вашей учётной записью. Если компьютер вам знаком, включите файл в настройках вкладки.",
     // Setting descriptions: the description, then each state.
     "Enabled": "Включено",
     "Disabled": "Выключено",

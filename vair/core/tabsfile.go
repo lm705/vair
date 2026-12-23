@@ -3,10 +3,12 @@ package core
 import (
 	"encoding/json"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
 	"time"
+	"vair/internal/osutil"
 )
 
 // The tab list on disk: data/tabs.json. It holds what the user set up — names,
@@ -172,6 +174,26 @@ func fixTabIDs(saved []persistedTab) {
 		}
 		seen[id] = true
 	}
+}
+
+// switchOffNetworkFiles switches off the source files of imported tabs that are
+// on another computer, and says how many. To read one Windows signs in there by
+// itself, with the user's name and an answer made from the password, which can
+// be guessed from it: a file imported from someone else must not have that done
+// to a server of their choosing. The user switches
+// them on in the tab's settings.
+func switchOffNetworkFiles(saved []persistedTab) (n int) {
+	for i := range saved {
+		files := slices.Clone(saved[i].SourceFiles)
+		for j := range files {
+			if osutil.NetworkPath(files[j].Path) && !files[j].Disabled {
+				files[j].Disabled = true
+				n++
+			}
+		}
+		saved[i].SourceFiles = files
+	}
+	return n
 }
 
 func saveTabs() {

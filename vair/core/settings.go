@@ -659,7 +659,11 @@ func trimList(in []string) []string {
 // Defaults: DNS leak protection ON, FakeIP OFF (FakeIPDisabled=true) — picked
 // for safer out-of-the-box TUN behaviour (DNS through the tunnel, real DoH
 // rather than FakeIP for app compatibility).
-var appSettings = AppSettings{SourcesEnabled: true, DNSLeakProtection: true, KillSwitch: true, FakeIPDisabled: true, AutoHealthSec: 15, AutoFailThreshold: 2, AutoSwitch: true, AutoPingRefresh: true, AutoMaxLatencyMs: 300, DeepLinkEnabled: true, HideHints: true}
+func defaultSettings() AppSettings {
+	return AppSettings{SourcesEnabled: true, DNSLeakProtection: true, KillSwitch: true, FakeIPDisabled: true, AutoHealthSec: 15, AutoFailThreshold: 2, AutoSwitch: true, AutoPingRefresh: true, AutoMaxLatencyMs: 300, DeepLinkEnabled: true, HideHints: true}
+}
+
+var appSettings = defaultSettings()
 
 var settingsMu sync.RWMutex
 
