@@ -20,6 +20,9 @@ type Options struct {
 	Mux int
 	// IPv6 is IPv6Blocked, IPv6Tunnel or IPv6Direct (tunaddr.go).
 	IPv6 string
+	// RemoteDNS is the setting as written: the server the names behind the VPN
+	// are asked of, through it.
+	RemoteDNS string
 	// The engines' log levels, in each one's own words.
 	XrayLog    string
 	SingboxLog string
@@ -80,16 +83,17 @@ type Session struct {
 	// answers them with placeholders.
 	LeakProtection bool
 	FakeIP         bool
-	// DirectDNS, RemoteDNS and BypassDNS are the settings as written.
-	DirectDNS, RemoteDNS, BypassDNS string
-	StaticHosts                     map[string]string
+	// DirectDNS and BypassDNS are the settings as written.
+	DirectDNS, BypassDNS string
+	StaticHosts          map[string]string
 	// IndependentCache: this sing-box still wants to be told to keep the
 	// answers of its servers apart.
 	IndependentCache bool
-	// XrayResolves gives a proxy session's xray resolvers of its own
-	// (xraydns.go); SystemDNS are the system's, for a Direct DNS of "system".
-	XrayResolves bool
-	SystemDNS    []string
+	// EngineResolves: a proxy session's engine asks for the names of what it
+	// sends out directly itself, and not through the system (xraydns.go).
+	// SystemDNS are the system's resolvers, for it to ask.
+	EngineResolves bool
+	SystemDNS      []string
 
 	// TunnelIPv6: the tunnel's interface takes an IPv6 address. HostIPv6: this
 	// machine has an IPv6 address of its own to send from.

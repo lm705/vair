@@ -66,7 +66,8 @@ func TestASharedMachineSendsNothingAroundTheTunnel(t *testing.T) {
 					{Outbound: "direct", Domains: []string{"domain:direct.example"}},
 					{Outbound: "block", Domains: []string{"domain:blocked.example"}},
 				},
-				DirectDNS: "77.88.8.8", RemoteDNS: "https://1.1.1.1/dns-query", MTU: 1500, Stack: "gvisor",
+				Options:   Options{RemoteDNS: "https://1.1.1.1/dns-query"},
+				DirectDNS: "77.88.8.8", MTU: 1500, Stack: "gvisor",
 			}
 			s.KeepInTunnel()
 			for name, cfg := range map[string]map[string]interface{}{

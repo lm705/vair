@@ -47,7 +47,7 @@
 - WireGuard: `keepalive` из ссылки и `persistent-keepalive` из Clash передаются движку.
 - После быстрой смены вкладки, фильтра или подключения больше не появляются счётчики, сведения о подписке, выделение, пинг и внешний IP, запрошенные до неё.
 - Две настройки, изменённые одна сразу за другой, сохраняются обе.
-- Вкладка **session** в режиме PROXY с kill-switch показывает DNS-сервер, к которому xray обращается за адресами сайтов мимо прокси. Раньше там всегда был указан системный.
+- Вкладка **session** в режиме PROXY с kill-switch показывает DNS-сервер, к которому движок обращается за адресами сайтов мимо прокси. Раньше там всегда был указан системный.
 - Время сеанса в строке подключения не отстаёт, пока окно свёрнуто или закрыто другими.
 - Сообщения о перетащенных файлах и об установке службы Vair переведены на русский, а неудачная вставка конфигураций больше не проходит молча.
 - После разворачивания или сужения окна кнопка выбора колонок стоит ровно под фильтром по типу.
@@ -163,6 +163,11 @@
 - Адреса серверов WireGuard, SOCKS и HTTP-прокси, а также отдельного адреса загрузки XHTTP (`downloadSettings`) программа узнаёт сама через **Bootstrap DNS**, по зашифрованному DNS, как и у остальных протоколов. Раньше их искал движок через системный DNS, и имя сервера видел провайдер. Ключи ECH (`ech=имя+udp://…`) тоже больше не запрашиваются открытым DNS.
 - Цепочка: соединение загрузки XHTTP с отдельным адресом (`downloadSettings`) тоже идёт через предыдущий сервер. Раньше оно устанавливалось напрямую с этого компьютера.
 - Linux: пока kill-switch держит блокировку без туннеля, запросы DNS не уходят и к роутеру. Адрес следующего VPN-сервера в это время узнаёт служба Vair. Раньше при разрешённой локальной сети такие запросы получал роутер, а через него провайдер.
+- WireGuard в режиме PROXY: адреса сайтов программа узнаёт через VPN, у сервера **TUN Remote DNS**. Раньше движок спрашивал системный DNS, и провайдер видел имена всех сайтов.
+- Пинг и тест скорости серверов WireGuard идут через сам сервер. Раньше они шли напрямую с этого компьютера, и неработающий сервер проходил проверку.
+- Режим PROXY на движке sing-box: запросы DNS, которые программы отправляют через прокси, идут через VPN. Раньше на них отвечал системный DNS.
+- PROXY Kill-switch на движке sing-box: адреса сайтов мимо прокси узнаются у сервера **TUN Direct DNS**, а сайтов обхода DPI — у сервера из **DNS for these sites / DNS для этих сайтов**. Раньше так было только на xray.
+- Режим PROXY: имена устройств локальной сети, например `printer.lan`, больше не отправляются VPN-серверу, и эти устройства открываются.
 
 ---
 
@@ -207,7 +212,7 @@
 - WireGuard: `keepalive` in a link and `persistent-keepalive` in a Clash entry reach the engine.
 - After a quick change of tab, filter or connection, the counters, the subscription line, the selection, the ping and the exit IP asked for before it no longer show up.
 - Two settings changed one right after the other are both kept.
-- In PROXY mode with the kill-switch, the **session** tab shows the DNS server xray asks for the addresses of sites outside the proxy. It always named the system one.
+- In PROXY mode with the kill-switch, the **session** tab shows the DNS server the engine asks for the addresses of sites outside the proxy. It always named the system one.
 - The session time in the connection bar no longer falls behind while the window is minimised or covered.
 - The messages about dropped files and about installing the Vair service are translated, and a paste that failed now says so.
 - After the window is maximised or narrowed, the columns button lines up with the type filter above it.
@@ -323,6 +328,11 @@
 - The program itself looks up the addresses of WireGuard servers, of SOCKS and HTTP proxies and of a separate XHTTP download address (`downloadSettings`), through **Bootstrap DNS** and encrypted, as for the other protocols. Before, the engine asked the system DNS, and the provider saw the server's name. ECH keys (`ech=name+udp://…`) are no longer asked for in plain DNS either.
 - Chains: an XHTTP download connection with an address of its own (`downloadSettings`) also goes through the server before it. Before, it was made straight from this computer.
 - Linux: while the kill-switch holds the block with no tunnel up, DNS queries do not reach the router either. The Vair service looks up the address of the next VPN server meanwhile. Before, with the local network allowed, the router got these queries, and through it the provider.
+- WireGuard in PROXY mode: the program looks up the addresses of sites through the VPN, at **TUN Remote DNS**. Before, the engine asked the system DNS, and the provider saw the name of every site.
+- The ping and the speed test of a WireGuard server go through that server. Before, they went straight from this computer, and a server that does not work passed them.
+- PROXY mode on sing-box: the DNS queries programs send through the proxy go through the VPN. Before, the system DNS answered them.
+- PROXY Kill-switch on sing-box: the addresses of sites outside the proxy are asked of **TUN Direct DNS**, and those of the DPI bypass's sites of the server in **DNS for these sites**. Before, only xray did so.
+- PROXY mode: the names of devices on the local network, such as `printer.lan`, are no longer sent to the VPN server, and these devices open.
 
 ## [3.1.0] - 2026-12-21
 

@@ -38,6 +38,7 @@ func (s *AppSettings) dialOptions() *enginecfg.Options {
 		Fingerprint: s.fingerprint(),
 		Mux:         s.mux(),
 		IPv6:        s.ipv6(),
+		RemoteDNS:   s.remoteDNS(),
 		XrayLog:     s.xrayLogLevel(),
 		SingboxLog:  s.singboxLogLevel(),
 	}
@@ -72,7 +73,6 @@ func newSession(engine string, tun bool) *enginecfg.Session {
 		LeakProtection:   set.DNSLeakProtection,
 		FakeIP:           set.fakeIP(),
 		DirectDNS:        set.directDNS(),
-		RemoteDNS:        set.remoteDNS(),
 		BypassDNS:        strings.TrimSpace(set.DPIDNS),
 		StaticHosts:      staticHostsOf(&set),
 		IndependentCache: dnsIndependentCache(),
@@ -105,8 +105,8 @@ func newSession(engine string, tun bool) *enginecfg.Session {
 	s.Engines = []string{xray, singbox}
 
 	if !tun {
-		s.XrayResolves = proxyBlockStopsSystemDNS && set.ProxyKillSwitch
-		if s.XrayResolves && strings.EqualFold(s.DirectDNS, enginecfg.DirectDNSSystem) {
+		s.EngineResolves = proxyBlockStopsSystemDNS && set.ProxyKillSwitch
+		if s.EngineResolves {
 			s.SystemDNS = systemDNSAddrs()
 		}
 	} else {

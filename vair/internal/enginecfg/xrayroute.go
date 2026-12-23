@@ -25,12 +25,15 @@ func (s *Session) xrayRouting() map[string]interface{} {
 	// engine acts on them. This is the path for whatever reaches the local
 	// proxy anyway — a program set to use it, a name past the system skip
 	// list, and every one of them when the proxy kill-switch holds direct
-	// connections in. Then the local network.
+	// connections in. Then the local network, its names with it: a program hands
+	// the proxy "printer.lan" and not the address, and the VPN server, which was
+	// asked for it, neither knows the name nor has any business hearing it.
 	afterBlock := func() {
 		for _, g := range s.bypassGroups() {
 			rules = append(rules, xrayRules(classifyRules(g.sites), g.outbound())...)
 		}
 		rules = append(rules,
+			map[string]interface{}{"type": "field", "domain": xrayLocalNames(), "outboundTag": "direct"},
 			map[string]interface{}{"type": "field", "ip": []string{"geoip:private"}, "outboundTag": "direct"},
 		)
 	}

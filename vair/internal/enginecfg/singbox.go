@@ -102,19 +102,37 @@ func (o *Options) singboxLogBlock() map[string]interface{} {
 }
 
 // SingboxTest is the configuration a ping or a speed test runs a server with:
-// one HTTP listener, the server's outbound and a direct one, no routing. Nil
-// for a server sing-box has no outbound for (EngineForNode).
+// one HTTP listener and everything to the server. Nil for a server sing-box has
+// no outbound for (EngineForNode).
+//
+// The server is named as the way out. Without that sing-box takes the first
+// outbound, and a WireGuard server is not one but an endpoint: its test went
+// out directly, so that a server that is not there passed it.
 func (o *Options) SingboxTest(n *link.Node, httpPort int) map[string]interface{} {
 	outs, eps := o.singboxEgress([]*link.Node{n})
 	if outs == nil {
 		return nil
 	}
-	return map[string]interface{}{
+	cfg := map[string]interface{}{
 		"log":       o.singboxLogBlock(),
 		"inbounds":  []interface{}{singboxInbound("http", "http-in", "127.0.0.1", httpPort, Login{})},
 		"outbounds": outs,
 		"endpoints": eps,
 	}
+	route := map[string]interface{}{"final": "proxy"}
+	if ResolvesSites(n) {
+		// A remote server set by its name would have to be looked up first, by
+		// the system: the default one is an address.
+		own := *o
+		if d, ok := ParseDNSServer(o.RemoteDNS); !ok || !d.byAddress() {
+			own.RemoteDNS = DefaultRemoteDNS
+		}
+		dns := map[string]interface{}{"strategy": "prefer_ipv4"}
+		own.resolveThroughVPN(route, dns)
+		cfg["dns"] = dns
+	}
+	cfg["route"] = route
+	return cfg
 }
 
 // singboxInbound builds an HTTP or SOCKS listener, with a login when there is
@@ -144,19 +162,28 @@ func SingboxUsers(login Login) []interface{} {
 // proxy point here, through the byte counter), the way to the servers, and the
 // shared routing rules, which keep Vair's own engines out of the tunnel, live or
 // under test. The DNS block is the one a tunnel has with leak protection off,
-// for the names sing-box dials itself. Nil when sing-box does not carry a node.
+// for the names of what goes out directly: those are asked of the system, or
+// under the proxy kill-switch of the resolvers xray asks then (xrayDNS). Nil
+// when sing-box does not carry a node.
 func (s *Session) SingboxProxy(nodes []*link.Node, httpPort, socksPort int) map[string]interface{} {
 	outs, eps := s.singboxEgress(nodes)
 	if outs == nil {
 		return nil
 	}
+	resolver := "dns-local"
+	if s.EngineResolves {
+		resolver = "dns-direct"
+	}
 	route := map[string]interface{}{
 		"auto_detect_interface":   true,
-		"default_domain_resolver": "dns-local",
+		"default_domain_resolver": resolver,
 		"rules":                   s.singboxRules(false),
 	}
 	s.applySingboxMode(route)
 	dns := s.singboxDNS(false, false)
+	if ResolvesSites(nodes[len(nodes)-1]) {
+		s.resolveThroughVPN(route, dns)
+	}
 	s.reconcileDNSRuleSets(route, dns)
 	return map[string]interface{}{
 		"log": s.singboxLogBlock(),
@@ -189,6 +216,11 @@ func (s *Session) SingboxTUN(nodes []*link.Node, iface string) map[string]interf
 	cfg := s.singboxTunnel(iface, nodes[0], s.singboxRules(true))
 	cfg["outbounds"] = outs
 	cfg["endpoints"] = eps
+	// The programs of this computer come with an address. The other devices, at
+	// the tunnel's proxy, come with a name.
+	if s.Share != nil && s.LeakProtection && ResolvesSites(nodes[len(nodes)-1]) {
+		s.resolveThroughVPN(cfg["route"].(map[string]interface{}), cfg["dns"].(map[string]interface{}))
+	}
 	return cfg
 }
 

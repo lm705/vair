@@ -54,7 +54,7 @@ func TestDNSServersAsTheEnginesGetThem(t *testing.T) {
 			m{"tag": "dns-direct", "type": "udp", "server": DefaultDirectDNS},
 			m{"tag": "dns-remote", "type": "https", "server": "1.1.1.1", "path": "/dns-query", "detour": "proxy"}},
 	} {
-		s := &Session{DirectDNS: in, RemoteDNS: in}
+		s := &Session{Options: Options{RemoteDNS: in}, DirectDNS: in}
 		if got := s.directDNSServer(); !reflect.DeepEqual(got, want.direct) {
 			t.Errorf("direct %q: %v, want %v", in, got, want.direct)
 		}

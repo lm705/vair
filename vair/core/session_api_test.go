@@ -1,6 +1,10 @@
 package core
 
-import "testing"
+import (
+	"encoding/base64"
+	"strings"
+	"testing"
+)
 
 // The panel exists to answer what the RUNNING session is made of, which the
 // settings dialog cannot: nearly everything in it applies from the next
@@ -116,7 +120,8 @@ func TestThePanelNamesTheResolverOfAProxySession(t *testing.T) {
 	}{
 		{"xray", true, "77.88.8.1"},
 		{"xray", false, "system resolver"},
-		{"sing-box", true, "system resolver"},
+		{"sing-box", true, "77.88.8.1"},
+		{"sing-box", false, "system resolver"},
 	} {
 		if tc.block && !proxyBlockStopsSystemDNS {
 			tc.want = "system resolver"
@@ -138,6 +143,44 @@ func TestThePanelNamesTheResolverOfAProxySession(t *testing.T) {
 		}
 		if got != tc.want {
 			t.Errorf("%s, block %v: %q, want %q", tc.engine, tc.block, got, tc.want)
+		}
+	}
+}
+
+// The panel says who looks up the sites behind the proxy: the VPN server, or for
+// a WireGuard one, which is sent packets and no names, the Remote DNS.
+func TestThePanelSaysWhoLooksUpTheSitesBehindTheProxy(t *testing.T) {
+	key := strings.Repeat("A", 43) + "="
+	cm := state.conn
+	t.Cleanup(func() {
+		cm.mu.Lock()
+		cm.state, cm.startedWith = ConnState{Status: ConnIdle}, nil
+		cm.mu.Unlock()
+	})
+	withProxySettings(t, func(s *AppSettings) { s.RemoteDNS = "https://9.9.9.9/dns-query" })
+	fromJSON := func(outbound string) string {
+		return "vair-json://" + base64.RawURLEncoding.EncodeToString([]byte(outbound)) + "#x"
+	}
+	for raw, want := range map[string]string{
+		"hysteria2://secret@192.0.2.1:443?sni=example.org":                                                                                             "the VPN server",
+		"wireguard://" + key + "@192.0.2.1:51820?publickey=" + key + "&address=10.0.0.2/32":                                                            "https://9.9.9.9/dns-query",
+		fromJSON(`{"protocol":"wireguard","settings":{"secretKey":"` + key + `","peers":[{"endpoint":"192.0.2.1:51820","publicKey":"` + key + `"}]}}`): "a DNS server behind the VPN",
+	} {
+		facts := captureSessionFacts("")
+		facts.SiteNames = siteNames(mustNode(t, raw))
+		cm.mu.Lock()
+		cm.state, cm.startedWith = ConnState{Status: ConnConnected, Mode: ModeProxy}, facts
+		cm.mu.Unlock()
+		got := ""
+		for _, group := range SessionInfo().Rows {
+			for _, r := range group {
+				if r.Label == "Sites through the proxy" {
+					got = r.Value
+				}
+			}
+		}
+		if got != want {
+			t.Errorf("%.12s: %q, want %q", raw, got, want)
 		}
 	}
 }

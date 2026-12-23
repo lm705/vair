@@ -64,8 +64,9 @@ func TestIPv6IsRefusedWhenTheMachineHasNoneOfItsOwn(t *testing.T) {
 // resolver is the tunnel's own gateway, which the rule below refuses. So the
 // hijack takes the port as well. A local proxy listener sees only what an
 // application sent it deliberately, and answering that from the OS resolver
-// would undo the point of proxying it.
-func TestTheDNSHijackTakesThePortOnlyInATunnel(t *testing.T) {
+// would undo the point of proxying it: a query sent by the VPN was seen on the
+// wire, asked of the router.
+func TestTheDNSHijackIsATunnelsAlone(t *testing.T) {
 	hijacksIn := func(rules []interface{}) []map[string]interface{} {
 		var out []map[string]interface{}
 		for _, raw := range rules {
@@ -92,12 +93,8 @@ func TestTheDNSHijackTakesThePortOnlyInATunnel(t *testing.T) {
 		t.Errorf("tunnel hijacks = %v, want one for protocol=dns and one for port=53", tun)
 	}
 
-	proxy := hijacksIn(singboxRoutingRules(false))
-	if len(proxy) != 1 {
-		t.Fatalf("proxy hijacks = %v, want exactly the protocol rule", proxy)
-	}
-	if proxy[0]["protocol"] != "dns" || proxy[0]["type"] != nil {
-		t.Errorf("proxy hijack = %v, want the plain protocol rule", proxy[0])
+	if proxy := hijacksIn(singboxRoutingRules(false)); len(proxy) != 0 {
+		t.Errorf("proxy hijacks = %v, want none", proxy)
 	}
 }
 

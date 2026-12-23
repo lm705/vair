@@ -5,6 +5,7 @@ import (
 	"net/url"
 	"sync"
 	"vair/internal/enginecfg"
+	"vair/internal/link"
 )
 
 // The service port of a proxy session: an HTTP inbound of the engine, on
@@ -88,8 +89,8 @@ func injectSourceFetchInbound(cfg map[string]interface{}, port int) {
 }
 
 // injectSourceFetchInboundSingbox is the sing-box flavour of the same pin
-// (proxy-mode Hysteria2/TUIC sessions).
-func injectSourceFetchInboundSingbox(cfg map[string]interface{}, port int) {
+// (proxy-mode Hysteria2/TUIC sessions). exit is the session's last server.
+func injectSourceFetchInboundSingbox(cfg map[string]interface{}, port int, exit *link.Node) {
 	user, pass := newSrcFetchCreds()
 	inb, _ := cfg["inbounds"].([]interface{})
 	cfg["inbounds"] = append(inb, map[string]interface{}{
@@ -97,11 +98,5 @@ func injectSourceFetchInboundSingbox(cfg map[string]interface{}, port int) {
 		"listen": "127.0.0.1", "listen_port": port,
 		"users": enginecfg.SingboxUsers(enginecfg.Login{User: user, Pass: pass}),
 	})
-	if route, ok := cfg["route"].(map[string]interface{}); ok {
-		if rules, ok := route["rules"].([]interface{}); ok {
-			route["rules"] = append([]interface{}{
-				map[string]interface{}{"inbound": []string{"src-fetch"}, "outbound": "proxy"},
-			}, rules...)
-		}
-	}
+	enginecfg.PinInbound(cfg, "src-fetch", exit)
 }

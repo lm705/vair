@@ -99,7 +99,7 @@ func TestTheServicePortHasALogin(t *testing.T) {
 	}
 
 	sb := map[string]interface{}{"inbounds": []interface{}{}, "route": map[string]interface{}{"rules": []interface{}{}}}
-	injectSourceFetchInboundSingbox(sb, 40002)
+	injectSourceFetchInboundSingbox(sb, 40002, configNode("singbox"))
 	if users, _ := sb["inbounds"].([]interface{})[0].(map[string]interface{})["users"].([]interface{}); len(users) != 1 {
 		t.Error("the sing-box service inbound has no login")
 	}

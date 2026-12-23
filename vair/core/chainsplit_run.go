@@ -25,13 +25,14 @@ func (p *connPlan) startSplitChain(ctx context.Context, cm *connManager) error {
 	up, down := p.halves[0], p.halves[1]
 	session := proxySession(down.Engine) // the half with the user's routing
 	facts := captureSessionFacts("xray + sing-box")
-	facts.XrayResolves = facts.XrayResolves && down.Engine == "xray"
 	upCfg := session.ChainUpstream(up, bridge)
 	downCfg := session.ChainDownstream(down, ports.engineHTTP, ports.engineSOCKS, bridge)
 	if upCfg == nil || downCfg == nil {
 		return errors.New("chain: this chain cannot be built")
 	}
-	ports.addSourceFetch(down.Engine, downCfg)
+	exit := p.nodes[len(p.nodes)-1]
+	facts.SiteNames = siteNames(exit)
+	ports.addSourceFetch(down.Engine, downCfg, exit)
 
 	var parts sessionParts
 	// The first half listens before the second is pointed at it.

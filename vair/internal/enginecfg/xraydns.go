@@ -11,7 +11,7 @@ import (
 const xrayDNSTag = "vair-dns"
 
 // xrayDNS is the resolver of a proxy session's xray while the proxy kill-switch
-// holds (XrayResolves); nil otherwise, and xray then looks names up through the
+// holds (EngineResolves); nil otherwise, and xray then looks names up through the
 // system, as it always has.
 //
 // Under the block that system lookup is gone. Windows resolves names in its
@@ -27,7 +27,7 @@ const xrayDNSTag = "vair-dns"
 // catch-all rule decides them before IPIfNonMatch would resolve anything, and
 // the server resolves them.
 func (s *Session) xrayDNS() map[string]interface{} {
-	if !s.XrayResolves {
+	if !s.EngineResolves {
 		return nil
 	}
 	var servers []interface{}
@@ -48,6 +48,15 @@ func (s *Session) xrayDNS() map[string]interface{} {
 			// is the one a provider forges.
 			servers = append(servers, map[string]interface{}{
 				"address": doh, "domains": domains, "skipFallback": true,
+			})
+		}
+	}
+	// The names only the local network knows, of its own resolvers alone: the
+	// Direct DNS cannot answer them and has no business being asked.
+	if !strings.EqualFold(s.DirectDNS, DirectDNSSystem) {
+		for _, a := range s.SystemDNS {
+			servers = append(servers, map[string]interface{}{
+				"address": a, "domains": xrayLocalNames(), "skipFallback": true,
 			})
 		}
 	}
@@ -117,4 +126,17 @@ func (s *Session) xrayDirectDNS() []interface{} {
 		return []interface{}{map[string]interface{}{"address": d.Host, "port": d.Port}}
 	}
 	return []interface{}{d.Host}
+}
+
+// xrayLocalNames are the local names as xray matches a domain with its
+// subdomains; a bare word would match anywhere in a name. Without the reverse
+// zones, which nobody connects to.
+func xrayLocalNames() []string {
+	var names []string
+	for _, n := range dnsLocalNames {
+		if !strings.HasSuffix(n, "in-addr.arpa") && !strings.HasSuffix(n, "ip6.arpa") {
+			names = append(names, "domain:"+n)
+		}
+	}
+	return names
 }

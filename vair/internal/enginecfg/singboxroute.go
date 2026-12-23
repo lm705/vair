@@ -198,7 +198,7 @@ func coversDiscordVoice(domains []string) bool {
 // everything else follows the routing mode — kill-switch included,
 // since the direct connection is the engine's own and the block lets it out.
 func (s *Session) singboxRules(tun bool) []interface{} {
-	// The DNS hijack. In a tunnel it also has to catch what the sniffer did not
+	// The DNS hijack, in a tunnel. It also has to catch what the sniffer did not
 	// recognise: everything on the machine arrives here, and a query the sniffer
 	// misses would fall through to the refusal below (the tunnel's own gateway is
 	// where Windows points its resolver) or out to a resolver of its own choosing.
@@ -207,8 +207,8 @@ func (s *Session) singboxRules(tun bool) []interface{} {
 	// Not in proxy mode. There, only what an application deliberately sent to our
 	// local listener arrives, and answering it from the OS resolver — which is
 	// where the proxy configs' DNS block ends — would undo the very thing that
-	// application was proxying for. A service that merely happens to live on
-	// port 53 keeps working too.
+	// application was proxying for: its queries go where it sent them, by the VPN.
+	// A service that merely happens to live on port 53 keeps working too.
 	// Two plain rules rather than one logical OR of the two. The engine accepts
 	// the logical form — `sing-box check` passes it — and then never applies the
 	// action, so nothing is hijacked at all: every query falls through to the
@@ -216,14 +216,14 @@ func (s *Session) singboxRules(tun bool) []interface{} {
 	// TCP, and DNS times out for the whole machine. Connections by address kept
 	// working, which is what made it look like a routing problem rather than a
 	// DNS one.
-	hijack := []interface{}{map[string]interface{}{"protocol": "dns", "action": "hijack-dns"}}
-	if tun {
-		hijack = append(hijack, map[string]interface{}{"port": 53, "action": "hijack-dns"})
-	}
 	rules := []interface{}{
 		map[string]interface{}{"action": "sniff"},
 	}
-	rules = append(rules, hijack...)
+	if tun {
+		rules = append(rules,
+			map[string]interface{}{"protocol": "dns", "action": "hijack-dns"},
+			map[string]interface{}{"port": 53, "action": "hijack-dns"})
+	}
 	rules = append(rules,
 		// Nothing addressed to the tunnel itself can be routed anywhere: wherever
 		// it is sent, its destination is this interface, so it arrives back here.
@@ -248,6 +248,12 @@ func (s *Session) singboxRules(tun bool) []interface{} {
 	if !s.Shared {
 		rules = append(rules, s.engineCarveOut())
 	}
+	// A name of the local network, from a program at the proxy or another device
+	// at the tunnel's: looked up where it is known, so that the rule for private
+	// addresses below knows it too. A program behind the tunnel has asked itself.
+	if !tun || s.Share != nil {
+		rules = append(rules, resolveWith("dns-local", map[string]interface{}{"domain_suffix": dnsLocalNames}))
+	}
 	// The block list goes ahead of every other user choice — the local network
 	// and the apps without VPN included. It used to come after them, so a
 	// program on the apps list reached a blocked site anyway, while the setting
@@ -260,9 +266,14 @@ func (s *Session) singboxRules(tun bool) []interface{} {
 		rules = append(rules, singboxListRules(classifyRules(blockRules), "", true)...)
 		// DPI bypass sits right after block and ahead of everything else: these
 		// names go direct, out the physical interface, where the bypass engine can
-		// act on them. Block still wins over a name that is on both lists.
+		// act on them. Block still wins over a name that is on both lists. One
+		// that comes as a name (from the proxy, or another device at the tunnel's)
+		// is looked up by «DNS for these sites» first.
 		// A name the bypass does not open for now goes to the VPN from here too.
 		for _, g := range s.bypassGroups() {
+			if !g.vpn && (s.EngineResolves || s.Share != nil) {
+				rules = append(rules, s.bypassLookup()...)
+			}
 			rules = append(rules, singboxListRules(classifyRules(g.sites), g.outbound(), false)...)
 		}
 		// In a tunnel, the Discord app's voice goes with its voice servers' names.

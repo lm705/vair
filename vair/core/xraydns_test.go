@@ -27,10 +27,24 @@ func TestXrayProxyDNSUnderTheKillSwitch(t *testing.T) {
 	if !ok {
 		t.Fatal("no dns block under the proxy kill-switch")
 	}
+	// The resolvers but the system's, which are asked for local names alone.
+	resolvers := func(dns map[string]interface{}) (out []interface{}) {
+		for _, s := range dns["servers"].([]interface{}) {
+			m, _ := s.(map[string]interface{})
+			if names, _ := m["domains"].([]string); len(names) > 0 && names[0] == "domain:lan" {
+				if m["skipFallback"] != true {
+					t.Errorf("a system resolver is asked for more than local names: %v", m)
+				}
+				continue
+			}
+			out = append(out, s)
+		}
+		return out
+	}
 	if dns["tag"] != "vair-dns" || dns["disableFallbackIfMatch"] != true {
 		t.Errorf("dns block = %v", dns)
 	}
-	servers := dns["servers"].([]interface{})
+	servers := resolvers(dns)
 	if len(servers) != 2 {
 		t.Fatalf("servers = %v", servers)
 	}
@@ -53,19 +67,19 @@ func TestXrayProxyDNSUnderTheKillSwitch(t *testing.T) {
 	settingsMu.Lock()
 	appSettings.DPIDNS = "direct"
 	settingsMu.Unlock()
-	if s := xrayDNSForProxy()["servers"].([]interface{}); len(s) != 1 || s[0] != "77.88.8.1" {
+	if s := resolvers(xrayDNSForProxy()); len(s) != 1 || s[0] != "77.88.8.1" {
 		t.Errorf("servers with Direct DNS for the bypass sites = %v", s)
 	}
 	settingsMu.Lock()
 	appSettings.DPIDNS = "google"
 	settingsMu.Unlock()
-	if s := xrayDNSForProxy()["servers"].([]interface{}); s[0].(map[string]interface{})["address"] != "https+local://8.8.8.8/dns-query" {
+	if s := resolvers(xrayDNSForProxy()); s[0].(map[string]interface{})["address"] != "https+local://8.8.8.8/dns-query" {
 		t.Errorf("Google DoH = %v", s[0])
 	}
 
 	// No bypass running: only the direct resolver.
 	withDPIRunning(t, nil)
-	if s := xrayDNSForProxy()["servers"].([]interface{}); len(s) != 1 {
+	if s := resolvers(xrayDNSForProxy()); len(s) != 1 {
 		t.Errorf("servers without the bypass = %v", s)
 	}
 

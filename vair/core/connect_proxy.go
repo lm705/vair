@@ -6,6 +6,7 @@ import (
 	"fmt"
 
 	"vair/internal/killswitch"
+	"vair/internal/link"
 	"vair/internal/sysproxy"
 )
 
@@ -38,7 +39,7 @@ func claimSessionPorts() (p proxyPorts, err error) {
 // would be routed by destination, and the RU modes can send a subscription's
 // host out directly — on a censored network the refresh then fails exactly when
 // the VPN is the only way out. Without a free port they use the ordinary one.
-func (p *proxyPorts) addSourceFetch(engine string, cfg map[string]interface{}) {
+func (p *proxyPorts) addSourceFetch(engine string, cfg map[string]interface{}, exit *link.Node) {
 	port, err := findFreePort()
 	if err != nil {
 		return
@@ -47,7 +48,7 @@ func (p *proxyPorts) addSourceFetch(engine string, cfg map[string]interface{}) {
 	if engine == "xray" {
 		injectSourceFetchInbound(cfg, port)
 	} else {
-		injectSourceFetchInboundSingbox(cfg, port)
+		injectSourceFetchInboundSingbox(cfg, port, exit)
 	}
 }
 
@@ -72,7 +73,9 @@ func (p *connPlan) startProxy(ctx context.Context, cm *connManager) error {
 	if cfg == nil {
 		return fmt.Errorf("%s: this configuration cannot be built", facts.Engine)
 	}
-	ports.addSourceFetch(p.engine, cfg)
+	exit := p.nodes[len(p.nodes)-1]
+	facts.SiteNames = siteNames(exit)
+	ports.addSourceFetch(p.engine, cfg, exit)
 	noteEngineConfig(p.engine+"-proxy", cfg)
 	engine, err := startEngine(p.engine, cfg, p.engine+"-proxy")
 	if err != nil {

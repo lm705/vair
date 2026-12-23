@@ -117,11 +117,11 @@ func PlainDNSAddress(slot, v, def string) string {
 
 // remoteDNSServer is the server the names behind the tunnel are asked of,
 // through the tunnel. A name will do here: the engine has a resolver for it.
-func (s *Session) remoteDNSServer() map[string]interface{} {
-	d, ok := ParseDNSServer(s.RemoteDNS)
+func (o *Options) remoteDNSServer() map[string]interface{} {
+	d, ok := ParseDNSServer(o.RemoteDNS)
 	if !ok {
-		if strings.TrimSpace(s.RemoteDNS) != "" {
-			Logf("warning", "DNS: the remote server %q cannot be read — using %s", s.RemoteDNS, DefaultRemoteDNS)
+		if strings.TrimSpace(o.RemoteDNS) != "" {
+			Logf("warning", "DNS: the remote server %q cannot be read — using %s", o.RemoteDNS, DefaultRemoteDNS)
 		}
 		d, _ = ParseDNSServer(DefaultRemoteDNS)
 	}
