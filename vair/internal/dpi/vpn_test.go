@@ -2,6 +2,8 @@ package dpi
 
 import (
 	"fmt"
+	"net/url"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -444,5 +446,62 @@ func TestVPNPickKinds(t *testing.T) {
 	}
 	if chooseVPNStrategy(&s, m, "gone") {
 		t.Error("a strategy the sets do not have was taken")
+	}
+}
+
+// An xhttp configuration whose download half has a server of its own: that
+// server's handshake is the bypass's work too, by its own transport and TLS, and
+// it is looked up when it is a name.
+func TestTheDownloadServerOfXHTTPIsATargetToo(t *testing.T) {
+	node := func(host, security, download string) *link.Node {
+		return mustNode(t, "vless://"+vlessUUID+"@"+host+":443?security="+security+"&sni=up.example.com&type=xhttp&encryption=none&extra="+
+			url.QueryEscape(`{"downloadSettings":`+download+`}`)+"#x")
+	}
+	up := api.DPIVPNTarget{IP: "203.0.113.7", Port: 443, SNI: "up.example.com"}
+	for _, c := range []struct {
+		name string
+		n    *link.Node
+		want []api.DPIVPNTarget
+	}{
+		{"TLS", node("203.0.113.7", "tls", `{"address":"203.0.113.8","port":8443,"network":"xhttp","security":"tls","tlsSettings":{"serverName":"Down.example.com"}}`),
+			[]api.DPIVPNTarget{up, {IP: "203.0.113.8", Port: 8443, SNI: "down.example.com"}}},
+		{"REALITY", node("203.0.113.7", "tls", `{"address":"203.0.113.8","port":443,"network":"xhttp","security":"reality","realitySettings":{"serverName":"site.example"}}`),
+			[]api.DPIVPNTarget{up, {IP: "203.0.113.8", Port: 443, SNI: "site.example"}}},
+		{"HTTP/3", node("203.0.113.7", "tls", `{"address":"203.0.113.8","port":443,"network":"xhttp","security":"tls","tlsSettings":{"alpn":["h3"]}}`),
+			[]api.DPIVPNTarget{up, {IP: "203.0.113.8", Port: 443, Proto: api.VPNProtoQUIC}}},
+		{"no TLS below", node("203.0.113.7", "tls", `{"address":"203.0.113.8","port":80,"network":"xhttp","security":"none"}`), []api.DPIVPNTarget{up}},
+		{"no TLS above", node("203.0.113.7", "none", `{"address":"203.0.113.8","port":443,"network":"xhttp","security":"tls"}`),
+			[]api.DPIVPNTarget{{IP: "203.0.113.8", Port: 443}}},
+		{"the same server", node("203.0.113.7", "tls", `{"address":"203.0.113.7","port":443,"network":"xhttp","security":"tls","tlsSettings":{"serverName":"up.example.com"}}`),
+			[]api.DPIVPNTarget{up}},
+	} {
+		if got := vpnTargetsOf(c.n); !slices.Equal(got, c.want) {
+			t.Errorf("%s: %+v, want %+v", c.name, got, c.want)
+		}
+		if vpnTargetNamed(c.n) {
+			t.Errorf("%s: addresses would be looked up", c.name)
+		}
+	}
+	const down = `{"address":"down.example.com","port":443,"network":"xhttp","security":"tls"}`
+	if !vpnTargetNamed(node("203.0.113.7", "tls", down)) || !vpnTargetNamed(node("up.example.com", "none", down)) {
+		t.Error("a download server's name is not looked up")
+	}
+	if vpnTargetNamed(node("up.example.com", "none", `{"address":"203.0.113.8","port":443,"network":"xhttp","security":"tls"}`)) {
+		t.Error("a server the bypass does not act on is looked up")
+	}
+
+	// A connection: both are the engine's, and the panel speaks of the server.
+	f := withHelper(t)
+	withSettings(t, func(s *Settings) { s.SitesOff, s.VPN, s.VPNStrategy = true, true, "tls-1" })
+	noteVPNTargets(api.DPIVPNTarget{IP: "203.0.113.99", Port: 443})
+	if err := SetEnabled(true); err != nil {
+		t.Fatal(err)
+	}
+	EnsureConnServer(node("203.0.113.7", "tls", `{"address":"203.0.113.8","port":443,"network":"xhttp","security":"tls"}`))
+	if !f.has("203.0.113.7") || !f.has("203.0.113.8") {
+		t.Errorf("the engine has %+v", f.targets)
+	}
+	if strategy, note := ServerBypass(); strategy != "tls-1" || vpnList.conn != up {
+		t.Errorf("the panel: %q, %q, of %+v", strategy, note, vpnList.conn)
 	}
 }

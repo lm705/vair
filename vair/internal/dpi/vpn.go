@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/netip"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -102,19 +103,39 @@ func (k vpnKinds) onlyWith(ts []api.DPIVPNTarget) vpnKinds {
 	return out
 }
 
-// vpnTargetOf is the target a node's handshake would be, once preResolveHost
-// has put an address in place of its name; false when it has no handshake the
-// bypass works on, or no address.
+// vpnTargetsOf are the targets of a node's connection, once preResolveHost has
+// put addresses in the place of names: its server first, then the one the
+// download half of an xhttp connection dials beside it. None for a server the
+// bypass does not act on.
+func vpnTargetsOf(n *link.Node) []api.DPIVPNTarget {
+	var out []api.DPIVPNTarget
+	if t, ok := vpnTargetOf(n); ok {
+		out = append(out, t)
+	}
+	d := n.XHTTPDownload()
+	if t, ok := vpnTargetAt(d.Handshake(), d.Address(), d.Port()); ok && !slices.Contains(out, t) {
+		out = append(out, t)
+	}
+	return out
+}
+
+// vpnTargetOf is the target of a node's own server.
 func vpnTargetOf(n *link.Node) (api.DPIVPNTarget, bool) {
-	h := n.Handshake()
+	return vpnTargetAt(n.Handshake(), n.Host, n.Port)
+}
+
+// vpnTargetAt is a server at host and port whose connections open with h; false
+// for one the bypass does not act on, and for one still named rather than
+// addressed.
+func vpnTargetAt(h link.Handshake, host string, port int) (api.DPIVPNTarget, bool) {
 	if h.Kind == link.NoHandshake {
 		return api.DPIVPNTarget{}, false
 	}
-	ip, err := netip.ParseAddr(strings.TrimSpace(n.Host))
-	if err != nil || n.Port < 1 || n.Port > 65535 {
+	ip, err := netip.ParseAddr(strings.TrimSpace(host))
+	if err != nil || port < 1 || port > 65535 {
 		return api.DPIVPNTarget{}, false
 	}
-	t := api.DPIVPNTarget{IP: ip.Unmap().String(), Port: n.Port}
+	t := api.DPIVPNTarget{IP: ip.Unmap().String(), Port: port}
 	switch h.Kind {
 	case link.QUICHandshake:
 		t.Proto = api.VPNProtoQUIC
@@ -123,7 +144,7 @@ func vpnTargetOf(n *link.Node) (api.DPIVPNTarget, bool) {
 	}
 	if t.Proto != "" {
 		// A UDP server is matched by address and ports alone.
-		t.Ports = vpnHopPorts(h.Ports, n.Port)
+		t.Ports = vpnHopPorts(h.Ports, port)
 	} else if s := strings.ToLower(strings.TrimSpace(h.SNI)); s != "" {
 		if _, err := netip.ParseAddr(s); err != nil {
 			t.SNI = s
@@ -407,35 +428,37 @@ func collectVPNTargets(raws []string, budget time.Duration) bool {
 			if err != nil || enginecfg.UnsupportedReason(n) != "" {
 				return
 			}
-			if t, ok := vpnTargetOf(n); ok { // an address already: no lookup
-				mu.Lock()
-				found = append(found, t)
-				mu.Unlock()
+			if vpnTargetNamed(n) && Resolve(n) != nil {
 				return
 			}
-			if _, maybe := vpnTargetBeforeResolve(n); !maybe {
-				return
-			}
-			if Resolve(n) != nil {
-				return
-			}
-			if t, ok := vpnTargetOf(n); ok {
-				mu.Lock()
-				found = append(found, t)
-				mu.Unlock()
-			}
+			mu.Lock()
+			found = append(found, vpnTargetsOf(n)...)
+			mu.Unlock()
 		}(raw)
 	}
 	wg.Wait()
 	return noteVPNTargets(found...)
 }
 
-// vpnTargetBeforeResolve says whether a node would be a target once its name is
-// resolved — so a lookup is made only for a server the bypass would take.
+// vpnTargetBeforeResolve is the target a node's server would be once its name is
+// resolved, at a stand-in address.
 func vpnTargetBeforeResolve(n *link.Node) (api.DPIVPNTarget, bool) {
-	c := *n
-	c.Host = "192.0.2.1"
-	return vpnTargetOf(&c)
+	return vpnTargetAt(n.Handshake(), vpnStandInAddress, n.Port)
+}
+
+const vpnStandInAddress = "192.0.2.1"
+
+// vpnTargetNamed reports whether a server of the node's that the bypass would
+// take is still a name — so a lookup is made only for those.
+func vpnTargetNamed(n *link.Node) bool {
+	named := func(h link.Handshake, host string, port int) bool {
+		_, now := vpnTargetAt(h, host, port)
+		_, then := vpnTargetAt(h, vpnStandInAddress, port)
+		_, err := netip.ParseAddr(strings.TrimSpace(host))
+		return !now && then && err != nil
+	}
+	d := n.XHTTPDownload()
+	return named(n.Handshake(), n.Host, n.Port) || d.Address() != "" && named(d.Handshake(), d.Address(), d.Port())
 }
 
 // vpnBypassWanted is whether the running engine was started for the VPN
@@ -479,24 +502,27 @@ func EnsureServer(n *link.Node) { ensureServer(n, vpnTestWait, false) }
 func EnsureConnServer(n *link.Node) { ensureServer(n, vpnConnectWait, true) }
 
 func ensureServer(n *link.Node, wait time.Duration, conn bool) {
-	t, ok := vpnTargetOf(n)
-	if !ok {
-		if conn {
-			vpnList.Lock()
-			vpnList.conn = api.DPIVPNTarget{} // the session panel says so
-			vpnList.Unlock()
-		}
+	ts := vpnTargetsOf(n)
+	if conn {
+		own, _ := vpnTargetOf(n)
+		vpnList.Lock()
+		vpnList.conn = own // the zero one too: the session panel says so
+		vpnList.Unlock()
+	}
+	if len(ts) == 0 {
 		return
 	}
-	fresh := noteVPNTargets(t)
+	fresh := noteVPNTargets(ts...)
 	bypass.Lock()
-	wanted := bypass.run.on && bypass.run.vpnWant.of(t.Proto) != ""
+	run := bypass.run
 	bypass.Unlock()
+	missing := false
 	vpnList.Lock()
-	if conn {
-		vpnList.conn = t
+	for _, t := range ts {
+		if vpnMissingLocked(t, fresh, conn, run.on && run.vpnWant.of(t.Proto) != "") {
+			missing = true
+		}
 	}
-	missing := vpnMissingLocked(t, fresh, conn, wanted)
 	vpnList.Unlock()
 	if missing {
 		waitVPNApplied(wait)

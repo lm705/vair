@@ -145,6 +145,7 @@
 - Цепочка, которой нужны оба движка, работает и с авторизацией на локальном прокси. Цепочка с Hysteria2 или TUIC после сервера xray работает, когда имя сертификата (SNI) не ведёт на этот сервер.
 - Внутренний порт, через который соединяются два движка в цепочке, закрыт логином, который создаётся при каждом запуске: другие программы на компьютере не могут им пользоваться.
 - Цепочка, где первый сервер работает на xray, а за ним стоит Hysteria2, TUIC или WireGuard с адресом домашней сети (`192.168.…`, `10.…`), подключается.
+- Обход DPI для VPN-серверов действует и на отдельный адрес загрузки XHTTP (`downloadSettings`).
 #### Windows
 - Настройки сохраняются и тогда, когда их файл на мгновение занят другой программой — антивирусом или резервным копированием.
 - Системный прокси включается и для подключений PPPoE, модемных и VPN, созданных в самой Windows. Раньше он включался только для локальной сети, и при интернете через такое подключение программы шли в обход Vair.
@@ -323,6 +324,7 @@
 - A chain that needs both engines works with a login on the local proxy as well. A chain with Hysteria2 or TUIC after an xray server works when the certificate name (SNI) does not lead to that server.
 - The internal port two engines meet on in a chain is behind a login made at every start: other programs on the computer cannot use it.
 - A chain connects when its first server runs on xray and a Hysteria2, TUIC or WireGuard server with a private address (`192.168.…`, `10.…`) stands behind it.
+- The DPI bypass for the VPN servers also acts on a separate XHTTP download address (`downloadSettings`).
 #### Windows
 - Settings are saved even when another program — an antivirus or a backup — holds their file for a moment.
 - The system proxy is also set for PPPoE, dial-up and VPN connections made in Windows itself. It used to be set for the local network only, and with the Internet coming through such a connection programs went around Vair.

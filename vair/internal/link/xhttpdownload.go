@@ -70,6 +70,31 @@ func (d *XHTTPDownload) Address() string {
 	return JSONStr(d.settings[foldedKey(d.settings, "address")])
 }
 
+// Port is the port it dials.
+func (d *XHTTPDownload) Port() int {
+	if d == nil {
+		return 0
+	}
+	return jsonInt(d.settings[foldedKey(d.settings, "port")])
+}
+
+// Handshake is what the download half opens with: its transport and TLS are its
+// own, not the server's.
+func (d *XHTTPDownload) Handshake() Handshake {
+	if d == nil {
+		return Handshake{}
+	}
+	security := strings.ToLower(JSONStr(d.settings[foldedKey(d.settings, "security")]))
+	tls := foldedMap(d.settings, security+"Settings")
+	h := Handshake{Kind: streamHandshake(
+		StreamNetwork(JSONStr(d.settings[foldedKey(d.settings, "network")])), security,
+		jsonStrings(tls[foldedKey(tls, "alpn")]), foldedMap(d.settings, "finalmask"))}
+	if h.Kind == TLSHandshake {
+		h.SNI = JSONStr(tls[foldedKey(tls, "serverName")])
+	}
+	return h
+}
+
 // SetAddress puts ip in the address's place, and keeps the name where the
 // engine would take it from the address: the TLS name, or the Host header of a
 // download without TLS.
