@@ -46,9 +46,8 @@ func ownTrafficTunnelled() bool {
 }
 
 var (
-	deferredMu         sync.Mutex
-	deferredRuleSets   = map[string]ruRuleSetDef{}
-	deferredBlocklists = map[string]bool{}
+	deferredMu    sync.Mutex
+	deferredLists = map[string]string{} // file -> address, see refreshList
 	// sourcesDeferred is set when the SOURCES list was not refreshed at start
 	// because it already had configurations; the first session refreshes it.
 	sourcesDeferred atomic.Bool
@@ -57,15 +56,9 @@ var (
 	autoUpdate     atomic.Value // UpdateInfo, once the automatic check has run
 )
 
-func deferRuleSet(rs ruRuleSetDef) {
+func deferList(path, url string) {
 	deferredMu.Lock()
-	deferredRuleSets[rs.file] = rs
-	deferredMu.Unlock()
-}
-
-func deferBlocklist(u string) {
-	deferredMu.Lock()
-	deferredBlocklists[u] = true
+	deferredLists[path] = url
 	deferredMu.Unlock()
 }
 
@@ -77,22 +70,11 @@ func deferBlocklist(u string) {
 var afterSessionUp = func() {
 	go func() {
 		deferredMu.Lock()
-		var defs []ruRuleSetDef
-		for _, rs := range deferredRuleSets {
-			defs = append(defs, rs)
-		}
-		var urls []string
-		for u := range deferredBlocklists {
-			urls = append(urls, u)
-		}
-		deferredRuleSets = map[string]ruRuleSetDef{}
-		deferredBlocklists = map[string]bool{}
+		lists := deferredLists
+		deferredLists = map[string]string{}
 		deferredMu.Unlock()
-		if len(defs) > 0 {
-			refreshRuleSets(defs)
-		}
-		if len(urls) > 0 {
-			refreshCustomBlocklists(urls)
+		for path, url := range lists {
+			refreshList(path, url)
 		}
 		if sourcesDeferred.CompareAndSwap(true, false) {
 			refreshSourcesDeferred()
