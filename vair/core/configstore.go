@@ -349,7 +349,7 @@ const dedupKeyVersion = 4
 // one giant transaction, and idempotent: an interrupted run simply resumes
 // (user_version is only written after a full pass).
 //
-// The measurement history is kept by the same hash (nodestats.go), so a server
+// The measurement history is kept by the same hash (internal/history), so a server
 // that gets another one takes a copy of its history along. A copy, because two
 // links that used to be one server may now be two.
 func migrateDedupKeys(db *sql.DB) {

@@ -20,6 +20,7 @@ VPN-клиент для Windows и Linux на **Wails v3** (Go) и **React 19 + 
 │ internal/link/       ссылки и форматы конфигураций           │
 │ internal/enginecfg/  конфигурации xray и sing-box            │
 │                      оба без состояния; их импортирует core  │
+│ internal/history/    история измерений серверов              │
 ├──────────────────────────────────────────────────────────────┤
 │ core/   предметная область: конфигурации, подключение, TUN,  │
 │         маршрутизация, обход DPI, тесты, АВТО, источники,    │
@@ -69,6 +70,7 @@ VPN-клиент для Windows и Linux на **Wails v3** (Go) и **React 19 + 
 | `remote/` | Веб-интерфейс: HTTP-сервер, SSE, вход по ключу |
 | `link/` | Конфигурация как её передают друг другу: ссылки всех протоколов (`node.go` и по файлу на протокол), форма правки ↔ ссылка (`serialize.go`), импорт Clash YAML (`clash.go`), свои JSON-конфигурации (`jsonconfig.go`), сравнение серверов (`dedup.go`), проверка сертификата (`certpin.go`), QR (`qr_*.go`). Настроек и состояния программы не знает |
 | `enginecfg/` | Конфигурации, с которыми запускаются xray и sing-box. Функция от серверов и снимка настроек (`options.go`: `Options`, `Session`), который снимает `core`; сама ни настроек, ни состояния не читает. Выбор движка (`engines.go`, `plaintext.go`), сервер (`xray.go`, `singbox_outbounds.go`, `mux.go`), сессия и туннель (`singbox.go`, `tunaddr.go`), маршрутизация (`xrayroute.go`, `singboxroute.go`, `lists.go`, `probe.go`), DNS (`singboxdns.go`, `xraydns.go`), цепочки на двух движках (`chains.go`), свои правила (`routing_rules.go`, `rule_order.go`, `rules_json.go` — правила в формате xray, `rules_convert.go`) |
+| `history/` | История измерений каждого сервера: средняя задержка и скорость, разброс, доля неудач, последние значения. По ней ранжирует АВТО, её показывают таблица и окно истории. Хранится в базе `core` в таблице `node_stats` |
 | `osutil/` | Что программа спрашивает у системы, одним вызовом на Windows и Linux: папки с данными (`paths*.go`), замена файла без риска потерять старый (`durable.go`), запуск и остановка дочерних процессов, кто держит порт, список TCP-соединений, права администратора, выключен ли IPv6, уведомления |
 | `tunclient/` | Клиент службы Vair: соединение (канал Windows, сокет Linux), передача конфигурации, туннель, блокировки, обход DPI |
 | `killswitch/` | Блокировки kill-switch: постоянная и на время сеанса. Windows — фильтры WFP (через службу или с правами администратора), Linux — таблица nftables службы |
@@ -85,7 +87,7 @@ VPN-клиент для Windows и Linux на **Wails v3** (Go) и **React 19 + 
 
 ## core/ — предметная область
 
-Один пакет, около 31 000 строк в 108 файлах (и 18 000 строк тестов).
+Один пакет, около 30 000 строк в 125 файлах (и 19 000 строк тестов).
 
 | Область | Файлы |
 |---|---|
@@ -94,9 +96,10 @@ VPN-клиент для Windows и Linux на **Wails v3** (Go) и **React 19 + 
 | TUN и служба | `servicehooks.go` (что клиент службы сообщает программе; сам клиент — в `internal/tunclient`), `tunstart_*`, `tunconfig_*`, `tunroute*`, `tunremote.go`, `killswitch.go` (когда ставить и снимать блокировку; сами блокировки — в `internal/killswitch`), `leakcheck.go` (когда проверять утечки и что показать; сами пробы — в `internal/leakcheck`), `bypasslist.go` (соединения мимо VPN), `caps*.go` (что доступно на этой машине), `privilege_*`, `ipv6reach.go` |
 | Маршрутизация и DNS | `ruleset.go` (обновление списков), `rulestats.go`, `bootstrapdoh.go`, `sysdns_*` |
 | Обход DPI | `dpi.go` (пакет стратегий, выбор сайтов, запуск через службу), `dpi_vpn.go` (обход для самих VPN-серверов), `dpi_pick*.go` и `dpi_vpn_pick.go` (подбор стратегии), `dpi_fallback*.go`, `dpi_local_windows.go` |
-| Хранилище и таблица | `configstore.go` (SQLite без cgo), `memstore.go` (сортировка, фильтр, окно выдачи), `dbrecover.go`, `entry_move.go`, `entry_undo.go`, `tab_undo.go`, `excludefilter.go`, `tablecols.go`, `types.go`, `settings.go`, `tab_settings.go`, `importfiles.go` |
-| Источники | `fetch.go` (подписки и списки, base64, сведения о подписке), `srcfetch.go`, `revname.go` |
-| Тесты и АВТО | `testing.go` (пинг и скорость), `autoconnect.go` (выбор и переключение сервера), `nodestats.go` (история измерений), `unlock.go` (открывает ли сервер нужный сайт) |
+| Хранилище и таблица | `configstore.go` (SQLite без cgo), `memstore.go` (сортировка, фильтр, окно выдачи), `dbrecover.go`, `entry_move.go`, `entry_undo.go`, `tab_undo.go`, `excludefilter.go`, `tablecols.go`, `types.go`, `rows.go` (строки вкладки и их номера), `tab_api.go`, `tab_settings.go`, `tabsfile.go`, `importfiles.go`, `export_api.go` |
+| Настройки | `settings.go` (поля, чтение и запись), `settings_api.go` (изменение из окна), `settings_network.go`, `settings_proxy.go`, `settings_testing.go`, `settings_auto.go`, `settings_dpi.go` (значения по темам), `statefile.go` (файл, который не удалось прочитать, не перезаписывается) |
+| Источники | `tabfetch.go` (загрузка источников вкладки), `fetch.go` (подписки и списки, base64, сведения о подписке), `srcfetch.go`, `revname.go` |
+| Тесты и АВТО | `testing.go` (пинг и скорость), `autoconnect.go` (выбор и переключение сервера), `history_api.go` (история измерений для окна; сама история — в `internal/history`), `unlock.go` (открывает ли сервер нужный сайт) |
 | Диагностика и журналы | `diagnostics.go` (что программа сообщает о себе в отчёт для диагностики; сам отчёт — в `internal/report`), `logging.go` (сообщения программы и вывод движков; хранение — в `internal/logbuf`), `sessionlog.go` |
 | Обновления | `update.go`: когда искать обновление и что показать в окне; манифест, загрузка и замена exe — в `internal/selfupdate` |
 | Прочее | `bridge.go` (версия, пути к движкам), `emit.go` (`core.Events`), `tunreap.go`, `notify.go` (тексты уведомлений), `theme.go`, `background.go`, `uninstall_*` |
