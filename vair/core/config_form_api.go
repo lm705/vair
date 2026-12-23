@@ -83,23 +83,11 @@ func AddManualConfig(tabID string, f link.ConfigForm) string {
 // bookkeeping a paste does: indices, the active-tab mirror, the window cache and
 // the persist. Returns how many were added (0 or 1).
 func addBuiltConfig(tabID, raw string) int {
-	n, err := link.ParseNode(raw)
-	if err != nil || n == nil {
-		return 0
-	}
-	e := &ConfigEntry{Raw: raw, PingStatus: StatusPending, Delay: -1, SpeedStatus: StatusPending}
-	fillEntryFromNode(e, n)
+	e := newEntry(raw)
 	BeginPaste(tabID)
-	state.mu.Lock()
-	e.Index = nextEntryIndexLocked(tabID)
-	state.tabEntries[tabID] = append(state.tabEntries[tabID], e)
-	if state.activeTab == tabID {
-		state.entries = state.tabEntries[tabID]
-	}
-	state.mu.Unlock()
-	memInvalidate(tabID)
+	n := addRows(tabID, []*ConfigEntry{e})
 	EndPaste(tabID)
-	return 1
+	return n
 }
 
 // UpdateConfig replaces config idx in a user tab with a freshly serialised URL
@@ -119,63 +107,34 @@ func UpdateConfig(tabID string, idx int, raw string, f link.ConfigForm) string {
 	// things that look like node URLs and deliberately ignores http://, so an
 	// http proxy could never be saved no matter what was typed into the form —
 	// and the message blamed the address, which was never the problem.
-	n, err := link.ParseNode(newRaw)
-	if err != nil {
+	if _, err := link.ParseNode(newRaw); err != nil {
 		return "the config didn't validate: " + err.Error()
 	}
-	ne := &ConfigEntry{Raw: newRaw}
-	fillEntryFromNode(ne, n)
+	ne := newEntry(newRaw)
 	// raw is the configuration the form was opened on: the tab's source may
 	// have been refreshed while it was open, and the index then names another.
 	entry, ok := entryFor(tabID, idx, raw)
 	if !ok {
 		return "config not found"
 	}
+	state.mu.Lock()
 	entry.mu.Lock()
 	oldRaw := entry.Raw
-	entry.Raw = ne.Raw
-	entry.Name = ne.Name
+	entry.Raw, entry.Name = ne.Raw, ne.Name
 	entry.Host, entry.Port = ne.Host, ne.Port
 	entry.Network, entry.Security, entry.Protocol = ne.Network, ne.Security, ne.Protocol
-	// A changed server makes its ping and speed stale. A changed name does not:
-	// renaming through the form used to throw the results away as well.
+	// Another server's results are not this one's. Another name leaves them:
+	// renaming through the form used to throw them away as well.
 	if link.DedupKey(oldRaw) != link.DedupKey(ne.Raw) {
-		entry.PingStatus, entry.Delay, entry.PingErr = StatusPending, 0, ""
-		entry.SpeedStatus, entry.SpeedMBps, entry.SpeedErr, entry.SpeedLive = StatusPending, 0, "", 0
+		entry.clearResults()
 	}
 	entry.mu.Unlock()
-
-	// Migrate raw-keyed references so an edit of the connected config doesn't
-	// orphan them (mirrors RenameEntry).
-	if oldRaw != ne.Raw {
-		settingsMu.Lock()
-		if appSettings.LastConnectedRaw == oldRaw {
-			appSettings.LastConnectedRaw = ne.Raw
-		}
-		for i, r := range appSettings.LastConnectedChain {
-			if r == oldRaw {
-				appSettings.LastConnectedChain[i] = ne.Raw
-			}
-		}
-		settingsMu.Unlock()
-		cm := state.conn
-		cm.mu.Lock()
-		if cm.state.ConnRaw == oldRaw {
-			cm.state.ConnRaw = ne.Raw
-		}
-		for i, cr := range cm.state.ChainRaws {
-			if cr == oldRaw {
-				cm.state.ChainRaws[i] = ne.Raw
-			}
-		}
-		cm.mu.Unlock()
-	}
+	state.mu.Unlock()
+	followRaw(oldRaw, ne.Raw)
 
 	memInvalidate(tabID)
-	dbPersist(tabID, loadTabEntries(tabID)) // whole-tab write (host/port/etc. columns)
+	dbPersist(tabID) // whole-tab write (host/port/etc. columns)
 	state.broadcast(SSEEvent{Type: "entry_update", Payload: entryPayload(entry.snap()), Tab: tabID})
 	loadedSignal(tabID)
-	saveTabs()
-	saveSettings()
 	return ""
 }

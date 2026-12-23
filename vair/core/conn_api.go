@@ -23,7 +23,6 @@ func Connect(idx int, raw, mode string) string {
 	tab := TableTab()
 	state.mu.Lock()
 	state.activeTab = tab
-	state.entries = state.tabEntries[tab]
 	state.mu.Unlock()
 
 	entry, ok := entryFor(tab, idx, raw)

@@ -6,8 +6,8 @@ import (
 	"testing"
 )
 
-// withScratchTab gives a test one empty tab of its own and puts the world back
-// afterwards.
+// withScratchTab gives a test an empty tab of its own, the active one, and puts
+// the world back afterwards. Asked for twice, it gives two.
 func withScratchTab(t *testing.T, id string) {
 	t.Helper()
 	state.mu.Lock()
@@ -15,9 +15,13 @@ func withScratchTab(t *testing.T, id string) {
 	savedEntries := state.tabEntries[id]
 	savedActive := state.activeTab
 	state.tabs = []Tab{{ID: "main", IsMain: true}, {ID: id, Name: "Scratch"}}
+	for _, other := range savedTabs {
+		if other.Name == "Scratch" && other.ID != id {
+			state.tabs = append(state.tabs, other)
+		}
+	}
 	state.tabEntries[id] = nil
 	state.activeTab = id
-	state.entries = nil
 	state.mu.Unlock()
 	memInvalidate(id)
 	t.Cleanup(func() {
@@ -25,7 +29,6 @@ func withScratchTab(t *testing.T, id string) {
 		state.tabs = savedTabs
 		state.tabEntries[id] = savedEntries
 		state.activeTab = savedActive
-		state.entries = state.tabEntries[savedActive]
 		state.mu.Unlock()
 		memInvalidate(id)
 	})

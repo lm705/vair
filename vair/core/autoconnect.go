@@ -412,8 +412,8 @@ func autoPool() []string {
 }
 
 // loadTabEntries returns a COPY of a tab's in-memory config slice, in
-// idx order. A copy so callers that append / re-index / dedup then storeReplace
-// don't mutate the shared backing array out from under a concurrent window read.
+// idx order. A copy, so that what a caller does to it does not reach a read
+// going on at the same time.
 // (The entry pointers are shared; result fields are read via e.snap().)
 func loadTabEntries(tabID string) []*ConfigEntry {
 	state.mu.RLock()
@@ -820,12 +820,9 @@ func autoNoteLivePing(cs ConnState, rtt time.Duration) {
 	entry.PingStatus = StatusOK
 	entry.Delay = ms
 	entry.PingErr = ""
-	idx := entry.Index
 	entry.mu.Unlock()
 
-	if store != nil {
-		store.queuePingRow(tabID, idx, ms, string(StatusOK), "") // the row, not the history
-	}
+	store.queueResult(tabID, entry) // the row, not the history
 	state.broadcast(SSEEvent{Type: "entry_update", Payload: entryPayload(entry.snap()), Tab: tabID})
 }
 

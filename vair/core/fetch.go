@@ -63,32 +63,15 @@ const (
 
 func fetchAndInit() { fetchAndInitSilent(false) }
 
-// sourcesFetch is who asked for a SOURCES refresh, which decides what it may do
-// to the list on screen.
-type sourcesFetch int
-
-const (
-	// sourcesFetchAsked: RELOAD, or an empty list at start. With the spinner;
-	// the results are cleared, on a failure too (see the failure branch).
-	sourcesFetchAsked sourcesFetch = iota
-	// sourcesFetchScheduled: the tab's own refresh interval. Silent, otherwise
-	// as asked.
-	sourcesFetchScheduled
-	// sourcesFetchDeferred: the refresh put off at start until the first
-	// session (afterSessionUp). Nobody asked for it, so it keeps what the user
-	// measured and fails without a word; see refreshSourcesDeferred.
-	sourcesFetchDeferred
-)
-
 // fetchAndInitSilent (re)loads the SOURCES tab. When silent (an auto-refresh
 // background refresh where main already shows its persisted configs), it does
 // NOT set the fetching flag or emit "loading" — so the already-visible list
 // isn't blanked by a spinner while it re-downloads.
 func fetchAndInitSilent(silent bool) {
 	if silent {
-		fetchSources(sourcesFetchScheduled)
+		fetchSources(fetchScheduled)
 	} else {
-		fetchSources(sourcesFetchAsked)
+		fetchSources(fetchAsked)
 	}
 }
 
@@ -102,30 +85,24 @@ func fetchAndInitSilent(silent bool) {
 //     ones are untested, and the tab is tested again only when the list changed;
 //   - a failure changes nothing and shows nothing (a line in the log): the list
 //     and its results stay, and the next session tries again.
-func refreshSourcesDeferred() { fetchSources(sourcesFetchDeferred) }
+func refreshSourcesDeferred() { fetchSources(fetchDeferred) }
 
-func fetchSources(kind sourcesFetch) {
-	silent := kind != sourcesFetchAsked
-	if !silent {
-		// Mark the Sources tab as fetching so a switch to it shows a spinner;
-		// cleared on every return path.
-		state.mu.Lock()
-		state.fetching["main"] = true
-		state.mu.Unlock()
-		defer func() {
-			state.mu.Lock()
-			delete(state.fetching, "main")
-			state.mu.Unlock()
-		}()
+func fetchSources(kind fetchKind) {
+	silent := kind != fetchAsked
+	run := beginFetch("main", kind)
+	if run == nil {
+		return // one is under way
 	}
+	defer run.end()
 
 	settingsMu.RLock()
 	sourcesEnabled := appSettings.SourcesEnabled
 	settingsMu.RUnlock()
 
 	if !sourcesEnabled {
-		storeReplace("main", nil) // Sources disabled → clear the store
+		setRows("main", nil)
 		loadedSignal("main")
+		dbPersist("main")
 		return
 	}
 
@@ -191,7 +168,7 @@ func fetchSources(kind sourcesFetch) {
 
 	// If nothing fetched, keep the existing entries — but still treat this as a
 	// refresh (clear the stale test results, report the failure and re-run the
-	// pool test), exactly like the user-tab path in fetchTabURLs. See the comment
+	// pool test), exactly like the user-tab path in fetchTab. See the comment
 	// there for why: a successful fetch wipes ping/speed by rebuilding the
 	// entries, so skipping that on failure made RELOAD look like a no-op and left
 	// AUTO ranking by hours-old numbers.
@@ -203,7 +180,7 @@ func fetchSources(kind sourcesFetch) {
 				errs = append(errs, s.Error)
 			}
 		}
-		if kind == sourcesFetchDeferred {
+		if kind == fetchDeferred {
 			vlog("warn", "SOURCES: the refresh after connecting failed (%s) — configs and results kept, the next session tries again",
 				strings.Join(errs, "; "))
 			sourcesDeferred.Store(true)
@@ -214,22 +191,12 @@ func fetchSources(kind sourcesFetch) {
 		resetTabResultsMem("main")
 		// Persist the per-source errors so the SOURCES settings modal shows them
 		// (the tab keeps its configs, so these records are the only trace).
-		if len(failed) > 0 {
-			state.mu.Lock()
-			for i := range state.tabs {
-				if state.tabs[i].ID == "main" {
-					state.tabs[i].Subs = failed
-					break
-				}
-			}
-			state.mu.Unlock()
-			state.broadcast(SSEEvent{Type: "tabs_update", Payload: state.tabs})
-		}
+		run.commit(func(t *Tab) { t.Subs = failed })
+		run.end()
+		broadcastTabs()
 		loadedSignal("main") // keep existing rows; client re-fetches its window
-		// AFTER loadedSignal — see the note in fetchTabURLs' matching branch.
-		state.broadcast(SSEEvent{Type: "source_error", Payload: map[string]any{
-			"tab": "main", "errors": errs,
-		}, Tab: "main"})
+		// AFTER loadedSignal — see the note in fetchTab.
+		sourceError("main", errs, false)
 		go autoPingAfterRefresh("main")
 		return
 	}
@@ -260,62 +227,43 @@ func fetchSources(kind sourcesFetch) {
 
 	entries := make([]*ConfigEntry, 0, len(deduped))
 	for _, raw := range deduped {
-		e := &ConfigEntry{Raw: raw, PingStatus: StatusPending, Delay: -1, SpeedStatus: StatusPending}
-		n, parseErr := link.ParseNode(raw)
-		if parseErr != nil {
-			e.Name = brokenConfigName(raw)
-			// Label unparseable configs by their URL scheme so they don't fall
-			// back to the UI's "vless" default (e.g. a broken trojan:// link).
-			e.Protocol = internLow(link.SchemeProtocol(raw))
-			e.PingStatus = StatusFailed
-			e.PingErr = parseErr.Error()
-			e.SpeedStatus = StatusFailed
-			e.SpeedErr = parseErr.Error()
-		} else {
-			e.Name = n.Name
-			e.Host = n.Host
-			e.Port = n.Port
-			e.Network = internLow(n.Network)
-			e.Security = internLow(n.Security)
-			e.Protocol = internLow(string(n.Kind))
-		}
-		entries = append(entries, e)
+		entries = append(entries, newEntry(raw))
 	}
 	// Rename duplicate display names so each config is uniquely addressable
 	// in the UI (applies to every tab, including Sources).
 	disambiguateNames(entries)
-	for i, e := range entries {
-		e.Index = i
-	}
-	state.mu.Lock()
-	// Reconcile the Sources tab's subscription info to this fetch (clears it when
-	// no source carried any).
-	for i := range state.tabs {
-		if state.tabs[i].ID == "main" {
-			state.tabs[i].Subs = subs
-			break
-		}
-	}
-	state.mu.Unlock()
-	if kind == sourcesFetchDeferred {
+	number(entries)
+	if kind == fetchDeferred {
 		keepMeasured("main", entries)
 	}
-	addedN, removedN, addedIdx := reloadDelta("main", entries) // before storeReplace overwrites
-	storeReplace("main", entries)                              // persist to the store (outside the lock — DB write can be slow)
-	loadedSignal("main")                                       // client re-fetches its window from the store
-	broadcastReloadDelta("main", addedN, removedN, addedIdx)
-	state.broadcast(SSEEvent{Type: "tabs_update", Payload: state.tabs})
+	old := loadTabEntries("main")
+	// The sources' own word about themselves goes with the list (none, when no
+	// source had any).
+	done := run.commit(func(t *Tab) {
+		t.Subs = subs
+		state.tabEntries["main"] = entries
+	})
+	if !done {
+		return
+	}
+	memInvalidate("main")
+	run.end()
+	loadedSignal("main") // the window asks for its rows again
+	added := broadcastReloadDelta("main", old, entries)
+	broadcastTabs()
+	dbPersist("main")
+	saveTabs()
 	// A refresh rebuilds entries with no ping data. If this tab is part of the
 	// auto-connect pool, re-ping it so the supervisor can rank by real delay
 	// (covers auto-refresh, manual refresh and the startup load). No-ops when
 	// auto-connect is off. The deferred refresh kept the results, so the same
 	// list has nothing new to test.
-	if kind != sourcesFetchDeferred || addedN > 0 {
+	if kind != fetchDeferred || added > 0 {
 		go autoPingAfterRefresh("main")
 	}
 	// Big subscription parses leave Go's heap allocated — nudge the runtime
 	// to release it back to the OS so memory usage doesn't appear to grow
-	// after every reload. See the matching call in fetchTabURLs.
+	// after every reload. See the matching call in fetchTab.
 	debug.FreeOSMemory()
 }
 
@@ -618,10 +566,7 @@ func parseCommentMeta(text string, meta *subMeta) {
 		// Anything not pulled into a structured field is a free-form description
 		// (announcements, usage rules, contacts, …) — keep it so it's shown.
 		if !consumed && len(meta.Notes) < 8 {
-			if len(body) > 300 {
-				body = body[:300]
-			}
-			meta.Notes = append(meta.Notes, body)
+			meta.Notes = append(meta.Notes, cutText(body, 300))
 		}
 	}
 }
@@ -633,13 +578,6 @@ func fetchGitHubPAT() ([]string, error) {
 	return fetchGitHubPATContent(githubOwner, githubRepo, githubFile, githubPAT)
 }
 
-// fetchGitHubPATContent pulls a single file from a (typically private) GitHub
-// repository through the Contents API, authenticating with a personal access
-// token, and returns the proxy-config lines it contains. The API returns the
-// file body base64-encoded; once decoded we also run it through
-// maybeDecodeBase64Blob so a base64 *subscription* committed to the repo is
-// handled like any other base64 source. Used by the built-in source (above) and
-// by each user tab's own GitHub import (see fetchTabURLs).
 // githubContentsURL is the Contents API address of a file. Each part is
 // escaped: a space, "#" or "?" in a file name cut the request off there and
 // asked GitHub for something else.
@@ -652,6 +590,13 @@ func githubContentsURL(owner, repo, file string) string {
 		"/contents/" + strings.Join(parts, "/")
 }
 
+// fetchGitHubPATContent pulls a single file from a (typically private) GitHub
+// repository through the Contents API, authenticating with a personal access
+// token, and returns the proxy-config lines it contains. The API returns the
+// file body base64-encoded; once decoded we also run it through
+// maybeDecodeBase64Blob so a base64 *subscription* committed to the repo is
+// handled like any other base64 source. Used by the built-in source (above) and
+// by each user tab's own GitHub import (see fetchTab).
 func fetchGitHubPATContent(owner, repo, file, pat string) ([]string, error) {
 	owner = strings.TrimSpace(owner)
 	repo = strings.TrimSpace(repo)
@@ -741,7 +686,19 @@ func brokenConfigName(raw string) string {
 	if _, name := link.SplitFragment(raw); strings.TrimSpace(name) != "" {
 		return name
 	}
-	return raw[:minInt(40, len(raw))]
+	return cutText(raw, 40)
+}
+
+// cutText is the start of a text, at most n bytes of it, never a part of a
+// character.
+func cutText(s string, n int) string {
+	if len(s) <= n {
+		return s
+	}
+	for n > 0 && !utf8.RuneStart(s[n]) {
+		n--
+	}
+	return s[:n]
 }
 
 // parseConfigLines parses node URLs from a single in-memory text blob. Used for
@@ -801,11 +758,6 @@ func isJSONStart(b []byte) bool {
 	return len(b) > 0 && (b[0] == '{' || b[0] == '[')
 }
 
-// parseConfigReader does the actual scanning. bufio.Scanner.Text() allocates
-// a fresh string per line, so e.Raw doesn't share storage with anything
-// upstream — that's the key fix for the "RAM doubles on every RELOAD"
-// leak. The buffer cap is 4 MiB which comfortably handles the longest
-// vless URLs (real ones are typically < 4 KiB).
 // internLow returns a shared (static) backing string for the known
 // low-cardinality transport / security / protocol values, so the thousands of
 // configs that repeat "tcp" / "reality" / "vless" all point at ONE string
@@ -865,6 +817,11 @@ func internLow(s string) string {
 	return s
 }
 
+// parseConfigReader does the actual scanning. bufio.Scanner.Text() allocates
+// a fresh string per line, so e.Raw doesn't share storage with anything
+// upstream — that's the key fix for the "RAM doubles on every RELOAD"
+// leak. The buffer cap is 4 MiB which comfortably handles the longest
+// vless URLs (real ones are typically < 4 KiB).
 func parseConfigReader(r io.Reader) []*ConfigEntry {
 	var entries []*ConfigEntry
 	// NOTE: deliberately no de-duplication here. Dedup is a per-tab setting
@@ -875,31 +832,18 @@ func parseConfigReader(r io.Reader) []*ConfigEntry {
 	// the tab's DedupMode decide.
 	scanner := bufio.NewScanner(r)
 	scanner.Buffer(make([]byte, 64*1024), 4*1024*1024)
+	lines := 0
 	for scanner.Scan() {
+		lines++
 		line := strings.TrimSpace(scanner.Text())
 		// One line may hold several configs glued together without whitespace
 		// (e.g. "ss://…#namevmess://…ss://…"); link.SplitConfigURLs returns each one.
 		for _, cfg := range link.SplitConfigURLs(line) {
-			e := &ConfigEntry{Raw: cfg, PingStatus: StatusPending, Delay: -1, SpeedStatus: StatusPending}
-			n, parseErr := link.ParseNode(cfg)
-			if parseErr != nil {
-				e.Name = brokenConfigName(cfg)
-				// Even when the body is unparseable, the scheme is known — label by
-				// it (e.g. a broken trojan:// link shows "trojan", not the UI's
-				// "vless" fallback for an empty protocol).
-				e.Protocol = internLow(link.SchemeProtocol(cfg))
-				e.PingStatus = StatusFailed
-				e.PingErr = parseErr.Error()
-				e.SpeedStatus = StatusFailed
-				e.SpeedErr = parseErr.Error()
-			} else {
-				fillEntryFromNode(e, n)
-			}
-			entries = append(entries, e)
+			entries = append(entries, newEntry(cfg))
 		}
 	}
 	if err := scanner.Err(); err != nil {
-		fmt.Fprintf(os.Stderr, "⚠ parseConfigReader: %v\n", err)
+		vlog("warning", "a list was read only as far as its line %d: %v", lines+1, err)
 	}
 	for i, e := range entries {
 		e.Index = i
@@ -923,10 +867,11 @@ func dedupByBody(entries []*ConfigEntry, exclude []string) []*ConfigEntry {
 	keep := make(map[string]*ConfigEntry, len(entries))
 	keptHidden := make(map[string]bool, len(entries))
 	for i, e := range entries {
-		if e == nil || strings.TrimSpace(e.Raw) == "" {
+		raw := e.snap().Raw
+		if strings.TrimSpace(raw) == "" {
 			continue
 		}
-		key := link.DedupKey(e.Raw) // canonical identity, not the literal body
+		key := link.DedupKey(raw) // canonical identity, not the literal body
 		keys[i] = key
 		if _, ok := keep[key]; !ok {
 			keep[key] = e
@@ -957,48 +902,43 @@ func hiddenByExclude(e *ConfigEntry, rules []string) bool {
 	return shouldSkip(name, kind, host, network, security, rules)
 }
 
-// applyDeleteDedupInPlace removes body-duplicates from the named tab's
-// current entries and rebroadcasts the table. Used when the user flips
-// DedupMode to "delete" without changing sources — there's nothing to
-// re-fetch, but we still want the deletion to happen immediately. Indices
-// are recomputed; names are *not* re-disambiguated because the existing
-// names were already computed against the pre-dedup index order and
-// re-running would produce double-suffix names like "USA - 1 - 1".
-// reloadDelta computes how many configs a reload added / removed for a tab,
-// comparing the new set against what the store currently holds. Returns (0,0) on
-// the first load (nothing to diff). Call BEFORE storeReplace overwrites the old
-// rows. Drives the "+N −M" toast on RELOAD.
-func reloadDelta(tabID string, entries []*ConfigEntry) (added, removed int, addedIdx []int) {
-	if store == nil {
-		return 0, 0, nil
+// broadcastReloadDelta tells the interface how a reload changed a tab: "+N −M",
+// and which rows are new. Nothing on the first load, which has nothing to be
+// compared with. Returns how many are new.
+func broadcastReloadDelta(tabID string, old, now []*ConfigEntry) (added int) {
+	if len(old) == 0 {
+		return 0
 	}
-	old, err := store.tabRawSet(tabID)
-	if err != nil || len(old) == 0 {
-		return 0, 0, nil
+	was := make(map[string]bool, len(old))
+	for _, e := range old {
+		was[e.snap().Raw] = true
 	}
-	newSet := make(map[string]struct{}, len(entries))
-	for _, e := range entries {
-		newSet[e.Raw] = struct{}{}
-	}
-	// Per-entry indices of rows whose raw wasn't there before — the client flashes
-	// these when they scroll into view. Capped so a huge reload doesn't bloat the
-	// event; the count below stays exact regardless.
-	for _, e := range entries {
-		if _, isOld := old[e.Raw]; !isOld && len(addedIdx) < flashIdxCap {
-			addedIdx = append(addedIdx, e.Index)
+	is := make(map[string]bool, len(now))
+	// The window flashes the new rows when they scroll into view. Capped so a
+	// huge reload doesn't bloat the event; the count stays exact regardless.
+	var idx []int
+	for _, e := range now {
+		r := e.snap()
+		if !was[r.Raw] {
+			if !is[r.Raw] {
+				added++
+			}
+			if len(idx) < flashIdxCap {
+				idx = append(idx, r.Index)
+			}
 		}
+		is[r.Raw] = true
 	}
-	for r := range newSet {
-		if _, ok := old[r]; !ok {
-			added++
-		}
-	}
-	for r := range old {
-		if _, ok := newSet[r]; !ok {
+	removed := 0
+	for raw := range was {
+		if !is[raw] {
 			removed++
 		}
 	}
-	return added, removed, addedIdx
+	if added > 0 || removed > 0 {
+		state.broadcast(SSEEvent{Type: "reload_delta", Payload: map[string]interface{}{"added": added, "removed": removed, "idx": idx}, Tab: tabID})
+	}
+	return added
 }
 
 const flashIdxCap = 20000
@@ -1051,52 +991,38 @@ func keepMeasured(tabID string, entries []*ConfigEntry) int {
 	return n
 }
 
-// broadcastReloadDelta fires the reload_delta event when a reload changed the set.
-func broadcastReloadDelta(tabID string, added, removed int, addedIdx []int) {
-	if added > 0 || removed > 0 {
-		state.broadcast(SSEEvent{Type: "reload_delta", Payload: map[string]interface{}{"added": added, "removed": removed, "idx": addedIdx}, Tab: tabID})
-	}
-}
-
+// applyDeleteDedupInPlace removes the duplicates from a tab's list as it is, when
+// the user switches its deduplication to "delete". Names stay as they are:
+// making them unique once more would give "USA - 1 - 1".
 func applyDeleteDedupInPlace(tabID string) {
 	entries := loadTabEntries(tabID)
-	if len(entries) == 0 {
-		saveTabs()
-		return
-	}
 	exclude := tabExcludeFilter(tabID)
-	deduped := dedupByBody(entries, exclude)
-	removed := len(entries) - len(deduped)
-	if removed == 0 {
-		saveTabs()
-		return
+	gone := make(map[*ConfigEntry]bool)
+	for _, e := range entries {
+		gone[e] = true
 	}
-	beforeIdx := entryIndices(entries)
-	for i, e := range deduped {
-		e.Index = i
+	for _, e := range dedupByBody(entries, exclude) {
+		delete(gone, e)
 	}
-	storeReplace(tabID, deduped) // SQLite is the source of truth now
 	// Undoable like any delete from the table: on a tab of its own the removed
 	// copies exist nowhere else.
-	rememberDelete(tabID, entries, deduped, beforeIdx, entryIndices(deduped))
+	removed := removeRows(tabID, gone)
+	if removed == 0 {
+		return
+	}
 	loadedSignal(tabID)
 	// Report how many duplicates were dropped (the toast, with Undo) —
 	// otherwise a delete-dedup silently shrinks the list. The copies the
 	// exclude filter hides are counted apart: they leave nothing on screen,
 	// and counting them with the rest announced "25 removed" over a list
 	// that had lost one row.
-	kept := make(map[*ConfigEntry]bool, len(deduped))
-	for _, e := range deduped {
-		kept[e] = true
-	}
 	hidden := 0
-	for _, e := range entries {
-		if e != nil && !kept[e] && hiddenByExclude(e, exclude) {
+	for e := range gone {
+		if hiddenByExclude(e, exclude) {
 			hidden++
 		}
 	}
 	state.broadcast(SSEEvent{Type: "reload_delta", Payload: map[string]interface{}{"added": 0, "removed": removed - hidden, "hidden": hidden, "undo": true}, Tab: tabID})
-	saveTabs()
 }
 
 // disambiguateNames walks the entries in the given order. The first
@@ -1136,16 +1062,4 @@ func disambiguateNames(entries []*ConfigEntry) {
 			}
 		}
 	}
-}
-
-// fillEntryFromNode copies the display fields off a parsed node. Shared by the
-// list scanner and by the manual add, so a hand-built config is indistinguishable
-// from an imported one in the table.
-func fillEntryFromNode(e *ConfigEntry, n *link.Node) {
-	e.Name = n.Name
-	e.Host = n.Host
-	e.Port = n.Port
-	e.Network = internLow(n.Network)
-	e.Security = internLow(n.Security)
-	e.Protocol = internLow(string(n.Kind))
 }

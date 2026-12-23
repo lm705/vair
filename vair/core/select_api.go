@@ -86,25 +86,17 @@ func DeleteFailed(tabID string) int {
 	if tabID == "" || tabID == "main" {
 		return 0
 	}
-	all := loadTabEntries(tabID)
-	allIdx := entryIndices(all)
-	var kept []*ConfigEntry
-	for _, e := range all {
-		if !testFailed(e) {
-			kept = append(kept, e)
+	gone := map[*ConfigEntry]bool{}
+	for _, e := range loadTabEntries(tabID) {
+		if testFailed(e) {
+			gone[e] = true
 		}
 	}
-	if len(kept) == len(all) {
-		return 0
+	n := removeRows(tabID, gone)
+	if n > 0 {
+		loadedSignal(tabID)
 	}
-	for i, e := range kept {
-		e.Index = i
-	}
-	storeReplace(tabID, kept) // re-indexed; SQLite is the source of truth
-	rememberDelete(tabID, all, kept, allIdx, entryIndices(kept))
-	loadedSignal(tabID)
-	saveTabs()
-	return len(all) - len(kept)
+	return n
 }
 
 // ConnectChain connects the given entries of the ACTIVE tab as a chain, in the
@@ -164,6 +156,6 @@ func ReorderTabs(ids []string) {
 	}
 	state.tabs = newTabs
 	state.mu.Unlock()
-	state.broadcast(SSEEvent{Type: "tabs_update", Payload: state.tabs})
+	broadcastTabs()
 	saveTabs()
 }

@@ -1,6 +1,7 @@
 package core
 
 import (
+	"slices"
 	"sync"
 	"time"
 )
@@ -116,12 +117,11 @@ func UndoDeleteTab() TabUndoResult {
 	if pos < 0 || pos > len(state.tabs) {
 		pos = len(state.tabs)
 	}
-	state.tabs = append(state.tabs[:pos], append([]Tab{t}, state.tabs[pos:]...)...)
+	state.tabs = slices.Insert(slices.Clone(state.tabs), pos, t)
 	state.tabEntries[t.ID] = entries
 	delete(state.cancelledTabs, t.ID)
 	if wasActive {
 		state.activeTab = t.ID
-		state.entries = entries
 	}
 	state.mu.Unlock()
 	memInvalidate(t.ID)
@@ -131,14 +131,14 @@ func UndoDeleteTab() TabUndoResult {
 		if autoPos > len(appSettings.AutoTabs) {
 			autoPos = len(appSettings.AutoTabs)
 		}
-		appSettings.AutoTabs = append(appSettings.AutoTabs[:autoPos], append([]string{t.ID}, appSettings.AutoTabs[autoPos:]...)...)
+		appSettings.AutoTabs = slices.Insert(slices.Clone(appSettings.AutoTabs), autoPos, t.ID)
 		s := appSettings
 		settingsMu.Unlock()
 		saveSettings()
 		broadcastSettings(s)
 	}
 	saveTabs()
-	state.broadcast(SSEEvent{Type: "tabs_update", Payload: Tabs()})
+	broadcastTabs()
 	if wasActive {
 		state.broadcast(SSEEvent{Type: "active_tab", Payload: ActiveTab()})
 	}

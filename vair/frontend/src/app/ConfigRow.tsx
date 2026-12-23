@@ -370,7 +370,7 @@ function ConfigRow(p: Props) {
                   ? tt('Drag to move')
                   : p.grip === 'sorted'
                     ? tt('To move rows, turn the column sort off')
-                    : tt('Rows cannot be moved while PING ALL or SPEED ALL is running')
+                    : tt('Rows cannot be moved while the tab is loading')
               }
               onPointerDown={(e) => {
                 e.stopPropagation()

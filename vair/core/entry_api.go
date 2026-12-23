@@ -1,6 +1,7 @@
 package core
 
 import (
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -30,42 +31,63 @@ func RenameEntry(idx int, raw, name string) bool {
 	if !ok {
 		return false
 	}
+	state.mu.Lock()
 	entry.mu.Lock()
 	oldRaw := entry.Raw
 	newRaw := link.SetNodeName(oldRaw, name)
-	entry.Raw = newRaw
-	entry.Name = name
+	entry.Raw, entry.Name = newRaw, name
+	now := entry.Index // where it is, not where the table had it
 	entry.mu.Unlock()
+	state.mu.Unlock()
+	memInvalidate(tabID)
 	if store != nil {
-		store.updateName(tabID, idx, name, newRaw)
+		if err := store.updateName(tabID, now, name, newRaw); err != nil {
+			vlog("warning", "a new name could not be saved: %v", err)
+		}
 	}
-	if oldRaw != newRaw {
-		settingsMu.Lock()
-		if appSettings.LastConnectedRaw == oldRaw {
-			appSettings.LastConnectedRaw = newRaw
-		}
-		for i, r := range appSettings.LastConnectedChain {
-			if r == oldRaw {
-				appSettings.LastConnectedChain[i] = newRaw
-			}
-		}
-		settingsMu.Unlock()
-		cm := state.conn
-		cm.mu.Lock()
-		if cm.state.ConnRaw == oldRaw {
-			cm.state.ConnRaw = newRaw
-		}
-		for i, cr := range cm.state.ChainRaws {
-			if cr == oldRaw {
-				cm.state.ChainRaws[i] = newRaw
-			}
-		}
-		cm.mu.Unlock()
-	}
+	followRaw(oldRaw, newRaw)
 	state.broadcast(SSEEvent{Type: "entry_update", Payload: entryPayload(entry.snap()), Tab: tabID})
-	saveTabs()
-	saveSettings()
 	return true
+}
+
+// followRaw is called when a configuration's link was changed: what refers to
+// it by the link — the last connection, the one under way, a chain — goes on
+// referring to it.
+func followRaw(was, is string) {
+	if was == is {
+		return
+	}
+	// New slices: the old ones are in every copy of the settings and of the
+	// connection handed out so far, which are read without a lock.
+	replaced := func(raws []string) []string {
+		if !slices.Contains(raws, was) {
+			return raws
+		}
+		raws = slices.Clone(raws)
+		for i := range raws {
+			if raws[i] == was {
+				raws[i] = is
+			}
+		}
+		return raws
+	}
+	settingsMu.Lock()
+	named := appSettings.LastConnectedRaw == was || slices.Contains(appSettings.LastConnectedChain, was)
+	if appSettings.LastConnectedRaw == was {
+		appSettings.LastConnectedRaw = is
+	}
+	appSettings.LastConnectedChain = replaced(appSettings.LastConnectedChain)
+	settingsMu.Unlock()
+	if named {
+		saveSettings()
+	}
+	cm := state.conn
+	cm.mu.Lock()
+	if cm.state.ConnRaw == was {
+		cm.state.ConnRaw = is
+	}
+	cm.state.ChainRaws = replaced(cm.state.ChainRaws)
+	cm.mu.Unlock()
 }
 
 // maxEntryName is the longest name a rename keeps, in characters.
@@ -117,36 +139,19 @@ func DeleteEntries(indices []int, raws []string) int {
 		state.mu.Unlock()
 		state.broadcast(SSEEvent{Type: "loading", Payload: map[string]string{"op": "delete"}, Tab: id})
 	}
-	toRemove := make(map[int]bool, len(indices))
+	at := make(map[int]bool, len(indices))
 	for _, idx := range indices {
-		toRemove[idx] = true
+		at[idx] = true
 	}
-	state.mu.Lock()
-	src := state.tabEntries[id]
-	kept := make([]*ConfigEntry, 0, len(src))
-	for _, e := range src {
-		if !toRemove[e.Index] {
-			kept = append(kept, e)
+	gone := make(map[*ConfigEntry]bool, len(indices))
+	state.mu.RLock()
+	for _, e := range state.tabEntries[id] {
+		if at[e.Index] {
+			gone[e] = true
 		}
 	}
-	state.tabEntries[id] = kept
-	if state.activeTab == id {
-		state.entries = kept
-	}
-	deletedAll := len(kept) == 0
-	removed := len(src) - len(kept)
-	rememberDelete(id, append([]*ConfigEntry(nil), src...), kept, entryIndices(src), entryIndices(kept))
-	state.mu.Unlock()
-	memInvalidate(id)
-	// Persist. Deleting EVERYTHING (select-all) is a single whole-tab DELETE —
-	// vastly faster than chunking 260k idx values through `WHERE idx IN (…)`.
-	if store != nil {
-		if deletedAll {
-			store.deleteTabRows(id)
-		} else {
-			store.deleteEntriesByIdx(id, indices)
-		}
-	}
+	state.mu.RUnlock()
+	removed := removeRows(id, gone)
 	// Spinner stays up for the whole operation (the 1.10 feel — the table is
 	// replaced by "Deleting configs…" until it's done), then loadedSignal clears
 	// it and the tab re-renders.
@@ -156,7 +161,6 @@ func DeleteEntries(indices []int, raws []string) int {
 		state.mu.Unlock()
 	}
 	loadedSignal(id)
-	saveTabs()
 	return removed
 }
 

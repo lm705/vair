@@ -82,9 +82,7 @@ func PingConnected() {
 		}
 		entry.mu.Unlock()
 		if !synthetic {
-			// Persist so a tab switch-back reads it. NEVER for a synthesized entry:
-			// queuePing writes by (tab, idx) and would stamp the result onto
-			// whatever row occupies that index now.
+			// Not for a synthesized entry, which is in no tab.
 			mirrorPingResult(tabID, entry)
 		}
 		state.broadcast(SSEEvent{Type: "entry_update", Payload: entryPayload(entry.snap()), Tab: tabID})

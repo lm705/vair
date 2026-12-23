@@ -99,20 +99,20 @@ func TestAddTabSourcesNoFetch(t *testing.T) {
 	urls := []string{"https://a.com/sub", "https://b.com/sub"}
 	files := []TabFile{{Name: "vless.txt", Path: `C:\tmp\vless.txt`}}
 
-	au, af, allURLs, allFiles, ok := addTabSourcesNoFetch("t1", urls, files)
+	au, af, ok := addTabSourcesNoFetch("t1", urls, files)
 	if !ok || au != 2 || af != 1 {
 		t.Fatalf("first add: ok=%v urls=%d files=%d", ok, au, af)
 	}
-	if len(allURLs) != 2 || len(allFiles) != 1 {
-		t.Fatalf("returned set: %v / %v", allURLs, allFiles)
+	if d := TabDetail("t1"); len(d.SourceURLs) != 2 || len(d.SourceFiles) != 1 {
+		t.Fatalf("the tab has: %v / %v", d.SourceURLs, d.SourceFiles)
 	}
 	// Re-adding the same sources adds nothing.
-	au, af, _, _, ok = addTabSourcesNoFetch("t1", urls, files)
+	au, af, ok = addTabSourcesNoFetch("t1", urls, files)
 	if !ok || au != 0 || af != 0 {
 		t.Fatalf("duplicate add: ok=%v urls=%d files=%d", ok, au, af)
 	}
 	// The Sources tab never takes user sources.
-	if _, _, _, _, ok = addTabSourcesNoFetch("main", urls, files); ok {
+	if _, _, ok = addTabSourcesNoFetch("main", urls, files); ok {
 		t.Errorf("main must be rejected")
 	}
 }

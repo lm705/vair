@@ -56,6 +56,9 @@ type ConfigEntry struct {
 	ExitCity    string `json:"exit_city,omitempty"`
 	ExitISP     string `json:"exit_isp,omitempty"`
 	ExitErr     string `json:"exit_err,omitempty"`
+	// Src is the tab's source the configuration came from (srcKey), 0 for one
+	// that came from none or before sources were noted.
+	Src int64 `json:"-"`
 }
 
 func (e *ConfigEntry) snap() ConfigEntry {
@@ -343,16 +346,17 @@ type SSEEvent struct {
 
 type AppState struct {
 	mu sync.RWMutex
-	// In-memory working copy of all configs: reads (window/sort/filter,
-	// index handlers, tests, AUTO) are served from here for speed; SQLite is the
-	// durable backing store (loaded into memory at startup, written through on
-	// changes). The UI still windows, so WebView2 stays light. tabEntries is keyed
-	// by tab_id and ordered by entry Index; entries is the active tab's slice.
+	// The configurations, by tab, ordered by their index: every read is served
+	// from here. configs.db is the copy on disk, loaded at a start and written on
+	// changes.
+	//
+	// A configuration's name, link and index are changed with mu held for writing
+	// and its own mutex: a reader holds either.
 	tabEntries    map[string][]*ConfigEntry
-	entries       []*ConfigEntry
 	tabs          []Tab
-	cancelledTabs map[string]bool // tabs pending cancellation
-	fetching      map[string]bool // tab_id -> a reload/fetch is in flight
+	cancelledTabs map[string]bool      // tabs pending cancellation
+	fetching      map[string]bool      // tab_id -> its rows are being loaded: the spinner
+	fetches       map[string]*fetchRun // tab_id -> the fetch of its sources under way
 	activeTab     string
 	xrayBin       string
 	singboxBin    string
@@ -367,11 +371,23 @@ var state = &AppState{
 	tabEntries:    make(map[string][]*ConfigEntry),
 	cancelledTabs: make(map[string]bool),
 	fetching:      make(map[string]bool),
+	fetches:       make(map[string]*fetchRun),
 	activeTab:     "main",
 	tabs:          []Tab{{ID: "main", Name: "Sources", IsMain: true, Closable: false}},
 }
 
-// ─────────────────────────── tab persistence ────────────────────
+// tabLocked is the tab with an ID, nil when there is none. Caller holds
+// state.mu, for writing if it changes the tab.
+func tabLocked(id string) *Tab {
+	for i := range state.tabs {
+		if state.tabs[i].ID == id {
+			return &state.tabs[i]
+		}
+	}
+	return nil
+}
+
+// ─────────────────────────── the data folder ────────────────────
 
 // Path helpers (osutil.AppDir/osutil.DataDir/osutil.RuntimeDir/osutil.DataPath/osutil.RuntimePath/
 // osutil.FileExists) now live in paths.go — pointed at the vair2 data dir for 2.0.
@@ -407,9 +423,8 @@ func migrateDataLayout() {
 	}
 }
 
-func nextTabNumber() int {
-	state.mu.RLock()
-	defer state.mu.RUnlock()
+// nextTabNumberLocked is the first number no tab has. Caller holds state.mu.
+func nextTabNumberLocked() int {
 	used := make(map[int]bool)
 	for _, t := range state.tabs {
 		// Support both old "custom-N" and new "tab-N-timestamp" formats

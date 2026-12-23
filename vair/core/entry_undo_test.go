@@ -40,7 +40,6 @@ func renumberWithNewFirst(t *testing.T, tabID string) {
 		e.Index = i
 	}
 	state.tabEntries[tabID] = all
-	state.entries = all
 	state.mu.Unlock()
 	memInvalidate(tabID)
 }
@@ -149,7 +148,8 @@ func TestUndoRefusesAfterTheTabChanged(t *testing.T) {
 	}
 }
 
-// "Delete failed ping/speed" renumbers the tab; its undo restores the numbers.
+// "Delete failed ping/speed" leaves the other rows their numbers, like any
+// delete, and its undo puts the failed ones back in their places.
 func TestUndoPutsFailedRowsBack(t *testing.T) {
 	const tab = "undo-failed"
 	withScratchTab(t, tab)
@@ -160,7 +160,7 @@ func TestUndoPutsFailedRowsBack(t *testing.T) {
 	if n := DeleteFailed(tab); n != 1 {
 		t.Fatalf("DeleteFailed removed %d", n)
 	}
-	if got := indicesOf(tab); len(got) != 2 || got[1] != 1 {
+	if got := indicesOf(tab); len(got) != 2 || got[1] != 2 {
 		t.Fatalf("after the delete %v", got)
 	}
 	if n, why := UndoDelete(); n != 1 || why != "" {

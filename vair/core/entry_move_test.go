@@ -74,28 +74,13 @@ func TestMoveEntriesRefusesWhatIsNotAMove(t *testing.T) {
 	}
 }
 
-// AUTO's sweep of a tab works on the tab's own entries, so it does not stand in
-// the way of a move — with AUTO on, a candidate tab is being tested much of the
-// time. A PING ALL of the tab does, since it hands results back by index.
-func TestMoveEntriesDuringASweepButNotDuringABulkRun(t *testing.T) {
+// Tests hold the configurations themselves, so none of them stands in the way of
+// a move: neither AUTO's sweep, which with AUTO on runs much of the time, nor a
+// PING ALL of the tab.
+func TestMoveEntriesDuringATest(t *testing.T) {
 	const tab = "move-busy-test"
 	withScratchTab(t, tab)
 	PasteChunk(tab, configLines("A", "B", "C"))
-
-	atomic.StoreInt32(&autoPingRunning, 1)
-	autoSweepMu.Lock()
-	autoSweepTabs = map[string]bool{tab: true}
-	autoSweepMu.Unlock()
-	t.Cleanup(func() {
-		atomic.StoreInt32(&autoPingRunning, 0)
-		autoSweepMu.Lock()
-		autoSweepTabs = nil
-		autoSweepMu.Unlock()
-	})
-	if got := MoveEntries(tab, []int{2}, MoveToStart, false); got == nil {
-		t.Fatal("refused during AUTO's sweep")
-	}
-
 	atomic.StoreInt32(&state.pingRunning, 1)
 	testMu.Lock()
 	prev := testingTab
@@ -107,8 +92,8 @@ func TestMoveEntriesDuringASweepButNotDuringABulkRun(t *testing.T) {
 		testingTab = prev
 		testMu.Unlock()
 	})
-	if got := MoveEntries(tab, []int{0}, MoveToEnd, false); got != nil {
-		t.Fatalf("moved during PING ALL of the tab: %v", got)
+	if got := MoveEntries(tab, []int{0}, MoveToEnd, false); got == nil {
+		t.Fatal("refused during PING ALL of the tab")
 	}
 }
 

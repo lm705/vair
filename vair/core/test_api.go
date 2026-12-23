@@ -11,7 +11,6 @@ func setTableActive() {
 	tab := TableTab()
 	state.mu.Lock()
 	state.activeTab = tab
-	state.entries = state.tabEntries[tab]
 	state.mu.Unlock()
 }
 

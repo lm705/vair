@@ -54,7 +54,6 @@ func loadConfigsIntoMemory() {
 	for i, t := range state.tabs {
 		ids[i] = t.ID
 	}
-	active := state.activeTab
 	state.mu.RUnlock()
 	for _, id := range ids {
 		ents, err := store.allEntriesOrdered(id)
@@ -63,9 +62,6 @@ func loadConfigsIntoMemory() {
 		}
 		state.mu.Lock()
 		state.tabEntries[id] = ents
-		if active == id {
-			state.entries = ents
-		}
 		state.mu.Unlock()
 	}
 }
@@ -77,24 +73,38 @@ func resetTabResultsMem(tabID string) int {
 	state.mu.RLock()
 	ents := state.tabEntries[tabID]
 	state.mu.RUnlock()
+	var broken []*ConfigEntry
 	for _, e := range ents {
 		e.mu.Lock()
-		e.PingStatus = StatusPending
-		e.Delay = -1
-		e.PingErr = ""
-		e.SpeedStatus = StatusPending
-		e.SpeedMBps = 0
-		e.SpeedLive = 0
-		e.SpeedErr = ""
-		e.ExitStatus, e.ExitErr = "", ""
-		e.ExitIP, e.ExitCC, e.ExitCountry, e.ExitCity, e.ExitISP = "", "", "", "", ""
+		e.clearResults()
+		// One that cannot be read has no server, and the reason is its result.
+		if e.Host == "" {
+			if _, err := link.ParseNode(e.Raw); err != nil {
+				e.PingStatus, e.PingErr = StatusFailed, err.Error()
+				e.SpeedStatus, e.SpeedErr = StatusFailed, err.Error()
+				broken = append(broken, e)
+			}
+		}
 		e.mu.Unlock()
 	}
 	memInvalidate(tabID)
 	if store != nil {
-		store.resetTabResults(tabID)
+		if err := store.resetTabResults(tabID); err != nil {
+			vlog("warning", "test results could not be reset in the database: %v", err)
+		}
+		for _, e := range broken {
+			store.queueResult(tabID, e)
+		}
 	}
 	return len(ents)
+}
+
+// clearResults makes a configuration an untested one. Caller holds e.mu.
+func (e *ConfigEntry) clearResults() {
+	e.PingStatus, e.Delay, e.PingErr = StatusPending, -1, ""
+	e.SpeedStatus, e.SpeedMBps, e.SpeedLive, e.SpeedErr = StatusPending, 0, 0, ""
+	e.ExitStatus, e.ExitErr = "", ""
+	e.ExitIP, e.ExitCC, e.ExitCountry, e.ExitCity, e.ExitISP = "", "", "", "", ""
 }
 
 // memInvalidate drops the cached sorted order. Pass "" to clear unconditionally
@@ -646,6 +656,8 @@ func memWindow(tabID string, q windowQuery, favorites []string, withStats bool) 
 // all" over the whole filtered set).
 func memIndices(tabID string, q windowQuery, favorites []string) []int {
 	ord := memOrder(tabID, q, favorites)
+	state.mu.RLock()
+	defer state.mu.RUnlock()
 	out := make([]int, len(ord))
 	for i, e := range ord {
 		out[i] = e.Index
@@ -655,10 +667,11 @@ func memIndices(tabID string, q windowQuery, favorites []string) []int {
 
 // memRawsOrdered returns the matching entries' indices and raw URLs in screen
 // order. Backs "copy / select all": the windowed client copies the whole
-// filtered set without ever loading every row. Raw is effectively immutable, so
-// it's read without the per-entry lock.
+// filtered set without ever loading every row.
 func memRawsOrdered(tabID string, q windowQuery, favorites []string) (idx []int, raw []string) {
 	ord := memOrder(tabID, q, favorites)
+	state.mu.RLock()
+	defer state.mu.RUnlock()
 	idx = make([]int, len(ord))
 	raw = make([]string, len(ord))
 	for i, e := range ord {
@@ -723,8 +736,7 @@ func memTabVisibleCount(tabID string) int {
 // then any tab. Exact raw match first; if none, falls back to matching by node
 // BODY — a source refresh re-disambiguates names and rewrites the raw's #name
 // fragment, so the exact raw of a connected config can stop existing while the
-// same server (body) is still in the list. (Raw is effectively immutable per
-// entry, so an unlocked read is safe enough for this infrequent path.)
+// same server (body) is still in the list.
 func memEntryByRaw(preferTab, raw string) (*ConfigEntry, string, bool) {
 	state.mu.RLock()
 	defer state.mu.RUnlock()

@@ -113,27 +113,30 @@ export default function TabModal({
   }, [tabId])
 
   // What the fetches started from here found — a source that did not load,
-  // and why — arrives with the tab list; the dialog shows it while open.
+  // and why — is asked for when the tabs change; the dialog shows it while open.
   useEffect(() => {
-    const off = Events.On('tabs_update', (e: any) => {
-      const t = ((e?.data?.payload || []) as any[]).find((x) => x?.id === tabId)
-      if (!t) return
-      setTab((prev: any) => (prev ? { ...prev, subs: t.subs, github_error: t.github_error } : prev))
-      // Auto-refresh can also be changed from the AUTO panel: take what is
-      // saved, unless an edit made here is still waiting to be applied.
-      if (loadedRef.current && !applyTimer.current) {
-        setRefreshMin(t.refresh_min || 0)
-        setRefreshDisabled(!!t.refresh_disabled)
-        setRefreshTest(t.auto_refresh_test || '')
-      }
-      setFiles((prev) =>
-        prev.map((f) => {
-          const m = (t.source_files || []).find((x: any) => x.path === f.path)
-          return m ? { ...f, error: m.error || '' } : f
-        }),
-      )
+    let gone = false
+    const off = Events.On('tabs_update', () => {
+      TabService.Detail(tabId).then((t: any) => {
+        if (gone || t?.id !== tabId) return
+        setTab((prev: any) => (prev ? { ...prev, subs: t.subs, github_error: t.github_error } : prev))
+        // Auto-refresh can also be changed from the AUTO panel: take what is
+        // saved, unless an edit made here is still waiting to be applied.
+        if (loadedRef.current && !applyTimer.current) {
+          setRefreshMin(t.refresh_min || 0)
+          setRefreshDisabled(!!t.refresh_disabled)
+          setRefreshTest(t.auto_refresh_test || '')
+        }
+        setFiles((prev) =>
+          prev.map((f) => {
+            const m = (t.source_files || []).find((x: any) => x.path === f.path)
+            return m ? { ...f, error: m.error || '' } : f
+          }),
+        )
+      })
     })
     return () => {
+      gone = true
       off?.()
     }
   }, [tabId])

@@ -39,7 +39,6 @@ func TestAnImportReportsEveryPhase(t *testing.T) {
 		s.db.Close()
 		state.mu.Lock()
 		state.tabs, state.tabEntries, state.activeTab = prevTabs, prevEntries, prevActive
-		state.entries = state.tabEntries[prevActive]
 		state.mu.Unlock()
 		settingsMu.Lock()
 		appSettings = prevSettings

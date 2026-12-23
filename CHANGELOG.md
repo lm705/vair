@@ -75,6 +75,12 @@
 - Ссылка `vair://`, с которой запущена программа, открывается в её окне, а не на открытой странице веб-интерфейса.
 - Подключение, тесты и звезда в строке действуют на ту конфигурацию, которую вы нажали, даже если список в этот момент обновился.
 - Если список вкладок или настройки не читаются (файл повреждён или занят другой программой), Vair берёт копию, сделанную при прошлом запуске, и показывает уведомление. Раньше список вкладок мог быть перезаписан пустым, а о настройках сообщал только лог.
+- Если один из источников вкладки не загрузился, его конфигурации остаются на месте, а уведомление называет причину. Раньше они пропадали, если загрузился другой источник этой вкладки.
+- Обновление, которое закончилось после того, как вы изменили или убрали источники вкладки, больше не возвращает прежние источники и конфигурации.
+- Результаты тестов и новые имена после перезапуска остаются у своих конфигураций. Раньше, если список за это время обновился, они могли достаться другой строке.
+- Строки можно перемещать и во время **PING ALL** и **SPEED ALL**.
+- После перезапуска посреди теста строки больше не показывают, что проверка ещё идёт.
+- Если в форме правки указать другой сервер, внешний IP прежнего сервера со строки пропадает.
 #### Windows
 - Настройки сохраняются и тогда, когда их файл на мгновение занят другой программой — антивирусом или резервным копированием.
 - Команды PowerShell, которые запускает Vair, работают и тогда, когда программа запущена из окна PowerShell 7. Раньше Windows PowerShell 5.1 пытался загрузить модули версии 7 и не находил команды из них.
@@ -153,6 +159,12 @@
 - The `vair://` link the program was started with opens in its window, not on a web interface page that happens to be open.
 - Connecting, the tests and the star in a row act on the configuration you pressed, also when the list was refreshed at that moment.
 - When the tab list or the settings cannot be read (the file is damaged or held by another program), Vair takes the copy made at the last start and shows a notification. Before, the tab list could be overwritten with an empty one, and only the log told about the settings.
+- When one of a tab's sources does not load, its configurations stay in place and a notification says why. Before, they were gone as soon as another source of the tab loaded.
+- A refresh that ends after you changed or removed the tab's sources no longer brings the old sources and configurations back.
+- Test results and new names stay with their configurations after a restart. Before, when the list was refreshed meanwhile, another row could get them.
+- Rows can be moved during **PING ALL** and **SPEED ALL** too.
+- After a restart in the middle of a test, rows no longer show that they are being tested.
+- Putting another server into the edit form clears the exit IP of the previous one from the row.
 #### Windows
 - Settings are saved even when another program — an antivirus or a backup — holds their file for a moment.
 - The PowerShell commands Vair runs also work when the program was started from a PowerShell 7 window. Windows PowerShell 5.1 used to try to load version 7's modules and did not find the commands in them.

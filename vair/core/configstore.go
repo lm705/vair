@@ -7,6 +7,7 @@ import (
 	"hash/fnv"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -19,37 +20,25 @@ import (
 	"vair/internal/osutil"
 )
 
-// configStore is the SQLite-backed store for tab configs. It replaces the
-// in-memory state.tabEntries / state.entries so that huge lists (100k+) live on
-// disk and only a window is held in RAM. See plan effervescent-zooming-bunny.
+// configStore is configs.db: the tabs' configurations on disk. Every read of
+// them is served from memory (state.tabEntries); the file is read once, at a
+// start, and written after every change.
 //
-// Concurrency: rollback-journal (DELETE) mode → single file on disk. A writer
-// briefly takes an exclusive lock, so we keep writes SHORT (chunked replaces,
-// batched results) and release the lock between chunks; readers then interleave.
-// All writes are serialized through writeMu (no SQLITE_BUSY between our own
-// writers); busy_timeout is the backstop for a reader/writer overlap.
+// Rollback-journal (DELETE) mode: a single file. A writer briefly takes an
+// exclusive lock, so writes are kept short — a big list goes in parts, test
+// results in batches. Our own writers take turns through writeMu;
+// busy_timeout is the backstop for a reader meeting one.
 type configStore struct {
 	db      *sql.DB
 	writeMu sync.Mutex
-	resMu   sync.Mutex     // guards resBuf
-	resBuf  []resultUpdate // pending ping/speed results, flushed in batches
-}
-
-// resultUpdate is one pending test result. Batched (see queue*/flushResults) so a
-// bulk test writes a few transactions instead of ~200k — essential in DELETE
-// journal mode, where every transaction fsyncs.
-type resultUpdate struct {
-	tabID    string
-	idx      int
-	hasPing  bool
-	delay    int64
-	pStatus  string
-	pErr     string
-	hasSpeed bool
-	mbps     float64
-	sStatus  string
-	sErr     string
-	live     float64
+	// tested are the configurations with a result not yet on disk, by tab:
+	// written a batch at a time, since in this journal mode every transaction
+	// is a flush of the disk and a test of a big tab gives 200k results. The
+	// configurations themselves and not their numbers: a list that was refreshed,
+	// moved or deduplicated between a result and its writing gives the number to
+	// another one, and that one got the result.
+	resMu  sync.Mutex
+	tested map[string]map[*ConfigEntry]bool
 }
 
 var store *configStore
@@ -82,7 +71,8 @@ CREATE TABLE IF NOT EXISTS configs (
 	speed       REAL    NOT NULL DEFAULT 0,
 	speed_status TEXT   NOT NULL DEFAULT 'pending',
 	speed_err   TEXT,
-	speed_live  REAL    NOT NULL DEFAULT 0
+	speed_live  REAL    NOT NULL DEFAULT 0,
+	src         INTEGER NOT NULL DEFAULT 0
 );
 `
 
@@ -190,8 +180,14 @@ func openConfigStore() (*configStore, error) {
 		db.Close()
 		return nil, fmt.Errorf("schema: %w", err)
 	}
-	migrateBodyHash(db)  // legacy `body TEXT` column → compact body_hash (one-time)
-	migrateDedupKeys(db) // rehash when the dedup algorithm changes (one-time)
+	migrateBodyHash(db)                      // legacy `body TEXT` column → compact body_hash (one-time)
+	migrateDedupKeys(db)                     // rehash when the dedup algorithm changes (one-time)
+	if !columnExists(db, "configs", "src") { // before 3.2.0; 0 is "not known"
+		if _, err := db.Exec(`ALTER TABLE configs ADD COLUMN src INTEGER NOT NULL DEFAULT 0`); err != nil {
+			db.Close()
+			return nil, fmt.Errorf("add src: %w", err)
+		}
+	}
 	if _, err := db.Exec(configIndexes); err != nil {
 		db.Close()
 		return nil, fmt.Errorf("indexes: %w", err)
@@ -454,38 +450,30 @@ func rebuildWithoutBody(db *sql.DB) {
 	tx.Commit()
 }
 
-// storeReplace writes a tab's configs to the store; no-op when the store isn't
-// open (tests, or a failed open). Errors are logged, not fatal — during the
-// SQLite migration the in-memory path is still authoritative.
-// memReplace updates the in-memory working copy (the READ source) only — the
-// UI can be served from it immediately, before the slower SQLite write.
-func memReplace(tabID string, entries []*ConfigEntry) {
-	state.mu.Lock()
-	state.tabEntries[tabID] = entries
-	if state.activeTab == tabID {
-		state.entries = entries
-	}
-	state.mu.Unlock()
-	memInvalidate(tabID) // drop the cached sorted order for this tab
-}
-
-// dbPersist writes the tab to SQLite (the durable copy).
+// dbPersist writes a tab to configs.db as it is in memory.
 //
 // A tab of the user's own configurations is written in one transaction: they
-// exist nowhere else, and the chunked write — the old rows deleted, the new
+// exist nowhere else, and the write in parts — the old rows deleted, the new
 // ones committed thirty thousand at a time — left such a tab empty or half
 // written when the program was killed in between. A tab with a source keeps
-// the chunked write; it is fetched again, and a huge list writes faster so.
-func dbPersist(tabID string, entries []*ConfigEntry) {
+// the write in parts; it is fetched again, and a huge list writes faster so.
+func dbPersist(tabID string) {
 	if store == nil {
 		return
 	}
-	write := store.replaceTabConfigs
-	if !tabHasSource(tabID) {
-		write = store.rewriteTabAtomic
+	if err := store.rewriteTab(tabID, rowsNow(tabID), !tabHasSource(tabID), nil); err != nil {
+		vlog("warning", "the configurations of a tab could not be saved: %v", err)
 	}
-	if err := write(tabID, entries); err != nil {
-		vlog("warning", "config store replace %s: %v", tabID, err)
+}
+
+// rowsNow gives rewriteTab the tab's rows as they are when its turn comes, not
+// when it was asked for: a write that waited behind another put back what had
+// changed meanwhile.
+func rowsNow(tabID string) func() ([]*ConfigEntry, bool) {
+	return func() ([]*ConfigEntry, bool) {
+		state.mu.RLock()
+		defer state.mu.RUnlock()
+		return slices.Clone(state.tabEntries[tabID]), tabLocked(tabID) != nil
 	}
 }
 
@@ -497,79 +485,67 @@ func tabHasSource(tabID string) bool {
 	}
 	state.mu.RLock()
 	defer state.mu.RUnlock()
-	for _, t := range state.tabs {
-		if t.ID == tabID {
-			return len(t.SourceURLs) > 0 || len(t.SourceFiles) > 0 || t.gitHubReady()
-		}
-	}
-	return false
-}
-
-// storeReplace keeps memory + disk in sync in one call (memory first).
-func storeReplace(tabID string, entries []*ConfigEntry) {
-	memReplace(tabID, entries)
-	dbPersist(tabID, entries)
+	t := tabLocked(tabID)
+	return t != nil && (len(t.SourceURLs) > 0 || len(t.SourceFiles) > 0 || t.gitHubReady())
 }
 
 // ── write ───────────────────────────────────────────────────────────────────
 
-// replaceTabConfigs replaces every row of a tab with the given entries. Used by
-// the fetch paths instead of `state.tabEntries[id] = entries`.
+// replaceTabConfigs replaces every row of a tab with the given ones, in parts.
 func (s *configStore) replaceTabConfigs(tabID string, entries []*ConfigEntry) error {
-	return s.rewriteTab(tabID, entries, false, nil)
+	return s.rewriteTab(tabID, rowsAsGiven(entries), false, nil)
 }
 
 // rewriteTabAtomic is replaceTabConfigs as one transaction: the old rows go
-// and the new ones arrive together or not at all. For a reorder of a tab whose
-// configurations exist nowhere else — a manual tab cannot be fetched again, so
-// a program closed between the delete and the insert must not lose it.
+// and the new ones arrive together or not at all.
 func (s *configStore) rewriteTabAtomic(tabID string, entries []*ConfigEntry) error {
-	return s.rewriteTab(tabID, entries, true, nil)
+	return s.rewriteTab(tabID, rowsAsGiven(entries), true, nil)
 }
 
-// rewriteTab does both. progress, when given, is told how many rows are in
-// after every batch — the import's count of configurations saved.
-func (s *configStore) rewriteTab(tabID string, entries []*ConfigEntry, atomicTx bool, progress func(n int)) error {
+func rowsAsGiven(entries []*ConfigEntry) func() ([]*ConfigEntry, bool) {
+	return func() ([]*ConfigEntry, bool) { return entries, true }
+}
+
+// rewriteTab does both. rows is asked for the rows once the write's turn has
+// come, and says whether there is still a tab to write them for. progress, when
+// given, is told how many are in after every batch — the import's count of
+// configurations saved.
+func (s *configStore) rewriteTab(tabID string, rows func() ([]*ConfigEntry, bool), atomicTx bool, progress func(n int)) error {
 	s.writeMu.Lock()
 	defer s.writeMu.Unlock()
-	// Pin ONE connection so the temporary synchronous=OFF below applies to this
-	// bulk load (and only it). OFF skips the per-commit fsync — the dominant cost
-	// on a 200k-row refresh. Safe here: configs are re-fetchable, so a power loss
-	// mid-load just means reloading the source. Restored on the way out.
+	// The rows carry their results.
+	s.resMu.Lock()
+	delete(s.tested, tabID)
+	s.resMu.Unlock()
+	entries, ok := rows()
+	if !ok {
+		return nil
+	}
 	ctx := context.Background()
 	conn, err := s.db.Conn(ctx)
 	if err != nil {
 		return err
 	}
 	defer conn.Close()
-	// NOTE: no `PRAGMA synchronous=OFF` here. OFF skipped the WAL fsync and made
-	// a kill mid-bulk-load corrupt the DB. Under WAL + synchronous=NORMAL the
-	// whole load is one transaction that only fsyncs the WAL at commit, which is
-	// already fast for a 200k-row refresh and crash-safe.
 
-	// Delete the whole tab in one statement (index-driven, fast — the chunked
-	// subquery delete was O(n²)-ish and dominated big refreshes). Atomic: inside
+	// The whole tab goes in one statement (index-driven, fast). Atomic: inside
 	// the transaction below instead.
 	if !atomicTx {
 		if _, err := conn.ExecContext(ctx, `DELETE FROM configs WHERE tab_id = ?`, tabID); err != nil {
 			return err
 		}
 	}
-	// Insert in BATCHED multi-row statements (one Exec of `VALUES (…),(…),…` per
-	// 500 rows is dramatically faster than 500 single Execs in the pure-Go
-	// driver). And COMMIT every ~30k rows: a huge single transaction leaves a
-	// 100MB+ rollback journal, so a kill mid-write risks a slow/partial rollback;
-	// small periodic commits keep the -journal tiny and delete it after each
-	// commit, so a kill loses at most the last uncommitted batch (partial tab —
-	// re-pasteable) instead of corrupting the file. 17 cols × 500 = 8500 binds,
-	// under SQLite's 32766 cap.
-	const nCols = 17
-	const batch = 900 // 17×900 = 15300 binds, under SQLite's 32766 cap; fewer Execs
+	// Rows go in multi-row statements (one Exec of `VALUES (…),(…),…` is
+	// dramatically faster than one per row in the pure-Go driver), committed
+	// every ~30k: one huge transaction leaves a rollback journal of 100 MB and
+	// more, and a kill in the middle of it a slow rollback at the next start.
+	const nCols = 18
+	const batch = 900 // 18×900 = 16200 binds, under SQLite's 32766 cap
 	const commitEvery = 30000
 	rowPH := "(?" + strings.Repeat(",?", nCols-1) + ")"
 	const insertPrefix = `INSERT INTO configs
 		(tab_id, idx, raw, body_hash, name, host, port, network, security, protocol,
-		 ping, ping_status, ping_err, speed, speed_status, speed_err, speed_live) VALUES `
+		 ping, ping_status, ping_err, speed, speed_status, speed_err, speed_live, src) VALUES `
 
 	tx, err := conn.BeginTx(ctx, nil)
 	if err != nil {
@@ -588,12 +564,13 @@ func (s *configStore) rewriteTab(tabID string, entries []*ConfigEntry, atomicTx 
 		}
 		phs := make([]string, len(chunk))
 		args := make([]interface{}, 0, len(chunk)*nCols)
-		for i, e := range chunk {
+		for i := range chunk {
+			e := chunk[i].snap()
 			phs[i] = rowPH
 			args = append(args, tabID, e.Index, e.Raw, hashBody(e.Raw),
 				e.Name, e.Host, e.Port, e.Network, e.Security, e.Protocol,
 				e.Delay, string(e.PingStatus), e.PingErr,
-				e.SpeedMBps, string(e.SpeedStatus), e.SpeedErr, e.SpeedLive)
+				e.SpeedMBps, string(e.SpeedStatus), e.SpeedErr, e.SpeedLive, e.Src)
 		}
 		_, err := tx.ExecContext(ctx, insertPrefix+strings.Join(phs, ","), args...)
 		return err
@@ -688,72 +665,53 @@ func (s *configStore) deleteEntriesByIdx(tabID string, idxs []int) error {
 	return nil
 }
 
-// deleteAll wipes every config (used by import, which rebuilds all tabs).
-func (s *configStore) deleteAll() error {
-	s.writeMu.Lock()
-	defer s.writeMu.Unlock()
-	_, err := s.db.Exec(`DELETE FROM configs`)
-	return err
-}
-
-// queuePing / queueSpeed buffer a test result for the next batched flush instead
-// of writing it immediately (a bulk test produces ~200k of these — one
-// transaction each would be far too many fsyncs in DELETE journal mode).
-func (s *configStore) queuePing(tabID string, idx int, hash int64, delay int64, status, errMsg string) {
-	if s == nil {
+// deleteGoneTabs removes the rows of every tab there no longer is.
+func (s *configStore) deleteGoneTabs() {
+	ids, err := s.distinctTabIDs()
+	if err != nil {
+		vlog("warning", "the database could not be asked for its tabs: %v", err)
 		return
 	}
-	// Fold it into the server's history here rather than at flush time: the
-	// flush runs on a timer and may coalesce, and every measurement counts
-	// towards the mean exactly once.
-	recordPingStat(hash, delay, status == string(StatusOK))
-	s.resMu.Lock()
-	s.resBuf = append(s.resBuf, resultUpdate{tabID: tabID, idx: idx, hasPing: true, delay: delay, pStatus: status, pErr: errMsg})
-	s.resMu.Unlock()
+	for _, id := range ids {
+		state.mu.RLock()
+		there := tabLocked(id) != nil
+		state.mu.RUnlock()
+		if there {
+			continue
+		}
+		if err := s.deleteTabRows(id); err != nil {
+			vlog("warning", "rows of a tab that is gone could not be deleted: %v", err)
+		}
+	}
 }
 
-// queuePingRow is queuePing without the history sample: the row is written, the
-// server's record of "how often it answers" is not touched. For a measurement
-// that repeats on a timer — the live probe of the connected config, every
-// fifteen seconds — where counting each one would drown a history built from
-// occasional tests (see autoNoteLivePing).
-func (s *configStore) queuePingRow(tabID string, idx int, delay int64, status, errMsg string) {
+// queueResult marks a configuration's results for the next batched write.
+func (s *configStore) queueResult(tabID string, e *ConfigEntry) {
 	if s == nil {
 		return
 	}
 	s.resMu.Lock()
-	s.resBuf = append(s.resBuf, resultUpdate{tabID: tabID, idx: idx, hasPing: true, delay: delay, pStatus: status, pErr: errMsg})
-	s.resMu.Unlock()
+	defer s.resMu.Unlock()
+	if s.tested == nil {
+		s.tested = map[string]map[*ConfigEntry]bool{}
+	}
+	if s.tested[tabID] == nil {
+		s.tested[tabID] = map[*ConfigEntry]bool{}
+	}
+	s.tested[tabID][e] = true
 }
 
-func (s *configStore) queueSpeed(tabID string, idx int, hash int64, delay int64, pStatus, pErr string, mbps float64, sStatus, sErr string, live float64) {
-	if s == nil {
-		return
-	}
-	recordPingStat(hash, delay, pStatus == string(StatusOK))
-	// Only a successful measurement: a failed speed test is usually the test
-	// endpoint refusing rather than the server being slow (see recordSpeedStat).
-	if sStatus == string(StatusOK) {
-		recordSpeedStat(hash, mbps)
-	}
-	s.resMu.Lock()
-	s.resBuf = append(s.resBuf, resultUpdate{tabID: tabID, idx: idx,
-		hasPing: true, delay: delay, pStatus: pStatus, pErr: pErr,
-		hasSpeed: true, mbps: mbps, sStatus: sStatus, sErr: sErr, live: live})
-	s.resMu.Unlock()
-}
-
-// flushResults writes all buffered results in one transaction. Safe to call with
-// nothing pending (no-op) and with a nil store.
+// flushResults writes the results waiting for it in one transaction: what each
+// configuration still in its tab shows now, to the row it has now. Safe to call
+// with nothing pending (no-op) and with a nil store.
 func (s *configStore) flushResults() {
 	if s == nil {
 		return
 	}
 	s.resMu.Lock()
-	buf := s.resBuf
-	s.resBuf = nil
+	n := len(s.tested)
 	s.resMu.Unlock()
-	if len(buf) == 0 {
+	if n == 0 {
 		return
 	}
 	// The in-memory entries were already mutated by the test; drop the cached sort
@@ -761,32 +719,39 @@ func (s *configStore) flushResults() {
 	memInvalidate("")
 	s.writeMu.Lock()
 	defer s.writeMu.Unlock()
+	s.resMu.Lock()
+	tested := s.tested
+	s.tested = nil
+	s.resMu.Unlock()
+	rows := map[string][]ConfigEntry{}
+	state.mu.RLock()
+	for tabID, es := range tested {
+		for _, e := range state.tabEntries[tabID] {
+			if es[e] {
+				rows[tabID] = append(rows[tabID], e.snap())
+			}
+		}
+	}
+	state.mu.RUnlock()
 	tx, err := s.db.Begin()
 	if err != nil {
 		return
 	}
-	pingStmt, err := tx.Prepare(`UPDATE configs SET ping=?, ping_status=?, ping_err=? WHERE tab_id=? AND idx=?`)
+	st, err := tx.Prepare(`UPDATE configs SET ping=?, ping_status=?, ping_err=?,
+		speed=?, speed_status=?, speed_err=?, speed_live=? WHERE tab_id=? AND idx=?`)
 	if err != nil {
-		tx.Rollback()
+		tx.Rollback() //nolint:errcheck
 		return
 	}
-	speedStmt, err := tx.Prepare(`UPDATE configs SET speed=?, speed_status=?, speed_err=?, speed_live=? WHERE tab_id=? AND idx=?`)
-	if err != nil {
-		pingStmt.Close()
-		tx.Rollback()
-		return
-	}
-	for _, u := range buf {
-		if u.hasPing {
-			pingStmt.Exec(u.delay, u.pStatus, u.pErr, u.tabID, u.idx)
-		}
-		if u.hasSpeed {
-			speedStmt.Exec(u.mbps, u.sStatus, u.sErr, u.live, u.tabID, u.idx)
+	for tabID, es := range rows {
+		for i := range es {
+			e := &es[i]
+			st.Exec(e.Delay, string(e.PingStatus), e.PingErr, //nolint:errcheck
+				e.SpeedMBps, string(e.SpeedStatus), e.SpeedErr, e.SpeedLive, tabID, e.Index)
 		}
 	}
-	pingStmt.Close()
-	speedStmt.Close()
-	tx.Commit()
+	st.Close()
+	tx.Commit() //nolint:errcheck
 
 	// Same cadence, separate transaction: a failure to persist the history must
 	// never cost the test results, which are what the user is looking at.
@@ -827,7 +792,7 @@ func (s *configStore) tabCount(tabID string) (int, error) {
 
 // windowCols is the column list every window/entry read scans, in order.
 const windowCols = `idx, raw, name, host, port, network, security, protocol,
-	ping, ping_status, ping_err, speed, speed_status, speed_err, speed_live`
+	ping, ping_status, ping_err, speed, speed_status, speed_err, speed_live, src`
 
 // scanWindowRows reads rows selected with windowCols into ConfigEntry values.
 func scanWindowRows(r *sql.Rows) ([]ConfigEntry, error) {
@@ -837,32 +802,19 @@ func scanWindowRows(r *sql.Rows) ([]ConfigEntry, error) {
 		var e ConfigEntry
 		var ps, ss string
 		if err := r.Scan(&e.Index, &e.Raw, &e.Name, &e.Host, &e.Port, &e.Network, &e.Security, &e.Protocol,
-			&e.Delay, &ps, &e.PingErr, &e.SpeedMBps, &ss, &e.SpeedErr, &e.SpeedLive); err != nil {
+			&e.Delay, &ps, &e.PingErr, &e.SpeedMBps, &ss, &e.SpeedErr, &e.SpeedLive, &e.Src); err != nil {
 			return nil, err
 		}
-		e.PingStatus, e.SpeedStatus = Status(ps), Status(ss)
+		// A test cut off by the end of the program is not one under way.
+		if e.PingStatus = Status(ps); e.PingStatus == StatusTestingPing {
+			e.PingStatus = StatusPending
+		}
+		if e.SpeedStatus = Status(ss); e.SpeedStatus == StatusTestingSpeed {
+			e.SpeedStatus = StatusPending
+		}
 		rows = append(rows, e)
 	}
 	return rows, r.Err()
-}
-
-// tabRawSet returns the set of raw URLs currently stored for a tab. Used to
-// compute the reload delta (added/removed counts) before a replace.
-func (s *configStore) tabRawSet(tabID string) (map[string]struct{}, error) {
-	r, err := s.db.Query(`SELECT raw FROM configs WHERE tab_id=?`, tabID)
-	if err != nil {
-		return nil, err
-	}
-	defer r.Close()
-	set := make(map[string]struct{})
-	for r.Next() {
-		var raw string
-		if err := r.Scan(&raw); err != nil {
-			return nil, err
-		}
-		set[raw] = struct{}{}
-	}
-	return set, r.Err()
 }
 
 // allEntriesOrdered loads every entry of a tab in idx order as fresh

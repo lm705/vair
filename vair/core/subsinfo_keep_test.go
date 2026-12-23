@@ -28,14 +28,15 @@ func TestAFailedSourceKeepsItsLastDescription(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	fetchTabURLs(tab, []string{srv.URL}, nil)
+	setSources(tab, srv.URL)
+	fetchTab(tab, fetchAsked)
 	subs := tabSubs(tab)
 	if len(subs) != 1 || subs[0].Title != "My VPN" || subs[0].Error != "" {
 		t.Fatalf("after a good fetch: %+v", subs)
 	}
 
 	fail.Store(true)
-	fetchTabURLs(tab, []string{srv.URL}, nil)
+	fetchTab(tab, fetchAsked)
 	subs = tabSubs(tab)
 	if len(subs) != 1 {
 		t.Fatalf("after a failed fetch: %d records", len(subs))

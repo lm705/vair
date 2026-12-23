@@ -929,21 +929,24 @@ func mirrorPingResult(tabID string, e *ConfigEntry) {
 	if store == nil {
 		return
 	}
-	e.mu.Lock()
-	delay, status, errMsg, raw := e.Delay, string(e.PingStatus), e.PingErr, e.Raw
-	e.mu.Unlock()
-	store.queuePing(tabID, e.Index, hashBody(raw), delay, status, errMsg) // batched flush
+	r := e.snap()
+	recordPingStat(hashBody(r.Raw), r.Delay, r.PingStatus == StatusOK)
+	store.queueResult(tabID, e)
 }
+
 func mirrorSpeedResult(tabID string, e *ConfigEntry) {
 	if store == nil {
 		return
 	}
-	e.mu.Lock()
-	delay, ps, perr := e.Delay, string(e.PingStatus), e.PingErr
-	mbps, ss, serr, live := e.SpeedMBps, string(e.SpeedStatus), e.SpeedErr, e.SpeedLive
-	raw := e.Raw
-	e.mu.Unlock()
-	store.queueSpeed(tabID, e.Index, hashBody(raw), delay, ps, perr, mbps, ss, serr, live) // batched flush
+	r := e.snap()
+	hash := hashBody(r.Raw)
+	recordPingStat(hash, r.Delay, r.PingStatus == StatusOK)
+	// Only a successful measurement: a failed speed test is usually the test
+	// endpoint refusing rather than the server being slow (see recordSpeedStat).
+	if r.SpeedStatus == StatusOK {
+		recordSpeedStat(hash, r.SpeedMBps)
+	}
+	store.queueResult(tabID, e)
 }
 
 // loadTestEntries loads the entries a bulk test should run from the in-memory

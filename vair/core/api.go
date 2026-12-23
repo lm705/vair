@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"os"
 	"slices"
-	"time"
 
 	"vair/internal/link"
 
@@ -66,10 +65,7 @@ func Init() {
 	saveTabs()
 	loadSettings()
 	// Announce to a frontend that may already be mounted (async startup).
-	state.mu.RLock()
-	tabsSnap := append([]Tab(nil), state.tabs...)
-	state.mu.RUnlock()
-	state.broadcast(SSEEvent{Type: "tabs_update", Payload: tabsSnap})
+	broadcastTabs()
 	state.broadcast(SSEEvent{Type: "active_tab", Payload: activeTabID()})
 	loadedSignal(activeTabID())
 	// Last, with the tabs and configurations in memory: the connection that was
@@ -308,29 +304,18 @@ func ToggleFavorite(idx int, raw string) bool {
 // EnsureUserTab returns the id of the first non-main tab, creating one if none
 // exists (configs can't be pasted into the main/Sources tab).
 func EnsureUserTab() string {
-	state.mu.RLock()
+	state.mu.Lock()
 	for _, t := range state.tabs {
 		if !t.IsMain {
-			id := t.ID
-			state.mu.RUnlock()
-			return id
+			state.mu.Unlock()
+			return t.ID
 		}
 	}
-	state.mu.RUnlock()
-
-	n := nextTabNumber()
-	tab := Tab{
-		ID:       fmt.Sprintf("tab-%d-%d", n, time.Now().UnixMilli()),
-		Name:     fmt.Sprintf("Tab %d", n),
-		IsMain:   false,
-		Closable: true,
-	}
-	state.mu.Lock()
-	state.tabs = append(state.tabs, tab)
+	id := newTabLocked().ID
 	state.mu.Unlock()
-	state.broadcast(SSEEvent{Type: "tabs_update", Payload: Tabs()})
+	broadcastTabs()
 	saveTabs()
-	return tab.ID
+	return id
 }
 
 // PasteTarget is the tab a paste into tabID goes to, made the active one: tabID
@@ -360,8 +345,7 @@ func PasteTarget(tabID string) string {
 // a single binding call at 64MB). BeginPaste pins the TARGET TAB up front (so
 // switching tabs mid-paste can't reroute later chunks), shows the spinner and
 // keeps the tab marked fetching; PasteChunk parses + appends IN MEMORY only;
-// EndPaste persists the whole tab with ONE SQLite write (the 1.10 pattern —
-// per-chunk storeReplace was O(n²) and very slow).
+// EndPaste persists the whole tab with one write: a write per chunk was O(n²).
 
 // BeginPaste marks tabID as loading for the duration of a (possibly
 // multi-chunk) paste.
@@ -374,23 +358,26 @@ func BeginPaste(tabID string) {
 
 // PasteChunk parses one chunk and appends the entries to the tab in memory.
 // Returns how many configs the chunk contained.
-func PasteChunk(tabID, raw string) int {
-	newEntries := parseConfigLines(raw)
-	if len(newEntries) == 0 {
+func PasteChunk(tabID, raw string) int { return addRows(tabID, parseConfigLines(raw)) }
+
+// addRows puts configurations at the end of a tab, in memory only, and returns
+// how many went in: none when the tab is gone.
+func addRows(tabID string, entries []*ConfigEntry) int {
+	if len(entries) == 0 {
 		return 0
 	}
 	state.mu.Lock()
+	defer memInvalidate(tabID)
+	defer state.mu.Unlock()
+	if tabLocked(tabID) == nil {
+		return 0
+	}
 	base := nextEntryIndexLocked(tabID)
-	for i, e := range newEntries {
+	for i, e := range entries {
 		e.Index = base + i
 	}
-	state.tabEntries[tabID] = append(state.tabEntries[tabID], newEntries...)
-	if state.activeTab == tabID {
-		state.entries = state.tabEntries[tabID]
-	}
-	state.mu.Unlock()
-	memInvalidate(tabID)
-	return len(newEntries)
+	state.tabEntries[tabID] = append(state.tabEntries[tabID], entries...)
+	return len(entries)
 }
 
 // EndPaste finishes a paste. The configs are already in memory (PasteChunk),
@@ -402,8 +389,7 @@ func EndPaste(tabID string) {
 	delete(state.fetching, tabID)
 	state.mu.Unlock()
 	loadedSignal(tabID) // UI shows the pasted configs now (served from memory)
-	dbPersist(tabID, loadTabEntries(tabID))
-	saveTabs()
+	dbPersist(tabID)
 }
 
 // Paste ingests raw config lines into a tab in one shot (small pastes, tests).

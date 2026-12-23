@@ -430,12 +430,9 @@ export default function App() {
       conn?.chain_raws?.join('\n'), conn?.chain_keys?.join('\n'),
     ],
   )
-  const bulkHere = (tests.pingRunning || tests.speedRunning) && tests.testedTab.current === activeTab
   // Rows can be moved in the tab's own order only: sorted by ping there is no
-  // "between" to drop into. Not in Sources, whose order is the sources' own, and
-  // not during a PING ALL / SPEED ALL of this tab — it hands results back by
-  // index, and a move renumbers the tab (the backend refuses it then too).
-  const canReorder = activeTab !== 'main' && v.sort === 'idx' && !bulkHere && !loading
+  // "between" to drop into. Not in Sources, whose order is the sources' own.
+  const canReorder = activeTab !== 'main' && v.sort === 'idx' && !loading
 
   return (
     <HintHost lang={lang} hide={settings.hideHints}>
@@ -514,7 +511,6 @@ export default function App() {
             actTab={t.actTab}
             srcErr={t.srcErrNow}
             sourcesOff={sourcesOff}
-            bulkHere={bulkHere}
             tabColumns={stg?.table_columns}
             fontSize={stg?.app_font_size}
             applySettings={settings.apply}

@@ -112,15 +112,19 @@ func TestConfigStore(t *testing.T) {
 		t.Errorf("row idx2 round-trip wrong: %+v", got[2])
 	}
 
-	// tabRawSet returns every stored raw (drives the reload +N/−M delta).
-	rs, err := s.tabRawSet(tab)
-	if err != nil || len(rs) != 4 {
-		t.Errorf("tabRawSet len=%d err=%v want 4", len(rs), err)
-	}
-
 	// Batched result flush persists ping+speed (production's queue→flush path).
-	s.queuePing(tab, 0, hashBody("vless://a@h:1"), 30, "ok", "")
-	s.queueSpeed(tab, 1, hashBody("vless://b@h:2"), 100, "ok", "", 99.5, "ok", "", 0)
+	state.mu.Lock()
+	state.tabEntries[tab] = entries
+	state.mu.Unlock()
+	defer func() {
+		state.mu.Lock()
+		delete(state.tabEntries, tab)
+		state.mu.Unlock()
+	}()
+	entries[0].Delay, entries[0].PingStatus = 30, StatusOK
+	entries[1].SpeedMBps, entries[1].SpeedStatus = 99.5, StatusOK
+	s.queueResult(tab, entries[0])
+	s.queueResult(tab, entries[1])
 	s.flushResults()
 	after, _ := s.allEntriesOrdered(tab)
 	if after[0].Delay != 30 || after[0].PingStatus != StatusOK {

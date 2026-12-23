@@ -1,6 +1,9 @@
 package core
 
-import "vair/internal/link"
+import (
+	"slices"
+	"vair/internal/link"
+)
 
 // The starred configurations, laid out where they can be seen.
 //
@@ -154,6 +157,7 @@ func RestoreFavorites(bodies []string) int {
 	for _, f := range appSettings.Favorites {
 		have[link.NodeBody(f)] = true
 	}
+	favs := slices.Clone(appSettings.Favorites) // the old list is in copies read without the lock
 	added := 0
 	for _, b := range bodies {
 		body := link.NodeBody(b)
@@ -161,9 +165,10 @@ func RestoreFavorites(bodies []string) int {
 			continue
 		}
 		have[body] = true
-		appSettings.Favorites = append(appSettings.Favorites, body)
+		favs = append(favs, body)
 		added++
 	}
+	appSettings.Favorites = favs
 	settingsMu.Unlock()
 	if added == 0 {
 		return 0

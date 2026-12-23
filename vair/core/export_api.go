@@ -34,18 +34,7 @@ func buildSettingsExport() settingsExport {
 	state.mu.RLock()
 	var tabs []persistedTab
 	for _, t := range state.tabs {
-		pt := persistedTab{
-			ID: t.ID, Name: t.Name,
-			SourceURLs: t.SourceURLs, SourceDisabled: t.SourceDisabled, SourceFiles: t.SourceFiles,
-			RefreshMin: t.RefreshMin, ExcludeFilter: t.ExcludeFilter,
-			ExcludeDisabled: t.ExcludeDisabled, RefreshDisabled: t.RefreshDisabled,
-			DedupMode:       t.DedupMode,
-			AutoRefreshTest: t.AutoRefreshTest, Subs: t.Subs,
-			GitHubEnabled: t.GitHubEnabled, GitHubOwner: t.GitHubOwner,
-			GitHubRepo: t.GitHubRepo, GitHubFile: t.GitHubFile, GitHubPAT: t.GitHubPAT,
-		}
-		loaded := t.SourceLoaded
-		pt.SourceLoaded = &loaded
+		pt := persistTab(t)
 		if !t.IsMain {
 			// Snapshot the raw config strings (from memory; state.mu held) so the
 			// import on another machine sees the same configs without needing the
@@ -372,6 +361,7 @@ func importSettings(body []byte, includeTabs bool, path string) (res string) {
 	// done holding the state lock, which stopped the table for all of it.
 	var imported map[string][]*ConfigEntry // tabID → parsed configs
 	if includeTabs {
+		fixTabIDs(imp.Tabs)
 		imported, total = parseImportedTabs(imp.Tabs, func(done, total int) {
 			setBackupProgress(BackupProgress{Op: "import", Phase: "parse", Running: true, Done: done, Total: total})
 		})
@@ -418,95 +408,48 @@ func importSettings(body []byte, includeTabs bool, path string) (res string) {
 		return ""
 	}
 
-	// Rebuild tabs in memory from the imported document. Mirrors loadTabs but
-	// on injected data instead of tabs.json.
+	tabs := tabsOf(imp.Tabs)
 	state.mu.Lock()
-	state.tabs = []Tab{{ID: "main", Name: "Sources", IsMain: true, Closable: false}}
-	state.tabEntries = make(map[string][]*ConfigEntry) // wipe in-memory configs (rebuilt below)
-	state.entries = nil
-	for _, pt := range imp.Tabs {
-		if pt.ID == "main" {
-			for i, t := range state.tabs {
-				if t.ID == "main" {
-					state.tabs[i].ExcludeFilter = pt.ExcludeFilter
-					state.tabs[i].RefreshMin = pt.RefreshMin
-					state.tabs[i].ExcludeDisabled = pt.ExcludeDisabled
-					state.tabs[i].RefreshDisabled = pt.RefreshDisabled
-					break
-				}
-			}
-			continue
-		}
-		mode := pt.DedupMode
-		if mode == "" && pt.Dedup {
-			mode = "hide"
-		}
-		urls := pt.SourceURLs
-		if len(urls) == 0 && pt.SourceURL != "" {
-			urls = []string{pt.SourceURL}
-		}
-		tab := Tab{
-			ID: pt.ID, Name: pt.Name, IsMain: false, Closable: true,
-			SourceURLs: urls, SourceDisabled: pt.SourceDisabled, SourceFiles: pt.SourceFiles,
-			RefreshMin: pt.RefreshMin, ExcludeFilter: pt.ExcludeFilter,
-			ExcludeDisabled: pt.ExcludeDisabled, RefreshDisabled: pt.RefreshDisabled,
-			DedupMode:       mode,
-			AutoRefreshTest: pt.AutoRefreshTest, Subs: pt.subsOf(),
-			GitHubEnabled: pt.GitHubEnabled, GitHubOwner: pt.GitHubOwner,
-			GitHubRepo: pt.GitHubRepo, GitHubFile: pt.GitHubFile, GitHubPAT: pt.GitHubPAT,
-		}
-		if pt.SourceLoaded != nil {
-			tab.SourceLoaded = *pt.SourceLoaded
-		} else {
-			tab.SourceLoaded = len(urls) > 0 || len(pt.SourceFiles) > 0 || tab.gitHubReady()
-		}
-		state.tabs = append(state.tabs, tab)
+	for id := range state.fetches {
+		dropFetchLocked(id) // asked of tabs that are going
 	}
-	// Make sure the active tab still exists; fall back to "main" otherwise.
-	activeOK := false
-	for _, t := range state.tabs {
-		if t.ID == state.activeTab {
-			activeOK = true
-			break
-		}
-	}
-	if !activeOK {
+	imported["main"] = state.tabEntries["main"] // the built-in list is not in the file
+	state.tabs, state.tabEntries = tabs, imported
+	if tabLocked(state.activeTab) == nil {
 		state.activeTab = "main"
 	}
 	state.mu.Unlock()
-	// Import rebuilds everything: wipe the store, then write each tab's configs,
-	// counting them as they go into the database.
+	// No undo of what was deleted before: the tabs it was in are gone.
+	forgetDelete()
+	expireTabDelete()
+	memInvalidate("")
+	saveTabs()
 	if store != nil {
-		store.deleteAll()
 		step := backupStep(total)
-		saved := 0
-		lastStep := 0
+		saved, lastStep := 0, 0
 		setBackupProgress(BackupProgress{Op: "import", Phase: "save", Running: true, Total: total})
-		for tid, ents := range imported {
-			memReplace(tid, ents)
-			base := saved
+		for _, t := range tabs[1:] { // all but SOURCES
+			n, base := len(imported[t.ID]), saved
 			// The rows go in a batch at a time, so the count jumps; an update
 			// goes out whenever it passes into the next step.
-			if err := store.rewriteTab(tid, ents, false, func(n int) {
+			if err := store.rewriteTab(t.ID, rowsNow(t.ID), !tabHasSource(t.ID), func(n int) {
 				if done := base + n; done/step != lastStep {
 					lastStep = done / step
 					setBackupProgress(BackupProgress{Op: "import", Phase: "save", Running: true, Done: done, Total: total})
 				}
 			}); err != nil {
-				vlog("warning", "config store replace %s: %v", tid, err)
+				vlog("warning", "the configurations of an imported tab could not be saved: %v", err)
 			}
-			saved += len(ents)
+			saved += n
 		}
-	} else {
-		for tid, ents := range imported {
-			memReplace(tid, ents)
-		}
+		// The rows of the tabs there were before go last: a program closed in the
+		// middle of an import still has them, or the new ones.
+		store.deleteGoneTabs()
 	}
-	saveTabs()
 
 	// Push the new tab list + active tab; the client re-fetches the window.
-	state.broadcast(SSEEvent{Type: "tabs_update", Payload: state.tabs})
-	state.broadcast(SSEEvent{Type: "active_tab", Payload: state.activeTab})
-	loadedSignal(state.activeTab)
+	broadcastTabs()
+	state.broadcast(SSEEvent{Type: "active_tab", Payload: activeTabID()})
+	loadedSignal(activeTabID())
 	return ""
 }

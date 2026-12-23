@@ -107,8 +107,7 @@ var lastDelete struct {
 
 const deleteUndoFor = time.Minute
 
-// rememberDelete records a delete. Caller holds state.mu (read or write) or
-// passes slices nobody else mutates.
+// rememberDelete records a delete. The slices are nobody else's to change.
 func rememberDelete(tabID string, before, after []*ConfigEntry, beforeIdx, afterIdx []int) {
 	lastDelete.Lock()
 	defer lastDelete.Unlock()
@@ -168,23 +167,13 @@ func UndoDelete() (int, string) {
 	}
 	restored := append([]*ConfigEntry(nil), before...)
 	for i, e := range restored {
-		e.Index = bIdx[i]
+		e.setIndex(bIdx[i])
 	}
 	state.tabEntries[tab] = restored
-	if state.activeTab == tab {
-		state.entries = restored
-	}
 	state.mu.Unlock()
 	forgetDelete()
 	memInvalidate(tab)
 	loadedSignal(tab)
-	// One transaction: in a tab of its own (no source to fetch it again) the old
-	// rows going and the restored ones arriving must not be separable.
-	if store != nil {
-		if err := store.rewriteTabAtomic(tab, restored); err != nil {
-			vlog("warning", "undo delete %s: %v", tab, err)
-		}
-	}
-	saveTabs()
+	dbPersist(tab)
 	return len(before) - len(after), ""
 }

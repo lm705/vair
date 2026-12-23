@@ -59,7 +59,6 @@ type Props = {
   actTab: any
   srcErr: string | undefined
   sourcesOff: boolean
-  bulkHere: boolean // PING ALL or SPEED ALL of this tab is running
   tabColumns: Record<string, any> | undefined
   fontSize: number | undefined
   applySettings: (patch: Record<string, any>) => void
@@ -224,7 +223,7 @@ function ConfigTable(p: Props) {
 
   // ── moving rows ─────────────────────────────────────────────────────
   const drag = useRowDrag(box, store, sel, p.onMove)
-  const grip: Grip = tab === 'main' ? '' : sort !== 'idx' ? 'sorted' : p.bulkHere || loading ? 'busy' : 'on'
+  const grip: Grip = tab === 'main' ? '' : sort !== 'idx' ? 'sorted' : loading ? 'busy' : 'on'
 
   // ── keyboard ────────────────────────────────────────────────────────
   // The table could only be used with a mouse: no row took the focus, so a

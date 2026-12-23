@@ -8,8 +8,8 @@ import (
 	"vair/internal/shell"
 )
 
-// TabService backs the tab bar. Live changes also arrive via the "tabs_update"
-// and "active_tab" Wails events.
+// TabService backs the tab bar. The "tabs_update" and "active_tab" events say
+// that something changed; what it is now is asked for here.
 type TabService struct{}
 
 // List returns all tabs with their config counts.

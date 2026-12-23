@@ -2,7 +2,6 @@ package core
 
 import (
 	"sync"
-	"sync/atomic"
 	"time"
 )
 
@@ -25,21 +24,11 @@ const (
 // tab with a source of its own can be reordered, and a refresh of that source
 // rebuilds the list in the source's order, as it always has.
 //
-// Not during a PING ALL / SPEED ALL of the tab. A tab's order on disk is its
-// indices (the tab is loaded ORDER BY idx, and memEntry finds a row by its
-// position), so a move renumbers the tab — and a bulk run tests copies loaded
-// from the store and hands each result back under the index the copy was
-// loaded with, which after a move is another row's. Everything else that tests
-// — AUTO's sweep, the re-test after a refresh, a single row's ping — works on
-// the tab's own entries and reads the index when it writes, so it follows the
-// move. Refusing those too meant that with AUTO on a tab could not be
-// reordered for as long as its candidates were being tested.
+// A tab's order on disk is its indices (the tab is loaded ORDER BY idx, and
+// memEntry finds a row by its position), so a move renumbers the tab. Tests
+// hold the configurations themselves, and a move is no obstacle to them.
 func MoveEntries(tabID string, indices []int, target int, after bool) []int {
 	if tabID == "" || tabID == "main" || len(indices) == 0 {
-		return nil
-	}
-	if bulkTestOnTab(tabID) {
-		vlog("info", "move: PING ALL / SPEED ALL is running on this tab — try again when it finishes")
 		return nil
 	}
 	moving := make(map[int]bool, len(indices))
@@ -113,9 +102,6 @@ func MoveEntries(tabID string, indices []int, target int, after bool) []int {
 		e.mu.Unlock()
 	}
 	state.tabEntries[tabID] = out
-	if state.activeTab == tabID {
-		state.entries = out
-	}
 	state.mu.Unlock()
 	memInvalidate(tabID)
 
@@ -146,16 +132,6 @@ func MoveEntries(tabID string, indices []int, target int, after bool) []int {
 	return res
 }
 
-// bulkTestOnTab reports a PING ALL / SPEED ALL run on the tab (see MoveEntries).
-func bulkTestOnTab(tabID string) bool {
-	if atomic.LoadInt32(&state.pingRunning) == 0 && atomic.LoadInt32(&state.speedRunning) == 0 {
-		return false
-	}
-	testMu.Lock()
-	defer testMu.Unlock()
-	return testingTab == tabID
-}
-
 // The order is written to disk off the caller's path. The store is shared with
 // a running sweep's results and the session log, and a move made while they
 // were writing waited for them — the call came back seconds later, and the
@@ -181,18 +157,9 @@ func saveTabOrder(tabID string) {
 	orderSave.Unlock()
 	go func() {
 		for {
-			state.mu.RLock()
-			out := append([]*ConfigEntry(nil), state.tabEntries[tabID]...)
-			state.mu.RUnlock()
 			start := time.Now()
-			// Results still queued under the old indices go in first; the
-			// whole tab is then written from memory, which already holds them
-			// in the right rows, so whatever the flush put in the wrong place
-			// is replaced.
-			store.flushResults()
-			if err := store.rewriteTabAtomic(tabID, out); err != nil {
-				vlog("error", "move: could not save the new order: %v", err)
-			} else if d := time.Since(start); d > time.Second {
+			dbPersist(tabID)
+			if d := time.Since(start); d > time.Second {
 				vlog("info", "move: the new order took %s to save", d.Round(time.Millisecond))
 			}
 			orderSave.Lock()

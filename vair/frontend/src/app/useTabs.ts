@@ -131,6 +131,11 @@ export function useTabs(tt: TT, showToast: ShowToast, countedTab: () => string, 
   useWailsEvent('source_error', (e: any) => {
     const p = e?.data?.payload
     const first = (p?.errors || [])[0]
+    // Another of the tab's sources did load, and the tab is as full as it can be.
+    if (p?.some) {
+      showToast(tt('A source did not load, its configurations are kept') + (first ? ' — ' + srcErrText(first, tt) : ''))
+      return
+    }
     showToast(tt('Source unavailable') + (first ? ' — ' + srcErrText(first, tt) : ''))
     // Remember it per tab: an EMPTY tab whose source is unreachable must say
     // so instead of offering the "add a config" hints (nothing is missing —

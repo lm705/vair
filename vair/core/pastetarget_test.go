@@ -6,12 +6,12 @@ import "testing"
 // of the click on that tab yet; Sources and a tab that is gone take none.
 func TestPasteTarget(t *testing.T) {
 	state.mu.Lock()
-	tabs, active, entries := state.tabs, state.activeTab, state.entries
+	tabs, active := state.tabs, state.activeTab
 	state.tabs = []Tab{{ID: "main", IsMain: true}, {ID: "t1", Name: "Tab 1"}, {ID: "t2", Name: "Tab 2"}}
 	state.mu.Unlock()
 	defer func() {
 		state.mu.Lock()
-		state.tabs, state.activeTab, state.entries = tabs, active, entries
+		state.tabs, state.activeTab = tabs, active
 		state.mu.Unlock()
 	}()
 	for _, c := range []struct{ active, shown, want string }{

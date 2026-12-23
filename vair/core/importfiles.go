@@ -9,6 +9,7 @@ package core
 // the content, exactly like the paste path does.
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -52,7 +53,7 @@ func ImportFiles(paths []string) {
 		body, err := readImportFile(p)
 		if err != nil {
 			skipped++
-			vlog("warn", "drop: %s: %v", p, err)
+			vlog("warn", "drop: %s: %s", filepath.Base(p), withoutPath(err))
 			continue
 		}
 		if links := bareLinkLines(body); len(links) > 0 {
@@ -68,13 +69,13 @@ func ImportFiles(paths []string) {
 	}
 
 	// Keep the tab marked as loading across the whole import: register every
-	// source, then fetch once (fetchTabURLs owns the flag for its own run).
+	// source, then fetch once (fetchTab owns the flag for its own run).
 	state.mu.Lock()
 	state.fetching[tabID] = true
 	state.mu.Unlock()
 	state.broadcast(SSEEvent{Type: "loading", Payload: nil, Tab: tabID})
 
-	addedURLs, addedFiles, allURLs, allFiles, ok := addTabSourcesNoFetch(tabID, urls, files)
+	addedURLs, addedFiles, ok := addTabSourcesNoFetch(tabID, urls, files)
 	if !ok {
 		state.mu.Lock()
 		delete(state.fetching, tabID)
@@ -82,7 +83,7 @@ func ImportFiles(paths []string) {
 		loadedSignal(tabID)
 		return
 	}
-	fetchTabURLs(tabID, allURLs, allFiles) // synchronous: spinner clears when done
+	fetchTab(tabID, fetchAsked) // synchronous: spinner clears when done
 
 	reportDrop(tabID, addedFiles, addedURLs, len(urls), skipped)
 }
@@ -161,4 +162,14 @@ func dropSummary(filesAdded, sourcesAdded, sourcesSeen, skipped int) string {
 		return "nothing to import"
 	}
 	return strings.Join(parts, ", ")
+}
+
+// withoutPath is a file error without the file's path: the text is shown and
+// logged, and both end up in reports. The path has the user's name in it.
+func withoutPath(err error) string {
+	var pe *os.PathError
+	if errors.As(err, &pe) && pe.Err != nil {
+		return pe.Err.Error()
+	}
+	return err.Error()
 }
