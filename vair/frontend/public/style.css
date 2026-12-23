@@ -1696,6 +1696,7 @@ body.col-resizing,body.col-resizing *{cursor:col-resize!important;user-select:no
 .upd-banner{position:fixed;top:54px;left:50%;transform:translateX(-50%);z-index:10000;display:flex;align-items:center;gap:14px;max-width:90%;padding:8px 14px;background:var(--bg2);border:1px solid var(--accent);border-radius:6px;color:var(--text);font-size:var(--app-fs-base);box-shadow:0 6px 20px rgba(0,0,0,.5)}
 .upd-banner-txt{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:60vw}
 .upd-banner-btns{display:flex;gap:8px;align-items:center;flex-shrink:0}
+.upd-banner.remote-lost{border-color:var(--red);width:max-content}
 /* ── The dock under the table: the log, the connections, or both ──
    One height for the dock (dragged at its top edge); two panes side by side
    when both are open, divided by a strip that is dragged sideways. */

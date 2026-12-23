@@ -4,19 +4,21 @@
 // (the page is served from a custom scheme, which is not a secure context), so
 // every copy falls back to a hidden textarea and execCommand. Kept here rather
 // than in App so the dialogs can copy without importing the whole application.
-export function copyText(text: string) {
+//
+// Resolves to whether the text was copied.
+export async function copyText(text: string): Promise<boolean> {
   try {
     if (navigator.clipboard?.writeText) {
-      navigator.clipboard.writeText(text).catch(() => execCopy(text))
-      return
+      await navigator.clipboard.writeText(text)
+      return true
     }
   } catch {
     /* fall through */
   }
-  execCopy(text)
+  return execCopy(text)
 }
 
-function execCopy(text: string) {
+function execCopy(text: string): boolean {
   const ta = document.createElement('textarea')
   ta.value = text
   ta.style.position = 'fixed'
@@ -24,10 +26,12 @@ function execCopy(text: string) {
   ta.style.opacity = '0'
   document.body.appendChild(ta)
   ta.select()
+  let done = false
   try {
-    document.execCommand('copy')
+    done = document.execCommand('copy')
   } catch {
     /* ignore */
   }
   document.body.removeChild(ta)
+  return done
 }

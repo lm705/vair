@@ -151,6 +151,12 @@ export const RU: Record<string, string> = {
       "Не сохранено — введите адрес, который начинается с http:// или https://.",
     "The web interface is not running: the port is taken by another program. Choose another port.":
       "Веб-интерфейс не запущен: порт занят другой программой. Выберите другой порт.",
+    "The web interface is not running: the system does not let programs use this port. Choose another port.":
+      "Веб-интерфейс не запущен: система не даёт программам использовать этот порт. Выберите другой порт.",
+    "No connection to Vair on the computer. What this page shows may be out of date.":
+      "Нет связи с Vair на компьютере. Данные на этой странице могли устареть.",
+    "This page no longer has access: the key was changed. Open the new link from the settings of Vair.":
+      "У этой страницы больше нет доступа: ключ изменён. Откройте новую ссылку из настроек Vair.",
     "The web interface is not running; the log says why.":
       "Веб-интерфейс не запущен; причина — в журнале.",
     "This browser does not give pages the clipboard over plain HTTP. Press Ctrl+V or use the paste command of your keyboard.":

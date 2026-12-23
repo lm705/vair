@@ -183,9 +183,11 @@ export function useImport(
     if (pasteworthy(payload)) setLinkPending(payload)
     else showToast(tt('Link has no config or subscription'))
   })
-  // The one the app was LAUNCHED with is asked for — no startup race.
+  // The one the app was LAUNCHED with is asked for — no startup race. By the
+  // computer's own window: a web page open at that moment took it instead, and
+  // the person at the computer was asked nothing.
   useEffect(() => {
-    if (STANDALONE_AUTO) return
+    if (STANDALONE_AUTO || IS_REMOTE) return
     SettingsService.TakePendingDeepLink().then((dl) => {
       if (dl && pasteworthy(dl)) setLinkPending(dl)
     })

@@ -19,12 +19,25 @@ export const IS_REMOTE = (window as any).__VAIR_REMOTE__ === true
 
 // REMOTE_RESYNC is raised in the page once events flow again after a gap: what
 // happened in between was sent to nobody, so the window asks for it (App).
+// The server raises it too, for a page that did not keep up (stream.go).
 export const REMOTE_RESYNC = 'remote_resync'
+
+// REMOTE_LOST is raised in the page when the program has been out of reach for
+// a while, and with '' when it is back.
+export const REMOTE_LOST = 'remote_lost'
+export type Lost = '' | 'gone' | 'key' // 'key': it answers, but not to this key any more
 
 // The server says something at least every 10 s (sseHub.serve). A stream silent
 // for longer than this is dead, whatever the browser believes: when a phone
 // sleeps or changes networks nobody tells its end that the connection is gone.
 const STREAM_SILENT_MS = 25_000
+
+// A stream that is back sooner than this was not worth a word: a change of the
+// port or the key restarts the server.
+const LOST_AFTER_MS = 6000
+
+// reopen starts the event stream anew; set while there is one.
+let reopen = () => {}
 
 // startRemoteEvents pipes Server-Sent Events from /wails/events into the Wails
 // runtime, so every existing Events.On(...) listener fires just as it does in the
@@ -40,12 +53,21 @@ export function startRemoteEvents() {
   let es: EventSource | null = null
   let heard = Date.now()
   let hadStream = false
+  let lostAt = 0 // when the stream was found to have ended; 0 while it is up
+  let told: Lost = ''
+  const tell = (why: Lost) => {
+    if (why === told) return
+    told = why
+    dispatch({ name: REMOTE_LOST, data: why })
+  }
   const open = () => {
     es?.close()
     heard = Date.now()
     es = new EventSource('/wails/events')
     es.onopen = () => {
       heard = Date.now()
+      lostAt = 0
+      tell('')
       if (hadStream) dispatch({ name: REMOTE_RESYNC, data: null })
       hadStream = true
     }
@@ -60,10 +82,21 @@ export function startRemoteEvents() {
     es.addEventListener('ping', () => {
       heard = Date.now()
     })
+    es.onerror = () => {
+      lostAt = lostAt || Date.now()
+    }
   }
+  reopen = open
   open()
   const check = () => {
-    if (Date.now() - heard > STREAM_SILENT_MS) open()
+    if (Date.now() - heard > STREAM_SILENT_MS) {
+      lostAt = lostAt || Date.now()
+      open()
+    }
+    if (lostAt && Date.now() - lostAt > LOST_AFTER_MS)
+      whyLost().then((why) => {
+        if (lostAt) tell(why)
+      })
   }
   setInterval(check, 5000)
   // Timers stop in a page nobody looks at; coming back to it is the moment its
@@ -72,6 +105,35 @@ export function startRemoteEvents() {
     if (!document.hidden) check()
   })
   window.addEventListener('online', open)
+}
+
+// whyLost asks the server itself: a refusal means that it runs and the key this
+// page came with is not the one any more.
+const whyLost = (): Promise<Lost> =>
+  fetch('/', { method: 'HEAD', cache: 'no-store', signal: AbortSignal.timeout(4000) }).then(
+    (r) => (r.status === 403 ? 'key' : 'gone'),
+    () => 'gone',
+  )
+
+// takeRemoteKey has this page go on with a new key. "New key" pressed on a web
+// page cut off that very page along with every other.
+export function takeRemoteKey(key?: string) {
+  if (!IS_REMOTE || !key) return
+  fetch('/?key=' + encodeURIComponent(key), { cache: 'no-store' }).then(
+    () => reopen(),
+    () => {},
+  )
+}
+
+// followPort takes the page along when the web interface moves to another port:
+// p is the port in the settings, 0 for the usual one. The server is given a
+// moment to come up there.
+let port: number | undefined
+export function followPort(p?: number) {
+  if (!IS_REMOTE) return
+  const now = p || 19876
+  if (port !== undefined && now !== port) setTimeout(() => (location.port = String(now)), 3000)
+  port = now
 }
 
 // openLink opens a web address where the person is: in the browser they are

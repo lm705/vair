@@ -65,9 +65,13 @@
 - Если системный прокси включить не удалось, прежняя настройка возвращается целиком, а программа показывает уведомление. Раньше об этом ничего не сообщалось.
 - Отчёт для диагностики берёт конец журнала и тогда, когда файл журнала только что начат заново: недостающие строки читаются из прошлого файла.
 - Строки, которые приходят в момент открытия журнала, не теряются и не показываются дважды.
+- Веб-интерфейс сообщает, если связь с Vair пропала или ключ доступа изменён. Раньше страница молча показывала старые данные.
 - Веб-интерфейс запрашивает состояние заново, если телефон не успел принять часть событий. Раньше они терялись.
+- Если нажать **New key / Новый ключ** или сменить порт на самой странице веб-интерфейса, она продолжает работать.
+- Кнопка **Copy / Копировать** у ссылки на веб-интерфейс работает и на его странице.
 - Если веб-интерфейс не запустился, настройки называют верную причину. Раньше там всегда было написано, что порт занят другой программой.
 - В адресах веб-интерфейса больше нет адреса самого туннеля Vair.
+- Ссылка `vair://`, с которой запущена программа, открывается в её окне, а не на открытой странице веб-интерфейса.
 #### Windows
 - Настройки сохраняются и тогда, когда их файл на мгновение занят другой программой — антивирусом или резервным копированием.
 - Команды PowerShell, которые запускает Vair, работают и тогда, когда программа запущена из окна PowerShell 7. Раньше Windows PowerShell 5.1 пытался загрузить модули версии 7 и не находил команды из них.
@@ -136,9 +140,13 @@
 - When the system proxy cannot be set, the previous setting is put back in full and a notification says so. Before, nothing did.
 - The diagnostics report has the end of the log also right after the log file is started anew: the missing lines are read from the previous file.
 - Log lines that come while the log is being opened are neither lost nor shown twice.
+- The web interface says when Vair is out of reach or the access key was changed. Before, the page silently went on showing old data.
 - The web interface asks for the state again when a phone could not keep up with the events. Before, those events were lost.
+- Pressing **New key** or changing the port on the web interface's own page no longer cuts that page off.
+- The **Copy** button at the web interface's link works on its own page too.
 - When the web interface does not start, the settings name the right reason. Before, they always said that another program had taken the port.
 - The addresses offered for the web interface no longer include the Vair tunnel's own.
+- The `vair://` link the program was started with opens in its window, not on a web interface page that happens to be open.
 #### Windows
 - Settings are saved even when another program — an antivirus or a backup — holds their file for a moment.
 - The PowerShell commands Vair runs also work when the program was started from a PowerShell 7 window. Windows PowerShell 5.1 used to try to load version 7's modules and did not find the commands in them.

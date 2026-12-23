@@ -11,7 +11,9 @@ import { updErrText } from './reasons'
 import Select from './Select'
 import { useChipSelect } from './chipselect'
 import FavoritesModal from './FavoritesModal'
-import { IS_REMOTE, openLink } from './remote'
+import { IS_REMOTE, openLink, takeRemoteKey } from './remote'
+import { copyText } from './clipboard'
+import { useWailsEvent } from './app/useEvent'
 import { Hint, opt, whenOn, whenOff } from './hints'
 import KeepBlockNotice, { keepBlockNoticeWanted } from './keepblock'
 import type { HintOpt } from './hints'
@@ -772,9 +774,12 @@ export default function SettingsModal({
     })
   }
 
+  const askRemote = () => SettingsService.Remote().then((r: any) => setRemote(r))
   useEffect(() => {
-    SettingsService.Remote().then((r: any) => setRemote(r))
+    askRemote()
   }, [stg.remote_enabled, stg.remote_port])
+  // The server stopped by itself, or another device was given a new key.
+  useWailsEvent('remote_update', askRemote)
 
   useEffect(() => {
     if (remoteURL) QRService.ForText(remoteURL).then((d: string) => setRemoteQR(d || ''))
@@ -2580,6 +2585,8 @@ export default function SettingsModal({
               <div className="port-status" style={{ color: 'var(--red)' }}>
                 {/^port \d+ is taken/.test(remote.problem)
                   ? tt('The web interface is not running: the port is taken by another program. Choose another port.')
+                  : /^port \d+ is refused/.test(remote.problem)
+                  ? tt('The web interface is not running: the system does not let programs use this port. Choose another port.')
                   : tt('The web interface is not running; the log says why.')}
               </div>
             )}
@@ -2602,10 +2609,7 @@ export default function SettingsModal({
                   className="btn ghost sm"
                   onClick={() => {
                     const cmd = `sudo ufw allow ${stg.remote_port || 19876}/tcp`
-                    navigator.clipboard?.writeText(cmd).then(
-                      () => notify(tt('Copied')),
-                      () => notify(tt('Could not copy')),
-                    )
+                    copyText(cmd).then((ok) => notify(tt(ok ? 'Copied' : 'Could not copy')))
                   }}
                 >
                   {tt('copy')}
@@ -2649,10 +2653,7 @@ export default function SettingsModal({
                   <button
                     className="btn ghost"
                     onClick={() => {
-                      navigator.clipboard?.writeText(remoteURL).then(
-                        () => notify(tt('Copied')),
-                        () => notify(remoteURL),
-                      )
+                      copyText(remoteURL).then((ok) => notify(tt(ok ? 'Copied' : 'Could not copy')))
                     }}
                   >
                     {tt('Copy')}
@@ -2662,6 +2663,8 @@ export default function SettingsModal({
                     title={tt('Generate a new key — old links and QR codes stop working')}
                     onClick={() => {
                       SettingsService.RegenerateRemoteToken().then((r: any) => {
+                        // Pressed on a web page, it cuts that page off as well.
+                        takeRemoteKey(r?.token)
                         setRemote(r)
                         notify(tt('New key generated'))
                       })

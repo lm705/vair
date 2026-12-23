@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { SettingsService } from '../../bindings/vair/internal/services'
 import { applyBackgroundLook, lookOf, setBackgroundPicture, validPicture } from '../background'
 import { t10 } from '../i18n'
+import { followPort } from '../remote'
 import { applyAppearance, setFontVar } from '../theme'
 import { STANDALONE_AUTO, type TT } from './types'
 import { useEvent, useWailsEvent } from './useEvent'
@@ -35,6 +36,10 @@ export function useSettings(onApplied: (s: any) => void) {
   useEffect(() => {
     document.body.classList.toggle('no-logo', !!stg?.hide_logo)
   }, [stg?.hide_logo])
+  const loaded = !!stg
+  useEffect(() => {
+    if (loaded) followPort(stg.remote_port)
+  }, [loaded, stg?.remote_port])
   // The background picture (background.ts): fetched when the settings say
   // another one is there, and how it shows after every change.
   const [bgUrl, setBgUrl] = useState('')

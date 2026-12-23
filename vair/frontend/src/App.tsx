@@ -30,6 +30,7 @@ import Toolbar, { type Anchor } from './app/Toolbar'
 import { TabListMenu, TypeMenu } from './app/ToolbarMenus'
 import { STANDALONE_AUTO, type Menu } from './app/types'
 import UpdateBanner from './app/UpdateBanner'
+import RemoteLost from './app/RemoteLost'
 import { useAuto } from './app/useAuto'
 import { useBulkTests } from './app/useBulkTests'
 import { useConnection } from './app/useConnection'
@@ -594,6 +595,7 @@ export default function App() {
         <TabListMenu at={tabList} tabs={visibleTabs} activeTab={activeTab} onPick={t.switchTab} onClose={closeTabList} />
       )}
       <UpdateBanner onUpdate={openSettings} tt={tt} />
+      <RemoteLost tt={tt} />
       <Toast toast={toast} onClose={closeToast} />
       {menu && (
         <ContextMenu
