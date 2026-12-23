@@ -518,10 +518,9 @@ type AppSettings struct {
 	RulesJSON        string `json:"rules_json,omitempty"`
 
 	// ── DPI bypass: the zapret engine (3.0.0) ───────────────────────────
-	// DPIEnabled is the "dpi" switch in the main
-	// window: it runs winws2 under the helper to bypass DPI for the sites in
-	// DPIServices and DPIDomains, with or without a VPN. OFF by default.
-	DPIEnabled bool `json:"dpi_enabled,omitempty"`
+	// Whether it is on is not here: that is the engine running (dpi.go), and
+	// the engine ends with the program.
+	//
 	// DPIStartWithApp turns the bypass on at every launch, without a server.
 	// OFF by default.
 	DPIStartWithApp bool `json:"dpi_start_with_app,omitempty"`
@@ -565,8 +564,8 @@ type AppSettings struct {
 	// acts on the TLS handshake the VPN engine sends to its server — for the
 	// connection and for the PING and SPEED tests — with the strategy
 	// DPIVPNStrategy names in the bundle's "vpn" list ("" = the first). OFF by
-	// default. Runs in the same engine as the sites' bypass, under the same
-	// switch (DPIEnabled); see dpi_vpn.go.
+	// default. Runs in the same engine as the sites' bypass; see
+	// dpi_vpn.go.
 	DPIVPN         bool   `json:"dpi_vpn,omitempty"`
 	DPIVPNStrategy string `json:"dpi_vpn_strategy,omitempty"`
 	// DPIVPNQUIC and DPIVPNWireGuard name the strategies for the VPN servers

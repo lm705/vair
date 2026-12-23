@@ -113,16 +113,16 @@ func TestPlanVPNRequest(t *testing.T) {
 	m := api.DPIManifest{VPN: []api.DPIItem{{ID: "first"}, {ID: "second"}}}
 
 	noteVPNTargets(api.DPIVPNTarget{IP: "203.0.113.7", Port: 443})
-	if r, _ := planVPNRequest(m); r != nil {
+	if r, _, _ := planVPNRequest(m); r != nil {
 		t.Error("a VPN half with the switch off")
 	}
 	settingsMu.Lock()
 	appSettings.DPIVPN = true
 	settingsMu.Unlock()
-	if r, _ := planVPNRequest(m); r == nil || r.Strategy != "first" || len(r.Targets) != 1 {
+	if r, _, _ := planVPNRequest(m); r == nil || r.Strategy != "first" || len(r.Targets) != 1 {
 		t.Errorf("request %+v: want the first strategy for a gone one, with the server", r)
 	}
-	if r, _ := planVPNRequest(api.DPIManifest{}); r != nil {
+	if r, _, _ := planVPNRequest(api.DPIManifest{}); r != nil {
 		t.Error("a VPN half from sets with no strategy")
 	}
 	if got := reconcileVPNStrategy("second", m); got != "second" {
@@ -324,7 +324,7 @@ func TestPlanVPNRequestKinds(t *testing.T) {
 	noteVPNTargets(api.DPIVPNTarget{IP: "203.0.113.7", Port: 443},
 		api.DPIVPNTarget{IP: "198.51.100.1", Port: 443, Proto: api.VPNProtoQUIC},
 		api.DPIVPNTarget{IP: "162.159.192.1", Port: 2408, Proto: api.VPNProtoWireGuard})
-	r, want := planVPNRequest(m)
+	r, want, _ := planVPNRequest(m)
 	if r == nil || r.Strategy != "tls-1" || r.QUIC != "quic-1" || r.WireGuard != "" || len(r.Targets) != 2 {
 		t.Fatalf("request %+v: want tls-1 and quic-1 (the first QUIC one for a gone one), no WireGuard — the sets have none", r)
 	}
@@ -337,14 +337,14 @@ func TestPlanVPNRequestKinds(t *testing.T) {
 	// QUIC chosen with only QUIC servers known: the TLS strategy stays out.
 	withEmptyVPNTargets(t)
 	noteVPNTargets(api.DPIVPNTarget{IP: "198.51.100.1", Port: 443, Proto: api.VPNProtoQUIC})
-	if r, _ := planVPNRequest(m); r == nil || r.Strategy != "" || r.QUIC != "quic-1" {
+	if r, _, _ := planVPNRequest(m); r == nil || r.Strategy != "" || r.QUIC != "quic-1" {
 		t.Errorf("request %+v: want QUIC alone", r)
 	}
 	// Left off (the default), a kind's servers stay out of the list.
 	settingsMu.Lock()
 	appSettings.DPIVPNQUIC = ""
 	settingsMu.Unlock()
-	if r, _ := planVPNRequest(m); r != nil {
+	if r, _, _ := planVPNRequest(m); r != nil {
 		t.Errorf("request %+v with QUIC off and only QUIC servers", r)
 	}
 }

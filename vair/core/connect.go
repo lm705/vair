@@ -176,6 +176,10 @@ func (p *connPlan) start(ctx context.Context, cm *connManager) error {
 	if err := p.resolve(ctx); err != nil {
 		return err
 	}
+	waitDPIStart(ctx)
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
 	// The address this machine dials, a chain's first hop: the VPN servers'
 	// bypass acts on its handshake (ensureVPNConnTarget), or the DPI bypass
 	// keeps it out of its interception (noteVPNServers).

@@ -60,9 +60,6 @@ func keepProgramOwned(s *AppSettings, cur AppSettings) {
 	s.UpdateDismissedVersion = cur.UpdateDismissedVersion
 	s.ConnTracking = cur.ConnTracking
 	s.SettingsRev = cur.SettingsRev
-	// Whether the bypass is on is its switch's to say (SetDPIEnabled), and it
-	// follows the engine; a settings save carries whatever the window last read.
-	s.DPIEnabled = cur.DPIEnabled
 }
 
 // SetSelectedMode records the proxy/tun pill on the main window.

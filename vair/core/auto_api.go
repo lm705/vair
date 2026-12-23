@@ -1,6 +1,9 @@
 package core
 
-import "vair/internal/link"
+import (
+	"context"
+	"vair/internal/link"
+)
 
 // AutoEnabled reports whether the auto-connect master toggle is on.
 func AutoEnabled() bool {
@@ -191,7 +194,12 @@ func StartBackground() {
 	SetFileLogging(toFile) // re-open the log file if the user left it on
 	announceDBRecovery()   // a damaged database found at start: say so
 	announceStateRecovery()
-	go startAutoSupervisor()
+	go func() {
+		// Its first sweep ranks the servers, and picks among those that answer:
+		// not before the bypass that some of them answer only through.
+		waitDPIStart(context.Background())
+		startAutoSupervisor()
+	}()
 	go logFlushLoop()     // flush batched engine/app logs to the "log" event
 	go startAutoRefresh() // per-tab RefreshMin source refresh (1.10 routes.go)
 	go maybeStartDPIAtLaunch()

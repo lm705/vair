@@ -91,6 +91,9 @@
 - Вместо списка сайтов больше не сохраняется веб-страница, которой ответил сервер: остаётся прежний список.
 - Фильтр `unlock:` в таблице обновляется, когда проверка сервисов закончилась.
 - Общий трафик в статистике не считается дважды в момент отключения, а в журнале сеансов нет трафика за время, когда статистика была выключена.
+- Если обход DPI включается вместе с программой, восстановление подключения и AUTO ждут его запуска. Раньше подключение могло пройти без обхода, и строка подключения сразу просила переподключиться.
+- Обход DPI для VPN-серверов: подключение к новому серверу ждёт, пока движок действительно его примет. Раньше первое подключение или проверка могли уйти без обхода.
+- Обход DPI больше не показывается выключенным после перезапуска движка и включённым после потери связи со службой.
 #### Windows
 - Настройки сохраняются и тогда, когда их файл на мгновение занят другой программой — антивирусом или резервным копированием.
 - Команды PowerShell, которые запускает Vair, работают и тогда, когда программа запущена из окна PowerShell 7. Раньше Windows PowerShell 5.1 пытался загрузить модули версии 7 и не находил команды из них.
@@ -185,6 +188,9 @@
 - A web page the server answered with is no longer kept in place of a site list: the previous list stays.
 - The table's `unlock:` filter updates when the service check has finished.
 - The total traffic is no longer counted twice at the moment of disconnecting, and the session log leaves out the traffic that crossed while statistics were off.
+- When the DPI bypass comes on with the program, restoring the connection and AUTO wait for it to start. Before, the connection could be made without the bypass, and the connection bar asked for a reconnect at once.
+- DPI bypass for VPN servers: a connection to a new server waits until the engine really has it. Before, the first connection or test could go out without the bypass.
+- The DPI bypass is no longer shown as off after its engine restarts, or as on after the connection to the service is lost.
 #### Windows
 - Settings are saved even when another program — an antivirus or a backup — holds their file for a moment.
 - The PowerShell commands Vair runs also work when the program was started from a PowerShell 7 window. Windows PowerShell 5.1 used to try to load version 7's modules and did not find the commands in them.

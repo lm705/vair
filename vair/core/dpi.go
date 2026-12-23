@@ -1,6 +1,7 @@
 package core
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -53,7 +54,15 @@ var dpi struct {
 	// They outlive a connection on purpose: switching back to a server seen a
 	// minute ago then needs no restart of the engine.
 	servers []string
+	// starting is open while the bypass comes up from off, or is about to with
+	// the program: a connection or a test made meanwhile waits for it
+	// (waitDPIStart). nil at any other time.
+	starting chan struct{}
 }
+
+// dpiDial opens a connection to whoever runs the engine (dialDPI). A variable
+// for the tests.
+var dpiDial = dialDPI
 
 // dpiOp serialises whole operations — a start, a stop, a bundle update, a
 // restart — each of which is several exchanges with the helper. dpi.Mutex only
@@ -159,7 +168,7 @@ func dpiClient() (*tunclient.Client, error) {
 			return dpi.h, nil
 		}
 	}
-	h, err := dialDPI()
+	h, err := dpiDial()
 	if err != nil {
 		return nil, err
 	}
@@ -168,30 +177,70 @@ func dpiClient() (*tunclient.Client, error) {
 	return h, nil
 }
 
+// errDPIConnLost is why the bypass is not running once the kept connection has
+// ended without having been closed here: the helper stops the engine with it.
+var errDPIConnLost = errors.New("the connection to the Vair service was lost, and the bypass stopped with it")
+
 // watchDPIConn waits for the kept connection to end. When it ends without
-// having been closed here, the helper has stopped the engine with it — its
-// owner is gone — and the window must stop showing the bypass as on.
+// having been closed here, its owner is gone and the engine with it, and the
+// window must stop showing the bypass as on.
 func watchDPIConn(h *tunclient.Client) {
 	<-h.Done()
+	dpiEngineLost(h, errDPIConnLost.Error())
+}
+
+// dpiComingUp says that the bypass is coming up from off. The function it
+// returns says that this is over, whichever way it went.
+func dpiComingUp() (over func()) {
+	ch := make(chan struct{})
 	dpi.Lock()
-	mine := dpi.h == h
-	if mine {
-		dpi.h = nil
-	}
+	dpi.starting = ch
 	dpi.Unlock()
-	if mine {
-		dpiEngineLost("the connection to the Vair service was lost, and the bypass stopped with it")
+	return sync.OnceFunc(func() {
+		dpi.Lock()
+		if dpi.starting == ch {
+			dpi.starting = nil
+		}
+		dpi.Unlock()
+		close(ch)
+	})
+}
+
+// dpiStartWait is how long a connection or a test waits for a bypass that is
+// coming up. The engine alone takes some four seconds to be called started.
+const dpiStartWait = 15 * time.Second
+
+// waitDPIStart waits while the bypass is coming up. A connection made before
+// that is over goes out without it: its server's handshake unchanged, the
+// bypass's sites written into the routes of the VPN — so with the bypass and the
+// last connection both set to come up with the program, every launch ended in a
+// connection asking to be made again.
+func waitDPIStart(ctx context.Context) {
+	dpi.Lock()
+	ch := dpi.starting
+	dpi.Unlock()
+	if ch == nil {
+		return
+	}
+	t := time.NewTimer(dpiStartWait)
+	defer t.Stop()
+	select {
+	case <-ch:
+	case <-ctx.Done():
+	case <-t.C:
 	}
 }
 
-// setDPIEnabledFlag records the switch state and persists it.
-func setDPIEnabledFlag(on bool) {
-	settingsMu.Lock()
-	changed := appSettings.DPIEnabled != on
-	appSettings.DPIEnabled = on
-	settingsMu.Unlock()
-	if changed {
-		saveSettings()
+// dpiLaunchOver ends the coming up that expectDPIAtLaunch announced; nil when
+// there was none.
+var dpiLaunchOver func()
+
+// expectDPIAtLaunch announces the start of maybeStartDPIAtLaunch, which comes
+// once the engines are unpacked: the last session is brought back before that,
+// and has to know that the bypass is on its way.
+func expectDPIAtLaunch() {
+	if dpiStartWithApp() {
+		dpiLaunchOver = dpiComingUp()
 	}
 }
 
@@ -207,9 +256,9 @@ func closeDPIClient() {
 	}
 }
 
-// SetDPIEnabled turns the bypass on or off and records the choice. On failure
-// it leaves the switch off, so it never shows on while the engine is not
-// running.
+// SetDPIEnabled turns the bypass on or off. Whether it is on is the engine's to
+// say, never a stored switch: that would outlive the program, and the engine
+// does not.
 func SetDPIEnabled(on bool) error {
 	if dpiPicking.Load() {
 		return errors.New("the strategies for sites are being checked — wait for the check to finish, or cancel it")
@@ -222,15 +271,14 @@ func SetDPIEnabled(on bool) error {
 	defer broadcastDPI()
 	if !on {
 		stopDPILocked()
-		setDPIEnabledFlag(false)
 		return nil
 	}
+	defer dpiComingUp()()
 	ensureADPIHalf()
 	if err := startDPILocked(); err != nil {
 		syncDPIAfterFailure()
 		return err
 	}
-	setDPIEnabledFlag(true)
 	return nil
 }
 
@@ -290,8 +338,10 @@ func SetDPIPart(part string, on bool) error {
 	if !sites && !vpn {
 		// The last half off: the bypass stops, the halves stay as they were.
 		stopDPILocked()
-		setDPIEnabledFlag(false)
 		return nil
+	}
+	if !running {
+		defer dpiComingUp()()
 	}
 	write := func(sites, vpn bool) {
 		settingsMu.Lock()
@@ -311,15 +361,8 @@ func SetDPIPart(part string, on bool) error {
 		// did not happen; with nothing running, the dpi control must not bring
 		// back the half that could not start.
 		write(oldSites, oldVPN)
-		dpi.Lock()
-		still := dpi.run.on
-		dpi.Unlock()
-		if !still {
-			setDPIEnabledFlag(false)
-		}
 		return err
 	}
-	setDPIEnabledFlag(true)
 	return nil
 }
 
@@ -453,7 +496,7 @@ func startDPIWith(presetOverride string) error {
 		return errors.New("the installed DPI sets have no preset")
 	}
 	servers := dpiExcludedServers()
-	vpn, vpnWant := planVPNRequest(m)
+	vpn, vpnWant, vpnGen := planVPNRequest(m)
 	if vpn == nil && len(plan.services) == 0 && len(plan.own) == 0 && len(plan.subnets) == 0 {
 		if on, _ := dpiVPNSelection(); on {
 			if !dpiSitesSelected() {
@@ -493,6 +536,11 @@ func startDPIWith(presetOverride string) error {
 		}
 	}
 	dpi.Lock()
+	if dpi.h != h {
+		// It ended after the engine had started: the engine is down again.
+		dpi.Unlock()
+		return errDPIConnLost
+	}
 	dpi.run = dpiRun{on: true, preset: plan.preset, services: plan.services, own: plan.own,
 		routed: routed, bySet: bySet, sig: listSignature(routed), servers: servers, game: plan.game, since: time.Now(),
 		vpnWant: vpnWant}
@@ -504,6 +552,9 @@ func startDPIWith(presetOverride string) error {
 	setVPNSent(sent)
 	dpi.note, dpi.warn = "", ""
 	dpi.Unlock()
+	if vpn != nil {
+		markVPNApplied(vpnGen)
+	}
 	return nil
 }
 
@@ -513,7 +564,7 @@ func startDPIWith(presetOverride string) error {
 // not start) — the helper is asked which.
 func syncDPIAfterFailure() {
 	dpi.Lock()
-	h, was := dpi.h, dpi.run.on
+	h := dpi.h
 	dpi.Unlock()
 	running := false
 	if h != nil {
@@ -528,9 +579,6 @@ func syncDPIAfterFailure() {
 	dpi.run = dpiRun{}
 	dpi.Unlock()
 	closeDPIClient()
-	if was {
-		setDPIEnabledFlag(false)
-	}
 }
 
 // reconcileDPIPreset keeps the stored preset if the bundle still offers it, else
@@ -598,12 +646,23 @@ func stopDPILocked() {
 	closeDPIClient()
 }
 
-// dpiEngineLost records that the engine is gone without having been asked to
-// stop — the helper said so, or its connection ended — and tells the window.
-// The switch used to go on showing "on", and the sites it names went on being
-// routed around the VPN for a bypass that was no longer there.
-func dpiEngineLost(why string) {
+// dpiEngineLost records that the engine h owns is gone without having been
+// asked to stop — the helper said so, or the connection ended — and tells the
+// window. The switch used to go on showing "on", and the sites it names went on
+// being routed around the VPN for a bypass that was no longer there. Nothing
+// happens when h is not the kept connection any more: what is lost then is an
+// engine the app has already replaced or stopped.
+func dpiEngineLost(h *tunclient.Client, why string) {
 	dpi.Lock()
+	if h == nil || dpi.h != h {
+		dpi.Unlock()
+		return
+	}
+	select {
+	case <-h.Done():
+		dpi.h = nil
+	default:
+	}
 	was := dpi.run.on
 	dpi.run = dpiRun{}
 	if was {
@@ -613,22 +672,42 @@ func dpiEngineLost(why string) {
 	if !was {
 		return
 	}
-	setDPIEnabledFlag(false)
 	vlog("error", "DPI bypass stopped: %s", why)
 	broadcastDPI()
 }
 
-// dpiStateFromHelper takes a DPI state the helper sent without being asked: its
-// engine exited and it has given up restarting it.
-func dpiStateFromHelper(st api.DPIState) {
-	if st.Running {
+// dpiRecheckQueued coalesces the questions of dpiRecheck.
+var dpiRecheckQueued atomic.Bool
+
+// dpiRecheck asks the helper whether the engine the app believes is up really
+// is, after a sign that it is not: a status that said so, or the helper's word
+// that it has given up on it. Neither is an answer by itself. Both may be about
+// an engine that was being replaced at that moment — a restart, new sets — and
+// arrive once the new one runs; taken at their word they showed the bypass as
+// off while it worked, and sent its sites back into the VPN. So the question is
+// asked again between operations, when nothing is being replaced.
+func dpiRecheck() {
+	if !dpiRecheckQueued.CompareAndSwap(false, true) {
 		return
+	}
+	dpiOp.Lock()
+	defer dpiOp.Unlock()
+	dpiRecheckQueued.Store(false)
+	dpi.Lock()
+	h, on := dpi.h, dpi.run.on
+	dpi.Unlock()
+	if h == nil || !on {
+		return
+	}
+	st, err := h.DPIStatus()
+	if err != nil || st.Running {
+		return // a connection that ended is watchDPIConn's
 	}
 	why := "the DPI engine stopped on its own and was not restarted — the log has its last lines"
 	if st.Conflict != "" {
 		why = "another DPI-bypass tool is running (" + st.Conflict + ") — close it and turn the bypass on again"
 	}
-	dpiEngineLost(why)
+	dpiEngineLost(h, why)
 }
 
 // broadcastDPI tells every window what the bypass is doing now.
@@ -653,7 +732,7 @@ func DPIStatus() DPIInfo {
 		}
 	}
 	if !asked {
-		if tmp, err := dialDPI(); err == nil {
+		if tmp, err := dpiDial(); err == nil {
 			if s, err := tmp.DPIStatus(); err == nil {
 				st = s
 			}
@@ -662,9 +741,9 @@ func DPIStatus() DPIInfo {
 	}
 	info := DPIInfo{BundleVersion: st.BundleVersion, Conflict: st.Conflict, Note: note, Warn: warn}
 	if run.on && asked && !st.Running {
-		// The helper no longer runs what the app believes is up: believe the helper.
-		go dpiStateFromHelper(st)
-		run = dpiRun{}
+		// The helper does not run what the app believes is up. Asked again when no
+		// operation is under way; the window hears of it if it is so.
+		go dpiRecheck()
 	}
 	m := DPIManifest()
 	info.VPNOn, info.VPN = dpiVPNSelection()
@@ -809,7 +888,7 @@ func dpiManifestFromHelper() api.DPIManifest {
 			return m
 		}
 	}
-	tmp, err := dialDPI()
+	tmp, err := dpiDial()
 	if err != nil {
 		return api.DPIManifest{}
 	}
@@ -894,16 +973,11 @@ func SetEmbeddedDPIBundle(manifest, sig, archive []byte) {
 // maybeStartDPIAtLaunch brings the bypass up at startup when the user asked for
 // it to run from launch. Errors are logged, not surfaced: a launch is not where
 // a modal belongs, and the main window's dpi control shows the real state.
-//
-// Without that setting the bypass is off at launch whatever the settings file
-// says: the engine belongs to a connection of the previous run and went down
-// with it. The stored switch is put back to match, so nothing reads "on" from
-// it — routing used to, and sent the bypass sites direct with no bypass.
 func maybeStartDPIAtLaunch() {
-	if !dpiStartWithApp() {
-		setDPIEnabledFlag(false)
+	if dpiLaunchOver == nil {
 		return
 	}
+	defer dpiLaunchOver()
 	ensureADPIHalf()
 	dpiOp.Lock()
 	err := startDPILocked()
@@ -916,9 +990,6 @@ func maybeStartDPIAtLaunch() {
 		dpi.Lock()
 		dpi.note = "the bypass did not start with Vair: " + err.Error()
 		dpi.Unlock()
-		setDPIEnabledFlag(false)
-	} else {
-		setDPIEnabledFlag(true)
 	}
 	// The window read the state while this was still starting: tell it again.
 	broadcastDPI()
@@ -1142,7 +1213,7 @@ func UpdateDPIBundle() (DPIUpdate, error) {
 	dpi.Unlock()
 	if h == nil || !wasOn {
 		// Off: a throwaway connection, so no lease is left open with no engine.
-		tmp, err := dialDPI()
+		tmp, err := dpiDial()
 		if err != nil {
 			return DPIUpdate{}, err
 		}

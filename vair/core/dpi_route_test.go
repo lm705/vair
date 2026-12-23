@@ -28,13 +28,10 @@ func withDPIRunning(t *testing.T, routed []string) {
 	})
 }
 
-// The sites go around the VPN while the engine is up, and only then. The stored
-// switch used to decide, and it outlives the program: after a restart it still
-// read "on" with no engine, and the sites were sent direct for nothing.
+// The sites go around the VPN while the engine is up, and only then.
 func TestDPIRoutedDomainsFollowTheEngine(t *testing.T) {
 	settingsMu.Lock()
 	saved := appSettings
-	appSettings.DPIEnabled = true // what a previous run left in the file
 	appSettings.DPIDomains = []string{"youtube.com"}
 	settingsMu.Unlock()
 	t.Cleanup(func() { settingsMu.Lock(); appSettings = saved; settingsMu.Unlock() })
@@ -277,37 +274,6 @@ func TestPlanDPI(t *testing.T) {
 	}
 	if p.services == nil || len(p.services) != 0 {
 		t.Errorf("a cleared selection was replaced: %v", p.services)
-	}
-}
-
-// An engine that stopped by itself stops being routed for, and says why.
-func TestDPIEngineLost(t *testing.T) {
-	settingsMu.Lock()
-	saved := appSettings
-	appSettings.DPIEnabled = true
-	settingsMu.Unlock()
-	t.Cleanup(func() { settingsMu.Lock(); appSettings = saved; settingsMu.Unlock() })
-	withDPIRunning(t, []string{"discord.com"})
-
-	dpiStateFromHelper(api.DPIState{Running: true}) // not a loss
-	if effectiveDPIDomains() == nil {
-		t.Fatal("a running state cleared the routes")
-	}
-	dpiStateFromHelper(api.DPIState{Running: false, Conflict: "GoodbyeDPI"})
-	if effectiveDPIDomains() != nil {
-		t.Error("sites are still routed around the VPN for an engine that is gone")
-	}
-	dpi.Lock()
-	note := dpi.note
-	dpi.Unlock()
-	if !strings.Contains(note, "GoodbyeDPI") {
-		t.Errorf("the reason does not name the conflicting tool: %q", note)
-	}
-	settingsMu.RLock()
-	on := appSettings.DPIEnabled
-	settingsMu.RUnlock()
-	if on {
-		t.Error("the stored switch still reads on")
 	}
 }
 

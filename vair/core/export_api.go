@@ -378,11 +378,11 @@ func importSettings(body []byte, includeTabs bool, path string) (res string) {
 	stopConnection()
 
 	// Replace app settings (atomic on disk + in memory). The file goes through
-	// checks a change made in a window does. Four things stay this machine's own:
-	// its traffic totals, its background picture, whether the DPI bypass is
-	// running, and the session mark — the import has just ended the connection,
-	// and the mark carried in the file was the other computer's, which made the
-	// next start restore a session this one never had.
+	// checks a change made in a window does. Three things stay this machine's
+	// own: its traffic totals, its background picture, and the session mark — the
+	// import has just ended the connection, and the mark carried in the file was
+	// the other computer's, which made the next start restore a session this one
+	// never had.
 	settingsMu.Lock()
 	next := imp.AppSettings
 	// A file exported by an older version is brought up to date as one read
@@ -391,7 +391,6 @@ func importSettings(body []byte, includeTabs bool, path string) (res string) {
 	sanitizeTestURLs(&next, appSettings)
 	sanitizeBackground(&next, appSettings)
 	sanitizeSettings(&next)
-	next.DPIEnabled = appSettings.DPIEnabled
 	next.StatsTotalUp, next.StatsTotalDown = appSettings.StatsTotalUp, appSettings.StatsTotalDown
 	next.LastSessionActive = false
 	appSettings = next

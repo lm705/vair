@@ -17,7 +17,7 @@ func TestAnImportIsCheckedAndKeepsThisMachinesState(t *testing.T) {
 		StatsTotalUp: 9, StatsTotalDown: 9,
 		PingTestURL:       "gstatic.com/generate_204",
 		LastSessionActive: true, ReconnectOnStart: true,
-		DPIEnabled: true, AutoHealthSec: 100000, AutoRankMode: rankBySpeedLast,
+		AutoHealthSec: 100000, AutoRankMode: rankBySpeedLast,
 	}}
 	body, _ := json.Marshal(exp)
 	if res := importSettings(body, false, ""); res != "" {
@@ -32,9 +32,6 @@ func TestAnImportIsCheckedAndKeepsThisMachinesState(t *testing.T) {
 	}
 	if got.LastSessionActive {
 		t.Error("the other computer's session mark was imported")
-	}
-	if got.DPIEnabled {
-		t.Error("the bypass is shown as running after an import")
 	}
 	if got.AutoHealthSec != 600 || !got.AutoRankBySpeed {
 		t.Errorf("AUTO's settings came unchecked: every %d s, by speed %v", got.AutoHealthSec, got.AutoRankBySpeed)
