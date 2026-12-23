@@ -39,7 +39,8 @@ func (a *AutoService) Sweep() core.AutoSweepProgress { return core.AutoSweep() }
 func (a *AutoService) Candidates() []core.AutoCandDTO { return core.AutoCandidates() }
 
 // ConnectCand connects to the candidate with the given raw URL (panel click).
-func (a *AutoService) ConnectCand(raw, mode string) bool { return core.AutoConnectCand(raw, mode) }
+// Returns as ConnService.Connect does.
+func (a *AutoService) ConnectCand(raw, mode string) string { return core.AutoConnectCand(raw, mode) }
 
 // ReloadPool re-fetches the sources of every pool tab (the panel's reload).
 func (a *AutoService) ReloadPool() { core.ReloadPool() }

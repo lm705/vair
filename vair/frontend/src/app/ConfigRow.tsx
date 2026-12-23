@@ -33,6 +33,7 @@ type Props = {
   act: RowActions
   tt: TT
   mode: 'proxy' | 'tun' // what CONNECT starts
+  onConnect: (idx: number) => void
   selected: boolean
   stale: boolean // see RowStore.stale: drawn, not to be acted on
   isNew: boolean
@@ -311,7 +312,7 @@ function ConfigRow(p: Props) {
                 className="btn sm ghost"
                 title={p.mode === 'tun' ? 'TUN mode (all traffic)' : 'System Proxy (HTTP/SOCKS)'}
                 disabled={stale}
-                onClick={() => ConnService.Connect(r.index, p.mode)}
+                onClick={() => p.onConnect(r.index)}
               >
                 <span className="lbl-full">connect</span>
                 <span className="lbl-short">conn</span>

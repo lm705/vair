@@ -1,8 +1,8 @@
 package core
 
 import (
+	"context"
 	"errors"
-	"os/exec"
 	"time"
 )
 
@@ -55,7 +55,7 @@ const (
 // waitTunnelRoutes waits, up to tunRouteWait, until the system routes ordinary
 // traffic into iface, and logs how long that took. other names the adapter
 // that has the route instead (routeElsewhere).
-func waitTunnelRoutes(cm *connManager, cmd *exec.Cmd, iface string) (v routeVerdict, other string) {
+func waitTunnelRoutes(ctx context.Context, cm *connManager, session uint64, iface string) (v routeVerdict, other string) {
 	if iface == "" {
 		return routeUnknown, ""
 	}
@@ -81,12 +81,11 @@ func waitTunnelRoutes(cm *connManager, cmd *exec.Cmd, iface string) (v routeVerd
 		if errors.Is(err, errNoAdapter) && time.Since(start) >= noAdapterGrace {
 			break
 		}
-		if time.Since(start) >= tunRouteWait || !sessionStillOurs(cm, cmd) {
+		if time.Since(start) >= tunRouteWait || !sessionStillOurs(cm, session) || !pause(ctx, 250*time.Millisecond) {
 			break
 		}
-		time.Sleep(250 * time.Millisecond)
 	}
-	if !sessionStillOurs(cm, cmd) {
+	if ctx.Err() != nil || !sessionStillOurs(cm, session) {
 		return routeUnknown, ""
 	}
 	if lastErr != nil || other == "" {

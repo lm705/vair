@@ -508,6 +508,7 @@ export default function App() {
             lit={lit}
             lastKey={c.lastKey}
             mode={c.selectedMode}
+            onConnect={c.connect}
             loading={loading}
             actTab={t.actTab}
             srcErr={t.srcErrNow}

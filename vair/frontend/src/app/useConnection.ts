@@ -2,6 +2,7 @@ import { useRef, useState } from 'react'
 import { ConnService, SettingsService } from '../../bindings/vair/internal/services'
 import { copyText } from '../clipboard'
 import { checkExit, exitChecking, type ExitView } from '../exitcheck'
+import { endReasonText } from '../reasons'
 import type { ShowToast, TT } from './types'
 import { useEvent, useWailsEvent } from './useEvent'
 
@@ -72,6 +73,15 @@ export function useConnection(tt: TT, showToast: ShowToast, holdSetting: (patch:
     })
   }
 
+  // connect starts row idx in the chosen mode. A configuration that cannot be
+  // connected leaves the current connection as it is, with the bar still its
+  // own, so the reason is said here.
+  const connect = useEvent((idx: number) => {
+    ConnService.Connect(idx, selectedMode).then((why) => {
+      if (why) showToast(tt('Not connected') + ': ' + endReasonText(why, tt))
+    })
+  })
+
   // copyConnected puts the ACTIVE connection's config URL on the clipboard —
   // every hop (one per line) for a chain. Works even when the config's row is no
   // longer in the tab.
@@ -105,5 +115,5 @@ export function useConnection(tt: TT, showToast: ShowToast, holdSetting: (patch:
   const startMode = (s: any) => {
     if ((s?.selected_mode || s?.last_connected_mode) === 'tun') setSelectedMode('tun')
   }
-  return { conn, connPing, exit, lastKey, copied, selectedMode, load, rePingConn, doCheckExit, copyConnected, pickMode, startMode }
+  return { conn, connPing, exit, lastKey, copied, selectedMode, connect, load, rePingConn, doCheckExit, copyConnected, pickMode, startMode }
 }

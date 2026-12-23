@@ -28,6 +28,7 @@ func TestMain(m *testing.M) {
 		os.Stdout.WriteString(v + "\n")
 		os.Exit(0)
 	}
+	runFakeEngine() // the connection tests run it as xray and sing-box
 	// No test shows a real notification, nor writes the notification identity
 	// to the registry of the machine it runs on (see notifyMuted).
 	notifyMuted.Store(true)

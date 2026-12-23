@@ -1,11 +1,9 @@
 package core
 
 import (
-	"context"
 	"encoding/json"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"sort"
 	"strconv"
@@ -138,6 +136,9 @@ type ConnState struct {
 	// says so instead of "connected" until the answer is in: a dead server read
 	// as connected, with an uptime, for up to twenty seconds.
 	Checking bool `json:"checking,omitempty"`
+	// Session tells this session from every other: what works for one in the
+	// background asks whether it is still the one that is up (sessionStillOurs).
+	Session uint64 `json:"-"`
 	// AllRouted is whether this session sends everything through the tunnel:
 	// "all traffic through VPN", with no own rules and no programs kept out.
 	// The bar said "all traffic routed" in every routing mode.
@@ -164,28 +165,8 @@ type connManager struct {
 	actionMu sync.Mutex
 	mu       sync.Mutex
 	state    ConnState
-	cmd      *exec.Cmd // main process (xray for proxy, sing-box for TUN)
-	// tunRemote is set instead of cmd when the TUN engine runs inside the
-	// privileged helper rather than as our own child — the Linux path, where
-	// the app is deliberately unprivileged. Exactly one of the two is non-nil
-	// for a TUN session, and teardown checks this first.
-	tunRemote tunStopper
-	xrayCmd   *exec.Cmd // secondary xray process (hybrid TUN mode only)
-	// hopHTTPPort is that xray's own HTTP inbound in a hybrid TUN session, 0
-	// otherwise. Nothing routes through it; the tunnel check uses it to ask the
-	// server directly when the tunnel itself carries nothing (serverAnswersAround).
-	hopHTTPPort int
-	cancel      context.CancelFunc
-	xrayCancel  context.CancelFunc
-	tmpCfg      string
-	xrayTmpCfg  string
-	// Per-session traffic counter. Allocated fresh on every connect so
-	// the byte tallies don't bleed across sessions. nil while idle.
-	counter *trafficCounter
-	// Cancels the byte-counting forwarders (1 in TUN mode, 2 in proxy
-	// mode for the HTTP + SOCKS inbounds). Set during connect, called
-	// during disconnect to close the listeners.
-	fwdCancel context.CancelFunc
+	// What the session that is up runs on; empty while there is none.
+	sessionParts
 	// The settings this session was actually built with, taken when the engine
 	// was started. Nearly every setting applies from the NEXT connection, so
 	// the dialog answers what will happen and this answers what is happening.
@@ -216,9 +197,8 @@ func (cm *connManager) snap() ConnState {
 	// Derived for the same reason: a marker on disk, read cheaply, rather than
 	// a flag that could be left behind by the run that set it.
 	s.Blocked = killswitch.Standing()
-	// The facts of the session that is up. While another is connecting they are
-	// the last session's.
-	if cm.startedWith != nil && s.Status != ConnConnecting {
+	// The facts of the session that is up.
+	if cm.startedWith != nil {
 		s.AllRouted = cm.startedWith.AllTunnelled
 		s.RoutingMode = cm.startedWith.RoutingMode
 		s.DPIStale = s.Status == ConnConnected &&

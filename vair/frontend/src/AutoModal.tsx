@@ -231,6 +231,10 @@ export default function AutoModal({
   const [cands, setCands] = useState<any[]>([])
   // Why "Switch now" did nothing, when it did nothing.
   const [switchNote, setSwitchNote] = useState('')
+  const noteSwitch = (note: string) => {
+    setSwitchNote(note)
+    if (note) window.setTimeout(() => setSwitchNote(''), 6000)
+  }
   // The last check IP, for the connection it was made on: a new server or a
   // disconnect makes it stale, so it goes.
   const connected = conn?.status === 'connected' && !conn?.checking
@@ -589,7 +593,11 @@ export default function AutoModal({
                         ? tt('Skipped after a failure — auto-connect will try it again in') + ' ' + paused
                         : tt('Click to connect to this config')
                     }
-                    onClick={() => AutoService.ConnectCand(c.raw, '')}
+                    onClick={() =>
+                      AutoService.ConnectCand(c.raw, '').then((why) =>
+                        noteSwitch(why && tt('Not connected') + ': ' + endReasonText(why, tt)),
+                      )
+                    }
                   >
                     <span className="ac-rank">{i + 1}</span>
                     <span className="ac-name">
@@ -632,10 +640,7 @@ export default function AutoModal({
           <button
             className="btn ghost auto-switch-now"
             onClick={() =>
-              AutoService.SwitchNow().then((why: string) => {
-                setSwitchNote(why ? tt(why) : '')
-                if (why) window.setTimeout(() => setSwitchNote(''), 6000)
-              })
+              AutoService.SwitchNow().then((why: string) => noteSwitch(why && tt(why)))
             }
           >
             {tt('Switch now')}

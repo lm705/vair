@@ -2,7 +2,7 @@ package core
 
 import (
 	"net"
-	"os/exec"
+	"sync/atomic"
 	"time"
 )
 
@@ -17,71 +17,69 @@ var tunWatchEvery = 5 * time.Second
 //
 // Two things are watched, and neither costs traffic:
 //
-//   - the engine process. exitCh used to be read only during the startup
-//     window, so an engine that died later — a crash, a driver fault, a
-//     resume from sleep, someone killing it — left "connected" on screen with
-//     the machine back on its ordinary route and the user's own address
-//     showing. This is the same channel, read for the whole session.
+//   - the engines the program runs itself. One that dies — a crash, a driver
+//     fault, a resume from sleep, someone killing it — leaves a listener nobody
+//     serves, or a machine back on its ordinary route, under "connected". The
+//     helper service reports the end of the one it runs (tunnelLost).
 //   - the TUN interface. sing-box does not always exit when its adapter is
 //     removed underneath it, so the process being alive is not proof there is
-//     a tunnel. net.InterfaceByName is a syscall against a list the kernel
-//     already has; every few seconds is nothing.
+//     a tunnel. Missing twice in a row: the list the system gives can be a
+//     passing blank after a sleep.
 //
 // Both end in connectionLost, which tears the session down and puts the reason
-// where the user will see it, rather than leaving a window that says connected.
-//
-// The session is identified by cmd: stopConnectionLocked clears cm.cmd, so a
-// teardown we performed ourselves is seen here as "not ours any more" and the
-// watcher retires quietly instead of reporting a loss.
-func watchSession(cm *connManager, cmd *exec.Cmd, exitCh <-chan error, iface string) {
-	if exitCh == nil && iface == "" {
-		return // nothing to follow (a split chain: its halves are tracked apart)
+// where the user will see it. A session ended by us is not a loss: its number is
+// not the one that is up any more.
+func watchSession(cm *connManager, session uint64, engines []*engineProc, iface string) {
+	ours := func(cm *connManager) bool { return cm.state.Session == session }
+	for _, e := range engines {
+		go func() {
+			<-e.gone
+			if sessionStillOurs(cm, session) {
+				vlog("error", "%s ended on its own: %v", e.name, e.died())
+				connectionLost("the engine stopped", ours)
+			}
+		}()
 	}
-	ours := func(cm *connManager) bool { return cm.cmd == cmd }
+	if iface == "" {
+		return
+	}
 	go func() {
 		tick := time.NewTicker(tunWatchEvery)
 		defer tick.Stop()
-		for {
-			select {
-			case <-exitCh:
-				if !sessionStillOurs(cm, cmd) {
-					return // we killed it: an ordinary disconnect or switch
-				}
-				connectionLost("the engine stopped", ours)
+		for missing := 0; ; {
+			<-tick.C
+			if !sessionStillOurs(cm, session) {
 				return
-			case <-tick.C:
-				if !sessionStillOurs(cm, cmd) {
-					return
-				}
-				if iface == "" {
-					continue
-				}
-				if _, err := net.InterfaceByName(iface); err != nil {
-					connectionLost("the tunnel interface is gone", ours)
-					return
-				}
+			}
+			if _, err := net.InterfaceByName(iface); err == nil {
+				missing = 0
+				continue
+			}
+			if missing++; missing == 2 {
+				connectionLost("the tunnel interface is gone", ours)
+				return
 			}
 		}
 	}()
 }
 
-// sessionStillOurs reports whether the connection the watcher was started for
-// is the one that is up now.
-func sessionStillOurs(cm *connManager, cmd *exec.Cmd) bool {
+// lastSession numbers the sessions (connManager.goesUp).
+var lastSession atomic.Uint64
+
+// sessionStillOurs reports whether the session known by that number is the one
+// that is up now.
+func sessionStillOurs(cm *connManager, session uint64) bool {
 	cm.mu.Lock()
 	defer cm.mu.Unlock()
-	return cm.state.Status == ConnConnected && cm.cmd == cmd
+	return cm.state.Status == ConnConnected && cm.state.Session == session
 }
 
-func startUptimeTicker(cm *connManager) {
+func startUptimeTicker(cm *connManager, session uint64) {
 	go func() {
 		t := time.NewTicker(5 * time.Second)
 		defer t.Stop()
 		for range t.C {
-			cm.mu.Lock()
-			ok := cm.state.Status == ConnConnected
-			cm.mu.Unlock()
-			if !ok {
+			if !sessionStillOurs(cm, session) {
 				return
 			}
 			state.broadcast(SSEEvent{Type: "conn_update", Payload: cm.snap()})

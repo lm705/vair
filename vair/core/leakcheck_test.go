@@ -96,7 +96,7 @@ func TestTheLeakCheckSaysWhyItDoesNotApply(t *testing.T) {
 		t.Skip("a block is standing on this machine; the check would apply")
 	}
 	for mode, want := range map[ConnMode]string{ModeTUN: leakWhyTUN, ModeProxy: leakWhyProxy} {
-		runLeakCheckAfterConnect(state.conn, nil, mode)
+		runLeakCheckAfterConnect(state.conn, 0, mode)
 		row := leakRowIfLive(true)
 		if row.Value != leakcheck.NotApply || row.Note != want {
 			t.Errorf("%s: %q / %q, want %q / %q", mode, row.Value, row.Note, leakcheck.NotApply, want)

@@ -54,6 +54,8 @@ export function endReasonText(r: string, tt: (s: string) => string): string {
   // "resolve server: <the resolver's own words>"
   if (r.startsWith('resolve server: ')) return tt('could not resolve the server name') + ': ' + r.slice('resolve server: '.length)
   const known: Record<string, string> = {
+    'the configuration is no longer in the tab': tt('the configuration is no longer in the tab'),
+    'the configuration is no longer among the candidates': tt('the configuration is no longer among the candidates'),
     'TUN mode requires administrator/root. Run the program as admin.': tt(
       'TUN mode requires administrator rights. Start Vair as administrator.',
     ),
@@ -122,6 +124,9 @@ export function chainErrText(r: string, tt: (s: string) => string): string {
     'unparseable config in selection': tt('A config in the selection could not be read'),
     'bad idx': tt('A config of the selection is no longer in the tab'),
     'chain: a selected config is no longer in the tab': tt('A config of the selection is no longer in the tab'),
+    'a chain that needs both engines runs in proxy mode only': tt(
+      'This chain needs both engines, xray and sing-box. Such chains work only in PROXY mode.',
+    ),
     'this chain changes engine more than once — reorder it so all the WireGuard/Hysteria2/TUIC hops sit together': tt(
       'This chain changes engine more than once — reorder it so all the WireGuard/Hysteria2/TUIC configs sit together',
     ),

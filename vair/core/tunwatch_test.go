@@ -25,10 +25,15 @@ func waitForStatus(t *testing.T, want ConnStatus, within time.Duration) ConnStat
 }
 
 // connectedFixture puts the manager in the state a finished connect leaves it
-// in, with a command that was never started (osutil.KillTree no-ops on those).
-func connectedFixture(t *testing.T, iface string) *exec.Cmd {
+// in, and returns the session's number and two engines that were never started:
+// one ends when its gone is closed.
+func connectedFixture(t *testing.T, iface string) (session uint64, engines []*engineProc) {
 	t.Helper()
-	cmd := exec.Command("cmd") // never started: no process to kill
+	engines = []*engineProc{
+		{name: "sing-box", cmd: &exec.Cmd{}, gone: make(chan struct{})},
+		{name: "xray", cmd: &exec.Cmd{}, gone: make(chan struct{})},
+	}
+	session = lastSession.Add(1)
 	// The row has to exist for the reason to land on it: connectionLost writes
 	// the message onto the configuration's row, and only logs it when the row
 	// is gone (a source refresh dropped it).
@@ -43,33 +48,36 @@ func connectedFixture(t *testing.T, iface string) *exec.Cmd {
 	})
 	cm := state.conn
 	cm.mu.Lock()
-	cm.cmd = cmd
 	cm.state = ConnState{
-		Status: ConnConnected, Mode: ModeTUN, ConnRaw: raw, ConnTab: "watch-t", EntryName: "T",
+		Session: session, Status: ConnConnected, Mode: ModeTUN, ConnRaw: raw, ConnTab: "watch-t", EntryName: "T",
 		EntryIndex: 0, TUNIface: iface, StartedAt: time.Now(),
 	}
 	cm.mu.Unlock()
 	t.Cleanup(func() {
 		cm.mu.Lock()
-		cm.cmd, cm.state = nil, ConnState{Status: ConnIdle, EntryIndex: -1}
+		cm.state = ConnState{Status: ConnIdle, EntryIndex: -1}
 		cm.mu.Unlock()
 	})
-	return cmd
+	return session, engines
 }
 
 // An engine that exits after the startup window used to go unnoticed: the exit
 // channel was read only while connecting. The window kept saying connected
 // while the machine was back on its ordinary route, showing the user's own
 // address — which is exactly what it must not do.
+//
+// Either of the two engines of a session counts: with xray gone the tunnel
+// stands and carries nothing.
 func TestEngineExitEndsTheSession(t *testing.T) {
-	cmd := connectedFixture(t, "")
-	exitCh := make(chan error, 1)
-	watchSession(state.conn, cmd, exitCh, "")
+	for i := range 2 {
+		session, engines := connectedFixture(t, "")
+		watchSession(state.conn, session, engines, "")
 
-	exitCh <- nil // the engine is gone
-	cs := waitForStatus(t, ConnError, 3*time.Second)
-	if cs.ErrMsg == "" {
-		t.Error("the session ended without saying why")
+		close(engines[i].gone)
+		cs := waitForStatus(t, ConnError, 3*time.Second)
+		if cs.ErrMsg == "" {
+			t.Errorf("%s: the session ended without saying why", engines[i].name)
+		}
 	}
 }
 
@@ -81,27 +89,25 @@ func TestVanishedInterfaceEndsTheSession(t *testing.T) {
 	tunWatchEvery = 20 * time.Millisecond
 	defer func() { tunWatchEvery = old }()
 
-	cmd := connectedFixture(t, "vair-does-not-exist")
-	watchSession(state.conn, cmd, make(chan error, 1), "vair-does-not-exist")
+	session, engines := connectedFixture(t, "vair-does-not-exist")
+	watchSession(state.conn, session, engines, "vair-does-not-exist")
 	waitForStatus(t, ConnError, 3*time.Second)
 }
 
-// A disconnect is not a loss. stopConnectionLocked clears cm.cmd, and the
-// watcher reads that as "the session I was following is over" — without it,
+// A disconnect is not a loss. The watcher's session is not the one that is up
+// any more, and it reads that as the end of its job — without it,
 // every ordinary disconnect would raise "the engine stopped" over the top of
 // the state the user asked for.
 func TestOurOwnTeardownIsNotReportedAsALoss(t *testing.T) {
-	cmd := connectedFixture(t, "")
-	exitCh := make(chan error, 1)
-	watchSession(state.conn, cmd, exitCh, "")
+	session, engines := connectedFixture(t, "")
+	watchSession(state.conn, session, engines, "")
 
 	cm := state.conn
 	cm.mu.Lock()
-	cm.cmd = nil
 	cm.state = ConnState{Status: ConnIdle, EntryIndex: -1}
 	cm.mu.Unlock()
 
-	exitCh <- nil // the kill we just performed arrives here
+	close(engines[0].gone) // the kill we just performed arrives here
 	time.Sleep(200 * time.Millisecond)
 	if cs := state.conn.snap(); cs.Status != ConnIdle {
 		t.Errorf("status = %q after our own teardown, want idle", cs.Status)
@@ -113,14 +119,16 @@ func TestOurOwnTeardownIsNotReportedAsALoss(t *testing.T) {
 func TestOldNewsDoesNotEndTheNextSession(t *testing.T) {
 	connectedFixture(t, "")
 	old := state.conn.snap()
-	old.StartedAt = old.StartedAt.Add(-time.Minute)
+	old.Session--
 	gone := &tunclient.Client{}
 	for name, tell := range map[string]func(){
 		"the watch":   func() { connectionLost("the server stopped responding", sameSession(old)) },
 		"the service": func() { tunnelLost(gone, "the tunnel engine stopped unexpectedly") },
 		"the engine": func() {
-			other := exec.Command("cmd")
-			connectionLost("the engine stopped", func(cm *connManager) bool { return cm.cmd == other })
+			engine := &engineProc{name: "xray", cmd: &exec.Cmd{}, gone: make(chan struct{})}
+			watchSession(state.conn, old.Session, []*engineProc{engine}, "")
+			close(engine.gone)
+			time.Sleep(100 * time.Millisecond)
 		},
 	} {
 		tell()

@@ -1,6 +1,7 @@
 package core
 
 import (
+	"context"
 	"fmt"
 	"sort"
 	"strings"
@@ -250,7 +251,7 @@ func watchIdleConnection(cm *connManager, fails *int, lastProbe *time.Time, live
 	}
 	*lastProbe = time.Now()
 
-	alive, rtt, why := probeLiveTunnelWhy(cm)
+	alive, rtt, why := probeLiveTunnelWhy(context.Background(), cm)
 	if alive {
 		*fails = 0
 		live.answered()
@@ -1035,20 +1036,21 @@ var autoSweepInFlight atomic.Bool
 
 // autoTryConnect connects to one candidate and verifies the live tunnel.
 // Caller MUST hold cm.actionMu. Returns true only on a verified connection.
-func autoTryConnect(c autoCand, mode ConnMode) bool {
-	if mode == ModeTUN {
-		startTUNConnectionOnTab(c.entry, c.tabID)
-	} else {
-		startProxyConnectionOnTab(c.entry, c.tabID)
+// gen is the sweep's (connPlan.connect).
+func autoTryConnect(c autoCand, mode ConnMode, gen int64) bool {
+	p, why := planConnection([]*ConfigEntry{c.entry}, c.tabID, mode)
+	if why != "" {
+		refused(c.entry, c.tabID, why)
+		return false
 	}
-	if state.conn.snap().Status != ConnConnected {
+	if !p.connect(gen) {
 		return false
 	}
 	// Give the freshly-started tunnel a moment to settle, then verify it
 	// actually passes traffic (a config can "connect" yet not route).
 	for attempt := 0; attempt < 2; attempt++ {
 		time.Sleep(800 * time.Millisecond)
-		if state.conn.snap().Status != ConnConnected {
+		if state.conn.snap().Status != ConnConnected || userConnGen.Load() != gen {
 			return false
 		}
 		// Alive-only at connect time: never reject a slow-but-working config
@@ -1095,16 +1097,23 @@ func autoCandidatesForConnect(pool []string, excludeRaw string, cooldown map[str
 // verifies. preferRaw (if set & present) is tried first; excludeRaw is skipped.
 // At most autoMaxAttempts are tried per sweep — cooled-down failures fall out
 // so subsequent sweeps advance through the rest of the pool. Caller MUST hold
-// cm.actionMu. Returns true on success.
-func autoConnectFromPool(pool []string, preferRaw, excludeRaw string, mode ConnMode, reason string, cooldown map[string]time.Time, backoff map[string]time.Duration) bool {
+// cm.actionMu. gen is userConnGen from before the caller looked at the state: a
+// connect or disconnect by the user since then ends the sweep — theirs is next,
+// and what is left of the attempt under way is for it to replace. Returns true
+// on success.
+func autoConnectFromPool(gen int64, pool []string, preferRaw, excludeRaw string, mode ConnMode, reason string, cooldown map[string]time.Time, backoff map[string]time.Duration) bool {
 	const autoMaxAttempts = 8
+	overtaken := func() bool { return userConnGen.Load() != gen }
+	if overtaken() {
+		return false
+	}
 	// While this runs, a failed candidate's teardown leaves the system proxy
 	// pointed at the local port (see autoSweepInFlight); when it ends without a
 	// connection, there is nothing left to point at and it comes off.
 	autoSweepInFlight.Store(true)
 	defer func() {
 		autoSweepInFlight.Store(false)
-		if state.conn.snap().Status != ConnConnected {
+		if state.conn.snap().Status != ConnConnected && !overtaken() {
 			dropSystemProxy()
 		}
 	}()
@@ -1153,7 +1162,7 @@ func autoConnectFromPool(pool []string, preferRaw, excludeRaw string, mode ConnM
 		broadcastAuto("switching", name, c.raw, reason)
 		vlog("info", "auto: trying %s (%s)", name, mode)
 		clearFailureBlame()
-		if autoTryConnect(c, mode) {
+		if autoTryConnect(c, mode, gen) {
 			// The cooldown is over — it connected. The BACKOFF is not cleared here
 			// on purpose: "connected" means one probe passed a second after the
 			// tunnel came up, and a server that comes up and dies twenty seconds
@@ -1166,6 +1175,10 @@ func autoConnectFromPool(pool []string, preferRaw, excludeRaw string, mode ConnM
 			broadcastAuto("connected", name, c.raw, reason)
 			vlog("info", "auto: connected → %s (%s)", name, reason)
 			return true
+		}
+		if overtaken() {
+			vlog("info", "auto: the user connects or disconnects — stopping")
+			return false
 		}
 		autoBumpCooldown(c.raw, cooldown, backoff)
 		// Say so on the row as well as in the cooldown map, which only the
@@ -1698,6 +1711,7 @@ func startAutoSupervisor() {
 		mode := autoEffectiveMode()
 		probeEvery := autoHealthInterval()
 
+		gen := userConnGen.Load()
 		cs := cm.snap()
 		switch cs.Status {
 		case ConnConnecting, ConnDisconnecting:
@@ -1733,7 +1747,7 @@ func startAutoSupervisor() {
 					// has to be left here or the log records the default and every
 					// "Switch now" reads as an ordinary disconnect.
 					noteSessionEndReason("switched by hand")
-					ok := autoConnectFromPool(pool, "", cs.ConnRaw, mode, "manual switch", cooldown, backoff)
+					ok := autoConnectFromPool(gen, pool, "", cs.ConnRaw, mode, "manual switch", cooldown, backoff)
 					cm.actionMu.Unlock()
 					failCount = 0
 					lastProbe = time.Now()
@@ -1767,7 +1781,7 @@ func startAutoSupervisor() {
 				}
 				vlog("info", "auto: %s is no longer among the candidates (its tab was deselected, or its exclude filter hides it) — switching", cs.EntryName)
 				noteSessionEndReason("auto: no longer among the candidates")
-				ok := autoConnectFromPool(pool, "", cs.ConnRaw, mode, "tabs changed", cooldown, backoff)
+				ok := autoConnectFromPool(gen, pool, "", cs.ConnRaw, mode, "tabs changed", cooldown, backoff)
 				cm.actionMu.Unlock()
 				failCount = 0
 				lastProbe = time.Now()
@@ -1976,7 +1990,7 @@ func startAutoSupervisor() {
 			// "auto: probe failed" / "auto: too slow 243ms", the same words the
 			// panel and the log already use for the switch.
 			noteSessionEndReason("auto: " + reason)
-			ok := autoConnectFromPool(pool, "", cs.ConnRaw, mode, reason, cooldown, backoff)
+			ok := autoConnectFromPool(gen, pool, "", cs.ConnRaw, mode, reason, cooldown, backoff)
 			cm.actionMu.Unlock()
 			failCount = 0
 			lastProbe = time.Now()
@@ -2042,7 +2056,7 @@ func startAutoSupervisor() {
 				cm.actionMu.Unlock()
 				continue
 			}
-			ok := autoConnectFromPool(pool, lastRaw, "", mode, "auto-connect", cooldown, backoff)
+			ok := autoConnectFromPool(gen, pool, lastRaw, "", mode, "auto-connect", cooldown, backoff)
 			cm.actionMu.Unlock()
 			if ok {
 				lastSwitch = time.Now()

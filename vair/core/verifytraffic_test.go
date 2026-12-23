@@ -1,10 +1,10 @@
 package core
 
 import (
+	"context"
 	"net"
 	"net/http"
 	"net/http/httptest"
-	"os/exec"
 	"strconv"
 	"strings"
 	"testing"
@@ -19,17 +19,14 @@ func withProbeURL(t *testing.T, url string) {
 	t.Cleanup(func() { autoProbeURL = prev })
 }
 
-func fakeProxySession(t *testing.T, port int, name string) (*connManager, *ConfigEntry, *exec.Cmd) {
+func fakeProxySession(t *testing.T, port int, name string) *connManager {
 	t.Helper()
 	cm := &connManager{}
-	entry := &ConfigEntry{Index: 0, Raw: "vless://x@example.com:443#" + name, Name: name}
-	cmd := &exec.Cmd{} // no process: the teardown skips a handle it never had
 	cm.state = ConnState{
-		Status: ConnConnected, Mode: ModeProxy, EntryName: name,
-		ConnRaw: entry.Raw, HTTPPort: port, StartedAt: time.Now(),
+		Session: 1, Status: ConnConnected, Mode: ModeProxy, EntryName: name,
+		ConnRaw: "vless://x@example.com:443#" + name, HTTPPort: port, StartedAt: time.Now(),
 	}
-	cm.cmd = cmd
-	return cm, entry, cmd
+	return cm
 }
 
 // A session is "connected" when something goes through it, in either mode. The
@@ -47,8 +44,8 @@ func TestAProxySessionThatCarriesNothingIsEnded(t *testing.T) {
 	port := ln.Addr().(*net.TCPAddr).Port
 	ln.Close()
 
-	cm, entry, cmd := fakeProxySession(t, port, "dead")
-	if verifyProxyCarriesTraffic(cm, cmd, entry, "t1") {
+	cm := fakeProxySession(t, port, "dead")
+	if err := verifyCarriesTraffic(context.Background(), cm, 1, ModeProxy); err == nil {
 		t.Error("a proxy that carries nothing was accepted as working")
 	}
 	if st := cm.snap().Status; st == ConnConnected {
@@ -77,10 +74,10 @@ func TestAWorkingProxySessionIsLeftAloneAndFast(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	cm, entry, cmd := fakeProxySession(t, port, "alive")
+	cm := fakeProxySession(t, port, "alive")
 	start := time.Now()
-	if !verifyProxyCarriesTraffic(cm, cmd, entry, "t1") {
-		t.Fatal("a working proxy was torn down")
+	if err := verifyCarriesTraffic(context.Background(), cm, 1, ModeProxy); err != nil {
+		t.Fatal("a working proxy was torn down:", err)
 	}
 	if took := time.Since(start); took > 700*time.Millisecond {
 		t.Errorf("the check took %v — a working proxy must not pay TUN's settling pause", took)

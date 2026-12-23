@@ -101,7 +101,7 @@ func restoreLastSession() {
 		// in a notification — because a restore that silently does nothing
 		// reads as the setting not working.
 		held := killswitch.Held()
-		setConnError(state.conn, &ConfigEntry{Name: lost}, restoreLostMessage(len(chain) > 1, held))
+		setConnError(state.conn, &ConfigEntry{Name: lost}, "", restoreLostMessage(len(chain) > 1, held))
 		if held {
 			desktopNotify("Vair", notifyRestoreFailed())
 		} else {
@@ -252,15 +252,12 @@ func restoreOnce(entries []*ConfigEntry, tabID string, mode ConnMode, gen int64)
 	if userConnGen.Load() != gen {
 		return true
 	}
-	switch {
-	case len(entries) > 1:
-		startChainOnTab(entries, tabID, mode)
-	case mode == ModeTUN:
-		startTUNConnectionOnTab(entries[0], tabID)
-	default:
-		startProxyConnectionOnTab(entries[0], tabID)
+	p, why := planConnection(entries, tabID, mode)
+	if why != "" {
+		refused(entries[0], tabID, why)
+		return false
 	}
-	return cm.snap().Status == ConnConnected
+	return p.connect(gen)
 }
 
 // restoreStillWanted re-reads what restoreWanted read: a disconnect clears the
@@ -271,12 +268,10 @@ func restoreStillWanted() bool {
 	return appSettings.ReconnectOnStart && appSettings.LastSessionActive && !appSettings.AutoConnect
 }
 
-// userConnGen moves with every connect and disconnect the user asks for, so a
-// restore still trying can tell that it has been overtaken.
+// userConnGen moves with every connect and disconnect the user asks for
+// (noteUserConnAction), so an attempt under way, a restore still trying and an
+// AUTO sweep can tell that they have been overtaken.
 var userConnGen atomic.Int64
-
-// noteUserConnAction is called by every user-initiated connect and disconnect.
-func noteUserConnAction() { userConnGen.Add(1) }
 
 // networkLooksUp reports whether the machine has a network to connect over:
 // an interface that is up, is not loopback or one of Vair's own tunnels, and

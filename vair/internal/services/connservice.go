@@ -17,8 +17,9 @@ import "vair/core"
 type ConnService struct{}
 
 // Connect starts a connection to row idx of the table's tab. mode is "proxy"
-// (default) or "tun". Returns false if idx is invalid.
-func (c *ConnService) Connect(idx int, mode string) bool {
+// (default) or "tun". Returns why it did not when the connection bar does not
+// say it: a connection that is up stays, and the bar is its own.
+func (c *ConnService) Connect(idx int, mode string) string {
 	return core.Connect(idx, mode)
 }
 

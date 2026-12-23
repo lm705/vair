@@ -1,6 +1,7 @@
 package core
 
 import (
+	"context"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -26,12 +27,12 @@ func TestServerAnswersAround(t *testing.T) {
 	withProbeURL(t, "http://probe.invalid/generate_204")
 
 	cm := &connManager{}
-	if answered, asked := serverAnswersAround(cm); answered || asked {
+	if answered, asked := serverAnswersAround(context.Background(), cm); answered || asked {
 		t.Errorf("no hop: answered=%v asked=%v, want neither", answered, asked)
 	}
 
 	cm.hopHTTPPort = unusedPort(t)
-	if answered, asked := serverAnswersAround(cm); answered || !asked {
+	if answered, asked := serverAnswersAround(context.Background(), cm); answered || !asked {
 		t.Errorf("a hop that does not answer: answered=%v asked=%v, want asked and not answered", answered, asked)
 	}
 
@@ -43,7 +44,7 @@ func TestServerAnswersAround(t *testing.T) {
 	defer fake.Close()
 	_, portStr, _ := net.SplitHostPort(fake.Listener.Addr().String())
 	cm.hopHTTPPort, _ = strconv.Atoi(portStr)
-	if answered, asked := serverAnswersAround(cm); !answered || !asked {
+	if answered, asked := serverAnswersAround(context.Background(), cm); !answered || !asked {
 		t.Errorf("a hop that answers: answered=%v asked=%v, want both", answered, asked)
 	}
 }

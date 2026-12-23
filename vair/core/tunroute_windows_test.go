@@ -1,9 +1,9 @@
 package core
 
 import (
+	"context"
 	"errors"
 	"net"
-	"os/exec"
 	"testing"
 	"time"
 )
@@ -51,11 +51,9 @@ func TestTunnelRouteOwnerOfAMissingAdapter(t *testing.T) {
 // A name the lookup cannot find must not cost every connect the whole wait.
 func TestWaitTunnelRoutesGivesUpOnAMissingAdapter(t *testing.T) {
 	cm := &connManager{}
-	cmd := &exec.Cmd{}
-	cm.cmd = cmd
-	cm.state = ConnState{Status: ConnConnected, Mode: ModeTUN, TUNIface: "vair-no-such-adapter", StartedAt: time.Now()}
+	cm.state = ConnState{Session: 1, Status: ConnConnected, Mode: ModeTUN, TUNIface: "vair-no-such-adapter", StartedAt: time.Now()}
 	start := time.Now()
-	if v, _ := waitTunnelRoutes(cm, cmd, "vair-no-such-adapter"); v != routeUnknown {
+	if v, _ := waitTunnelRoutes(context.Background(), cm, 1, "vair-no-such-adapter"); v != routeUnknown {
 		t.Errorf("verdict = %d, want routeUnknown", v)
 	}
 	if took := time.Since(start); took > noAdapterGrace+2*time.Second {

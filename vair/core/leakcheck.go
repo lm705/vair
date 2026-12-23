@@ -1,7 +1,6 @@
 package core
 
 import (
-	"os/exec"
 	"sync"
 	"time"
 
@@ -117,7 +116,7 @@ const leakCheckDelay = 5 * time.Second
 
 // runLeakCheckAfterConnect runs one check for the session that just came up,
 // and drops the answer if that session is gone by the time it arrives.
-func runLeakCheckAfterConnect(cm *connManager, cmd *exec.Cmd, mode ConnMode) {
+func runLeakCheckAfterConnect(cm *connManager, session uint64, mode ConnMode) {
 	run := newLeakRun()
 	notApply := func() {
 		// The reason depends on the mode: this used to give the proxy-mode one
@@ -134,7 +133,7 @@ func runLeakCheckAfterConnect(cm *connManager, cmd *exec.Cmd, mode ConnMode) {
 	}
 	setLeakResultOf(run, leakcheck.Result{Verdict: leakcheck.NotRun})
 	time.Sleep(leakCheckDelay)
-	if !sessionStillOurs(cm, cmd) {
+	if !sessionStillOurs(cm, session) {
 		return
 	}
 	// Decided again after the wait. A check started by switching the proxy
@@ -147,7 +146,7 @@ func runLeakCheckAfterConnect(cm *connManager, cmd *exec.Cmd, mode ConnMode) {
 		return
 	}
 	r := leakcheck.Probe(claim)
-	if !sessionStillOurs(cm, cmd) || !setLeakResultOf(run, r) {
+	if !sessionStillOurs(cm, session) || !setLeakResultOf(run, r) {
 		return
 	}
 	switch r.Verdict {
@@ -179,10 +178,10 @@ func leakRowIfLive(live bool) SessionFactRow {
 func recheckLeak() {
 	cm := state.conn
 	cm.mu.Lock()
-	cmd, mode, up := cm.cmd, cm.state.Mode, cm.state.Status == ConnConnected
+	session, mode, up := cm.state.Session, cm.state.Mode, cm.state.Status == ConnConnected
 	cm.mu.Unlock()
 	if up {
-		go runLeakCheckAfterConnect(cm, cmd, mode)
+		go runLeakCheckAfterConnect(cm, session, mode)
 	}
 }
 

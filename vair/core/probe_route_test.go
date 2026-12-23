@@ -117,7 +117,7 @@ func TestARunningConnectionKeepsItsCheckAddress(t *testing.T) {
 	port, _ := strconv.Atoi(portStr)
 
 	withCheckSetting(t, "http://started.invalid/204")
-	cm, _, _ := fakeProxySession(t, port, "alive")
+	cm := fakeProxySession(t, port, "alive")
 	cm.startedWith = captureSessionFacts("xray")
 	if cm.startedWith.CheckURL != "http://started.invalid/204" {
 		t.Fatalf("session facts CheckURL = %q", cm.startedWith.CheckURL)

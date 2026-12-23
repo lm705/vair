@@ -58,6 +58,7 @@ func stubWFP(t *testing.T) *fakeWFP {
 		m.FirewallBlocking = func() (bool, bool) { return f.shut, true }
 		m.Elevate = func() { t.Error("a prompt for administrator rights") }
 	})
+	t.Cleanup(func() { killswitch.SetStrayForTest(false) }) // a release that was refused leaves its mark
 	t.Cleanup(func() { restore(); osutil.SetAppRootForTest(old) })
 	return f
 }

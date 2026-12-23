@@ -67,8 +67,8 @@ func reconcileSystemProxy() {
 	}
 	if noSystemProxyEnabled() {
 		dropSystemProxy()
-	} else if err := sysproxy.Set(cs.HTTPPort, dpiProxySites()); err != nil {
-		vlog("error", "system proxy: not set: %v", err)
+	} else {
+		setSystemProxy(cs.HTTPPort)
 	}
 }
 

@@ -2,8 +2,6 @@ package core
 
 import (
 	"fmt"
-	"os/exec"
-	"path/filepath"
 	"strings"
 
 	"vair/internal/link"
@@ -439,21 +437,6 @@ func itoa(n int) string {
 		b[i] = '-'
 	}
 	return string(b[i:])
-}
-
-// engineName names the binary a session was started with, for the panel.
-func engineName(cmd *exec.Cmd) string {
-	if cmd == nil {
-		return ""
-	}
-	base := strings.ToLower(filepath.Base(cmd.Path))
-	switch {
-	case strings.Contains(base, "sing"):
-		return "sing-box"
-	case strings.Contains(base, "xray"):
-		return "xray"
-	}
-	return base
 }
 
 // blockRow reports the firewall block as it stands right now.

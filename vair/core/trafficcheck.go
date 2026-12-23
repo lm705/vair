@@ -1,10 +1,11 @@
 package core
 
 import (
+	"context"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptrace"
-	"os/exec"
 	"sync/atomic"
 	"time"
 	"vair/internal/enginecfg"
@@ -14,41 +15,25 @@ import (
 
 // Whether anything goes through a session that has just come up.
 
-// verifyTUNCarriesTraffic checks that the tunnel just brought up actually
-// passes something, and ends the session with a readable error when it does
-// not.
+// verifyCarriesTraffic checks that the session just brought up passes
+// something. When it does not, the session is ended and the error is the reason
+// for the user.
 //
-// "Connected" in TUN mode used to mean "sing-box did not crash in the first few
-// seconds" — nothing looked at the interface, the routes, or a single packet.
-// A tunnel whose routes never installed (another VPN adapter with a better
-// metric, auto_route refused, the adapter removed underneath it) reads exactly
-// like a working one, and the user finds out from a website showing their own
-// address.
+// "Connected" used to mean "the engine did not crash in the first few seconds":
+// nothing looked at the interface, the routes, or a single packet. A tunnel
+// whose routes never installed (another VPN adapter with a better metric,
+// auto_route refused, the adapter removed underneath it) reads exactly like a
+// working one, and so does a proxy to a server that accepts the connection and
+// answers nothing — a dead node still listening, an account out of quota, a
+// blocked route. Neither the engine nor its port can tell: only a request can.
 //
 // One request, through the same probe AUTO uses, with the warm-up and the one
-// retry it does: about a second on a good link, and up to eight on a dead one —
-// which is time spent telling the truth instead of a session that was never
-// going to carry anything.
-func verifyTUNCarriesTraffic(cm *connManager, cmd *exec.Cmd, entry *ConfigEntry, connTab string) bool {
-	return verifyCarriesTraffic(cm, cmd, entry, connTab, ModeTUN)
-}
-
-// verifyProxyCarriesTraffic is the same check for a proxy session.
+// retry it does: about a second on a good link, and up to eight on a dead one.
 //
-// It was TUN-only, and the asymmetry showed: a server that accepts the
-// connection and answers nothing — a dead node still listening, an account out
-// of quota, a blocked route — left the proxy "connected", the listener up, and
-// every request through it hanging. The user's evidence was a browser that
-// never loaded, against a program that said everything was fine.
-//
-// The engine is not lying in that case and neither is the port: the only thing
-// that knows is a request, which is what this makes. It costs the same second
-// on a working link that TUN has been paying since 2.6.0.
-func verifyProxyCarriesTraffic(cm *connManager, cmd *exec.Cmd, entry *ConfigEntry, connTab string) bool {
-	return verifyCarriesTraffic(cm, cmd, entry, connTab, ModeProxy)
-}
-
-func verifyCarriesTraffic(cm *connManager, cmd *exec.Cmd, entry *ConfigEntry, connTab string, mode ConnMode) bool {
+// When ctx ends first the answer is errOvertaken, and the session is left as it
+// is to the request that followed.
+func verifyCarriesTraffic(ctx context.Context, cm *connManager, session uint64, mode ConnMode) error {
+	overtaken := func() bool { return ctx.Err() != nil || !sessionStillOurs(cm, session) }
 	// A new session has no verdict yet. Without this the panel went on showing
 	// the last session's — "does not apply" from a proxy session over a TUN one —
 	// until this session's check came in. A new run, so that a check of the
@@ -63,7 +48,7 @@ func verifyCarriesTraffic(cm *connManager, cmd *exec.Cmd, entry *ConfigEntry, co
 		cm.mu.Lock()
 		iface := cm.state.TUNIface
 		cm.mu.Unlock()
-		if v, _ := waitTunnelRoutes(cm, cmd, iface); v == routeElsewhere {
+		if v, _ := waitTunnelRoutes(ctx, cm, session, iface); v == routeElsewhere {
 			cause = causeRoutedElsewhere
 		}
 	}
@@ -81,26 +66,29 @@ func verifyCarriesTraffic(cm *connManager, cmd *exec.Cmd, entry *ConfigEntry, co
 		// port is already accepting — so its first request goes straight out and
 		// an ordinary connect stays as quick as it was.
 		if mode == ModeTUN || attempt > 0 {
-			time.Sleep(800 * time.Millisecond)
+			pause(ctx, 800*time.Millisecond)
 		}
-		if !sessionStillOurs(cm, cmd) {
-			return true // torn down or replaced while we were probing
+		if overtaken() {
+			return errOvertaken
 		}
-		alive, _, why := probeLiveTunnelWhy(cm)
+		alive, _, why := probeLiveTunnelWhy(ctx, cm)
+		if overtaken() {
+			return errOvertaken
+		}
 		if alive {
 			cm.mu.Lock()
-			if cm.state.Status == ConnConnected && cm.cmd == cmd {
+			if cm.state.Session == session {
 				cm.state.Checking = false
 			}
 			cm.mu.Unlock()
 			state.broadcast(SSEEvent{Type: "conn_update", Payload: cm.snap()})
 			if mode == ModeTUN {
-				go noteIPv6Reachability(cm, cmd)
+				go noteIPv6Reachability(cm, session)
 			}
-			go runLeakCheckAfterConnect(cm, cmd, mode)
+			go runLeakCheckAfterConnect(cm, session, mode)
 			// What the program put off until there was a tunnel to carry it.
 			afterSessionUp()
-			return true
+			return nil
 		}
 		// Where the request stopped: a name that never resolved, a connection
 		// that never completed, a handshake nobody answered. Each points at a
@@ -109,8 +97,8 @@ func verifyCarriesTraffic(cm *connManager, cmd *exec.Cmd, entry *ConfigEntry, co
 			vlog("info", "%s %d/2 failed: %s", kind, attempt+1, why)
 		}
 	}
-	if !sessionStillOurs(cm, cmd) {
-		return true
+	if overtaken() {
+		return errOvertaken
 	}
 	warn := "tunnel came up but carries no traffic — check for another VPN adapter or a route conflict"
 	if mode == ModeProxy {
@@ -122,7 +110,7 @@ func verifyCarriesTraffic(cm *connManager, cmd *exec.Cmd, entry *ConfigEntry, co
 	case mode == ModeTUN:
 		// A hybrid session can still ask the server without the tunnel, and the
 		// answer splits the failure in two: the far end, or this computer.
-		switch answered, asked := serverAnswersAround(cm); {
+		switch answered, asked := serverAnswersAround(ctx, cm); {
 		case answered:
 			cause = causeThisComputer
 			warn = "tunnel came up but carries no traffic, while the server answers through xray — something on this computer keeps programs' connections out of the tunnel (antivirus, firewall, DNS filter, another VPN)"
@@ -159,8 +147,7 @@ func verifyCarriesTraffic(cm *connManager, cmd *exec.Cmd, entry *ConfigEntry, co
 	// and autoConnectFromPool clears it for good once every candidate is spent.
 	keepProxy := mode == ModeProxy && autoSweepInFlight.Load()
 	stopConnectionLocked(cm, keepProxy, mode == ModeTUN)
-	setConnError(cm, entry, msg, connTab)
-	return false
+	return errors.New(msg)
 }
 
 // failedOnOurOwnBlock carries one bit from a failed attempt to the AUTO loop
@@ -247,7 +234,7 @@ func noTrafficMessageWith(mode ConnMode, blocked, chain bool, cause noTrafficCau
 // even goes through the tunnel's adapter — and what the tunnel check could not
 // reach is the tunnel itself: something on this computer stops programs'
 // connections or their name lookups before sing-box sees them.
-func serverAnswersAround(cm *connManager) (answered, asked bool) {
+func serverAnswersAround(ctx context.Context, cm *connManager) (answered, asked bool) {
 	cm.mu.Lock()
 	port := cm.hopHTTPPort
 	cm.mu.Unlock()
@@ -261,7 +248,7 @@ func serverAnswersAround(cm *connManager) (answered, asked bool) {
 		Timeout:       5 * time.Second,
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}
-	req, err := http.NewRequest("GET", liveCheckURL(cm), nil)
+	req, err := http.NewRequestWithContext(ctx, "GET", liveCheckURL(cm), nil)
 	if err != nil {
 		return false, false
 	}
@@ -292,11 +279,11 @@ func serverAnswersAround(cm *connManager) (answered, asked bool) {
 // works, the session is fine, and only sites that exist solely over IPv6 are
 // affected. But it is said out loud, because a silently half-working setting is
 // the thing this whole area was fixed for.
-func noteIPv6Reachability(cm *connManager, cmd *exec.Cmd) {
+func noteIPv6Reachability(cm *connManager, session uint64) {
 	if ipv6Mode() != enginecfg.IPv6Tunnel {
 		return
 	}
-	if !sessionStillOurs(cm, cmd) {
+	if !sessionStillOurs(cm, session) {
 		return
 	}
 	if probeIPv6(cm) {

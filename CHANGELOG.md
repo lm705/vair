@@ -49,8 +49,14 @@
 - Arch Linux: после обновления пакета служба Vair сразу работает в новой версии. Раньше до перезагрузки работала старая.
 - Если блокировку kill-switch снять не удалось, программа и удаление программы сообщают об этом. Раньше кнопка снятия блокировки могла исчезнуть, хотя блокировка оставалась.
 - Туннель не закрывается, если служба Vair один раз не ответила вовремя, например на сильно загруженном компьютере.
+- Конфигурация, которую нельзя подключить, больше не обрывает текущее подключение: причина показывается сообщением.
+- Если во время подключения выбрать другой сервер или нажать **disconnect**, начатая попытка сразу прекращается. Раньше все попытки выполнялись по очереди.
+- Если аварийно завершился любой из движков подключения, программа закрывает его и называет причину. Раньше без xray в режиме TUN или без одного из движков цепочки она продолжала показывать **connected**.
+- Если движок не запустился, строка подключения всегда показывает его сообщение об ошибке. Иногда вместо него было только «остановился».
+- Цепочка, подключённая в режиме TUN, восстанавливается при запуске целиком. Раньше программа подключалась напрямую к её первому серверу.
+- После неудачной смены сервера в режиме PROXY системный прокси возвращается к прежней настройке. Раньше он оставался направлен на порт, где уже никто не отвечает.
 - Проверка связи с прежним сервером больше не обрывает новое подключение, если вы успели переключиться во время проверки.
-- Если системный прокси включить не удалось, прежняя настройка возвращается целиком, а в журнале появляется ошибка. Раньше об этом ничего не сообщалось.
+- Если системный прокси включить не удалось, прежняя настройка возвращается целиком, а программа показывает уведомление. Раньше об этом ничего не сообщалось.
 - Отчёт для диагностики берёт конец журнала и тогда, когда файл журнала только что начат заново: недостающие строки читаются из прошлого файла.
 - Строки, которые приходят в момент открытия журнала, не теряются и не показываются дважды.
 #### Windows
@@ -104,8 +110,14 @@
 - Arch Linux: after a package update the Vair service runs the new version at once. Before, the old one ran until the next boot.
 - When the kill-switch block could not be lifted, the program and the uninstaller say so. Before, the button that lifts it could disappear while the block stayed.
 - The tunnel is no longer closed when the Vair service misses one answer, for example on a heavily loaded computer.
+- A configuration that cannot be connected no longer ends the current connection: a message says why.
+- Choosing another server or pressing **disconnect** while a connection is being made ends that attempt at once. Before, the attempts were all made one after another.
+- When any engine of a connection crashes, the program closes the connection and says why. Without xray in TUN mode, or without one of a chain's engines, it went on showing **connected**.
+- When an engine does not start, the connection bar always shows its error message. At times it only said that the engine had stopped.
+- A chain connected in TUN mode is restored whole at the next start. Before, the program connected straight to its first server.
+- After a failed switch of servers in PROXY mode the system proxy goes back to the previous setting. It used to stay pointed at a port where nothing answers any more.
 - A check of the previous server no longer ends the new connection when you switched while it was running.
-- When the system proxy cannot be set, the previous setting is put back in full and the log says so. Before, nothing did.
+- When the system proxy cannot be set, the previous setting is put back in full and a notification says so. Before, nothing did.
 - The diagnostics report has the end of the log also right after the log file is started anew: the missing lines are read from the previous file.
 - Log lines that come while the log is being opened are neither lost nor shown twice.
 #### Windows

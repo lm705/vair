@@ -431,15 +431,17 @@ func reconnectForDPI(why string) {
 		time.Sleep(250 * time.Millisecond)
 	}
 	defer cm.actionMu.Unlock()
+	gen := userConnGen.Load()
 	if now := cm.snap(); now.Status != ConnConnected || now.ConnRaw != cs.ConnRaw || now.Mode != cs.Mode {
 		return
 	}
-	vlog("info", "DPI bypass: %s — reconnecting to rebuild the routes", why)
-	if cs.Mode == ModeTUN {
-		startTUNConnectionOnTab(entry, tab)
-	} else {
-		startProxyConnectionOnTab(entry, tab)
+	p, no := planConnection([]*ConfigEntry{entry}, tab, cs.Mode)
+	if no != "" {
+		vlog("warning", "DPI bypass: %s — reconnect to apply it (%s)", why, no)
+		return
 	}
+	vlog("info", "DPI bypass: %s — reconnecting to rebuild the routes", why)
+	p.connect(gen)
 }
 
 // ── the direct path ──────────────────────────────────────────────────────────

@@ -12,6 +12,10 @@ import (
 	"vair/internal/tunclient"
 )
 
+// sweepsOff keeps the tests' teardowns away from the machine they run on: the
+// sweeps go by name, and a tunnel that is up there answers to it.
+var sweepsOff bool
+
 // removeTUNAdapter reaps leftover TUN adapters by name so they don't linger in
 // the system and cause "file already exists" on the next connect.
 //
@@ -20,7 +24,7 @@ import (
 // interface name carries a timestamp, hence the wildcards; xc-tun-* is from the
 // 1.10 releases and is swept too, for users upgrading.
 func removeTUNAdapter() {
-	if tunclient.Installed() {
+	if sweepsOff || tunclient.Installed() {
 		return // the service sweeps after its own engine
 	}
 	winsys.Reap(liveTUNIface())
@@ -86,7 +90,7 @@ var hiddenRun sync.Mutex
 // a connect names its adapter under it (claimTUNIface), so the removal skips
 // the name it picked. The service does this itself.
 func removeHiddenTUNAdapters(after time.Duration) {
-	if tunclient.Installed() || !hiddenRun.TryLock() {
+	if sweepsOff || tunclient.Installed() || !hiddenRun.TryLock() {
 		return
 	}
 	defer hiddenRun.Unlock()

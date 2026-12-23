@@ -131,13 +131,8 @@ func AutoCandidates() []AutoCandDTO {
 }
 
 // AutoConnectCand connects to a specific candidate chosen in the AUTO panel
-// (by raw URL, across tabs). Arms auto-want but marks the connection user-owned
-// so the supervisor won't switch away on its own. Ported from
-// handleAutoConnectCand; returns false when the candidate isn't in the pool.
-func AutoConnectCand(raw, mode string) bool {
-	if raw == "" {
-		return false
-	}
+// (by raw URL, across tabs). Returns as Connect does.
+func AutoConnectCand(raw, mode string) string {
 	var found *autoCand
 	for _, c := range autoCandidates(autoPool(), "", nil) {
 		if c.entry.snap().Raw == raw {
@@ -147,7 +142,7 @@ func AutoConnectCand(raw, mode string) bool {
 		}
 	}
 	if found == nil {
-		return false
+		return "the configuration is no longer among the candidates"
 	}
 	// An empty mode means "whatever AUTO would use" — which is the only answer
 	// that makes sense from AUTO's own panel, and the one the panel now asks
@@ -158,26 +153,12 @@ func AutoConnectCand(raw, mode string) bool {
 	if mode != string(ModeProxy) && mode != string(ModeTUN) {
 		mode = string(autoEffectiveMode())
 	}
-	noteUserConnAction()
-	autoWant.Store(true)
-	autoManaged.Store(false)
-	autoLiveRtt.Store(0)
-	autoProbeNow.Store(true)
-	// The *OnTab connect functions require the caller to hold cm.actionMu (they
-	// don't lock themselves — only the public startProxyConnection wrapper does).
-	// Take it here so this user-driven connect serialises against the supervisor
-	// and other connect/disconnect flows, exactly like Connect.
-	go func() {
-		cm := state.conn
-		cm.actionMu.Lock()
-		defer cm.actionMu.Unlock()
-		if mode == "tun" {
-			startTUNConnectionOnTab(found.entry, found.tabID)
-		} else {
-			startProxyConnectionOnTab(found.entry, found.tabID)
-		}
-	}()
-	return true
+	p, why := planConnection([]*ConfigEntry{found.entry}, found.tabID, ConnMode(mode))
+	if why != "" {
+		return refused(found.entry, found.tabID, why)
+	}
+	p.connectByUser()
+	return ""
 }
 
 // ReloadPool re-fetches the sources of every tab in the auto-connect candidate

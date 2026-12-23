@@ -1,319 +1,312 @@
 package core
 
 import (
+	"context"
+	"errors"
+	"fmt"
 	"strings"
+	"sync"
+	"time"
+
 	"vair/internal/enginecfg"
 	"vair/internal/link"
 )
 
-// Starting a connection: what the user, AUTO and a restore call, up to the
-// engine that carries it. connect_proxy.go and connect_tun.go go on from there.
+// Starting a connection, whoever asks for it: the window, AUTO, a restore. A
+// connection is planned first (planConnection) — everything that can refuse it
+// without the network is asked while the running one is still up — and then
+// made (connPlan.connect). connect_proxy.go and connect_tun.go are the two
+// modes.
 
-// startProxyConnection is the user-facing entry point (called via
-// `go startProxyConnection` from handleConnect). It holds actionMu for the
-// whole sequence and connects on the active tab.
-func startProxyConnection(entry *ConfigEntry) {
-	cm := state.conn
-	cm.actionMu.Lock()
-	defer cm.actionMu.Unlock()
-	state.mu.RLock()
-	connTab := state.activeTab
-	state.mu.RUnlock()
-	startProxyConnectionOnTab(entry, connTab)
+// connPlan is a connection that can be made: one configuration, or the hops of
+// a chain in order, the entry first.
+type connPlan struct {
+	entries []*ConfigEntry
+	nodes   []*link.Node // entries, read; nodes[0] is dialled from this machine
+	name    string       // what the connection bar shows
+	tab     string
+	mode    ConnMode
+	engine  string                   // "xray" or "singbox"; "" when it takes both
+	halves  []enginecfg.ChainSegment // the two halves of a chain that takes both
 }
 
-// startProxyConnectionOnTab runs the proxy connect sequence for a config that
-// lives on the given tab. The caller MUST already hold cm.actionMu (the public
-// wrapper above, or the auto-supervisor via TryLock) — this serialises against
-// concurrent connect/disconnect flows. Passing connTab explicitly lets the
-// supervisor connect a candidate on a non-active tab and still label ConnState
-// with the right tab.
-func startProxyConnectionOnTab(entry *ConfigEntry, connTab string) {
-	cm := state.conn
-	stopConnectionLocked(cm, true, false) // proxy→proxy: keep the system proxy set
-
-	// A proxy session has no adapter, but it does have an engine, and the sweep
-	// that runs at a start kills engines by path — including the one this is
-	// about to spawn. The barrier is the same one the TUN paths take.
-	awaitTUNReap()
-
-	n, err := link.ParseNode(entry.Raw)
-	if err != nil {
-		setConnError(cm, entry, err.Error(), connTab)
-		return
+// planConnection reads the configurations and picks the engine for them. why is
+// the reason they cannot be connected in this mode; nothing has been touched
+// then, and a connection that is up goes on.
+func planConnection(entries []*ConfigEntry, tab string, mode ConnMode) (p *connPlan, why string) {
+	if len(entries) == 0 {
+		return nil, configGone
 	}
-	entry.mu.Lock()
-	entry.Protocol = string(n.Kind)
-	entry.mu.Unlock()
-
-	if reason := enginecfg.UnsupportedReason(n); reason != "" {
-		setConnError(cm, entry, reason, connTab)
-		return
-	}
-
-	// Pre-resolve the VPN server hostname on the Go side so xray gets a
-	// numeric IP for its outbound. Cheap, idempotent (no-op if the host
-	// is already an IP literal), and lets the kill-switch path actually
-	// boot — when strict_route is on, xray can't reach the OS resolver
-	// on UDP/53 to do this resolution itself.
-	if err := preResolveHost(n); err != nil {
-		setConnError(cm, entry, "resolve server: "+err.Error(), connTab)
-		return
-	}
-	// The address this connection dials: the VPN servers' bypass acts on its
-	// handshake (ensureVPNTarget), or the DPI bypass keeps it out of its
-	// interception (noteVPNServers).
-	ensureVPNConnTarget(n)
-	noteVPNServers(n.Host)
-
-	cm.mu.Lock()
-	cm.state = ConnState{Status: ConnConnecting, Mode: ModeProxy, EntryIndex: entry.Index, EntryName: n.Name, ConnTab: connTab, ConnRaw: entry.Raw}
-	cm.mu.Unlock()
-	state.broadcast(SSEEvent{Type: "conn_update", Payload: cm.snap()})
-
-	// Engine branch: TCP-family (VLESS/VMess/Trojan/SS) goes through xray;
-	// UDP-family (Hysteria2/TUIC) goes through a pure-sing-box process.
-	// Both converge on finalizeProxyConnection for the counter/system-proxy
-	// /state wiring.
-	if enginecfg.EngineForNode(n) == "singbox" {
-		startProxyConnectionSingbox(cm, entry, n, connTab)
-		return
-	}
-	startProxyConnectionXray(cm, entry, n, connTab)
-}
-
-// startProxyChain is the user-facing entry point for a multi-hop chain (called
-// via `go startProxyChain` from handleConnectChain). It holds actionMu for the
-// whole sequence and connects on the active tab. entries[0] is the FIRST hop
-// (entry), entries[len-1] is the EXIT. Chains are xray-only; mode selects
-// proxy or TUN.
-func startChain(entries []*ConfigEntry, mode ConnMode) {
-	cm := state.conn
-	cm.actionMu.Lock()
-	defer cm.actionMu.Unlock()
-	state.mu.RLock()
-	connTab := state.activeTab
-	state.mu.RUnlock()
-	startChainOnTab(entries, connTab, mode)
-}
-
-// startChainOnTab runs the chain connect sequence (proxy or TUN per mode).
-// Caller MUST hold cm.actionMu. It parses + pre-resolves every hop, validates
-// one engine can carry them all (ChainEngine), then builds a single
-// multi-outbound xray config (Session.Xray) and connects. The
-// representative entry for ConnState is the entry hop (entries[0]); the
-// conn-bar shows the full "A → B" chain.
-func startChainOnTab(entries []*ConfigEntry, connTab string, mode ConnMode) {
-	cm := state.conn
-	stopConnectionLocked(cm, mode != ModeTUN, false) // keep proxy only for a proxy chain
-
-	if len(entries) < 2 {
-		if len(entries) == 1 {
-			// Degenerate "chain" of one — just connect it normally.
-			if mode == ModeTUN {
-				startTUNConnectionOnTab(entries[0], connTab)
-			} else {
-				startProxyConnectionOnTab(entries[0], connTab)
-			}
-			return
+	if mode == ModeTUN {
+		// What TUN needs before it can start is the platform's question: rights
+		// or the service on Windows, always the helper on Linux.
+		if why := tunPreconditionError(); why != "" {
+			return nil, why
 		}
-		setConnError(cm, &ConfigEntry{}, "a chain needs at least 2 configs", connTab)
-		return
 	}
-
-	nodes := make([]*link.Node, len(entries))
-	labels := make([]string, len(entries))
-	raws := make([]string, len(entries))
+	p = &connPlan{entries: entries, tab: tab, mode: mode}
+	names := make([]string, len(entries))
 	for i, e := range entries {
 		n, err := link.ParseNode(e.Raw)
 		if err != nil {
-			setConnError(cm, e, "chain hop parse: "+err.Error(), connTab)
-			return
+			if len(entries) > 1 {
+				return nil, "chain: unparseable config in selection"
+			}
+			return nil, err.Error()
 		}
-		nodes[i] = n
-		labels[i] = n.Name
-		raws[i] = e.Raw
-		noteCertCheckOnXray(n)
 		e.mu.Lock()
 		e.Protocol = string(n.Kind)
 		e.mu.Unlock()
+		p.nodes = append(p.nodes, n)
+		names[i] = n.Name
 	}
-
-	// Which engine carries what. One is the common case; two when the chain
-	// mixes hops that only xray gets through (REALITY) with hops only sing-box
-	// can dial at all (WireGuard, Hysteria2, TUIC).
-	segs, reason := enginecfg.SplitChain(nodes)
-	if reason != "" {
-		setConnError(cm, entries[0], "chain: "+reason, connTab)
-		return
-	}
-	engine := segs[0].Engine
-	if len(segs) == 1 && engine == "singbox" {
-		// A single sing-box run still prefers xray when xray could carry the lot
-		// — that is where every chain ran before this.
-		if eng, why := enginecfg.ChainEngine(nodes); why == "" {
-			engine = eng
+	p.name = strings.Join(names, " → ")
+	if len(p.nodes) == 1 {
+		if why := enginecfg.UnsupportedReason(p.nodes[0]); why != "" {
+			return nil, why
 		}
+		p.engine = enginecfg.EngineForNode(p.nodes[0])
+		return p, ""
 	}
 
-	// Pre-resolve every hop's server hostname (same reason as the single-node
-	// path: lets the kill-switch/strict-route boot, and xray gets numeric IPs).
-	for i, n := range nodes {
-		if err := preResolveHost(n); err != nil {
-			setConnError(cm, entries[0], "chain: resolve hop "+labels[i]+": "+err.Error(), connTab)
-			return
+	// Two engines when the chain mixes hops only xray gets through (REALITY)
+	// with hops only sing-box can dial at all (WireGuard, Hysteria2, TUIC).
+	halves, why := enginecfg.SplitChain(p.nodes)
+	if why != "" {
+		return nil, why
+	}
+	if len(halves) == 2 {
+		if mode == ModeTUN {
+			return nil, "a chain that needs both engines runs in proxy mode only"
 		}
+		p.halves = halves
+		return p, ""
 	}
-	// Only the first hop is dialled from this machine; it is the one address the
-	// DPI bypass must keep out of its interception (see noteVPNServers).
-	if len(nodes) > 0 {
-		ensureVPNConnTarget(nodes[0])
-		noteVPNServers(nodes[0].Host)
-	}
-
-	chainName := strings.Join(labels, " → ")
-	if mode == ModeTUN {
-		cm.mu.Lock()
-		cm.state = ConnState{Status: ConnConnecting, Mode: ModeTUN, EntryIndex: entries[0].Index, EntryName: chainName, ConnTab: connTab, ConnRaw: entries[0].Raw, Chain: labels, ChainRaws: raws}
-		cm.mu.Unlock()
-		state.broadcast(SSEEvent{Type: "conn_update", Payload: cm.snap()})
-		awaitTUNReap()
-		tunIface := tunIfaceName()
-		claimTUNIface(tunIface) // the sweeps skip this one
-		if len(segs) == 2 {
-			setConnError(cm, entries[0], "chain: a chain that needs both engines runs in proxy mode for now — TUN is not wired for it yet", connTab)
-			return
-		}
-		if engine == "singbox" {
-			startTUNChainSingbox(cm, entries[0], nodes, chainName, connTab, tunIface, labels, raws)
-			return
-		}
-		startTUNConnectionHybrid(cm, entries[0], nodes[0], connTab, tunIface, nodes, labels, raws)
-		return
-	}
-
-	cm.mu.Lock()
-	cm.state = ConnState{Status: ConnConnecting, Mode: ModeProxy, EntryIndex: entries[0].Index, EntryName: chainName, ConnTab: connTab, ConnRaw: entries[0].Raw, Chain: labels, ChainRaws: raws}
-	cm.mu.Unlock()
-	state.broadcast(SSEEvent{Type: "conn_update", Payload: cm.snap()})
-
-	if len(segs) == 2 {
-		startSplitChainProxy(cm, entries[0], segs, chainName, connTab, labels, raws)
-		return
-	}
-	if engine == "singbox" {
-		runSingboxProxyConfig(cm, entries[0], chainName, connTab, labels, raws,
-			func(intHTTPPort, intSOCKSPort int) map[string]interface{} {
-				return proxySession("singbox").SingboxProxy(nodes, intHTTPPort, intSOCKSPort)
-			})
-		return
-	}
-	runXrayProxyConfig(cm, entries[0], chainName, connTab, labels, raws, func(intHTTPPort, intSOCKSPort int) map[string]interface{} {
-		return proxySession("xray").Xray(nodes, intHTTPPort, intSOCKSPort)
-	})
+	p.engine = halves[0].Engine
+	return p, ""
 }
 
-// startTUNConnection is the user-facing entry point (called via
-// `go startTUNConnection` from handleConnect). It holds actionMu for the whole
-// sequence and connects on the active tab.
-func startTUNConnection(entry *ConfigEntry) {
-	cm := state.conn
-	cm.actionMu.Lock()
-	defer cm.actionMu.Unlock()
-	state.mu.RLock()
-	connTab := state.activeTab
-	state.mu.RUnlock()
-	startTUNConnectionOnTab(entry, connTab)
+// configGone is the refusal of a row that left the tab before the click got here.
+const configGone = "the configuration is no longer in the tab"
+
+// refused is where the reason a configuration was not connected goes. With
+// nothing up, that is the connection bar, and there is nothing to return. A
+// connection that is up or coming up keeps the bar, and the reason is returned
+// for the window to show.
+func refused(e *ConfigEntry, tab, why string) string {
+	if s := state.conn.snap().Status; s == ConnIdle || s == ConnError {
+		setConnError(state.conn, e, tab, why)
+		return ""
+	}
+	vlog("warning", "connect %s: %s — the current connection stays", autoLabel(e), why)
+	return why
 }
 
-// startTUNConnectionOnTab runs the TUN connect sequence for a config on the
-// given tab. The caller MUST already hold cm.actionMu (public wrapper above, or
-// the auto-supervisor via TryLock). See startProxyConnectionOnTab for the
-// rationale behind the explicit connTab parameter.
-func startTUNConnectionOnTab(entry *ConfigEntry, connTab string) {
-	// What TUN mode needs before it can start is platform-specific, and the old
-	// check — "are we root?" — is the Windows question. On Linux the app is
-	// deliberately never root; what it needs is a helper it can reach.
-	if reason := tunPreconditionError(); reason != "" {
-		setConnError(state.conn, entry, reason)
-		return
-	}
-	if state.singboxBin == "" {
-		setConnError(state.conn, entry, "sing-box not found. Pass path as 2nd arg: vair xray.exe sing-box.exe")
-		return
-	}
-	cm := state.conn
-	stopConnectionLocked(cm, false, false) // TUN: drop any system proxy from a prior proxy session
+// connectByUser makes the connection the user has just asked for. The newest
+// request is the one that counts: the attempt under way is given up for it, and
+// one still waiting its turn is dropped when another follows.
+func (p *connPlan) connectByUser() {
+	gen := noteUserConnAction()
+	// The user connected, so AUTO keeps the connection up from here on — but
+	// does not move it to another server on its own account.
+	autoWant.Store(true)
+	autoManaged.Store(false)
+	autoLiveRtt.Store(0)
+	autoProbeNow.Store(true)
+	go func() {
+		state.conn.actionMu.Lock()
+		defer state.conn.actionMu.Unlock()
+		if userConnGen.Load() == gen {
+			p.connect(gen)
+		}
+	}()
+}
 
-	// AFTER the teardown, not before it. This barrier is for a sweep an earlier
-	// DISCONNECT left running; the teardown above no longer starts one, because
-	// it was that sweep — a PowerShell launch 300-700ms behind the connect it
-	// was supposed to precede — that removed the adapter the new session had
-	// just created. sing-box then ran with no interface, the window still said
-	// connected, and every packet went out the physical one. Switching again
-	// only repeated it; the sweep on an explicit disconnect is what cleared it,
-	// which is exactly what the user saw.
+// connect ends the connection that is up, if any, and makes this one. It
+// reports whether the connection is up with traffic going through it; when not,
+// the reason is on the connection bar. gen is userConnGen as the caller knew
+// it: a connect or disconnect by the user since then ends the attempt, and the
+// state is left to that request. The caller holds actionMu.
+func (p *connPlan) connect(gen int64) bool {
+	cm := state.conn
+	ctx, done := beginAttempt(gen)
+	defer done()
+	if ctx.Err() != nil {
+		return false
+	}
+
+	// Proxy after proxy leaves the system proxy set: nothing goes out directly
+	// between the two.
+	stopConnectionLocked(cm, p.mode == ModeProxy, false)
+	// After the teardown, and in both modes: a sweep an earlier disconnect left
+	// running removes adapters and kills engines by path, the ones about to be
+	// started included.
 	awaitTUNReap()
 
-	// NOTE: no removeTUNAdapter() here. Adapter names are unique per session
-	// (vair-<unixtime>), so a fresh connect never collides with a stale adapter,
-	// and wintun takes the previous one down when its handle closes.
-	//
-	// Ghosts left by a crashed engine ARE swept at startup — see
-	// sweepGhostTunnelAtStart, which is what gives a machine its network back
-	// after Vair was killed with a tunnel up. What that sweep does not touch is
-	// the 1.10 adapter name, because a copy of 1.10 running right now is the one
-	// thing that could own one; and it holds the same barrier this connect takes,
-	// so it can never overlap the session being started here.
-
-	n, err := link.ParseNode(entry.Raw)
-	if err != nil {
-		setConnError(cm, entry, err.Error())
-		return
-	}
-	entry.mu.Lock()
-	entry.Protocol = string(n.Kind)
-	entry.mu.Unlock()
-
-	if reason := enginecfg.UnsupportedReason(n); reason != "" {
-		setConnError(cm, entry, reason)
-		return
-	}
-
-	// Pre-resolve the VPN server hostname so xray gets a numeric IP for
-	// its outbound. Critical in protected mode: strict_route + WFP
-	// filter would block xray's UDP/53 attempt to the OS resolver, and
-	// the tunnel would deadlock at startup waiting for DNS. Cheap
-	// no-op in all other cases.
-	if err := preResolveHost(n); err != nil {
-		setConnError(cm, entry, "resolve server: "+err.Error())
-		return
-	}
-	// The address this connection dials: the VPN servers' bypass acts on its
-	// handshake (ensureVPNTarget), or the DPI bypass keeps it out of its
-	// interception (noteVPNServers).
-	ensureVPNConnTarget(n)
-	noteVPNServers(n.Host)
-
 	cm.mu.Lock()
-	cm.state = ConnState{Status: ConnConnecting, Mode: ModeTUN, EntryIndex: entry.Index, EntryName: n.Name, ConnTab: connTab, ConnRaw: entry.Raw}
+	cm.state = p.state(ConnConnecting)
 	cm.mu.Unlock()
 	state.broadcast(SSEEvent{Type: "conn_update", Payload: cm.snap()})
 
-	// Unique interface name per session avoids "file already exists".
-	// Even if Windows hasn't fully cleaned the previous adapter kernel-side,
-	// a new name means sing-box never conflicts with the old one.
-	tunIface := tunIfaceName()
-	claimTUNIface(tunIface) // the sweeps skip this one
-
-	// Engine branch. TCP-family protocols use the hybrid path (sing-box TUN
-	// front-end → xray outbound). UDP-family (Hysteria2/TUIC) run as a
-	// single pure-sing-box process: cm.cmd = sing-box, cm.xrayCmd = nil.
-	// stopConnectionLocked already no-ops on a nil xrayCmd, so teardown
-	// needs no special-casing.
-	if enginecfg.EngineForNode(n) == "singbox" {
-		startTUNConnectionSingbox(cm, entry, n, connTab, tunIface)
-		return
+	err := p.start(ctx, cm)
+	if err == nil {
+		return true
 	}
-	startTUNConnectionHybrid(cm, entry, n, connTab, tunIface, nil, nil, nil)
+	if ctx.Err() != nil {
+		vlog("info", "connect %s: given up, another request followed", p.name)
+		return false
+	}
+	if p.mode == ModeTUN {
+		claimTUNIface("") // no such adapter, or one for the sweeps
+	}
+	// Set by the session before this one, and nothing listens there now. AUTO
+	// keeps it until its last candidate has failed (autoSweepInFlight).
+	if !autoSweepInFlight.Load() {
+		dropSystemProxy()
+	}
+	setConnError(cm, p.entries[0], p.tab, err.Error())
+	return false
+}
+
+// start brings the connection up. On an error nothing of it is left running.
+func (p *connPlan) start(ctx context.Context, cm *connManager) error {
+	for _, n := range p.nodes {
+		noteCertCheckOnXray(n)
+	}
+	if err := p.resolve(ctx); err != nil {
+		return err
+	}
+	// The address this machine dials, a chain's first hop: the VPN servers'
+	// bypass acts on its handshake (ensureVPNConnTarget), or the DPI bypass
+	// keeps it out of its interception (noteVPNServers).
+	ensureVPNConnTarget(p.nodes[0])
+	noteVPNServers(p.nodes[0].Host)
+	if p.mode == ModeTUN {
+		return p.startTUN(ctx, cm)
+	}
+	return p.startProxy(ctx, cm)
+}
+
+// resolve looks the servers' names up, so that the engines get addresses: under
+// the kill-switch and strict_route they could not ask for them themselves.
+func (p *connPlan) resolve(ctx context.Context) error {
+	done := make(chan error, 1)
+	go func() {
+		for _, n := range p.nodes {
+			if err := preResolveHost(n); err != nil {
+				if len(p.nodes) > 1 {
+					err = fmt.Errorf("%s: %w", n.Name, err)
+				}
+				done <- err
+				return
+			}
+		}
+		done <- nil
+	}()
+	select {
+	case err := <-done:
+		if err != nil {
+			return fmt.Errorf("resolve server: %w", err)
+		}
+		return nil
+	case <-ctx.Done():
+		return ctx.Err() // the lookup ends by itself; the plan is not used again
+	}
+}
+
+// state is the connection as the window sees it.
+func (p *connPlan) state(s ConnStatus) ConnState {
+	e := p.entries[0]
+	st := ConnState{
+		Status: s, Mode: p.mode, ConnTab: p.tab, ConnRaw: e.Raw,
+		EntryIndex: e.Index, EntryName: p.name,
+	}
+	if len(p.nodes) > 1 {
+		for i, n := range p.nodes {
+			st.Chain = append(st.Chain, n.Name)
+			st.ChainRaws = append(st.ChainRaws, p.entries[i].Raw)
+		}
+	}
+	return st
+}
+
+// goesUp makes st the session that is up, running on parts, and returns the
+// number it is known by from here on. facts is what it was built with, taken
+// before anything could change underneath it: the settings dialog only ever
+// says what the next one will be.
+func (cm *connManager) goesUp(st ConnState, parts sessionParts, facts *sessionFacts) (session uint64) {
+	st.Status, st.Checking, st.StartedAt = ConnConnected, true, time.Now()
+	st.Session = lastSession.Add(1)
+	cm.mu.Lock()
+	cm.sessionParts, cm.startedWith, cm.state = parts, facts, st
+	cm.mu.Unlock()
+	state.broadcast(SSEEvent{Type: "conn_update", Payload: cm.snap()})
+	return st.Session
+}
+
+// holds is called once the check has passed: the connection is the one to
+// restore, and it is watched from here on. iface is the tunnel's adapter.
+func (p *connPlan) holds(cm *connManager, session uint64, parts sessionParts, iface string) {
+	watchSession(cm, session, parts.engines, iface)
+	// After the check, so that a session that never carried anything is not the
+	// one the next start brings back. For a chain, the "last" badge goes to the
+	// exit — where the traffic comes out — and the restore gets every hop.
+	var chain []string
+	for _, e := range p.entries {
+		chain = append(chain, e.Raw)
+	}
+	recordLastConnected(chain[len(chain)-1], chain, p.mode)
+	state.broadcast(SSEEvent{Type: "conn_update", Payload: cm.snap()})
+	startUptimeTicker(cm, session)
+	startStatsTicker(cm, session)
+}
+
+// ── the attempt under way ────────────────────────────────────────────────────
+
+var connAttempt struct {
+	sync.Mutex
+	cancel context.CancelFunc
+}
+
+// beginAttempt gives an attempt the context its waits end with when the user
+// connects or disconnects anything else. gen as for connect.
+func beginAttempt(gen int64) (ctx context.Context, done func()) {
+	ctx, cancel := context.WithCancel(context.Background())
+	connAttempt.Lock()
+	connAttempt.cancel = cancel
+	connAttempt.Unlock()
+	if userConnGen.Load() != gen {
+		cancel() // asked for before there was anything to cancel
+	}
+	return ctx, func() {
+		connAttempt.Lock()
+		connAttempt.cancel = nil
+		connAttempt.Unlock()
+		cancel()
+	}
+}
+
+// noteUserConnAction is called by every connect and disconnect the user asks
+// for. It gives up the attempt under way and returns the new userConnGen.
+func noteUserConnAction() int64 {
+	gen := userConnGen.Add(1)
+	connAttempt.Lock()
+	defer connAttempt.Unlock()
+	if connAttempt.cancel != nil {
+		connAttempt.cancel()
+	}
+	return gen
+}
+
+// errOvertaken ends an attempt the user has replaced with another request.
+var errOvertaken = errors.New("another request followed")
+
+// pause waits for d, and reports false when ctx ended first.
+func pause(ctx context.Context, d time.Duration) bool {
+	select {
+	case <-ctx.Done():
+		return false
+	case <-time.After(d):
+		return true
+	}
 }

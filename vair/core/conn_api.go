@@ -14,9 +14,9 @@ import (
 )
 
 // Connect starts a connection to entry idx of the displayed table tab using the
-// given mode ("proxy" — default — or "tun"). Returns false if idx is invalid.
-// Mirrors the 1.10 handleConnect (arms auto-keepalive, marks the link user-owned).
-func Connect(idx int, mode string) bool {
+// given mode ("proxy" — default — or "tun"). Returns why it did not, when the
+// connection bar cannot say it (see refused), "" otherwise.
+func Connect(idx int, mode string) string {
 	// Align the active tab with the displayed table tab so the connection's
 	// connTab is correct (the v3 stop-gap until the real tab bar lands).
 	tab := TableTab()
@@ -27,25 +27,28 @@ func Connect(idx int, mode string) bool {
 
 	entry, ok := memEntry(tab, idx)
 	if !ok {
-		return false
+		return configGone
 	}
-	noteUserConnAction()
-	autoWant.Store(true)
-	autoManaged.Store(false)
-	autoLiveRtt.Store(0)
-	autoProbeNow.Store(true)
-	if mode == "tun" {
-		go startTUNConnection(entry)
-	} else {
-		go startProxyConnection(entry)
+	p, why := planConnection([]*ConfigEntry{entry}, tab, connMode(mode))
+	if why != "" {
+		return refused(entry, tab, why)
 	}
-	return true
+	p.connectByUser()
+	return ""
+}
+
+// connMode is the mode as the window spells it.
+func connMode(mode string) ConnMode {
+	if mode == string(ModeTUN) {
+		return ModeTUN
+	}
+	return ModeProxy
 }
 
 // Disconnect tears down the current connection. Mirrors the 1.10 handleDisconnect
 // (disarms auto, marks the panel paused, then stops in the background).
 func Disconnect() {
-	noteUserConnAction()
+	gen := noteUserConnAction()
 	autoWant.Store(false)
 	autoManaged.Store(false)
 	autoLiveRtt.Store(0)
@@ -60,7 +63,14 @@ func Disconnect() {
 	cm.mu.Unlock()
 	state.broadcast(SSEEvent{Type: "conn_update", Payload: s})
 	go func() {
-		stopConnection()
+		// All of it in one turn: a connection made right after this must not
+		// find its mark cleared, or its block lifted, by the end of the last.
+		cm.actionMu.Lock()
+		defer cm.actionMu.Unlock()
+		if userConnGen.Load() != gen {
+			return // and one asked for already ends the last itself
+		}
+		endConnection()
 		// The user said they are done, so nothing is restored on the next start
 		// either.
 		markSessionActive(false)

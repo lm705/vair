@@ -112,7 +112,7 @@ func checkURLOr(stored string) string {
 }
 
 func probeLiveTunnel(cm *connManager) (bool, time.Duration) {
-	ok, rtt, _ := probeLiveTunnelWhy(cm)
+	ok, rtt, _ := probeLiveTunnelWhy(context.Background(), cm)
 	return ok, rtt
 }
 
@@ -131,7 +131,7 @@ func liveCheckURL(cm *connManager) string {
 
 // probeLiveTunnelWhy is probeLiveTunnel with the reason a failed check failed:
 // how far its last request got (netprobe.Trace.why). Empty when it passed.
-func probeLiveTunnelWhy(cm *connManager) (bool, time.Duration, string) {
+func probeLiveTunnelWhy(ctx context.Context, cm *connManager) (bool, time.Duration, string) {
 	cs := cm.snap()
 	if cs.Status != ConnConnected {
 		return true, 0, ""
@@ -173,7 +173,7 @@ func probeLiveTunnelWhy(cm *connManager) (bool, time.Duration, string) {
 	why := ""
 	// One small helper: GET the probe URL, drain+close, return (statusOK, rtt, err).
 	do := func() (bool, time.Duration, error) {
-		req, err := http.NewRequest("GET", probeURL, nil)
+		req, err := http.NewRequestWithContext(ctx, "GET", probeURL, nil)
 		if err != nil {
 			why = netprobe.Short(err.Error())
 			return false, 0, err

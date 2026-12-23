@@ -177,7 +177,6 @@ func startCountingForwarder(ctx context.Context, bindHost string, listenPort, ta
 			go relayCountedConn(conn, targetPort, counter, label)
 		}
 	}()
-	_ = label // reserved for future per-direction logging
 	return port, nil
 }
 
@@ -346,7 +345,7 @@ func statsSnapshot(counter *trafficCounter) map[string]interface{} {
 // second while the session is alive. It also folds session deltas into
 // the lifetime total every 30 seconds so a crash never loses more than
 // half a minute of data. Final fold-in happens in stopConnectionLocked.
-func startStatsTicker(cm *connManager) {
+func startStatsTicker(cm *connManager, session uint64) {
 	go func() {
 		t := time.NewTicker(1 * time.Second)
 		defer t.Stop()
@@ -354,7 +353,7 @@ func startStatsTicker(cm *connManager) {
 		wasOn := statsEnabled()
 		for range t.C {
 			cm.mu.Lock()
-			ok := cm.state.Status == ConnConnected
+			ok := cm.state.Status == ConnConnected && cm.state.Session == session
 			counter := cm.counter
 			cm.mu.Unlock()
 			if !ok || counter == nil {

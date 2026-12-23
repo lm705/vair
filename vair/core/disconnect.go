@@ -2,25 +2,26 @@ package core
 
 import (
 	"fmt"
-	"os"
-	"os/exec"
 	"runtime/debug"
 	"time"
 	"vair/internal/killswitch"
 	"vair/internal/logbuf"
-	"vair/internal/osutil"
-	"vair/internal/tunclient"
 )
 
 // The end of a connection: the user's, a switch's, a failure's.
 
+// stopConnection ends whatever is up or coming up, for good.
 func stopConnection() {
-	// Hold actionMu so a teardown can't interleave with a connect/failover
-	// sequence (which would double-kill / clobber cm fields). See connManager.
+	noteUserConnAction()
 	state.conn.actionMu.Lock()
 	defer state.conn.actionMu.Unlock()
+	endConnection()
+}
+
+// endConnection is a disconnect: nothing follows it, so the block has nobody to
+// be handed to. The caller holds actionMu.
+func endConnection() {
 	stopConnectionLocked(state.conn, false, true)
-	// The user said disconnect: nothing is coming next to hand the block to.
 	killswitch.ReleaseSession()
 	state.broadcast(SSEEvent{Type: "conn_update", Payload: state.conn.snap()})
 	// A verbose connection can churn a lot of transient heap (log lines, JSON
@@ -29,21 +30,21 @@ func stopConnection() {
 	debug.FreeOSMemory()
 }
 
-// stopConnectionLocked tears down the live connection. keepProxy=true is passed
-// by the proxy-connect path: it means "we're about to reconnect in proxy mode,
-// so leave the Windows system-proxy setting in place". Combined with the
-// sysproxy.Set dedup, a same-port proxy→proxy switch then does ZERO WinINET
-// work (no unset+reset churn). It also avoids the old brief window where the
-// proxy was disabled mid-switch — during which apps would leak direct. Every
-// other caller (real disconnect, switch to TUN) passes false so the proxy is
-// properly removed.
+// stopConnectionLocked tears the connection down. The caller holds actionMu.
 //
-// sweepGhosts asks it to
-// also collect leftover TUN adapters from previous crashes; a teardown that is
-// only making room for the next connect passes false, because wintun removes
-// this session's adapter when the handle closes and the sweep would otherwise
-// be a PowerShell launch racing the connect right behind it.
+// keepProxy is for a proxy connection about to follow this one: the system
+// proxy stays set, so programs get a refused connection for a moment instead of
+// a direct one. Everyone else has it put back as it was.
+//
+// sweepGhosts also collects adapters left by earlier crashes. Not for a teardown
+// that makes room for the next connection: wintun takes this session's adapter
+// away by itself, and the sweep would race the connect right behind it.
 func stopConnectionLocked(cm *connManager, keepProxy, sweepGhosts bool) {
+	if !keepProxy {
+		// Whatever the state says: an attempt that failed leaves no mode in it,
+		// and the setting may still be the one of the session before it.
+		defer dropSystemProxy()
+	}
 	cm.mu.Lock()
 	if cm.state.Status == ConnIdle {
 		cm.mu.Unlock()
@@ -53,105 +54,20 @@ func stopConnectionLocked(cm *connManager, keepProxy, sweepGhosts bool) {
 	// close the session log's row. What ended it came from the caller (see
 	// noteSessionEndReason); everything else is on the state about to be cleared.
 	noteSessionEnded(cm.state, cm.counter)
-	wasTUN := cm.state.Mode == ModeTUN
-	wasProxy := cm.state.Mode == ModeProxy
-	prevHTTPPort := cm.state.HTTPPort
+	was, parts := cm.state, cm.sessionParts
 	cm.state.Status = ConnDisconnecting
-
-	// Extract process references under lock, then release lock for killing
-	mainCmd := cm.cmd
-	mainCancel := cm.cancel
-	mainTmpCfg := cm.tmpCfg
-	tunRemote := cm.tunRemote
-	xrayCmd := cm.xrayCmd
-	xrayCancel := cm.xrayCancel
-	xrayTmpCfg := cm.xrayTmpCfg
-	fwdCancel := cm.fwdCancel
-	counter := cm.counter
-
-	// Clear references immediately so a concurrent call sees them as nil
-	cm.cmd = nil
-	cm.cancel = nil
-	cm.tmpCfg = ""
-	cm.tunRemote = nil
-	cm.xrayCmd = nil
-	cm.xrayCancel = nil
-	cm.xrayTmpCfg = ""
-	cm.hopHTTPPort = 0
-	cm.fwdCancel = nil
-	cm.counter = nil
+	cm.sessionParts = sessionParts{}
 	cm.mu.Unlock()
 
-	// Stop accepting new proxied connections immediately. In-flight relays
-	// drain naturally (their source/dest closes propagate); we don't wait
-	// because the xray kill below will close the destinations for them.
-	if fwdCancel != nil {
-		fwdCancel()
-	}
-
-	// Roll any unpersisted bytes from this session into the lifetime
-	// total before xray dies. The counter is in-process so its values
-	// are available regardless of what xray does. The 30-second ticker
-	// has already persisted most of it; this picks up the tail.
-	//
-	// We skip the fold-in when the user has stats disabled — the toggle
-	// semantics are "don't grow the lifetime counter while I'm not
-	// watching", and folding in here would silently bump it on every
-	// disconnect even with stats off. The session bytes themselves stay
-	// in the in-memory counter (which is about to be discarded), so the
-	// next session starts from a clean slate either way.
-	if counter != nil && statsEnabled() {
-		persistCounterDelta(counter)
+	// The bytes the 30-second ticker has not folded into the lifetime total yet.
+	// Not with statistics off: that switch means the total does not grow.
+	if parts.counter != nil && statsEnabled() {
+		persistCounterDelta(parts.counter)
 		state.broadcast(SSEEvent{Type: "stats_update", Payload: statsSnapshot(nil)})
 	}
 
-	// === Kill processes WITHOUT holding the lock ===
-
-	// A helper-run tunnel first: it is a request over a socket, not a signal,
-	// and the helper does the teardown we cannot (the interface, the routes,
-	// the nftables rules). Closing the connection alone would also work — the
-	// helper treats a dropped owner as a teardown — but asking lets it report
-	// a problem instead of leaving us to guess.
-	if tunRemote != nil {
-		// With its block kept for the next tunnel, as the Windows block is
-		// (killswitch.HandOver below): most teardowns are a switch. A
-		// disconnect takes it down right after — stopConnection.
-		stop := tunRemote.Stop
-		if h, ok := tunRemote.(*tunclient.Client); ok {
-			stop = func() error {
-				kept, err := h.StopForHandover()
-				if kept {
-					killswitch.NoteKept()
-				}
-				return err
-			}
-		}
-		if err := stop(); err != nil {
-			vlog("warn", "helper stop: %v", err)
-		}
-		tunRemote.Close()
-	}
-
-	// Cancel contexts first (sends signals)
-	if mainCancel != nil {
-		mainCancel()
-	}
-	if xrayCancel != nil {
-		xrayCancel()
-	}
-
-	// Kill sing-box and xray in parallel.
-	killProc := func(cmd *exec.Cmd, done chan<- struct{}) {
-		defer close(done)
-		osutil.KillTree(cmd)
-	}
-
-	mainDone := make(chan struct{})
-	xrayDone := make(chan struct{})
-	go killProc(mainCmd, mainDone)
-	go killProc(xrayCmd, xrayDone)
-	<-mainDone
-	<-xrayDone
+	// Without the lock: this takes seconds.
+	parts.stop()
 
 	// The tunnel's block is handed to whatever comes next rather than taken
 	// down: most teardowns are a switch — the user picking another server, AUTO
@@ -160,50 +76,30 @@ func stopConnectionLocked(cm *connManager, keepProxy, sweepGhosts bool) {
 	// block, so for those seconds everything went out with its own address. A
 	// new TUN session takes the block over; nothing coming back within the
 	// grace period takes it down (see killswitch.HandOver). The user's own
-	// disconnect takes it down at once — stopConnection.
+	// disconnect takes it down at once — endConnection.
 	killswitch.HandOver()
 
-	// Cleanup temp files
-	if mainTmpCfg != "" {
-		os.Remove(mainTmpCfg)
-	}
-	if xrayTmpCfg != "" {
-		os.Remove(xrayTmpCfg)
-	}
-
-	if wasProxy {
-		// Keep the system proxy set when we're switching proxy→proxy (the new
-		// connect re-binds the same public port and sysproxy.Set dedups to a
-		// no-op). Only actually clear it on a real disconnect / switch to TUN.
-		if !keepProxy {
-			dropSystemProxy()
-		}
-		// Still wait for the public port to free so the new forwarder can bind it
-		// (exits early via portFree — usually well under the 400ms cap).
-		if prevHTTPPort > 0 {
-			deadline := time.Now().Add(400 * time.Millisecond)
-			for time.Now().Before(deadline) {
-				if portFree(prevHTTPPort) {
-					break
-				}
-				time.Sleep(50 * time.Millisecond)
-			}
+	if was.HTTPPort > 0 {
+		// The next session listens on the same port: give this one's listener a
+		// moment to let go of it.
+		for end := time.Now().Add(400 * time.Millisecond); !portFree(was.HTTPPort) && time.Now().Before(end); {
+			time.Sleep(50 * time.Millisecond)
 		}
 	}
-	if wasTUN {
+	if was.Mode == ModeTUN {
 		// The engine is gone, and with it the log that would have ended each
 		// of its connections' rows.
 		endTunConns()
-	}
-	if wasTUN && !sessionEnding.Load() {
 		// The inbound door for the engine closes with the session. It names the
 		// adapter this session had, and the next one gets a rule of its own.
 		// Not while Windows is ending the session: it is a PowerShell run, and a
 		// new process then can hang — and the restart with it. The next start
 		// removes the rule anyway (core.Init).
-		removeEngineFirewallRule()
+		if !sessionEnding.Load() {
+			removeEngineFirewallRule()
+		}
 	}
-	if wasTUN && sweepGhosts {
+	if was.Mode == ModeTUN && sweepGhosts {
 		// Off the disconnect path: this is half a second of PowerShell, and the
 		// user is waiting for a button. The engine has already been killed and
 		// wintun removes the adapter when its handle closes, so this is a sweep
@@ -224,13 +120,13 @@ func stopConnectionLocked(cm *connManager, keepProxy, sweepGhosts bool) {
 		}()
 	}
 
-	// Re-acquire lock to set final state
 	cm.mu.Lock()
-	cm.state = ConnState{Status: ConnIdle, EntryIndex: -1}
+	cm.state, cm.startedWith = ConnState{Status: ConnIdle, EntryIndex: -1}, nil
 	cm.mu.Unlock()
 }
 
-func setConnError(cm *connManager, entry *ConfigEntry, msg string, tab ...string) {
+// setConnError puts the reason nothing is connected on the connection bar.
+func setConnError(cm *connManager, entry *ConfigEntry, tab, msg string) {
 	// Engine output arrives with its terminal colours: "ESC[31mFATAL ESC[0m…"
 	// is what the connection bar showed.
 	msg = logbuf.StripANSI(msg)
@@ -238,12 +134,8 @@ func setConnError(cm *connManager, entry *ConfigEntry, msg string, tab ...string
 	if name == "" {
 		name = fmt.Sprintf("#%d", entry.Index)
 	}
-	connTab := ""
-	if len(tab) > 0 {
-		connTab = tab[0]
-	}
 	cm.mu.Lock()
-	cm.state = ConnState{Status: ConnError, EntryIndex: entry.Index, EntryName: name, ErrMsg: msg, ConnTab: connTab, ConnRaw: entry.Raw}
+	cm.state = ConnState{Status: ConnError, EntryIndex: entry.Index, EntryName: name, ErrMsg: msg, ConnTab: tab, ConnRaw: entry.Raw}
 	cm.mu.Unlock()
 	state.broadcast(SSEEvent{Type: "conn_update", Payload: cm.snap()})
 	vlog("error", "connect %s: %s", name, msg)
@@ -280,7 +172,7 @@ func connectionLost(reason string, ours func(cm *connManager) bool) {
 	noteSessionEndReason(reason)
 	stopConnectionLocked(cm, false, true)
 	if e, tab, ok := memEntryByRaw(connTab, entryRaw); ok {
-		setConnError(cm, e, reason, tab)
+		setConnError(cm, e, tab, reason)
 	} else {
 		state.broadcast(SSEEvent{Type: "conn_update", Payload: cm.snap()})
 	}
@@ -289,5 +181,5 @@ func connectionLost(reason string, ours func(cm *connManager) bool) {
 // sameSession is connectionLost's ours for a caller that knows the connection by
 // its state.
 func sameSession(cs ConnState) func(*connManager) bool {
-	return func(cm *connManager) bool { return cm.state.StartedAt.Equal(cs.StartedAt) }
+	return func(cm *connManager) bool { return cm.state.Session == cs.Session }
 }

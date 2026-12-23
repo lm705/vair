@@ -194,6 +194,9 @@ func pumpProcLog(src string, pipe io.Reader, sink func(string)) {
 		}
 		logs.Add(src, logbuf.ParseLevel(src, line), line)
 	}
+	// A line too long to read ends the loop; an engine nobody reads would stop
+	// at its next one.
+	io.Copy(io.Discard, pipe) //nolint:errcheck
 }
 
 func logFilePath() string { return osutil.RuntimePath("vair.log") }

@@ -57,7 +57,7 @@ func ensureEngineFirewallRule(iface string) {
 // removeEngineFirewallRule closes it again, with the rule sing-box registered
 // for Vair's binary. Idempotent.
 func removeEngineFirewallRule() {
-	if tunclient.Installed() {
+	if sweepsOff || tunclient.Installed() {
 		return
 	}
 	winsys.RemoveEngineRule(SingboxPath())
