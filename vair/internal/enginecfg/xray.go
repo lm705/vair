@@ -427,6 +427,7 @@ func (o *Options) xrayConfig(nodes []*link.Node, httpPort, socksPort int, http, 
 				ss["sockopt"] = sockopt
 			}
 			sockopt["dialerProxy"] = tagFor(i - 1)
+			sockopt["penetrate"] = true // an xhttp download half too, which has a sockopt of its own
 		}
 		hops = append(hops, ob)
 	}

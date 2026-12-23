@@ -3,6 +3,7 @@ package core
 import (
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -28,12 +29,7 @@ func TestSplitChainCarriesTrafficLive(t *testing.T) {
 	if xray == "" || singbox == "" {
 		t.Skip("xray / sing-box not in bin/ (scripts/download-engines.*) and VAIR_TEST_XRAY / VAIR_TEST_SINGBOX unset")
 	}
-	dir := filepath.Dir(xray)
-	if geo, _ := filepath.Glob(filepath.Join(dir, "geo*.dat")); len(geo) < 2 {
-		t.Skip("xray's databases are not beside it")
-	}
-	SetBinDir(dir) // where a session's xray looks for them
-	t.Cleanup(func() { SetBinDir("") })
+	useDatabasesBeside(t, xray)
 	e26UseEngines(t, xray, singbox)
 	page := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { fmt.Fprint(w, "through the chain") }))
 	defer page.Close()
@@ -132,5 +128,97 @@ func TestSplitChainCarriesTrafficLive(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// useDatabasesBeside points a session's xray at the databases in its folder.
+func useDatabasesBeside(t *testing.T, xray string) {
+	t.Helper()
+	dir := filepath.Dir(xray)
+	if geo, _ := filepath.Glob(filepath.Join(dir, "geo*.dat")); len(geo) < 2 {
+		t.Skip("xray's databases are not beside it")
+	}
+	SetBinDir(dir)
+	t.Cleanup(func() { SetBinDir("") })
+}
+
+// Both halves of an xhttp server behind another one go through the first: the
+// download half has socket options of its own, and used to dial its address
+// straight from this machine.
+func TestADownloadHalfStaysInTheChainLive(t *testing.T) {
+	xray, _ := e26Engines(t)
+	if xray == "" {
+		t.Skip("xray not in bin/ (scripts/download-engines.*) and VAIR_TEST_XRAY unset")
+	}
+	useDatabasesBeside(t, xray)
+	e26UseEngines(t, xray, xray)
+	page := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { fmt.Fprint(w, "through the chain") }))
+	defer page.Close()
+
+	type m = map[string]interface{}
+	type l = []interface{}
+	exit, viaChain := e26FreePort(t), make(chan string, 64)
+	e26Server(t, xray, []string{"run", "-c"}, m{
+		"log": m{"loglevel": "warning"},
+		"inbounds": l{m{"listen": "127.0.0.1", "port": exit, "protocol": "vless",
+			"settings":       m{"clients": l{m{"id": e26UUID}}, "decryption": "none"},
+			"streamSettings": m{"network": "xhttp", "xhttpSettings": m{"path": "/x"}}}},
+		"outbounds": l{m{"protocol": "freedom", "settings": m{
+			"redirect":   strings.TrimPrefix(page.URL, "http://"),
+			"finalRules": l{m{"action": "allow", "ip": []string{"127.0.0.0/8"}}}}}},
+	}, exit)
+	// The first server is an HTTP proxy: it says who was dialled through it, and
+	// takes the two halves, by their addresses, to the one server there is.
+	first := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		viaChain <- r.Host
+		up, err := net.Dial("tcp", "127.0.0.1:"+strconv.Itoa(exit))
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		down, _, err := http.NewResponseController(w).Hijack()
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		fmt.Fprint(down, "HTTP/1.1 200 OK\r\n\r\n")
+		go func() { io.Copy(up, down); up.Close() }()
+		io.Copy(down, up)
+		down.Close()
+	}))
+	defer first.Close()
+
+	extra := url.QueryEscape(`{"downloadSettings":{"address":"10.77.0.2","port":80,"network":"xhttp","security":"none","xhttpSettings":{"path":"/x"}}}`)
+	nodes := []*link.Node{
+		mustNode(t, first.URL),
+		mustNode(t, "vless://"+e26UUID+"@10.77.0.1:80?type=xhttp&path=%2Fx&mode=packet-up&extra="+extra),
+	}
+	httpPort := e26FreePort(t)
+	withProxySettings(t, func(s *AppSettings) { s.HttpAuth, s.SocksAuth = false, false })
+	engine, err := startEngine("xray", proxySession("xray").Xray(nodes, httpPort, e26FreePort(t)), "chain-test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer engine.stop()
+	if err := engine.listening(t.Context(), httpPort, 8*time.Second); err != nil {
+		t.Fatal(err)
+	}
+	tr := &http.Transport{Proxy: http.ProxyURL(&url.URL{Scheme: "http", Host: "127.0.0.1:" + strconv.Itoa(httpPort)})}
+	defer tr.CloseIdleConnections()
+	resp, err := (&http.Client{Transport: tr, Timeout: 8 * time.Second}).Get("http://chain.example/")
+	if err != nil {
+		t.Error(err)
+	} else {
+		if b, _ := io.ReadAll(resp.Body); string(b) != "through the chain" {
+			t.Errorf("HTTP %d %q", resp.StatusCode, b)
+		}
+		resp.Body.Close()
+	}
+	dialled := map[string]bool{}
+	for len(viaChain) > 0 {
+		dialled[<-viaChain] = true
+	}
+	if !dialled["10.77.0.1:80"] || !dialled["10.77.0.2:80"] {
+		t.Errorf("through the first server: %v, want both halves", dialled)
 	}
 }

@@ -221,6 +221,7 @@ func withXrayUpstream(cfg map[string]interface{}, seg ChainSegment, upstreamPort
 			ss["sockopt"] = sockopt
 		}
 		sockopt["dialerProxy"] = upstreamTag
+		sockopt["penetrate"] = true // as in xrayConfig
 		found = true
 	}
 	if !found {
