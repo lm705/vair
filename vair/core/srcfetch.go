@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net/url"
 	"sync"
+	"vair/internal/enginecfg"
 )
 
 // The service port of a proxy session: an HTTP inbound of the engine, on
@@ -61,4 +62,46 @@ func ownProxyURL(cs ConnState) *url.URL {
 		u.User = url.UserPassword(user, pass)
 	}
 	return u
+}
+
+// injectSourceFetchInbound adds the dedicated source-fetch HTTP inbound to an
+// XRAY proxy config and pins its traffic to the proxy outbound with a rule
+// prepended ahead of the routing-mode rules (first match wins in xray).
+func injectSourceFetchInbound(cfg map[string]interface{}, port int) {
+	// With a login of its own, made for this session (see srcfetch.go).
+	user, pass := newSrcFetchCreds()
+	inb, _ := cfg["inbounds"].([]interface{})
+	cfg["inbounds"] = append(inb, map[string]interface{}{
+		"tag": "src-fetch", "listen": "127.0.0.1", "port": port,
+		"protocol": "http",
+		"settings": map[string]interface{}{
+			"accounts": []interface{}{map[string]interface{}{"user": user, "pass": pass}},
+		},
+	})
+	if routing, ok := cfg["routing"].(map[string]interface{}); ok {
+		if rules, ok := routing["rules"].([]interface{}); ok {
+			routing["rules"] = append([]interface{}{
+				map[string]interface{}{"type": "field", "inboundTag": []string{"src-fetch"}, "outboundTag": "proxy"},
+			}, rules...)
+		}
+	}
+}
+
+// injectSourceFetchInboundSingbox is the sing-box flavour of the same pin
+// (proxy-mode Hysteria2/TUIC sessions).
+func injectSourceFetchInboundSingbox(cfg map[string]interface{}, port int) {
+	user, pass := newSrcFetchCreds()
+	inb, _ := cfg["inbounds"].([]interface{})
+	cfg["inbounds"] = append(inb, map[string]interface{}{
+		"type": "http", "tag": "src-fetch",
+		"listen": "127.0.0.1", "listen_port": port,
+		"users": enginecfg.SingboxUsers(enginecfg.Login{User: user, Pass: pass}),
+	})
+	if route, ok := cfg["route"].(map[string]interface{}); ok {
+		if rules, ok := route["rules"].([]interface{}); ok {
+			route["rules"] = append([]interface{}{
+				map[string]interface{}{"inbound": []string{"src-fetch"}, "outbound": "proxy"},
+			}, rules...)
+		}
+	}
 }

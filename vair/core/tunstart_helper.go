@@ -101,7 +101,7 @@ func startTUNViaHelper(cm *connManager, entry *ConfigEntry, name, connTab, tunIf
 }
 
 // afterHelperTunnelUp is what the local TUN paths do once the engine is up
-// (connection.go), for a tunnel the helper runs. It used to be none of it: the
+// (connect_tun.go), for a tunnel the helper runs. It used to be none of it: the
 // Session panel described the settings instead of the session (no record of
 // what it was built with, so "not connected" in the leak-check row), nothing
 // checked that the tunnel carried a single packet, and the leak check — which

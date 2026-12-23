@@ -304,3 +304,95 @@ func nameRelayRow(e *connEntry, name string) {
 	}
 	e.Dest = net.JoinHostPort(name, port)
 }
+
+// statsSnapshot returns a JSON-friendly view of current traffic
+// counters. session_* fields are zero when the counter is nil (idle).
+// total_* always reflects the value the lifetime total would take if
+// we persisted right now — i.e. the value on disk plus whatever the
+// live counter has accumulated since the last 30-second checkpoint.
+// Without this fold-in, the displayed total would only tick once
+// every 30 s (and on disconnect), confusing users who watch it.
+func statsSnapshot(counter *trafficCounter) map[string]interface{} {
+	settingsMu.RLock()
+	totalUp := appSettings.StatsTotalUp
+	totalDown := appSettings.StatsTotalDown
+	enabled := !appSettings.StatsDisabled
+	settingsMu.RUnlock()
+	var sessUp, sessDown int64
+	if counter != nil {
+		// The session as statistics saw it: what crossed while they were off
+		// is not part of it.
+		sessUp = counter.Up.Load() - counter.SkippedUp.Load()
+		sessDown = counter.Down.Load() - counter.SkippedDown.Load()
+		// Fold in the not-yet-persisted portion of this session so the
+		// displayed total grows in lockstep with session bytes. The
+		// next persist run will move these bytes into appSettings and
+		// bump LastPersisted — at which point the same display value
+		// comes from the disk side and the delta drops to zero, so the
+		// total never jumps.
+		totalUp += counter.Up.Load() - counter.LastPersistedUp.Load()
+		totalDown += counter.Down.Load() - counter.LastPersistedDown.Load()
+	}
+	return map[string]interface{}{
+		"session_up":   sessUp,
+		"session_down": sessDown,
+		"total_up":     totalUp,
+		"total_down":   totalDown,
+		"enabled":      enabled,
+	}
+}
+
+// startStatsTicker broadcasts the current traffic counters once per
+// second while the session is alive. It also folds session deltas into
+// the lifetime total every 30 seconds so a crash never loses more than
+// half a minute of data. Final fold-in happens in stopConnectionLocked.
+func startStatsTicker(cm *connManager) {
+	go func() {
+		t := time.NewTicker(1 * time.Second)
+		defer t.Stop()
+		var ticksSincePersist int
+		wasOn := statsEnabled()
+		for range t.C {
+			cm.mu.Lock()
+			ok := cm.state.Status == ConnConnected
+			counter := cm.counter
+			cm.mu.Unlock()
+			if !ok || counter == nil {
+				return
+			}
+			if !statsTick(counter, statsEnabled(), &wasOn, &ticksSincePersist) {
+				continue
+			}
+			// Lossy — stats_update fires every second (or faster) and the
+			// next pulse fully supersedes this one's byte tallies. Worst
+			// case under buffer pressure the on-screen counter pauses for
+			// one tick; never matters because the next tick replaces it.
+			state.broadcast(SSEEvent{Type: "stats_update", Payload: statsSnapshot(counter), Lossy: true})
+		}
+	}()
+}
+
+// persistCounterDelta folds the unpersisted portion of the session
+// counter into the lifetime total and updates the LastPersisted markers
+// so the same bytes aren't counted again. Safe to call from anywhere;
+// no-op when there's nothing new.
+func persistCounterDelta(counter *trafficCounter) {
+	curUp := counter.Up.Load()
+	curDown := counter.Down.Load()
+	deltaUp := curUp - counter.LastPersistedUp.Load()
+	deltaDown := curDown - counter.LastPersistedDown.Load()
+	if deltaUp <= 0 && deltaDown <= 0 {
+		return
+	}
+	settingsMu.Lock()
+	if deltaUp > 0 {
+		appSettings.StatsTotalUp += deltaUp
+	}
+	if deltaDown > 0 {
+		appSettings.StatsTotalDown += deltaDown
+	}
+	settingsMu.Unlock()
+	counter.LastPersistedUp.Store(curUp)
+	counter.LastPersistedDown.Store(curDown)
+	saveSettings()
+}

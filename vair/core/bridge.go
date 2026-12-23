@@ -121,7 +121,7 @@ func SetEngines(xray, singbox string) {
 // engineBins returns the two engine paths, or empty strings before they are
 // registered (which is every unit test that does not set them).
 //
-// For readers that hold no lock — which is the probe helpers in connection.go
+// For readers that hold no lock — which is the probe helpers in testengine.go
 // and nothing else. Every connect path reads state.xrayBin/state.singboxBin
 // directly and must keep doing so: those run with state.mu already held by
 // their caller (the "…Locked" helpers around them say so), and a second
