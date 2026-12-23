@@ -1,4 +1,4 @@
-package core
+package dpi
 
 import (
 	"os"
@@ -10,15 +10,15 @@ import (
 // The embedded bundle must mark a default service, or a fresh install turns DPI
 // on with nothing selected and the helper refuses the start.
 func TestDPIDefaultServiceInEmbeddedManifest(t *testing.T) {
-	mf, err := os.ReadFile("../bundle/embed/zapret.json")
+	mf, err := os.ReadFile("../../bundle/embed/zapret.json")
 	if err != nil {
 		t.Fatalf("read embedded manifest: %v", err)
 	}
-	SetEmbeddedDPIBundle(mf, nil, nil)
-	t.Cleanup(func() { SetEmbeddedDPIBundle(nil, nil, nil) })
+	SetEmbeddedBundle(mf, nil, nil)
+	t.Cleanup(func() { SetEmbeddedBundle(nil, nil, nil) })
 
 	var fs *api.DPIItem
-	m := embeddedDPIManifest()
+	m := embeddedManifest()
 	for i := range m.Services {
 		if m.Services[i].ID == "discord" {
 			fs = &m.Services[i]
@@ -58,38 +58,6 @@ func TestEmbeddedBundleWanted(t *testing.T) {
 	}
 }
 
-// dpiSelection must keep "never chosen" (nil) distinct from "chose nothing"
-// ([]): the first lets the caller substitute the bundle defaults, the second is
-// a deliberate clear that must stay empty. A plain append flattens both to nil.
-func TestDPISelectionPreservesUnsetVsEmpty(t *testing.T) {
-	settingsMu.Lock()
-	saved := appSettings.DPIServices
-	settingsMu.Unlock()
-	t.Cleanup(func() {
-		settingsMu.Lock()
-		appSettings.DPIServices = saved
-		settingsMu.Unlock()
-	})
-	set := func(v []string) {
-		settingsMu.Lock()
-		appSettings.DPIServices = v
-		settingsMu.Unlock()
-	}
-
-	set(nil)
-	if _, s, _, _ := dpiSelection(); s != nil {
-		t.Errorf("unset services became %v, want nil (so the caller can default them)", s)
-	}
-	set([]string{})
-	if _, s, _, _ := dpiSelection(); s == nil {
-		t.Error("an explicit empty selection became nil — a deliberate clear would re-default")
-	}
-	set([]string{"discord"})
-	if _, s, _, _ := dpiSelection(); len(s) != 1 || s[0] != "discord" {
-		t.Errorf("selection came back as %v, want [discord]", s)
-	}
-}
-
 // TestReconcileDPISelectionAgainstBundle locks the upgrade fix: a preset or
 // service saved against an older bundle must not block the start — the preset
 // falls back to a valid one, stale service ids are dropped, and an all-stale
@@ -99,25 +67,25 @@ func TestReconcileDPISelectionAgainstBundle(t *testing.T) {
 		Presets:  []api.DPIItem{{ID: "general"}, {ID: "split"}},
 		Services: []api.DPIItem{{ID: "discord"}, {ID: "youtube"}},
 	}
-	if got := reconcileDPIPreset("test", m); got != "general" {
+	if got := reconcilePreset("test", m); got != "general" {
 		t.Errorf("stale preset reconciled to %q, want general (the first offered)", got)
 	}
-	if got := reconcileDPIPreset("split", m); got != "split" {
+	if got := reconcilePreset("split", m); got != "split" {
 		t.Errorf("a valid preset changed to %q, want split", got)
 	}
-	if got := reconcileDPIPreset("test", api.DPIManifest{}); got != "" {
+	if got := reconcilePreset("test", api.DPIManifest{}); got != "" {
 		t.Errorf("preset with no bundle presets = %q, want empty", got)
 	}
-	if got := reconcileDPIServices([]string{"flowseal"}, m); got != nil {
+	if got := reconcileServices([]string{"flowseal"}, m); got != nil {
 		t.Errorf("an all-stale selection = %v, want nil so the caller defaults it", got)
 	}
-	if got := reconcileDPIServices([]string{"youtube", "flowseal"}, m); len(got) != 1 || got[0] != "youtube" {
+	if got := reconcileServices([]string{"youtube", "flowseal"}, m); len(got) != 1 || got[0] != "youtube" {
 		t.Errorf("mixed selection = %v, want [youtube]", got)
 	}
-	if got := reconcileDPIServices(nil, m); got != nil {
+	if got := reconcileServices(nil, m); got != nil {
 		t.Errorf("never-chosen (nil) = %v, want nil", got)
 	}
-	if got := reconcileDPIServices([]string{}, m); got == nil || len(got) != 0 {
+	if got := reconcileServices([]string{}, m); got == nil || len(got) != 0 {
 		t.Errorf("a cleared ([]) selection = %v, want it to stay empty", got)
 	}
 }

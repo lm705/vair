@@ -78,16 +78,7 @@ func TestGeneratedTUNConfigsAreWritten(t *testing.T) {
 	appSettings.FakeIPDisabled = true
 	appSettings.RoutingMode = "proxy_all"
 	settingsMu.Unlock()
-	dpi.Lock()
-	prevRun := dpi.run
-	dpi.run.on = true
-	dpi.run.routed = []string{"discord.com", "meduza.io"}
-	dpi.Unlock()
-	defer func() {
-		dpi.Lock()
-		dpi.run = prevRun
-		dpi.Unlock()
-	}()
+	withDPIRunning(t, []string{"discord.com", "meduza.io"})
 	tunDPI := buildHybridTUNConfig("vairtest", "1.2.3.4", 10808)
 	b, err := json.MarshalIndent(tunDPI, "", "  ")
 	if err != nil {

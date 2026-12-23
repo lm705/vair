@@ -1,4 +1,4 @@
-package core
+package dpi
 
 import (
 	"os"
@@ -8,16 +8,16 @@ import (
 // The embedded bundle feeds the DPI settings screen before anything is staged,
 // so the presets it offers have to survive the parse. This reads the committed
 // embedded manifest (the one the Windows build compiles in) and checks that
-// embeddedDPIManifest returns its version and presets.
+// embeddedManifest returns its version and presets.
 func TestEmbeddedDPIManifest(t *testing.T) {
-	mf, err := os.ReadFile("../bundle/embed/zapret.json")
+	mf, err := os.ReadFile("../../bundle/embed/zapret.json")
 	if err != nil {
 		t.Fatalf("read embedded manifest: %v", err)
 	}
-	SetEmbeddedDPIBundle(mf, nil, nil)
-	t.Cleanup(func() { SetEmbeddedDPIBundle(nil, nil, nil) })
+	SetEmbeddedBundle(mf, nil, nil)
+	t.Cleanup(func() { SetEmbeddedBundle(nil, nil, nil) })
 
-	m := embeddedDPIManifest()
+	m := embeddedManifest()
 	if m.Version == "" {
 		t.Fatal("embedded manifest has no version")
 	}

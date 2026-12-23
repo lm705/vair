@@ -7,6 +7,7 @@ import (
 
 	"golang.org/x/sys/windows/registry"
 
+	"vair/internal/dpi"
 	"vair/internal/osutil"
 
 	"vair/internal/tunclient"
@@ -138,6 +139,8 @@ func tunNotReadyReason() string {
 	}
 	return ""
 }
+
+func init() { dpi.Installed = installedBySetupHere }
 
 // installedBySetupHere: this copy was put here by the setup program.
 func installedBySetupHere() bool {

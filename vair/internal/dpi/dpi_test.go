@@ -1,4 +1,4 @@
-package core
+package dpi
 
 import (
 	"crypto/ed25519"
@@ -14,10 +14,10 @@ import (
 )
 
 func TestDPIManifestURLsAreHTTPS(t *testing.T) {
-	if len(dpiManifestURLs) == 0 {
+	if len(manifestURLs) == 0 {
 		t.Fatal("no bundle mirror is configured")
 	}
-	for _, u := range dpiManifestURLs {
+	for _, u := range manifestURLs {
 		if !strings.HasPrefix(u, "https://") {
 			t.Errorf("bundle mirror is not https: %s", u)
 		}
@@ -47,11 +47,11 @@ func dpiChannel(t *testing.T, files map[string]string) *[]string {
 	for k, v := range files {
 		files[k] = strings.ReplaceAll(v, "LIVE", live.URL)
 	}
-	oldURLs, oldClient := dpiManifestURLs, dpiChannelClient
-	dpiManifestURLs = []string{"https://127.0.0.1:1/zapret.json", page.URL + "/zapret.json", live.URL + "/zapret.json"}
-	dpiChannelClient = func(time.Duration) *http.Client { return live.Client() }
+	oldURLs, oldClient := manifestURLs, ChannelClient
+	manifestURLs = []string{"https://127.0.0.1:1/zapret.json", page.URL + "/zapret.json", live.URL + "/zapret.json"}
+	ChannelClient = func(time.Duration) *http.Client { return live.Client() }
 	t.Cleanup(func() {
-		dpiManifestURLs, dpiChannelClient = oldURLs, oldClient
+		manifestURLs, ChannelClient = oldURLs, oldClient
 		page.Close()
 		live.Close()
 	})
@@ -70,7 +70,7 @@ func channelSets(version, more string) map[string]string {
 // dead and one that answers with a page of its own.
 func TestTheSetsAreTakenFromTheMirrorThatHasThem(t *testing.T) {
 	asked := dpiChannel(t, channelSets("2026.12.02", ""))
-	b, err := fetchDPIBundle("2026.12.01")
+	b, err := fetchBundle("2026.12.01")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -82,7 +82,7 @@ func TestTheSetsAreTakenFromTheMirrorThatHasThem(t *testing.T) {
 	}
 
 	// Not newer: the archive is not downloaded at all.
-	if b, err := fetchDPIBundle("2026.12.02"); b != nil || err != nil {
+	if b, err := fetchBundle("2026.12.02"); b != nil || err != nil {
 		t.Errorf("the installed version was fetched again: %+v %v", b, err)
 	}
 }
@@ -90,9 +90,9 @@ func TestTheSetsAreTakenFromTheMirrorThatHasThem(t *testing.T) {
 // Checking for newer sets leaves a running bypass alone unless there are some
 // to install.
 func TestAnUpdateOfTheSetsTouchesTheBypassOnlyToInstall(t *testing.T) {
-	f := withDPIHelper(t)
-	withProxySettings(t, func(s *AppSettings) { s.DPIServices = []string{"youtube"} })
-	if err := SetDPIEnabled(true); err != nil {
+	f := withHelper(t)
+	withSettings(t, func(s *Settings) { s.Services = []string{"youtube"} })
+	if err := SetEnabled(true); err != nil {
 		t.Fatal(err)
 	}
 	seen := func() (starts, bundles int, running bool) {
@@ -103,7 +103,7 @@ func TestAnUpdateOfTheSetsTouchesTheBypassOnlyToInstall(t *testing.T) {
 	files := channelSets("2026.12.02", "")
 	delete(files, "/zapret.tar.gz")
 	dpiChannel(t, files)
-	if _, err := UpdateDPIBundle(); err == nil {
+	if _, err := UpdateBundle(); err == nil {
 		t.Error("an archive that is not there was installed")
 	}
 	if n, b, on := seen(); n != 1 || b != 0 || !on {
@@ -111,7 +111,7 @@ func TestAnUpdateOfTheSetsTouchesTheBypassOnlyToInstall(t *testing.T) {
 	}
 
 	dpiChannel(t, channelSets("2026.12.02", `"min_vair":"99.0.0",`))
-	if _, err := UpdateDPIBundle(); err == nil || !strings.Contains(err.Error(), "99.0.0") {
+	if _, err := UpdateBundle(); err == nil || !strings.Contains(err.Error(), "99.0.0") {
 		t.Errorf("sets for a newer Vair: %v", err)
 	}
 	if n, b, on := seen(); n != 1 || b != 0 || !on {
@@ -120,7 +120,7 @@ func TestAnUpdateOfTheSetsTouchesTheBypassOnlyToInstall(t *testing.T) {
 
 	// Newer sets: the engine is started again, on them.
 	dpiChannel(t, channelSets("2026.12.02", ""))
-	up, err := UpdateDPIBundle()
+	up, err := UpdateBundle()
 	if err != nil || !up.Updated || up.Version != "2026.12.02" {
 		t.Fatalf("update: %+v %v", up, err)
 	}
@@ -139,7 +139,7 @@ func TestAnUpdateOfTheSetsTouchesTheBypassOnlyToInstall(t *testing.T) {
 		}
 	})
 	dpiChannel(t, channelSets("2026.12.03", ""))
-	if up, err := UpdateDPIBundle(); err == nil || up.Updated || up.Version != "2026.12.01" {
+	if up, err := UpdateBundle(); err == nil || up.Updated || up.Version != "2026.12.01" {
 		t.Errorf("refused sets: %+v %v", up, err)
 	}
 	if n, _, on := seen(); n != 3 || !on {

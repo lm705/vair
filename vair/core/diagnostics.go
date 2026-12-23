@@ -6,6 +6,7 @@ import (
 	"net/netip"
 	"strings"
 
+	"vair/internal/dpi"
 	"vair/internal/link"
 	"vair/internal/report"
 )
@@ -40,7 +41,7 @@ func TesterReport(in TesterReportInput) (string, error) {
 // snapshotForReport is the program as it stands, for a report.
 func snapshotForReport() report.Snapshot {
 	cs := state.conn.snap()
-	sets := DPIManifest()
+	sets := dpi.Manifest()
 	xray, singbox := engineBins()
 	s := report.Snapshot{
 		Version: appVersion, Build: buildKind(), Helper: helperServiceState(),
@@ -53,10 +54,10 @@ func snapshotForReport() report.Snapshot {
 		Session:         SessionInfo(),
 		PersistentBlock: PersistentKillSwitchHeld(), BlockGap: BlockGapReason(), Leak: lastLeakResult(),
 		DPI: map[string]any{
-			"status":   DPIStatus(),
+			"status":   dpi.Status(),
 			"sets":     sets.Version,
-			"pick":     DPIPickStatus(),
-			"vpn_pick": DPIVPNPickStatus(),
+			"pick":     dpi.PickStatus(),
+			"vpn_pick": dpi.VPNPickStatus(),
 		},
 		Engines: []string{xray, singbox}, Servers: serverHosts(cs), CheckURL: tunnelCheckURL(),
 	}

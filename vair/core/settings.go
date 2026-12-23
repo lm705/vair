@@ -518,7 +518,7 @@ type AppSettings struct {
 	RulesJSON        string `json:"rules_json,omitempty"`
 
 	// ── DPI bypass: the zapret engine (3.0.0) ───────────────────────────
-	// Whether it is on is not here: that is the engine running (dpi.go), and
+	// Whether it is on is not here: that is the engine running (internal/dpi), and
 	// the engine ends with the program.
 	//
 	// DPIStartWithApp turns the bypass on at every launch, without a server.
@@ -550,7 +550,7 @@ type AppSettings struct {
 	DPIGameFilter *bool `json:"dpi_game_filter,omitempty"`
 	// DPIFallback checks, while a VPN is connected, whether the sites' bypass
 	// still opens the chosen sets, and sends a set it no longer opens through
-	// the VPN until it opens again (dpi_fallback.go). OFF by default.
+	// the VPN until it opens again (fallback.go there). OFF by default.
 	DPIFallback bool `json:"dpi_fallback,omitempty"`
 	// DPIDNS is how the bypass sites' names are resolved while they go around
 	// the tunnel (or the proxy, with the proxy kill-switch): "" — DoH to Quad9
@@ -565,7 +565,7 @@ type AppSettings struct {
 	// connection and for the PING and SPEED tests — with the strategy
 	// DPIVPNStrategy names in the bundle's "vpn" list ("" = the first). OFF by
 	// default. Runs in the same engine as the sites' bypass; see
-	// dpi_vpn.go.
+	// vpn.go there.
 	DPIVPN         bool   `json:"dpi_vpn,omitempty"`
 	DPIVPNStrategy string `json:"dpi_vpn_strategy,omitempty"`
 	// DPIVPNQUIC and DPIVPNWireGuard name the strategies for the VPN servers
@@ -578,7 +578,7 @@ type AppSettings struct {
 	// DPISitesOff turns the sites' half of the bypass off, leaving the engine
 	// to the VPN servers' (DPIVPN). The two are switched apart in the DPI panel;
 	// the dpi control in the main window turns the bypass off and back on with
-	// whichever of them were on (SetDPIPart). False — the sites — by default,
+	// whichever of them were on (dpi.SetPart). False — the sites — by default,
 	// which is what the bypass was before it had two halves.
 	DPISitesOff bool `json:"dpi_sites_off,omitempty"`
 	// DPIPickSets and DPIPickSites are what the preset picker checks: the sets

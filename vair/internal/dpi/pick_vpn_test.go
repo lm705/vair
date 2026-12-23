@@ -1,4 +1,4 @@
-package core
+package dpi
 
 import "testing"
 
@@ -11,10 +11,10 @@ func TestVPNPickScoring(t *testing.T) {
 	if a.Alive != 2 || a.Revived != 1 || b.Revived != 2 || c.Revived != 0 {
 		t.Fatalf("scores %+v %+v %+v", a, b, c)
 	}
-	if got := bestVPNRow([]DPIVPNPickRow{a, b, c}); got != "b" {
+	if got := bestVPNRow([]VPNPickRow{a, b, c}); got != "b" {
 		t.Errorf("best %q, want b", got)
 	}
-	if got := bestVPNRow([]DPIVPNPickRow{c}); got != "" {
+	if got := bestVPNRow([]VPNPickRow{c}); got != "" {
 		t.Errorf("a strategy that revived nothing was offered: %q", got)
 	}
 }

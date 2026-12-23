@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 
+	"vair/internal/dpi"
 	"vair/internal/link"
 
 	"vair/internal/enginecfg"
@@ -127,7 +128,7 @@ func captureSessionFacts(engine string) *sessionFacts {
 		appSettings.BypassCountries, appSettings.BlocklistURLs, appSettings.BlocklistURLsDisabled)
 	f.AppsSig = fmt.Sprintf("%q %v", appSettings.DirectApps, appSettings.DirectAppsDisabled)
 	f.Fingerprint = appSettings.fingerprint() // the value the engines get, not the text in the field
-	f.DPISig, f.DPISites = dpiRoutedSig(), len(dpiRoutedDomains())
+	f.DPISig, f.DPISites = dpi.RoutedSig(), len(dpi.RoutedSites())
 	// The bypass's sites leave around the VPN in every mode, so with any of them
 	// routed it is not "all traffic".
 	f.AllTunnelled = f.RoutingMode == "proxy_all" &&
@@ -396,7 +397,7 @@ func SessionInfo() SessionInfoDTO {
 		)
 	}
 
-	add("DPI bypass", sitesBypassRow(), vpnBypassRow())
+	add("DPI bypass", dpiRows()...)
 
 	xray, singbox := engineBins()
 	engines := []SessionFactRow{}

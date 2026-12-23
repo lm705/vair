@@ -1,4 +1,4 @@
-package core
+package dpi
 
 import (
 	"context"
@@ -14,9 +14,9 @@ import (
 	"vair/internal/tunclient"
 )
 
-// fakeDPIHelper is the service's side of the DPI requests, with no engine
+// fakeHelper is the service's side of the DPI requests, with no engine
 // behind it: what it was asked, and what it answers.
-type fakeDPIHelper struct {
+type fakeHelper struct {
 	mu       sync.Mutex
 	manifest api.DPIManifest
 	lists    map[string][]string
@@ -33,11 +33,11 @@ type fakeDPIHelper struct {
 	refuse func(*api.Request) string
 }
 
-// withDPIHelper gives a test a service of its own and a bypass that is off, and
+// withHelper gives a test a service of its own and a bypass that is off, and
 // puts back what was there.
-func withDPIHelper(t *testing.T) *fakeDPIHelper {
+func withHelper(t *testing.T) *fakeHelper {
 	t.Helper()
-	f := &fakeDPIHelper{
+	f := &fakeHelper{
 		manifest: api.DPIManifest{
 			Version:  "2026.12.01",
 			Presets:  []api.DPIItem{{ID: "general", Game: true}, {ID: "second"}},
@@ -47,21 +47,21 @@ func withDPIHelper(t *testing.T) *fakeDPIHelper {
 		},
 		lists: map[string][]string{"youtube": {"youtube.com", "googlevideo.com"}},
 	}
-	oldDial := dpiDial
-	dpiDial = f.dial
-	dpi.Lock()
-	h, run, note, warn, servers, starting := dpi.h, dpi.run, dpi.note, dpi.warn, dpi.servers, dpi.starting
-	dpi.h, dpi.run, dpi.note, dpi.warn, dpi.servers, dpi.starting = nil, dpiRun{}, "", "", nil, nil
-	dpi.Unlock()
+	oldDial := dialEngine
+	dialEngine = f.dial
+	bypass.Lock()
+	h, run, note, warn, servers, starting := bypass.h, bypass.run, bypass.note, bypass.warn, bypass.servers, bypass.starting
+	bypass.h, bypass.run, bypass.note, bypass.warn, bypass.servers, bypass.starting = nil, engineRun{}, "", "", nil, nil
+	bypass.Unlock()
 	withEmptyVPNTargets(t)
 	t.Cleanup(func() {
-		dpiOp.Lock() // whatever a test left running is over
-		closeDPIClient()
-		dpiDial = oldDial
-		dpi.Lock()
-		dpi.h, dpi.run, dpi.note, dpi.warn, dpi.servers, dpi.starting = h, run, note, warn, servers, starting
-		dpi.Unlock()
-		dpiOp.Unlock()
+		engineOp.Lock() // whatever a test left running is over
+		CloseClient()
+		dialEngine = oldDial
+		bypass.Lock()
+		bypass.h, bypass.run, bypass.note, bypass.warn, bypass.servers, bypass.starting = h, run, note, warn, servers, starting
+		bypass.Unlock()
+		engineOp.Unlock()
 		f.mu.Lock()
 		defer f.mu.Unlock()
 		for _, c := range f.conns {
@@ -71,7 +71,7 @@ func withDPIHelper(t *testing.T) *fakeDPIHelper {
 	return f
 }
 
-func (f *fakeDPIHelper) dial() (*tunclient.Client, error) {
+func (f *fakeHelper) dial() (*tunclient.Client, error) {
 	near, far := net.Pipe()
 	f.mu.Lock()
 	f.conns = append(f.conns, far)
@@ -80,7 +80,7 @@ func (f *fakeDPIHelper) dial() (*tunclient.Client, error) {
 	return tunclient.New(near)
 }
 
-func (f *fakeDPIHelper) serve(c *api.Conn) {
+func (f *fakeHelper) serve(c *api.Conn) {
 	for {
 		r, err := c.ReadRequest()
 		if err != nil {
@@ -94,7 +94,7 @@ func (f *fakeDPIHelper) serve(c *api.Conn) {
 	}
 }
 
-func (f *fakeDPIHelper) answer(r *api.Request) *api.Response {
+func (f *fakeHelper) answer(r *api.Request) *api.Response {
 	f.mu.Lock()
 	refuse := f.refuse
 	if r.Op == api.OpDPIStart {
@@ -136,14 +136,14 @@ func (f *fakeDPIHelper) answer(r *api.Request) *api.Response {
 }
 
 // set changes the service's state.
-func (f *fakeDPIHelper) set(change func()) {
+func (f *fakeHelper) set(change func()) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	change()
 }
 
 // has reports whether the engine knows an address as a VPN server.
-func (f *fakeDPIHelper) has(ip string) bool {
+func (f *fakeHelper) has(ip string) bool {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return slices.ContainsFunc(f.targets, func(t api.DPIVPNTarget) bool { return t.IP == ip })
@@ -160,27 +160,27 @@ func eventually(t *testing.T, what string, ok func() bool) {
 	t.Fatalf("never happened: %s", what)
 }
 
-func dpiNoteNow() (note string, on bool) {
-	dpi.Lock()
-	defer dpi.Unlock()
-	return dpi.note, dpi.run.on
+func noteNow() (note string, on bool) {
+	bypass.Lock()
+	defer bypass.Unlock()
+	return bypass.note, bypass.run.on
 }
 
 // An engine that stopped by itself stops being routed for, and the window is
 // told why.
 func TestAnEngineThatStoppedByItselfIsNotShownAsRunning(t *testing.T) {
-	f := withDPIHelper(t)
-	withProxySettings(t, func(s *AppSettings) { s.DPIServices = []string{"youtube"} })
-	if err := SetDPIEnabled(true); err != nil {
+	f := withHelper(t)
+	withSettings(t, func(s *Settings) { s.Services = []string{"youtube"} })
+	if err := SetEnabled(true); err != nil {
 		t.Fatal(err)
 	}
-	if len(effectiveDPIDomains()) == 0 {
+	if len(RoutedSites()) == 0 {
 		t.Fatal("no sites routed with the bypass on")
 	}
 	f.set(func() { f.running, f.conflict = false, "GoodbyeDPI" })
 	tunclient.DPIChanged(api.DPIState{Running: false})
-	note, on := dpiNoteNow()
-	if on || effectiveDPIDomains() != nil {
+	note, on := noteNow()
+	if on || RoutedSites() != nil {
 		t.Error("sites are still routed around the VPN for an engine that is gone")
 	}
 	if !strings.Contains(note, "GoodbyeDPI") {
@@ -191,13 +191,13 @@ func TestAnEngineThatStoppedByItselfIsNotShownAsRunning(t *testing.T) {
 // The service's word that it has given up on an engine, arriving after another
 // has been started, is about the one before.
 func TestALateWordAboutTheLastEngineIsNotAboutThisOne(t *testing.T) {
-	withDPIHelper(t)
-	withProxySettings(t, func(s *AppSettings) { s.DPIServices = []string{"youtube"} })
-	if err := SetDPIEnabled(true); err != nil {
+	withHelper(t)
+	withSettings(t, func(s *Settings) { s.Services = []string{"youtube"} })
+	if err := SetEnabled(true); err != nil {
 		t.Fatal(err)
 	}
 	tunclient.DPIChanged(api.DPIState{Running: false})
-	if note, on := dpiNoteNow(); !on || note != "" {
+	if note, on := noteNow(); !on || note != "" {
 		t.Errorf("a running engine is shown as stopped: on %v, %q", on, note)
 	}
 }
@@ -205,20 +205,20 @@ func TestALateWordAboutTheLastEngineIsNotAboutThisOne(t *testing.T) {
 // A state read between the stop and the start of a restart does not turn the
 // bypass off.
 func TestAStatusReadDuringARestartDoesNotTurnTheBypassOff(t *testing.T) {
-	f := withDPIHelper(t)
-	withProxySettings(t, func(s *AppSettings) { s.DPIServices = []string{"youtube"} })
-	if err := SetDPIEnabled(true); err != nil {
+	f := withHelper(t)
+	withSettings(t, func(s *Settings) { s.Services = []string{"youtube"} })
+	if err := SetEnabled(true); err != nil {
 		t.Fatal(err)
 	}
-	dpiOp.Lock()
+	engineOp.Lock()
 	f.set(func() { f.running = false }) // new sets are going in
-	DPIStatus()
+	Status()
 	f.set(func() { f.running = true })
-	dpiOp.Unlock()
-	eventually(t, "the question was asked again", func() bool { return !dpiRecheckQueued.Load() })
-	dpiOp.Lock() // after it
-	dpiOp.Unlock()
-	if note, on := dpiNoteNow(); !on || note != "" {
+	engineOp.Unlock()
+	eventually(t, "the question was asked again", func() bool { return !recheckQueued.Load() })
+	engineOp.Lock() // after it
+	engineOp.Unlock()
+	if note, on := noteNow(); !on || note != "" {
 		t.Errorf("a restart turned the bypass off: on %v, %q", on, note)
 	}
 }
@@ -226,8 +226,8 @@ func TestAStatusReadDuringARestartDoesNotTurnTheBypassOff(t *testing.T) {
 // A connection to the service that ends between the engine's start and the end
 // of the operation takes the engine with it.
 func TestALostConnectionDuringAStartIsNotARunningBypass(t *testing.T) {
-	f := withDPIHelper(t)
-	withProxySettings(t, func(s *AppSettings) { s.DPIServices = []string{"youtube"} })
+	f := withHelper(t)
+	withSettings(t, func(s *Settings) { s.Services = []string{"youtube"} })
 	f.refuse = func(r *api.Request) string {
 		if r.Op == api.OpDPILists { // the engine is up, and the service goes away
 			f.mu.Lock()
@@ -238,20 +238,20 @@ func TestALostConnectionDuringAStartIsNotARunningBypass(t *testing.T) {
 		}
 		return ""
 	}
-	SetDPIEnabled(true) //nolint:errcheck — which of the two notices first is not what is tested
-	eventually(t, "the bypass is off", func() bool { _, on := dpiNoteNow(); return !on })
+	SetEnabled(true) //nolint:errcheck — which of the two notices first is not what is tested
+	eventually(t, "the bypass is off", func() bool { _, on := noteNow(); return !on })
 }
 
 // A server on its way to being dialled waits until the engine has it, not until
 // the engine has been asked to take it.
 func TestADialWaitsForTheEngineToHaveItsServer(t *testing.T) {
-	f := withDPIHelper(t)
-	withProxySettings(t, func(s *AppSettings) { s.DPISitesOff, s.DPIVPN, s.DPIVPNStrategy = true, true, "tls-1" })
+	f := withHelper(t)
+	withSettings(t, func(s *Settings) { s.SitesOff, s.VPN, s.VPNStrategy = true, true, "tls-1" })
 	first := "vless://" + vlessUUID + "@203.0.113.7:443?security=reality&sni=example.com&pbk=AAAA&type=tcp#a"
 	if n := mustNode(t, first); n != nil {
-		ensureVPNTarget(n, time.Second)
+		ensureServer(n, time.Second, false)
 	}
-	if err := SetDPIEnabled(true); err != nil {
+	if err := SetEnabled(true); err != nil {
 		t.Fatal(err)
 	}
 	// The next server needs a port the engine was not started with: a restart,
@@ -267,7 +267,7 @@ func TestADialWaitsForTheEngineToHaveItsServer(t *testing.T) {
 			return ""
 		}
 	})
-	ensureVPNTarget(mustNode(t, strings.Replace(first, "203.0.113.7:443", "203.0.113.8:8443", 1)), 5*time.Second)
+	ensureServer(mustNode(t, strings.Replace(first, "203.0.113.7:443", "203.0.113.8:8443", 1)), 5*time.Second, false)
 	if !f.has("203.0.113.8") {
 		t.Error("the handshake went out before the engine had the server")
 	}
@@ -282,7 +282,7 @@ func TestADialWaitsForTheEngineToHaveItsServer(t *testing.T) {
 		}
 	})
 	start := time.Now()
-	ensureVPNTarget(mustNode(t, strings.Replace(first, "203.0.113.7:443", "203.0.113.9:9443", 1)), 5*time.Second)
+	ensureServer(mustNode(t, strings.Replace(first, "203.0.113.7:443", "203.0.113.9:9443", 1)), 5*time.Second, false)
 	if d := time.Since(start); d > 2*time.Second {
 		t.Errorf("waited %v for an engine that had refused", d)
 	}
@@ -291,29 +291,29 @@ func TestADialWaitsForTheEngineToHaveItsServer(t *testing.T) {
 // A connection made while the bypass comes up waits for it, and no longer than
 // it takes.
 func TestAConnectionWaitsForABypassThatIsComingUp(t *testing.T) {
-	f := withDPIHelper(t)
-	withProxySettings(t, func(s *AppSettings) { s.DPIServices, s.DPIStartWithApp = []string{"youtube"}, true })
-	waitDPIStart(context.Background()) // nothing coming up: at once
-	expectDPIAtLaunch()
+	f := withHelper(t)
+	withSettings(t, func(s *Settings) { s.Services, s.StartWithApp = []string{"youtube"}, true })
+	WaitStart(context.Background()) // nothing coming up: at once
+	ExpectAtLaunch()
 	f.refuse = func(r *api.Request) string {
 		if r.Op == api.OpDPIStart {
 			time.Sleep(200 * time.Millisecond)
 		}
 		return ""
 	}
-	go maybeStartDPIAtLaunch()
-	waitDPIStart(context.Background())
-	if len(effectiveDPIDomains()) == 0 {
+	go StartAtLaunch()
+	WaitStart(context.Background())
+	if len(RoutedSites()) == 0 {
 		t.Error("the wait ended before the bypass was up")
 	}
 
 	// The one that follows a connection given up does not wait at all.
-	over := dpiComingUp()
+	over := comingUp()
 	defer over()
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	start := time.Now()
-	waitDPIStart(ctx)
+	WaitStart(ctx)
 	if d := time.Since(start); d > time.Second {
 		t.Errorf("a cancelled connection waited %v", d)
 	}
@@ -322,9 +322,9 @@ func TestAConnectionWaitsForABypassThatIsComingUp(t *testing.T) {
 // A connection the app has already replaced says nothing about the engine that
 // runs now when it ends.
 func TestTheEndOfAReplacedConnectionStopsNothing(t *testing.T) {
-	f := withDPIHelper(t)
-	withProxySettings(t, func(s *AppSettings) { s.DPIServices = []string{"youtube"} })
-	if err := SetDPIEnabled(true); err != nil {
+	f := withHelper(t)
+	withSettings(t, func(s *Settings) { s.Services = []string{"youtube"} })
+	if err := SetEnabled(true); err != nil {
 		t.Fatal(err)
 	}
 	old, err := f.dial()
@@ -332,8 +332,8 @@ func TestTheEndOfAReplacedConnectionStopsNothing(t *testing.T) {
 		t.Fatal(err)
 	}
 	old.Close()
-	dpiEngineLost(old, "gone")
-	if note, on := dpiNoteNow(); !on || note != "" {
+	engineLost(old, "gone")
+	if note, on := noteNow(); !on || note != "" {
 		t.Errorf("on %v, note %q", on, note)
 	}
 }

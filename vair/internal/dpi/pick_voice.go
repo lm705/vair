@@ -1,4 +1,4 @@
-package core
+package dpi
 
 import (
 	"context"
@@ -9,6 +9,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"strconv"
 	"sync"
 	"time"
 )
@@ -67,7 +68,7 @@ var (
 // section, is on. With the filter off no preset touches the voice, and it
 // would count against every one of them.
 func voicePickWanted(sets []string) bool {
-	if _, _, _, game := dpiSelection(); !game {
+	if !Load().GameFilter {
 		return false
 	}
 	for _, id := range sets {
@@ -113,7 +114,7 @@ func discordVoiceServers(ctx context.Context) []string {
 	}
 	out := make([]string, len(ips))
 	for i, ip := range ips {
-		out[i] = net.JoinHostPort(ip, itoa(discordVoicePort))
+		out[i] = net.JoinHostPort(ip, strconv.Itoa(discordVoicePort))
 	}
 	return out
 }
@@ -136,7 +137,7 @@ func fetchDiscordRTC(ctx context.Context) []discordRTCRegion {
 	}
 	resp, err := (&http.Client{Transport: tr}).Do(req)
 	if err != nil {
-		vlog("info", "DPI preset check: Discord's voice server list did not come (%v); trying the built-in servers", err)
+		Logf("info", "DPI preset check: Discord's voice server list did not come (%v); trying the built-in servers", err)
 		return nil
 	}
 	defer resp.Body.Close()
@@ -171,9 +172,9 @@ func isDiscoveryReply(b []byte, ssrc uint32) bool {
 // is also the fastest; the rest are not waited for. Each server gets a socket
 // of its own and a new one on every pass — a new flow, which is what the
 // bypass acts on.
-var probeVoice = func(ctx context.Context, servers []string) DPIPickProbe {
+var probeVoice = func(ctx context.Context, servers []string) PickProbe {
 	if len(servers) == 0 {
-		return DPIPickProbe{Err: "other"}
+		return PickProbe{Err: "other"}
 	}
 	ctx, cancel := context.WithCancel(ctx)
 	type res struct {
@@ -198,7 +199,7 @@ var probeVoice = func(ctx context.Context, servers []string) DPIPickProbe {
 		r := <-results
 		switch {
 		case r.err == nil:
-			return DPIPickProbe{OK: true, Ms: r.ms}
+			return PickProbe{OK: true, Ms: r.ms}
 		case isVoiceTimeout(r.err):
 			timedOut = true
 		case firstErr == nil:
@@ -206,14 +207,14 @@ var probeVoice = func(ctx context.Context, servers []string) DPIPickProbe {
 		}
 	}
 	if timedOut || firstErr == nil {
-		return DPIPickProbe{Err: "timeout"}
+		return PickProbe{Err: "timeout"}
 	}
 	e := classifyProbeErr(firstErr)
 	if e == "reset" {
 		// UDP has no connection to cut: a "reset" here is the port refusing.
 		e = "refused"
 	}
-	return DPIPickProbe{Err: e}
+	return PickProbe{Err: e}
 }
 
 var errVoiceNoAnswer = errors.New("no answer")

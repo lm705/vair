@@ -2,6 +2,7 @@ package core
 
 import (
 	"vair/helper/api"
+	"vair/internal/dpi"
 	"vair/internal/tunclient"
 )
 
@@ -20,7 +21,7 @@ func init() {
 	tunclient.EngineStopped = func(h *tunclient.Client) { tunnelLost(h, "the tunnel engine stopped unexpectedly") }
 	tunclient.DPIChanged = func(st api.DPIState) {
 		if !st.Running {
-			dpiRecheck()
+			dpi.Recheck()
 		}
 	}
 }

@@ -1,4 +1,4 @@
-package core
+package dpi
 
 import (
 	"context"
@@ -15,7 +15,7 @@ import (
 // with an IPv4 address (SO_BINDTODEVICE, which an ordinary program may set
 // since Linux 5.7 — the leak check does the same): it leaves by that interface,
 // not by the tunnel's routes. While the kill-switch's block stands the app is
-// held in like any program, and the check does not run (dpiFallbackActive).
+// held in like any program, and the check does not run (fallbackActive).
 func directPathDialer() (func(ctx context.Context, network, addr string) (net.Conn, error), []string, error) {
 	srcs, err := leakcheck.PhysicalSources()
 	if err != nil {
@@ -33,7 +33,7 @@ func directPathDialer() (func(ctx context.Context, network, addr string) (net.Co
 			}
 		}
 		dial := func(ctx context.Context, network, addr string) (net.Conn, error) {
-			d := &net.Dialer{Timeout: dpiFBProbe, Control: func(_, _ string, c syscall.RawConn) error {
+			d := &net.Dialer{Timeout: fbProbe, Control: func(_, _ string, c syscall.RawConn) error {
 				var serr error
 				if err := c.Control(func(fd uintptr) {
 					serr = unix.SetsockoptString(int(fd), unix.SOL_SOCKET, unix.SO_BINDTODEVICE, dev)

@@ -1,6 +1,7 @@
 package core
 
 import (
+	"vair/internal/dpi"
 	"vair/internal/enginecfg"
 
 	"vair/internal/sysproxy"
@@ -25,7 +26,7 @@ func dpiProxySites() []string {
 		return nil
 	}
 	var out []string
-	for _, d := range effectiveDPIDomains() {
+	for _, d := range dpi.RoutedSites() {
 		// Only plain host names belong in a proxy skip list.
 		if m, err := enginecfg.ParseRule(d); err == nil && m.Key == "domain_suffix" {
 			out = append(out, m.Value)

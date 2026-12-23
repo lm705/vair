@@ -1,4 +1,4 @@
-package core
+package dpi
 
 import (
 	"fmt"
@@ -15,14 +15,14 @@ import (
 // withEmptyVPNTargets runs a test on a list of its own.
 func withEmptyVPNTargets(t *testing.T) {
 	t.Helper()
-	dpiVPN.Lock()
-	used, sent, conn, gen, applied := dpiVPN.used, dpiVPN.sent, dpiVPN.conn, dpiVPN.gen, dpiVPN.applied
-	dpiVPN.used, dpiVPN.sent, dpiVPN.conn = map[api.DPIVPNTarget]uint64{}, nil, api.DPIVPNTarget{}
-	dpiVPN.Unlock()
+	vpnList.Lock()
+	used, sent, conn, gen, applied := vpnList.used, vpnList.sent, vpnList.conn, vpnList.gen, vpnList.applied
+	vpnList.used, vpnList.sent, vpnList.conn = map[api.DPIVPNTarget]uint64{}, nil, api.DPIVPNTarget{}
+	vpnList.Unlock()
 	t.Cleanup(func() {
-		dpiVPN.Lock()
-		dpiVPN.used, dpiVPN.sent, dpiVPN.conn, dpiVPN.gen, dpiVPN.applied = used, sent, conn, gen, applied
-		dpiVPN.Unlock()
+		vpnList.Lock()
+		vpnList.used, vpnList.sent, vpnList.conn, vpnList.gen, vpnList.applied = used, sent, conn, gen, applied
+		vpnList.Unlock()
 	})
 }
 
@@ -42,6 +42,7 @@ func TestVPNTargetOf(t *testing.T) {
 			api.DPIVPNTarget{IP: "203.0.113.8", Port: 8443}},
 		{"vless://" + vlessUUID + "@203.0.113.9:80?security=none&type=tcp#plain", false, api.DPIVPNTarget{}},
 		{"trojan://pw@203.0.113.10:443#trojan", true, api.DPIVPNTarget{IP: "203.0.113.10", Port: 443}},
+		{"anytls://pw@203.0.113.14:443/?sni=srv.example.com#anytls", true, api.DPIVPNTarget{IP: "203.0.113.14", Port: 443, SNI: "srv.example.com"}},
 		{"ss://YWVzLTI1Ni1nY206cHc@203.0.113.11:8388#ss", false, api.DPIVPNTarget{}},
 		// Lines a subscription may have, for which the service would refuse the
 		// servers of every other one: a notice at no server, and a name no
@@ -97,10 +98,10 @@ func TestVPNTargetList(t *testing.T) {
 	for i := 0; i < vpnTargetsMax+10; i++ {
 		noteVPNTargets(api.DPIVPNTarget{IP: fmt.Sprintf("10.%d.%d.1", i/250, i%250), Port: 443})
 	}
-	dpiVPN.Lock()
-	n := len(dpiVPN.used)
-	_, kept := dpiVPN.used[a]
-	dpiVPN.Unlock()
+	vpnList.Lock()
+	n := len(vpnList.used)
+	_, kept := vpnList.used[a]
+	vpnList.Unlock()
 	if n != vpnTargetsMax {
 		t.Errorf("%d targets kept, want %d", n, vpnTargetsMax)
 	}
@@ -113,20 +114,14 @@ func TestVPNTargetList(t *testing.T) {
 // offer and at least one server.
 func TestPlanVPNRequest(t *testing.T) {
 	withEmptyVPNTargets(t)
-	settingsMu.Lock()
-	saved := appSettings
-	appSettings.DPIVPN, appSettings.DPIVPNStrategy = false, "gone"
-	settingsMu.Unlock()
-	t.Cleanup(func() { settingsMu.Lock(); appSettings = saved; settingsMu.Unlock() })
+	withSettings(t, func(s *Settings) { s.VPN, s.VPNStrategy = false, "gone" })
 	m := api.DPIManifest{VPN: []api.DPIItem{{ID: "first"}, {ID: "second"}}}
 
 	noteVPNTargets(api.DPIVPNTarget{IP: "203.0.113.7", Port: 443})
 	if r, _, _ := planVPNRequest(m); r != nil {
 		t.Error("a VPN half with the switch off")
 	}
-	settingsMu.Lock()
-	appSettings.DPIVPN = true
-	settingsMu.Unlock()
+	withSettings(t, func(s *Settings) { s.VPN = true })
 	if r, _, _ := planVPNRequest(m); r == nil || r.Strategy != "first" || len(r.Targets) != 1 {
 		t.Errorf("request %+v: want the first strategy for a gone one, with the server", r)
 	}
@@ -142,20 +137,20 @@ func TestPlanVPNRequest(t *testing.T) {
 // whatever the engine is doing — not after the whole wait.
 func TestWaitVPNAppliedDoesNotHang(t *testing.T) {
 	withEmptyVPNTargets(t)
-	dpi.Lock()
-	saved := dpi.run
-	dpi.run = dpiRun{}
-	dpi.Unlock()
-	t.Cleanup(func() { dpi.Lock(); dpi.run = saved; dpi.Unlock() })
+	bypass.Lock()
+	saved := bypass.run
+	bypass.run = engineRun{}
+	bypass.Unlock()
+	t.Cleanup(func() { bypass.Lock(); bypass.run = saved; bypass.Unlock() })
 	noteVPNTargets(api.DPIVPNTarget{IP: "203.0.113.9", Port: 443})
 	start := time.Now()
 	waitVPNApplied(5 * time.Second)
 	if d := time.Since(start); d > 2*time.Second {
 		t.Errorf("waited %v with no engine running", d)
 	}
-	dpiVPN.Lock()
-	ok := dpiVPN.applied >= dpiVPN.gen
-	dpiVPN.Unlock()
+	vpnList.Lock()
+	ok := vpnList.applied >= vpnList.gen
+	vpnList.Unlock()
 	if !ok {
 		t.Error("the loop did not mark the list as taken")
 	}
@@ -164,46 +159,33 @@ func TestWaitVPNAppliedDoesNotHang(t *testing.T) {
 // The session panel says what the engine runs for the VPN server, and why not
 // when it is switched on.
 func TestVPNBypassRow(t *testing.T) {
-	settingsMu.Lock()
-	saved := appSettings
-	settingsMu.Unlock()
-	dpi.Lock()
-	savedRun := dpi.run
-	dpi.Unlock()
-	t.Cleanup(func() {
-		settingsMu.Lock()
-		appSettings = saved
-		settingsMu.Unlock()
-		dpi.Lock()
-		dpi.run = savedRun
-		dpi.Unlock()
-	})
+	withRunning(t, nil)
 	withEmptyVPNTargets(t)
 	connect := func(raw string) {
 		n := mustNode(t, raw)
-		ensureVPNConnTarget(n)
+		EnsureConnServer(n)
 		if tg, ok := vpnTargetOf(n); ok {
 			setVPNSent([]api.DPIVPNTarget{tg})
 		}
 	}
-	set := func(on bool, run dpiRun) SessionFactRow {
-		settingsMu.Lock()
-		appSettings.DPIVPN = on
-		settingsMu.Unlock()
-		dpi.Lock()
-		dpi.run = run
-		dpi.Unlock()
-		return vpnBypassRow()
+	type row struct{ Value, Note string }
+	set := func(on bool, run engineRun) row {
+		withSettings(t, func(s *Settings) { s.VPN = on })
+		bypass.Lock()
+		bypass.run = run
+		bypass.Unlock()
+		strategy, note := ServerBypass()
+		return row{strategy, note}
 	}
 	connect("trojan://pw@203.0.113.10:443")
-	if r := set(false, dpiRun{}); r.Value != "off" || r.Note != "" {
+	if r := set(false, engineRun{}); r.Value != "" || r.Note != "" {
 		t.Errorf("off: %+v", r)
 	}
-	if r := set(true, dpiRun{}); r.Value != "off" || r.Note != vpnNoteEngineOff {
+	if r := set(true, engineRun{}); r.Value != "" || r.Note != vpnNoteEngineOff {
 		t.Errorf("on, engine off: %+v", r)
 	}
 	kinds := vpnKinds{TLS: "golden-1", WireGuard: "wg-1"}
-	running := dpiRun{on: true, vpn: kinds, vpnWant: kinds}
+	running := engineRun{on: true, vpn: kinds, vpnWant: kinds}
 	if r := set(true, running); r.Value != "golden-1" || r.Note != "" {
 		t.Errorf("a TLS server: %+v", r)
 	}
@@ -213,16 +195,16 @@ func TestVPNBypassRow(t *testing.T) {
 		t.Errorf("a WireGuard server: %+v", r)
 	}
 	connect("hysteria2://pw@203.0.113.12:443")
-	if r := set(true, running); r.Value != "off" || r.Note != vpnNoteNoStrategy {
+	if r := set(true, running); r.Value != "" || r.Note != vpnNoteNoStrategy {
 		t.Errorf("a QUIC server with its switch off: %+v", r)
 	}
 	connect("ss://YWVzLTI1Ni1nY206cHc@203.0.113.13:8388")
-	if r := set(true, running); r.Value != "off" || r.Note != vpnNoteNoHandshake {
+	if r := set(true, running); r.Value != "" || r.Note != vpnNoteNoHandshake {
 		t.Errorf("a Shadowsocks server: %+v", r)
 	}
 	connect("trojan://pw@203.0.113.14:443")
 	setVPNSent(nil)
-	if r := set(true, running); r.Value != "off" || r.Note != vpnNoteNotTaken {
+	if r := set(true, running); r.Value != "" || r.Note != vpnNoteNotTaken {
 		t.Errorf("a server the engine did not take: %+v", r)
 	}
 }
@@ -311,9 +293,9 @@ func TestVPNTargetListUDP(t *testing.T) {
 	if l := vpnTargetList(vpnKinds{TLS: "t"}); len(l) != 1 || l[0] != tlsT {
 		t.Errorf("TLS only: %v", l)
 	}
-	dpiVPN.Lock()
-	dpiVPN.conn = wg
-	dpiVPN.Unlock()
+	vpnList.Lock()
+	vpnList.conn = wg
+	vpnList.Unlock()
 	l := vpnTargetList(vpnKinds{TLS: "t", QUIC: "q", WireGuard: "w"})
 	if l[0] != wg {
 		t.Errorf("the connection's server is not first: %v", l[0])
@@ -343,12 +325,7 @@ func TestVPNTargetListUDP(t *testing.T) {
 // sets by kind, and a kind goes in only with servers of its own.
 func TestPlanVPNRequestKinds(t *testing.T) {
 	withEmptyVPNTargets(t)
-	settingsMu.Lock()
-	saved := appSettings
-	appSettings.DPIVPN, appSettings.DPIVPNStrategy = true, ""
-	appSettings.DPIVPNQUIC, appSettings.DPIVPNWireGuard = "gone", "wg-1"
-	settingsMu.Unlock()
-	t.Cleanup(func() { settingsMu.Lock(); appSettings = saved; settingsMu.Unlock() })
+	withSettings(t, func(s *Settings) { s.VPN, s.VPNStrategy, s.VPNQUIC, s.VPNWireGuard = true, "", "gone", "wg-1" })
 	m := api.DPIManifest{VPN: []api.DPIItem{
 		{ID: "quic-1", Kind: api.VPNProtoQUIC}, {ID: "tls-1"}, {ID: "tls-2", Kind: api.VPNProtoTLS}, {ID: "quic-2", Kind: api.VPNProtoQUIC},
 	}}
@@ -372,9 +349,7 @@ func TestPlanVPNRequestKinds(t *testing.T) {
 		t.Errorf("request %+v: want QUIC alone", r)
 	}
 	// Left off (the default), a kind's servers stay out of the list.
-	settingsMu.Lock()
-	appSettings.DPIVPNQUIC = ""
-	settingsMu.Unlock()
+	withSettings(t, func(s *Settings) { s.VPNQUIC = "" })
 	if r, _, _ := planVPNRequest(m); r != nil {
 		t.Errorf("request %+v with QUIC off and only QUIC servers", r)
 	}
@@ -387,23 +362,23 @@ func TestVPNMissing(t *testing.T) {
 	q := api.DPIVPNTarget{IP: "198.51.100.1", Port: 443, Proto: api.VPNProtoQUIC}
 	tl := api.DPIVPNTarget{IP: "203.0.113.7", Port: 443}
 	noteVPNTargets(q, tl)
-	dpiVPN.Lock()
-	defer dpiVPN.Unlock()
-	dpiVPN.applied = dpiVPN.gen
+	vpnList.Lock()
+	defer vpnList.Unlock()
+	vpnList.applied = vpnList.gen
 	if vpnMissingLocked(q, false, false, false) {
 		t.Error("waits for a kind the engine is not for")
 	}
-	if vpnMissingLocked(q, false, false, true) || dpiVPN.gen != dpiVPN.applied {
+	if vpnMissingLocked(q, false, false, true) || vpnList.gen != vpnList.applied {
 		t.Error("a test asks for a known UDP server")
 	}
-	if !vpnMissingLocked(tl, false, false, true) || dpiVPN.gen == dpiVPN.applied {
+	if !vpnMissingLocked(tl, false, false, true) || vpnList.gen == vpnList.applied {
 		t.Error("a test does not ask for a known TLS server left out")
 	}
-	dpiVPN.applied = dpiVPN.gen
-	if !vpnMissingLocked(q, false, true, true) || dpiVPN.gen == dpiVPN.applied {
+	vpnList.applied = vpnList.gen
+	if !vpnMissingLocked(q, false, true, true) || vpnList.gen == vpnList.applied {
 		t.Error("a connection does not ask for a known UDP server")
 	}
-	dpiVPN.sent = map[api.DPIVPNTarget]bool{q: true}
+	vpnList.sent = map[api.DPIVPNTarget]bool{q: true}
 	if vpnMissingLocked(q, true, true, true) {
 		t.Error("waits for a server the engine has")
 	}
@@ -457,14 +432,14 @@ func TestVPNPickKinds(t *testing.T) {
 		t.Error("vpnKindName")
 	}
 	m := api.DPIManifest{VPN: []api.DPIItem{{ID: "auto"}, {ID: "quic-general", Kind: api.VPNProtoQUIC}, {ID: "wg-general", Kind: api.VPNProtoWireGuard}}}
-	var s AppSettings
-	if !chooseVPNStrategy(&s, m, "quic-general") || !s.DPIVPN || s.DPIVPNQUIC != "quic-general" || s.DPIVPNStrategy != "" || s.DPIVPNWireGuard != "" {
+	var s Settings
+	if !chooseVPNStrategy(&s, m, "quic-general") || !s.VPN || s.VPNQUIC != "quic-general" || s.VPNStrategy != "" || s.VPNWireGuard != "" {
 		t.Errorf("a QUIC strategy: %+v", s)
 	}
-	if !chooseVPNStrategy(&s, m, "wg-general") || s.DPIVPNWireGuard != "wg-general" || s.DPIVPNQUIC != "quic-general" {
+	if !chooseVPNStrategy(&s, m, "wg-general") || s.VPNWireGuard != "wg-general" || s.VPNQUIC != "quic-general" {
 		t.Errorf("a WireGuard strategy: %+v", s)
 	}
-	if !chooseVPNStrategy(&s, m, "auto") || s.DPIVPNStrategy != "auto" {
+	if !chooseVPNStrategy(&s, m, "auto") || s.VPNStrategy != "auto" {
 		t.Errorf("a TLS strategy: %+v", s)
 	}
 	if chooseVPNStrategy(&s, m, "gone") {

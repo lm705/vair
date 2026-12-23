@@ -19,18 +19,11 @@ func TestDPINamesResolveOverDoH(t *testing.T) {
 	appSettings.IPv6Mode = "blocked"
 	appSettings.DPIDNS = ""
 	settingsMu.Unlock()
-	dpi.Lock()
-	prevRun := dpi.run
-	dpi.run.on = true
-	dpi.run.routed = []string{"discord.com"}
-	dpi.Unlock()
+	withDPIRunning(t, []string{"discord.com"})
 	t.Cleanup(func() {
 		settingsMu.Lock()
 		appSettings = saved
 		settingsMu.Unlock()
-		dpi.Lock()
-		dpi.run = prevRun
-		dpi.Unlock()
 	})
 
 	serverFor := func(dns map[string]interface{}) (rule string, srv map[string]interface{}) {

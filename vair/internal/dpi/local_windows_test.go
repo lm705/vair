@@ -1,6 +1,6 @@
 //go:build windows
 
-package core
+package dpi
 
 import (
 	"net"
@@ -43,12 +43,12 @@ func (f *fakeRunner) Status() api.DPIState {
 
 // The in-process runtime speaks the helper's DPI requests: the app's client
 // greets it, asks it what it has and what it runs, and gets the helper's
-// refusals — the client code above dialDPI cannot tell the two apart.
+// refusals — the client code above dialHelper cannot tell the two apart.
 func TestLocalDPIServesTheHelperProtocol(t *testing.T) {
 	dir := t.TempDir()
 	eng := &fakeRunner{}
 	w := &dpirun.Win{
-		Store:  dpirun.NewStore(dir, appVersion),
+		Store:  dpirun.NewStore(dir, Version),
 		Engine: eng,
 		TS: dpirun.NewTCPTimestampsWith(filepath.Join(dir, dpirun.TCPTSMarker),
 			func() (bool, error) { return true, nil }, func(bool) error { return nil }),

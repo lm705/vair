@@ -1,9 +1,9 @@
 package core
 
 import (
-	"errors"
 	"sync/atomic"
 	"time"
+	"vair/internal/dpi"
 )
 
 // setTableActive aligns the active tab with the displayed table tab so the
@@ -20,10 +20,7 @@ func setTableActive() {
 // them every half a minute, or on none: a test would measure that, and the
 // table would keep the result as the server's.
 func testsAllowed() error {
-	if dpiVPNPicking.Load() {
-		return errors.New("the strategies for the VPN servers are being checked — wait for the check to finish, or cancel it")
-	}
-	return nil
+	return dpi.VPNCheckRunning()
 }
 
 // PingAll tests latency of the configs CURRENTLY IN VIEW (toggles off if a test

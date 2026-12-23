@@ -63,9 +63,6 @@ func TestAnyTLSOutbound(t *testing.T) {
 	if n.AnyTLS.Host != "203.0.113.9" || n.AnyTLS.SNI != "srv.example.com" {
 		t.Errorf("pre-resolve: %+v", n.AnyTLS)
 	}
-	if tgt, ok := vpnTargetOf(n); !ok || tgt.IP != "203.0.113.9" || tgt.SNI != "srv.example.com" || tgt.Port != 443 {
-		t.Errorf("VPN-server bypass target: %+v %v", tgt, ok)
-	}
 	if l := certCheckLabel(mustNode(t, "anytls://pw@1.2.3.4/?insecure=1")); l != "not checked (allowInsecure)" {
 		t.Errorf("certificate label %q", l)
 	}

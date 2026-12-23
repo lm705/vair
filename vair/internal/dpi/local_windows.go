@@ -1,6 +1,6 @@
 //go:build windows
 
-package core
+package dpi
 
 import (
 	"errors"
@@ -17,13 +17,17 @@ import (
 	"vair/internal/tunclient"
 )
 
+// Installed is whether this Vair was put here by its installer, which has the
+// service run the engine. Set by core, as the rest of host.go.
+var Installed func() bool
+
 // The DPI bypass without the service: the portable Windows app runs winws2
 // itself. The installed app has the helper service for that; the portable one
 // has none, so it does what the service would, in its own process — with the
 // same code (helper/dpirun: the bundle store, the plan of a start, the
 // timestamp guard, the winws2 supervisor and the start sequence) and over the
 // same protocol: a connection to it is an in-memory pipe that speaks the
-// helper's DPI requests, so everything above dialDPI is the same for both.
+// helper's DPI requests, so everything above dialHelper is the same for both.
 //
 // winws2 needs administrator rights to load WinDivert, so the portable app has
 // to run elevated for it — as it does for TUN. It stays tied to the app (a
@@ -49,9 +53,7 @@ func localDPIWin() (*dpirun.Win, error) {
 	if localDPI.win != nil {
 		return localDPI.win, nil
 	}
-	state.mu.Lock()
-	singbox := state.singboxBin
-	state.mu.Unlock()
+	singbox := SingboxBin()
 	if singbox == "" {
 		return nil, errors.New("the engines are not ready yet — try again in a moment")
 	}
@@ -61,7 +63,7 @@ func localDPIWin() (*dpirun.Win, error) {
 		return nil, err
 	}
 	w := &dpirun.Win{
-		Store:  dpirun.NewStore(dir, appVersion),
+		Store:  dpirun.NewStore(dir, Version),
 		Engine: &dpirun.WinwsEngine{Path: filepath.Join(bin, "winws2.exe")},
 		TS:     dpirun.NewTCPTimestamps(dir),
 		BinDir: bin,
@@ -136,7 +138,7 @@ func serveLocalDPI(w *dpirun.Win, nc net.Conn) {
 		fail := func(err error) { write(&api.Response{ID: req.ID, Error: err.Error()}) }
 		switch req.Op {
 		case api.OpHello:
-			write(&api.Response{ID: req.ID, OK: true, Protocol: api.ProtocolVersion, Version: appVersion})
+			write(&api.Response{ID: req.ID, OK: true, Protocol: api.ProtocolVersion, Version: Version})
 		case api.OpDPIStart:
 			logf := func(l api.LogLine) { write(&api.Response{Log: &l}) }
 			onGiveUp := func() {
@@ -191,11 +193,11 @@ func serveLocalDPI(w *dpirun.Win, nc net.Conn) {
 	}
 }
 
-// dialDPI connects to whoever runs the DPI engine: the service when there is
+// dialHelper connects to whoever runs the DPI engine: the service when there is
 // one — or should be, in a copy the setup program installed — and the app
 // itself in a portable copy.
-func dialDPI() (*tunclient.Client, error) {
-	if tunclient.Installed() || installedBySetupHere() {
+func dialHelper() (*tunclient.Client, error) {
+	if tunclient.Installed() || Installed() {
 		return tunclient.Dial()
 	}
 	return dialLocalDPI()

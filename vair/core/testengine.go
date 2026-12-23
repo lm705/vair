@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"time"
+	"vair/internal/dpi"
 	"vair/internal/enginecfg"
 	"vair/internal/link"
 	"vair/internal/osutil"
@@ -189,8 +190,8 @@ func withEngine(n *link.Node, ttl time.Duration, fn func(httpPort int, tr *http.
 		return err
 	}
 	// With the VPN servers' bypass on, the engine has to know this server
-	// before the test's handshake goes out (dpi_vpn.go).
-	ensureVPNTarget(n, vpnTestWait)
+	// before the test's handshake goes out (dpi.EnsureServer).
+	dpi.EnsureServer(n)
 	if enginecfg.EngineForNode(n) == "singbox" {
 		return withSingbox(n, ttl, fn)
 	}

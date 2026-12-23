@@ -21,9 +21,11 @@ VPN-клиент для Windows и Linux на **Wails v3** (Go) и **React 19 + 
 │ internal/enginecfg/  конфигурации xray и sing-box            │
 │                      оба без состояния; их импортирует core  │
 │ internal/history/    история измерений серверов              │
+│ internal/dpi/        обход DPI: пакет стратегий, их подбор,  │
+│                      запасной путь; работает через службу    │
 ├──────────────────────────────────────────────────────────────┤
 │ core/   предметная область: конфигурации, подключение, TUN,  │
-│         маршрутизация, обход DPI, тесты, АВТО, источники,    │
+│         маршрутизация, тесты, АВТО, источники,               │
 │         хранилище, диагностика, обновления. О Wails не знает │
 ├──────────────────────────────────────────────────────────────┤
 │ helper/ служба vair-helper: работает от root / SYSTEM,       │
@@ -87,7 +89,7 @@ VPN-клиент для Windows и Linux на **Wails v3** (Go) и **React 19 + 
 
 ## core/ — предметная область
 
-Один пакет, около 30 000 строк в 125 файлах (и 19 000 строк тестов).
+Один пакет, около 26 000 строк в 115 файлах (и 17 000 строк тестов).
 
 | Область | Файлы |
 |---|---|
@@ -95,9 +97,9 @@ VPN-клиент для Windows и Linux на **Wails v3** (Go) и **React 19 + 
 | Подключение | `connect.go` (с чего начинается любое подключение), `engineproc.go` (движок подключения: запуск, последние строки, остановка), `connect_proxy.go`, `connect_tun.go`, `tunstart_helper.go` (режимы; TUN у службы), `disconnect.go`, `sessionwatch.go` (жив ли сеанс), `trafficcheck.go` (идёт ли через него трафик), `testengine.go` (движок для одной проверки), `engine.go` (проверка живого подключения, порты), `engineversion.go`, `enginejob_*`, `enginefw_*`, `chainsplit_run.go` (запуск цепочки на двух движках), `proxysession.go` и `proxyguard.go` (когда включать системный прокси и как удерживать его; запись — в `internal/sysproxy`), `watchdog.go`, `restore.go` (подключение после перезапуска), `sessionup.go` (собственные загрузки программы и когда они идут), `stats.go`, `socksudp.go`, `relayspy.go`, `connlist.go` (живой список соединений) |
 | TUN и служба | `servicehooks.go` (что клиент службы сообщает программе; сам клиент — в `internal/tunclient`), `tunstart_*`, `tunconfig_*`, `tunroute*`, `tunremote.go`, `killswitch.go` (когда ставить и снимать блокировку; сами блокировки — в `internal/killswitch`), `leakcheck.go` (когда проверять утечки и что показать; сами пробы — в `internal/leakcheck`), `bypasslist.go` (соединения мимо VPN), `caps*.go` (что доступно на этой машине), `privilege_*`, `ipv6reach.go` |
 | Маршрутизация и DNS | `ruleset.go` (обновление списков), `rulestats.go`, `bootstrapdoh.go`, `sysdns_*` |
-| Обход DPI | `dpi.go` (пакет стратегий, выбор сайтов, запуск через службу), `dpi_vpn.go` (обход для самих VPN-серверов), `dpi_pick*.go` и `dpi_vpn_pick.go` (подбор стратегии), `dpi_fallback*.go`, `dpi_local_windows.go` |
+| Обход DPI | `dpihooks.go` (что обход получает от программы: настройки, состояние подключения, серверы открытой вкладки). Сам обход — в `internal/dpi`: `dpi.go` (пакет стратегий, выбор сайтов, запуск через службу), `vpn.go` (обход для самих VPN-серверов), `pick*.go` (подбор стратегии), `fallback*.go` (запасной путь через VPN), `local_windows.go` (портативная версия без службы) |
 | Хранилище и таблица | `configstore.go` (SQLite без cgo), `memstore.go` (сортировка, фильтр, окно выдачи), `dbrecover.go`, `entry_move.go`, `entry_undo.go`, `tab_undo.go`, `excludefilter.go`, `tablecols.go`, `types.go`, `rows.go` (строки вкладки и их номера), `tab_api.go`, `tab_settings.go`, `tabsfile.go`, `importfiles.go`, `export_api.go` |
-| Настройки | `settings.go` (поля, чтение и запись), `settings_api.go` (изменение из окна), `settings_network.go`, `settings_proxy.go`, `settings_testing.go`, `settings_auto.go`, `settings_dpi.go` (значения по темам), `statefile.go` (файл, который не удалось прочитать, не перезаписывается) |
+| Настройки | `settings.go` (поля, чтение и запись), `settings_api.go` (изменение из окна), `settings_network.go`, `settings_proxy.go`, `settings_testing.go`, `settings_auto.go` (значения по темам), `statefile.go` (файл, который не удалось прочитать, не перезаписывается) |
 | Источники | `tabfetch.go` (загрузка источников вкладки), `fetch.go` (подписки и списки, base64, сведения о подписке), `srcfetch.go`, `revname.go` |
 | Тесты и АВТО | `testing.go` (пинг и скорость), `autoconnect.go` (выбор и переключение сервера), `history_api.go` (история измерений для окна; сама история — в `internal/history`), `unlock.go` (открывает ли сервер нужный сайт) |
 | Диагностика и журналы | `diagnostics.go` (что программа сообщает о себе в отчёт для диагностики; сам отчёт — в `internal/report`), `logging.go` (сообщения программы и вывод движков; хранение — в `internal/logbuf`), `sessionlog.go` |

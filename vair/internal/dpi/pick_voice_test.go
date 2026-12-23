@@ -1,4 +1,4 @@
-package core
+package dpi
 
 import (
 	"context"
@@ -151,29 +151,20 @@ func TestDiscordVoiceServers(t *testing.T) {
 // The voice is checked with Discord's set and the game filter on, right after
 // Discord's addresses; not without the set, not with the filter off.
 func TestVoicePickTarget(t *testing.T) {
-	settingsMu.Lock()
-	saved := appSettings
-	settingsMu.Unlock()
-	t.Cleanup(func() { settingsMu.Lock(); appSettings = saved; settingsMu.Unlock() })
-	game := func(on *bool) {
-		settingsMu.Lock()
-		appSettings.DPIGameFilter = on
-		settingsMu.Unlock()
-	}
-	off, on := false, true
+	game := func(on bool) { withSettings(t, func(s *Settings) { s.GameFilter = on }) }
 
-	game(nil) // never set: on
+	game(true)
 	if !voicePickWanted([]string{"youtube", "discord"}) {
-		t.Error("the game filter as never set (on) and Discord chosen: no voice check")
+		t.Error("the game filter on and Discord chosen: no voice check")
 	}
 	if voicePickWanted([]string{"youtube"}) {
 		t.Error("voice checked without Discord")
 	}
-	game(&off)
+	game(false)
 	if voicePickWanted([]string{"discord"}) {
 		t.Error("voice checked with the game filter off")
 	}
-	game(&on)
+	game(true)
 	if !voicePickWanted([]string{"discord"}) {
 		t.Error("the game filter on and Discord chosen: no voice check")
 	}
@@ -182,8 +173,8 @@ func TestVoicePickTarget(t *testing.T) {
 		{ID: "discord", Check: []string{"https://discord.com/"}},
 		{ID: "youtube", Check: []string{"https://www.youtube.com/"}},
 	}}
-	got := dpiPickTargets(m, []string{"discord", "youtube"}, []string{"meduza.io"}, true)
-	want := []DPIPickTarget{
+	got := pickTargets(m, []string{"discord", "youtube"}, []string{"meduza.io"}, true)
+	want := []PickTarget{
 		{Host: "discord.com", URL: "https://discord.com/"},
 		{Host: voiceTargetHost, Kind: voiceTargetKind},
 		{Host: "www.youtube.com", URL: "https://www.youtube.com/"},
@@ -192,7 +183,7 @@ func TestVoicePickTarget(t *testing.T) {
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("targets %v\nwant %v", got, want)
 	}
-	if got := dpiPickTargets(m, []string{"youtube"}, nil, true); len(got) != 1 || got[0].Kind != "" {
+	if got := pickTargets(m, []string{"youtube"}, nil, true); len(got) != 1 || got[0].Kind != "" {
 		t.Errorf("without Discord: %v", got)
 	}
 }
@@ -202,13 +193,13 @@ func TestVoicePickTarget(t *testing.T) {
 func TestProbeTargetsDispatch(t *testing.T) {
 	savedSite, savedVoice := probeSite, probeVoice
 	defer func() { probeSite, probeVoice = savedSite, savedVoice }()
-	probeSite = func(_ context.Context, u string) DPIPickProbe { return DPIPickProbe{OK: true, Ms: len(u)} }
+	probeSite = func(_ context.Context, u string) PickProbe { return PickProbe{OK: true, Ms: len(u)} }
 	var asked []string
-	probeVoice = func(_ context.Context, servers []string) DPIPickProbe {
+	probeVoice = func(_ context.Context, servers []string) PickProbe {
 		asked = servers
-		return DPIPickProbe{Err: "timeout"}
+		return PickProbe{Err: "timeout"}
 	}
-	targets := []DPIPickTarget{
+	targets := []PickTarget{
 		{Host: "a.example", URL: "https://a.example/"},
 		{Host: voiceTargetHost, Kind: voiceTargetKind},
 	}

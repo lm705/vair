@@ -11,6 +11,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+	"vair/internal/dpi"
 )
 
 // Connect starts a connection to entry idx of the displayed table tab using the
@@ -214,7 +215,7 @@ func shutdown() {
 	stopConnection()
 	// Dropping the DPI connection tells the helper to stop winws2. A single
 	// pipe close, so it is safe even on the bounded unattended exit.
-	closeDPIClient()
+	dpi.CloseClient()
 	KillOrphanedXray()
 	// The test results and measurement history waiting for the next flush (it
 	// runs every 0.4 s): written now rather than lost with the process.

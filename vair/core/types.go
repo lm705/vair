@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"vair/internal/dpi"
 	"vair/internal/osutil"
 
 	"vair/internal/killswitch"
@@ -203,7 +204,7 @@ func (cm *connManager) snap() ConnState {
 		s.AllRouted = cm.startedWith.AllTunnelled
 		s.RoutingMode = cm.startedWith.RoutingMode
 		s.DPIStale = s.Status == ConnConnected &&
-			cm.startedWith.DPISig != dpiRoutedSig()
+			cm.startedWith.DPISig != dpi.RoutedSig()
 	}
 	return s
 }

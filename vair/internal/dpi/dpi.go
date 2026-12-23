@@ -1,4 +1,19 @@
-package core
+// Package dpi is the app's side of the DPI bypass (3.0.0): the switch, the
+// strategies and their check, the VPN servers the bypass works on, and the
+// backup route through the VPN. What it needs from the program is in host.go.
+//
+// The engine (winws2 on Windows, nfqws2 on Linux, under the helper) belongs to
+// the connection that started it, so the app keeps ONE connection open for as
+// long as the bypass is on: close it and the helper stops the engine. It is
+// separate from the tunnel's connection and from the block-control one, because
+// the bypass has its own life — on with a VPN, on without one, off while a
+// tunnel runs.
+//
+// What a recipe does to a packet is the signed bundle's business and the beta's
+// to judge; nothing here runs or inspects the engine's traffic. This is the
+// switch, the bundle the engine runs, keeping the connection alive, and knowing
+// — rather than assuming — whether the engine is still up.
+package dpi
 
 import (
 	"context"
@@ -9,6 +24,7 @@ import (
 	"fmt"
 	"hash/fnv"
 	"net"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -25,28 +41,16 @@ import (
 	"vair/internal/selfupdate"
 )
 
-// DPI-bypass control, the app's side (3.0.0). The engine (winws2 under the
-// helper) belongs to the connection that started it, so the app keeps ONE
-// connection open for as long as the bypass is on: close it and the helper
-// stops the engine. It is separate from the tunnel's connection and from the
-// block-control one, because the bypass has its own life — on with a VPN, on
-// without one, off while a tunnel runs.
-//
-// What a recipe does to a packet is the signed bundle's business and the beta's
-// to judge; nothing here runs or inspects the engine's traffic. This is the
-// switch, the bundle the engine runs, keeping the connection alive, and knowing
-// — rather than assuming — whether the engine is still up.
-
-var dpi struct {
+var bypass struct {
 	sync.Mutex
 	h *tunclient.Client // the kept connection that owns the engine; nil when none
 	// run is what the engine was started with; the zero value while it is not
 	// running. Routing reads it: the sites it names leave around the VPN.
-	run dpiRun
+	run engineRun
 	// held is the run a check of strategies has taken the engine from, and gives
-	// it back to when it is over (borrowDPI); nil when none runs. What the bypass
+	// it back to when it is over (borrowEngine); nil when none runs. What the bypass
 	// sends around the VPN is read from it meanwhile (routedRunLocked).
-	held *dpiRun
+	held *engineRun
 	// note says why the bypass is not running although it was turned on — the
 	// engine stopped on its own, the service went away. Shown by the window in
 	// place of a switch that silently went dark; cleared by the next start or
@@ -63,27 +67,27 @@ var dpi struct {
 	servers []string
 	// starting is open while the bypass comes up from off, or is about to with
 	// the program: a connection or a test made meanwhile waits for it
-	// (waitDPIStart). nil at any other time.
+	// (WaitStart). nil at any other time.
 	starting chan struct{}
 }
 
-// dpiDial opens a connection to whoever runs the engine (dialDPI). A variable
+// dialEngine opens a connection to whoever runs the engine (dialHelper). A variable
 // for the tests.
-var dpiDial = dialDPI
+var dialEngine = dialHelper
 
-// dpiOp serialises whole operations — a start, a stop, a bundle update, a
+// engineOp serialises whole operations — a start, a stop, a bundle update, a
 // restart — each of which is several exchanges with the helper. dpi.Mutex only
 // guards the fields.
-var dpiOp sync.Mutex
+var engineOp sync.Mutex
 
-// dpiRun is one run of the engine, as the app asked for it.
-type dpiRun struct {
+// engineRun is one run of the engine, as the app asked for it.
+type engineRun struct {
 	on       bool
 	preset   string
 	services []string
 	own      []string // the user's own sites, as host names
 	routed   []string // own plus the services' lists: what goes around the VPN
-	// bySet is routed by where each site came from: a set's id, or dpiOwnSet
+	// bySet is routed by where each site came from: a set's id, or ownSet
 	// for the user's own — what the fallback to the VPN takes out set by set.
 	bySet   map[string][]string
 	sig     string   // a signature of routed, for a session to remember
@@ -99,9 +103,9 @@ type dpiRun struct {
 	vpnTargets int
 }
 
-// DPIInfo is what the window shows of the bypass: whether it runs, with what,
+// Info is what the window shows of the bypass: whether it runs, with what,
 // and — when it does not although it was on — why.
-type DPIInfo struct {
+type Info struct {
 	Running bool `json:"running"`
 	// Preset, Services, OwnDomains and Game are what the engine runs with, or,
 	// while it is off, what a start would run with: the stored choice checked
@@ -127,7 +131,7 @@ type DPIInfo struct {
 	// or would; VPNTargets how many servers the running engine has; VPNNone
 	// says the installed sets offer no strategy for it.
 	VPNOn bool `json:"vpn_on,omitempty"`
-	// SitesOn is the sites' half as chosen (DPISitesOff turned around): the
+	// SitesOn is the sites' half as chosen (SitesOff turned around): the
 	// panel shows each half on while the engine runs with it.
 	SitesOn    bool   `json:"sites_on"`
 	VPN        string `json:"vpn,omitempty"`
@@ -155,81 +159,81 @@ type DPIInfo struct {
 	FallbackNote    string   `json:"fallback_note,omitempty"`
 }
 
-// DPIUpdate is the outcome of a check for newer sets.
-type DPIUpdate struct {
+// Update is the outcome of a check for newer sets.
+type Update struct {
 	Version string `json:"version"` // what is installed after the check
 	Updated bool   `json:"updated"` // false when it already was the newest
 }
 
-// dpiClient returns the kept DPI connection, dialling one if there is none or
+// helperClient returns the kept DPI connection, dialling one if there is none or
 // the last has gone. The connection is deliberately long-lived: it is the lease
 // the helper reads to know the bypass still has an owner.
-func dpiClient() (*tunclient.Client, error) {
-	dpi.Lock()
-	defer dpi.Unlock()
-	if dpi.h != nil {
+func helperClient() (*tunclient.Client, error) {
+	bypass.Lock()
+	defer bypass.Unlock()
+	if bypass.h != nil {
 		select {
-		case <-dpi.h.Done():
-			dpi.h = nil
+		case <-bypass.h.Done():
+			bypass.h = nil
 		default:
-			return dpi.h, nil
+			return bypass.h, nil
 		}
 	}
-	h, err := dpiDial()
+	h, err := dialEngine()
 	if err != nil {
 		return nil, err
 	}
-	dpi.h = h
-	go watchDPIConn(h)
+	bypass.h = h
+	go watchConn(h)
 	return h, nil
 }
 
-// errDPIConnLost is why the bypass is not running once the kept connection has
+// errConnLost is why the bypass is not running once the kept connection has
 // ended without having been closed here: the helper stops the engine with it.
-var errDPIConnLost = errors.New("the connection to the Vair service was lost, and the bypass stopped with it")
+var errConnLost = errors.New("the connection to the Vair service was lost, and the bypass stopped with it")
 
-// watchDPIConn waits for the kept connection to end. When it ends without
+// watchConn waits for the kept connection to end. When it ends without
 // having been closed here, its owner is gone and the engine with it, and the
 // window must stop showing the bypass as on.
-func watchDPIConn(h *tunclient.Client) {
+func watchConn(h *tunclient.Client) {
 	<-h.Done()
-	dpiEngineLost(h, errDPIConnLost.Error())
+	engineLost(h, errConnLost.Error())
 }
 
-// dpiComingUp says that the bypass is coming up from off. The function it
+// comingUp says that the bypass is coming up from off. The function it
 // returns says that this is over, whichever way it went.
-func dpiComingUp() (over func()) {
+func comingUp() (over func()) {
 	ch := make(chan struct{})
-	dpi.Lock()
-	dpi.starting = ch
-	dpi.Unlock()
+	bypass.Lock()
+	bypass.starting = ch
+	bypass.Unlock()
 	return sync.OnceFunc(func() {
-		dpi.Lock()
-		if dpi.starting == ch {
-			dpi.starting = nil
+		bypass.Lock()
+		if bypass.starting == ch {
+			bypass.starting = nil
 		}
-		dpi.Unlock()
+		bypass.Unlock()
 		close(ch)
 	})
 }
 
-// dpiStartWait is how long a connection or a test waits for a bypass that is
+// startWait is how long a connection or a test waits for a bypass that is
 // coming up. The engine alone takes some four seconds to be called started.
-const dpiStartWait = 15 * time.Second
+const startWait = 15 * time.Second
 
-// waitDPIStart waits while the bypass is coming up. A connection made before
+// WaitStart waits while the bypass is coming up. A connection made before
 // that is over goes out without it: its server's handshake unchanged, the
 // bypass's sites written into the routes of the VPN — so with the bypass and the
 // last connection both set to come up with the program, every launch ended in a
 // connection asking to be made again.
-func waitDPIStart(ctx context.Context) {
-	dpi.Lock()
-	ch := dpi.starting
-	dpi.Unlock()
+func WaitStart(ctx context.Context) {
+	bypass.Lock()
+	ch := bypass.starting
+	bypass.Unlock()
 	if ch == nil {
 		return
 	}
-	t := time.NewTimer(dpiStartWait)
+	t := time.NewTimer(startWait)
 	defer t.Stop()
 	select {
 	case <-ch:
@@ -238,26 +242,26 @@ func waitDPIStart(ctx context.Context) {
 	}
 }
 
-// dpiLaunchOver ends the coming up that expectDPIAtLaunch announced; nil when
+// launchOver ends the coming up that ExpectAtLaunch announced; nil when
 // there was none.
-var dpiLaunchOver func()
+var launchOver func()
 
-// expectDPIAtLaunch announces the start of maybeStartDPIAtLaunch, which comes
+// ExpectAtLaunch announces the start of StartAtLaunch, which comes
 // once the engines are unpacked: the last session is brought back before that,
 // and has to know that the bypass is on its way.
-func expectDPIAtLaunch() {
-	if dpiStartWithApp() {
-		dpiLaunchOver = dpiComingUp()
+func ExpectAtLaunch() {
+	if Load().StartWithApp {
+		launchOver = comingUp()
 	}
 }
 
-// closeDPIClient drops the connection, which tells the helper to stop the
+// CloseClient drops the connection, which tells the helper to stop the
 // engine. Used when the bypass is turned off and at shutdown.
-func closeDPIClient() {
-	dpi.Lock()
-	h := dpi.h
-	dpi.h = nil
-	dpi.Unlock()
+func CloseClient() {
+	bypass.Lock()
+	h := bypass.h
+	bypass.h = nil
+	bypass.Unlock()
 	if h != nil {
 		h.Close()
 	}
@@ -267,16 +271,26 @@ func closeDPIClient() {
 // strategies has the engine, for minutes, and puts it back when it is over. nil
 // when none runs.
 func strategyCheckRunning() error {
-	if dpiPicking.Load() {
+	if sitePicking.Load() {
 		return errors.New("the strategies for sites are being checked — wait for the check to finish, or cancel it")
 	}
-	return testsAllowed()
+	return VPNCheckRunning()
+}
+
+// VPNCheckRunning is strategyCheckRunning for the VPN servers' strategies alone:
+// the engine is on another of them every half a minute, or on none, so a test of
+// a server would measure that.
+func VPNCheckRunning() error {
+	if vpnPicking.Load() {
+		return errors.New("the strategies for the VPN servers are being checked — wait for the check to finish, or cancel it")
+	}
+	return nil
 }
 
 // strategyCheckGate lets one check begin at a time.
 var strategyCheckGate sync.Mutex
 
-// beginStrategyCheck makes flag's check (dpiPicking, dpiVPNPicking) the one
+// beginStrategyCheck makes flag's check (sitePicking, vpnPicking) the one
 // that runs, or says why it cannot be: they share the engine.
 func beginStrategyCheck(flag *atomic.Bool) error {
 	strategyCheckGate.Lock()
@@ -288,33 +302,33 @@ func beginStrategyCheck(flag *atomic.Bool) error {
 	return nil
 }
 
-// borrowDPI takes the engine for a check of strategies. dpiOp is held until
+// borrowEngine takes the engine for a check of strategies. engineOp is held until
 // giveBack, which puts the bypass back as it was: on the chosen strategies, or
 // off.
-func borrowDPI() (giveBack func()) {
-	dpiOp.Lock()
-	dpi.Lock()
-	was := dpi.run
-	dpi.held = &was
-	dpi.Unlock()
+func borrowEngine() (giveBack func()) {
+	engineOp.Lock()
+	bypass.Lock()
+	was := bypass.run
+	bypass.held = &was
+	bypass.Unlock()
 	return func() {
 		var err error
 		if was.on {
-			err = startDPILocked()
+			err = startLocked()
 		}
 		if !was.on || err != nil {
 			// Refused, the engine is still on the strategy tried last.
-			stopDPILocked()
+			stopLocked()
 		}
-		dpi.Lock()
-		dpi.held = nil
+		bypass.Lock()
+		bypass.held = nil
 		if err != nil {
-			dpi.note = "the bypass could not be restarted: " + err.Error()
+			bypass.note = "the bypass could not be restarted: " + err.Error()
 		}
-		dpi.Unlock()
-		dpiOp.Unlock()
+		bypass.Unlock()
+		engineOp.Unlock()
 		if err != nil {
-			vlog("warning", "DPI bypass: it did not come back on after the check of strategies: %v", err)
+			Logf("warning", "DPI bypass: it did not come back on after the check of strategies: %v", err)
 		}
 	}
 }
@@ -323,75 +337,69 @@ func borrowDPI() (giveBack func()) {
 // a check of strategies it is the one the check gives the engine back to: a
 // connection made then would otherwise get routes for the sites being checked,
 // and a live one was told to reconnect at every strategy. dpi is held.
-func routedRunLocked() dpiRun {
-	if dpi.held != nil {
-		return *dpi.held
+func routedRunLocked() engineRun {
+	if bypass.held != nil {
+		return *bypass.held
 	}
-	return dpi.run
+	return bypass.run
 }
 
-// SetDPIEnabled turns the bypass on or off. Whether it is on is the engine's to
+// SetEnabled turns the bypass on or off. Whether it is on is the engine's to
 // say, never a stored switch: that would outlive the program, and the engine
 // does not.
-func SetDPIEnabled(on bool) error {
+func SetEnabled(on bool) error {
 	if err := strategyCheckRunning(); err != nil {
 		return err
 	}
-	dpiOp.Lock()
-	defer dpiOp.Unlock()
-	defer broadcastDPI()
+	engineOp.Lock()
+	defer engineOp.Unlock()
+	defer announce()
 	if !on {
-		stopDPILocked()
+		stopLocked()
 		return nil
 	}
-	defer dpiComingUp()()
-	ensureADPIHalf()
-	if err := startDPILocked(); err != nil {
-		syncDPIAfterFailure()
+	defer comingUp()()
+	ensureAHalf()
+	if err := startLocked(); err != nil {
+		syncAfterFailure()
 		return err
 	}
 	return nil
 }
 
-// ensureADPIHalf turns the sites' half on when neither half is: the bypass is
+// ensureAHalf turns the sites' half on when neither half is: the bypass is
 // being turned on as a whole (the dpi control, a launch), and it was last
 // turned off half by half — so nothing says which to bring back, and the
 // sites are what it was before it had halves.
-func ensureADPIHalf() {
-	vpnOn, _ := dpiVPNSelection()
-	if vpnOn || dpiSitesSelected() {
+func ensureAHalf() {
+	if s := Load(); s.VPN || !s.SitesOff {
 		return
 	}
-	settingsMu.Lock()
-	appSettings.DPISitesOff = false
-	applied := appSettings
-	settingsMu.Unlock()
-	saveSettings()
-	broadcastSettings(applied)
+	Change(func(s *Settings) { s.SitesOff = false })
 }
 
-// SetDPIPart turns one half of the bypass on or off — "sites" or "vpn" — the
+// SetPart turns one half of the bypass on or off — "sites" or "vpn" — the
 // way the DPI panel shows them: each on while the engine runs with it. The
 // engine runs while either is on. Turning one on while the engine is off starts
 // it with that half alone (the other one shows off, so it stays off); turning
 // off the last one stops it, and the halves keep what was on, which is what the
 // dpi control in the main window brings back.
-func SetDPIPart(part string, on bool) error {
+func SetPart(part string, on bool) error {
 	if part != "sites" && part != "vpn" {
 		return fmt.Errorf("no such part of the bypass: %q", part)
 	}
 	if err := strategyCheckRunning(); err != nil {
 		return err
 	}
-	dpiOp.Lock()
-	defer dpiOp.Unlock()
-	defer broadcastDPI()
-	dpi.Lock()
-	running := dpi.run.on
-	dpi.Unlock()
+	engineOp.Lock()
+	defer engineOp.Unlock()
+	defer announce()
+	bypass.Lock()
+	running := bypass.run.on
+	bypass.Unlock()
 
-	settingsMu.Lock()
-	oldSites, oldVPN := !appSettings.DPISitesOff, appSettings.DPIVPN
+	stored := Load()
+	oldSites, oldVPN := !stored.SitesOff, stored.VPN
 	sites, vpn := oldSites, oldVPN
 	if !running {
 		sites, vpn = false, false
@@ -401,29 +409,21 @@ func SetDPIPart(part string, on bool) error {
 	} else {
 		vpn = on
 	}
-	settingsMu.Unlock()
 
 	if !sites && !vpn {
 		// The last half off: the bypass stops, the halves stay as they were.
-		stopDPILocked()
+		stopLocked()
 		return nil
 	}
 	if !running {
-		defer dpiComingUp()()
+		defer comingUp()()
 	}
 	write := func(sites, vpn bool) {
-		settingsMu.Lock()
-		appSettings.DPISitesOff, appSettings.DPIVPN = !sites, vpn
-		applied := appSettings
-		settingsMu.Unlock()
-		saveSettings()
-		// The window sends its whole copy back with the next change it makes:
-		// it must hold these, or it would turn them back.
-		broadcastSettings(applied)
+		Change(func(s *Settings) { s.SitesOff, s.VPN = !sites, vpn })
 	}
 	write(sites, vpn)
-	if err := startDPILocked(); err != nil {
-		syncDPIAfterFailure()
+	if err := startLocked(); err != nil {
+		syncAfterFailure()
 		// Put the halves back: a refused restart leaves the engine running on
 		// what it had, and the switches must show that — not the change that
 		// did not happen; with nothing running, the dpi control must not bring
@@ -434,8 +434,8 @@ func SetDPIPart(part string, on bool) error {
 	return nil
 }
 
-// dpiPlan is the selection a start runs with.
-type dpiPlan struct {
+// startPlan is the selection a start runs with.
+type startPlan struct {
 	preset   string
 	services []string
 	own      []string
@@ -443,38 +443,38 @@ type dpiPlan struct {
 	game     bool
 }
 
-// planDPI turns the stored choice into what the engine can be started with on
+// planStart turns the stored choice into what the engine can be started with on
 // the sets m describes: a preset the sets still have, the services they still
 // define (the defaults when the user never chose), the user's sites as bare
 // host names, and the game filter only where the preset has a game section.
-func planDPI(m api.DPIManifest) dpiPlan {
-	p, over := planDPISelection(m)
+func planStart(m api.DPIManifest) startPlan {
+	p, over := planSelection(m)
 	pickSites.Lock()
 	bare := pickSites.bare
 	pickSites.Unlock()
-	if bare || (!over && !dpiSitesSelected()) {
+	if bare || (!over && Load().SitesOff) {
 		// The sites' half is off: the engine has the VPN servers only.
 		p.services, p.own, p.subnets, p.game = []string{}, nil, nil, false
 	}
 	return p
 }
 
-// planDPISelection is planDPI before the sites' switch: the sites as chosen,
+// planSelection is planStart before the sites' switch: the sites as chosen,
 // which the panel shows whether that half is on or not — or, during a pass of
 // the preset picker (over), the sites it checks.
-func planDPISelection(m api.DPIManifest) (dpiPlan, bool) {
-	preset, services, domains, game := dpiSelection()
-	p := dpiPlan{
-		preset:   reconcileDPIPreset(preset, m),
-		services: reconcileDPIServices(services, m),
-		own:      dpiHosts(domains),
+func planSelection(m api.DPIManifest) (startPlan, bool) {
+	chosen := Load()
+	p := startPlan{
+		preset:   reconcilePreset(chosen.Preset, m),
+		services: reconcileServices(chosen.Services, m),
+		own:      cleanHosts(chosen.Domains),
 	}
 	pickSites.Lock()
 	over := pickSites.on
 	if over {
 		// A pass of the preset picker: the sites it checks, whatever the bypass
-		// works on (dpi_pick.go).
-		p.services = reconcileDPIServices(append([]string{}, pickSites.services...), m)
+		// works on (pick.go).
+		p.services = reconcileServices(append([]string{}, pickSites.services...), m)
 		if p.services == nil {
 			p.services = []string{}
 		}
@@ -485,9 +485,9 @@ func planDPISelection(m api.DPIManifest) (dpiPlan, bool) {
 		// Never chosen, or every saved id was from older sets: the defaults, so the
 		// bypass covers a sensible set out of the box. An explicit empty list (the
 		// user turned everything off) stays empty.
-		p.services = defaultDPIServiceIDs(m)
+		p.services = defaultServiceIDs(m)
 	}
-	for _, id := range dpiSubnetSelection() {
+	for _, id := range chosen.Subnets {
 		for _, it := range m.Subnets {
 			if it.ID == id {
 				p.subnets = append(p.subnets, id)
@@ -496,18 +496,18 @@ func planDPISelection(m api.DPIManifest) (dpiPlan, bool) {
 	}
 	for _, it := range m.Presets {
 		if it.ID == p.preset {
-			p.game = game && it.Game
+			p.game = chosen.GameFilter && it.Game
 		}
 	}
 	return p, over
 }
 
-// dpiHosts reads the user's own sites the way the routing lists are read — a
+// cleanHosts reads the user's own sites the way the routing lists are read — a
 // pasted address, a port, "*.", a name in another script all come down to the
 // host — and keeps the ones that are host names. An entry of another kind (an
 // address, an expression) is left out: the engine's list takes names only, and
 // one stray entry used to make the helper refuse the whole start.
-func dpiHosts(domains []string) []string {
+func cleanHosts(domains []string) []string {
 	seen := map[string]bool{}
 	var out []string
 	for _, d := range domains {
@@ -517,7 +517,7 @@ func dpiHosts(domains []string) []string {
 		m, err := enginecfg.ParseRule(d)
 		if err != nil || m.Key != "domain_suffix" || seen[m.Value] || !strings.Contains(m.Value, ".") {
 			if err != nil || m.Key != "domain_suffix" {
-				vlog("warning", "DPI bypass: %q is not a site name and is left out", d)
+				Logf("warning", "DPI bypass: %q is not a site name and is left out", d)
 			}
 			continue
 		}
@@ -527,15 +527,15 @@ func dpiHosts(domains []string) []string {
 	return out
 }
 
-// startDPILocked stages the sets if the helper's are missing or older, then
-// starts the engine on the planned selection. dpiOp is held.
-func startDPILocked() error { return startDPIWith("") }
+// startLocked stages the sets if the helper's are missing or older, then
+// starts the engine on the planned selection. engineOp is held.
+func startLocked() error { return startWith("") }
 
-// startDPIWith is startDPILocked on a given preset instead of the chosen one —
+// startWith is startLocked on a given preset instead of the chosen one —
 // the user's sites and options otherwise. The preset picker tries each in turn
-// this way. "" means the chosen one. dpiOp is held.
-func startDPIWith(presetOverride string) error {
-	h, err := dpiClient()
+// this way. "" means the chosen one. engineOp is held.
+func startWith(presetOverride string) error {
+	h, err := helperClient()
 	if err != nil {
 		return err
 	}
@@ -543,19 +543,19 @@ func startDPIWith(presetOverride string) error {
 		return err
 	}
 	// Planned against what the helper has staged NOW — after the staging above —
-	// because that is what it will run; the window's own view (DPIManifest) may
+	// because that is what it will run; the window's own view (Manifest) may
 	// be a step ahead of it.
 	m, err := h.DPIManifest()
 	if err != nil {
 		return err
 	}
-	plan := planDPI(m)
+	plan := planStart(m)
 	if presetOverride != "" {
-		plan.preset = reconcileDPIPreset(presetOverride, m)
+		plan.preset = reconcilePreset(presetOverride, m)
 		if plan.preset != presetOverride {
 			return fmt.Errorf("the installed DPI sets have no preset %q", presetOverride)
 		}
-		_, _, _, game := dpiSelection()
+		game := Load().GameFilter
 		plan.game = false
 		for _, it := range m.Presets {
 			if it.ID == plan.preset {
@@ -566,11 +566,11 @@ func startDPIWith(presetOverride string) error {
 	if plan.preset == "" {
 		return errors.New("the installed DPI sets have no preset")
 	}
-	servers := dpiExcludedServers()
+	servers := excludedServers()
 	vpn, vpnWant, vpnGen := planVPNRequest(m)
 	if vpn == nil && len(plan.services) == 0 && len(plan.own) == 0 && len(plan.subnets) == 0 {
-		if on, _ := dpiVPNSelection(); on {
-			if !dpiSitesSelected() {
+		if s := Load(); s.VPN {
+			if s.SitesOff {
 				return errors.New("the bypass for the VPN servers has no server yet — connect, or open a tab with configurations it works on")
 			}
 			return errors.New("there is nothing to bypass yet: no sites are chosen, and no VPN server is known — connect, or test the list")
@@ -585,12 +585,12 @@ func startDPIWith(presetOverride string) error {
 	routed, warn := append([]string(nil), plan.own...), ""
 	bySet := map[string][]string{}
 	if len(plan.own) > 0 {
-		bySet[dpiOwnSet] = append([]string(nil), plan.own...)
+		bySet[ownSet] = append([]string(nil), plan.own...)
 	}
 	if len(plan.services) > 0 {
 		lists, lerr := h.DPILists(plan.services)
 		if lerr != nil {
-			vlog("warning", "DPI bypass: the lists of the chosen sets could not be read (%v) — their sites stay in the VPN", lerr)
+			Logf("warning", "DPI bypass: the lists of the chosen sets could not be read (%v) — their sites stay in the VPN", lerr)
 			warn = "while a VPN is connected the chosen sets go through it, because their lists could not be read: " + lerr.Error()
 		}
 		seen := map[string]bool{}
@@ -607,37 +607,37 @@ func startDPIWith(presetOverride string) error {
 			}
 		}
 	}
-	dpi.Lock()
-	if dpi.h != h {
+	bypass.Lock()
+	if bypass.h != h {
 		// It ended after the engine had started: the engine is down again.
-		dpi.Unlock()
-		return errDPIConnLost
+		bypass.Unlock()
+		return errConnLost
 	}
-	dpi.run = dpiRun{on: true, preset: plan.preset, services: plan.services, own: plan.own,
+	bypass.run = engineRun{on: true, preset: plan.preset, services: plan.services, own: plan.own,
 		routed: routed, bySet: bySet, sig: listSignature(routed), servers: servers, game: plan.game, since: time.Now(),
 		vpnWant: vpnWant}
 	var sent []api.DPIVPNTarget
 	if vpn != nil {
-		dpi.run.vpn = vpnKinds{TLS: vpn.Strategy, QUIC: vpn.QUIC, WireGuard: vpn.WireGuard}
-		dpi.run.vpnTargets, sent = len(vpn.Targets), vpn.Targets
+		bypass.run.vpn = vpnKinds{TLS: vpn.Strategy, QUIC: vpn.QUIC, WireGuard: vpn.WireGuard}
+		bypass.run.vpnTargets, sent = len(vpn.Targets), vpn.Targets
 	}
 	setVPNSent(sent)
-	dpi.note, dpi.warn = "", warn
-	dpi.Unlock()
+	bypass.note, bypass.warn = "", warn
+	bypass.Unlock()
 	if vpn != nil {
 		markVPNApplied(vpnGen)
 	}
 	return nil
 }
 
-// syncDPIAfterFailure brings the app's view back in line after a start that
+// syncAfterFailure brings the app's view back in line after a start that
 // failed. A first start leaves nothing running; a restart may have left the
 // previous engine up (the helper refused the request) or down (the new one would
 // not start) — the helper is asked which.
-func syncDPIAfterFailure() {
-	dpi.Lock()
-	h := dpi.h
-	dpi.Unlock()
+func syncAfterFailure() {
+	bypass.Lock()
+	h := bypass.h
+	bypass.Unlock()
 	running := false
 	if h != nil {
 		if st, err := h.DPIStatus(); err == nil {
@@ -647,16 +647,16 @@ func syncDPIAfterFailure() {
 	if running {
 		return // the previous run is still up, with what it was started with
 	}
-	dpi.Lock()
-	dpi.run = dpiRun{}
-	dpi.Unlock()
-	closeDPIClient()
+	bypass.Lock()
+	bypass.run = engineRun{}
+	bypass.Unlock()
+	CloseClient()
 }
 
-// reconcileDPIPreset keeps the stored preset if the bundle still offers it, else
+// reconcilePreset keeps the stored preset if the bundle still offers it, else
 // falls back to the first preset the bundle has (empty only when it has none) —
 // so a preset saved against an older bundle does not block the start.
-func reconcileDPIPreset(preset string, m api.DPIManifest) string {
+func reconcilePreset(preset string, m api.DPIManifest) string {
 	for _, p := range m.Presets {
 		if p.ID == preset {
 			return preset
@@ -668,11 +668,11 @@ func reconcileDPIPreset(preset string, m api.DPIManifest) string {
 	return ""
 }
 
-// reconcileDPIServices drops service ids the bundle no longer offers. A stored
+// reconcileServices drops service ids the bundle no longer offers. A stored
 // selection that is now entirely stale becomes nil, so the caller substitutes the
 // bundle default instead of starting with an empty hostlist; a genuine empty
 // choice (one the user cleared) stays empty, which the helper refuses.
-func reconcileDPIServices(services []string, m api.DPIManifest) []string {
+func reconcileServices(services []string, m api.DPIManifest) []string {
 	if services == nil {
 		return nil
 	}
@@ -691,10 +691,10 @@ func reconcileDPIServices(services []string, m api.DPIManifest) []string {
 	return valid
 }
 
-// defaultDPIServiceIDs are the services the sets mark default — what a fresh
+// defaultServiceIDs are the services the sets mark default — what a fresh
 // install turns on before the user has chosen anything, so the bypass is not
 // empty out of the box.
-func defaultDPIServiceIDs(m api.DPIManifest) []string {
+func defaultServiceIDs(m api.DPIManifest) []string {
 	var ids []string
 	for _, s := range m.Services {
 		if s.Default {
@@ -704,98 +704,98 @@ func defaultDPIServiceIDs(m api.DPIManifest) []string {
 	return ids
 }
 
-// stopDPILocked stops the engine. The connection is dropped so the helper does
-// not keep the bypass owned by a connection with nothing to drive. dpiOp is held.
-func stopDPILocked() {
-	dpi.Lock()
-	h := dpi.h
-	dpi.run = dpiRun{}
-	dpi.note, dpi.warn = "", ""
-	dpi.Unlock()
+// stopLocked stops the engine. The connection is dropped so the helper does
+// not keep the bypass owned by a connection with nothing to drive. engineOp is held.
+func stopLocked() {
+	bypass.Lock()
+	h := bypass.h
+	bypass.run = engineRun{}
+	bypass.note, bypass.warn = "", ""
+	bypass.Unlock()
 	if h != nil {
 		h.DPIStop() //nolint:errcheck — closing the connection stops it regardless
 	}
-	closeDPIClient()
+	CloseClient()
 }
 
-// dpiEngineLost records that the engine h owns is gone without having been
+// engineLost records that the engine h owns is gone without having been
 // asked to stop — the helper said so, or the connection ended — and tells the
 // window. The switch used to go on showing "on", and the sites it names went on
 // being routed around the VPN for a bypass that was no longer there. Nothing
 // happens when h is not the kept connection any more: what is lost then is an
 // engine the app has already replaced or stopped.
-func dpiEngineLost(h *tunclient.Client, why string) {
-	dpi.Lock()
-	if h == nil || dpi.h != h {
-		dpi.Unlock()
+func engineLost(h *tunclient.Client, why string) {
+	bypass.Lock()
+	if h == nil || bypass.h != h {
+		bypass.Unlock()
 		return
 	}
 	select {
 	case <-h.Done():
-		dpi.h = nil
+		bypass.h = nil
 	default:
 	}
-	was := dpi.run
-	dpi.run = dpiRun{}
+	was := bypass.run
+	bypass.run = engineRun{}
 	if was.on {
-		dpi.note = why
+		bypass.note = why
 	}
-	dpi.Unlock()
+	bypass.Unlock()
 	if !was.on {
 		return
 	}
-	vlog("error", "DPI bypass stopped: %s", why)
+	Logf("error", "DPI bypass stopped: %s", why)
 	fallbackEngineLost(was)
-	broadcastDPI()
+	announce()
 }
 
-// dpiRecheckQueued coalesces the questions of dpiRecheck.
-var dpiRecheckQueued atomic.Bool
+// recheckQueued coalesces the questions of Recheck.
+var recheckQueued atomic.Bool
 
-// dpiRecheck asks the helper whether the engine the app believes is up really
+// Recheck asks the helper whether the engine the app believes is up really
 // is, after a sign that it is not: a status that said so, or the helper's word
 // that it has given up on it. Neither is an answer by itself. Both may be about
 // an engine that was being replaced at that moment — a restart, new sets — and
 // arrive once the new one runs; taken at their word they showed the bypass as
 // off while it worked, and sent its sites back into the VPN. So the question is
 // asked again between operations, when nothing is being replaced.
-func dpiRecheck() {
-	if !dpiRecheckQueued.CompareAndSwap(false, true) {
+func Recheck() {
+	if !recheckQueued.CompareAndSwap(false, true) {
 		return
 	}
-	dpiOp.Lock()
-	defer dpiOp.Unlock()
-	dpiRecheckQueued.Store(false)
-	dpi.Lock()
-	h, on := dpi.h, dpi.run.on
-	dpi.Unlock()
+	engineOp.Lock()
+	defer engineOp.Unlock()
+	recheckQueued.Store(false)
+	bypass.Lock()
+	h, on := bypass.h, bypass.run.on
+	bypass.Unlock()
 	if h == nil || !on {
 		return
 	}
 	st, err := h.DPIStatus()
 	if err != nil || st.Running {
-		return // a connection that ended is watchDPIConn's
+		return // a connection that ended is watchConn's
 	}
 	why := "the DPI engine stopped on its own and was not restarted — the log has its last lines"
 	if st.Conflict != "" {
 		why = "another DPI-bypass tool is running (" + st.Conflict + ") — close it and turn the bypass on again"
 	}
-	dpiEngineLost(h, why)
+	engineLost(h, why)
 }
 
-// broadcastDPI tells every window what the bypass is doing now.
-func broadcastDPI() {
-	state.broadcast(SSEEvent{Type: "dpi_update", Payload: DPIStatus()})
+// announce tells every window what the bypass is doing now.
+func announce() {
+	Emit("dpi_update", Status())
 }
 
-// DPIStatus is what the window reads: whether the engine runs and with what,
+// Status is what the window reads: whether the engine runs and with what,
 // the installed sets' version, a conflicting tool, and why it stopped if it did.
 // It uses the kept connection when there is one, and a throwaway query otherwise
 // so the answer does not depend on the bypass being on.
-func DPIStatus() DPIInfo {
-	dpi.Lock()
-	h, run, note, warn := dpi.h, dpi.run, dpi.note, dpi.warn
-	dpi.Unlock()
+func Status() Info {
+	bypass.Lock()
+	h, run, note, warn := bypass.h, bypass.run, bypass.note, bypass.warn
+	bypass.Unlock()
 
 	var st api.DPIState
 	asked := false
@@ -805,30 +805,29 @@ func DPIStatus() DPIInfo {
 		}
 	}
 	if !asked {
-		if tmp, err := dpiDial(); err == nil {
+		if tmp, err := dialEngine(); err == nil {
 			if s, err := tmp.DPIStatus(); err == nil {
 				st = s
 			}
 			tmp.Close()
 		}
 	}
-	info := DPIInfo{BundleVersion: st.BundleVersion, Conflict: st.Conflict, Note: note, Warn: warn}
+	info := Info{BundleVersion: st.BundleVersion, Conflict: st.Conflict, Note: note, Warn: warn}
 	if run.on && asked && !st.Running {
 		// The helper does not run what the app believes is up. Asked again when no
 		// operation is under way; the window hears of it if it is so.
-		go dpiRecheck()
+		go Recheck()
 	}
-	m := DPIManifest()
-	info.VPNOn, info.VPN = dpiVPNSelection()
-	info.SitesOn = dpiSitesSelected()
-	info.VPN = reconcileVPNStrategy(info.VPN, m)
+	m := Manifest()
+	chosen := Load()
+	info.VPNOn, info.SitesOn = chosen.VPN, !chosen.SitesOff
+	info.VPN = reconcileVPNStrategy(chosen.VPNStrategy, m)
 	info.VPNNone = info.VPN == ""
-	quic, wg := dpiVPNUDPSelection()
-	if quic != "" {
-		info.VPNQUIC = vpnStrategyOfKind(quic, m, api.VPNProtoQUIC)
+	if chosen.VPNQUIC != "" {
+		info.VPNQUIC = vpnStrategyOfKind(chosen.VPNQUIC, m, api.VPNProtoQUIC)
 	}
-	if wg != "" {
-		info.VPNWireGuard = vpnStrategyOfKind(wg, m, api.VPNProtoWireGuard)
+	if chosen.VPNWireGuard != "" {
+		info.VPNWireGuard = vpnStrategyOfKind(chosen.VPNWireGuard, m, api.VPNProtoWireGuard)
 	}
 	info.VPNQUICNone = vpnStrategyOfKind("", m, api.VPNProtoQUIC) == ""
 	info.VPNWireGuardNone = vpnStrategyOfKind("", m, api.VPNProtoWireGuard) == ""
@@ -851,63 +850,63 @@ func DPIStatus() DPIInfo {
 			}
 		}
 	} else {
-		plan := planDPI(m)
+		plan := planStart(m)
 		info.Preset, info.Services, info.Game = plan.preset, plan.services, plan.game
 		info.OwnDomains = len(plan.own)
 	}
 	if !run.on || len(run.services)+len(run.own) == 0 {
 		// The sites' half is not running: the panel still shows what it would
 		// work on, so turning it on is not a surprise.
-		sel, _ := planDPISelection(m)
+		sel, _ := planSelection(m)
 		info.Services, info.OwnDomains, info.Game = sel.services, len(sel.own), sel.game
 	}
 	if info.Services == nil {
 		info.Services = []string{}
 	}
-	info.Fallback = dpiFallbackOn()
+	info.Fallback = fallbackOn()
 	if info.Fallback {
-		info.FallbackVia, info.FallbackChecked, info.FallbackNote = dpiFallbackState()
+		info.FallbackVia, info.FallbackChecked, info.FallbackNote = fallbackState()
 	}
 	return info
 }
 
-// dpiRoutedDomains are the sites that leave around the VPN while the bypass
+// RoutedSites are the sites that leave around the VPN while the bypass
 // runs — the user's own and those of the chosen sets — and nil while it does
 // not, whatever the settings say: a site sent direct for a bypass that is not
 // there is simply a site sent direct.
 //
-// A set the fallback to the VPN has taken out (dpi_fallback.go) is not among
+// A set the fallback to the VPN has taken out (fallback.go) is not among
 // them: its sites go where the routing mode sends them until the bypass opens
 // them again.
-func dpiRoutedDomains() []string {
-	run := dpiRunNow()
+func RoutedSites() []string {
+	run := runNow()
 	if !run.on {
 		return nil
 	}
-	return withoutFallenSets(append([]string(nil), run.routed...), run.bySet, dpiFallbackVia())
+	return withoutFallenSets(append([]string(nil), run.routed...), run.bySet, fallbackVia())
 }
 
-// dpiRoutedSig is a short signature of what the bypass routes around the VPN —
+// RoutedSig is a short signature of what the bypass routes around the VPN —
 // empty while it is off — for a session to remember what it was built with: the
 // routes are written when a connection starts, so turning the bypass on or off,
 // or changing its sites, reaches a live connection only when it reconnects. The
 // sets the fallback has sent through the VPN are part of it.
-func dpiRoutedSig() string {
-	run := dpiRunNow()
+func RoutedSig() string {
+	run := runNow()
 	if !run.on || run.sig == "" {
 		return ""
 	}
-	if via := dpiFallbackViaList(); len(via) > 0 {
+	if via := fallbackViaList(); len(via) > 0 {
 		return run.sig + "/" + strings.Join(via, ",")
 	}
 	return run.sig
 }
 
-// dpiRunNow is a copy of what the bypass runs with, or comes back to after a
+// runNow is a copy of what the bypass runs with, or comes back to after a
 // check of strategies (the slices are shared, and never written after a start).
-func dpiRunNow() dpiRun {
-	dpi.Lock()
-	defer dpi.Unlock()
+func runNow() engineRun {
+	bypass.Lock()
+	defer bypass.Unlock()
 	return routedRunLocked()
 }
 
@@ -924,16 +923,16 @@ func listSignature(xs []string) string {
 	return strconv.FormatUint(h.Sum64(), 16)
 }
 
-// DPIManifest is what the UI reads for its preset and service pickers. It shows
+// Manifest is what the UI reads for its preset and service pickers. It shows
 // the newer of what the helper has staged and what ships embedded in this build:
 // a fresh install has staged nothing (embedded wins), and a build newer than the
 // bundle a previous install left staged must offer its new presets at once, not
 // only after DPI is turned on — which is what re-stages it. The staged bundle
 // wins when it is the same or newer (one fetched from the signed channel). Empty
 // only when there is neither.
-func DPIManifest() api.DPIManifest {
-	helperM := dpiManifestFromHelper()
-	embedded := embeddedDPIManifest()
+func Manifest() api.DPIManifest {
+	helperM := manifestFromHelper()
+	embedded := embeddedManifest()
 	if embeddedBundleWanted(helperM.Version, embedded.Version) {
 		return embedded
 	}
@@ -943,19 +942,19 @@ func DPIManifest() api.DPIManifest {
 	return embedded
 }
 
-// dpiManifestFromHelper asks the helper what it has staged, over the kept
+// manifestFromHelper asks the helper what it has staged, over the kept
 // connection when the bypass is on and a throwaway query otherwise. Zero when
 // the helper has no bundle or is unreachable.
-func dpiManifestFromHelper() api.DPIManifest {
-	dpi.Lock()
-	h := dpi.h
-	dpi.Unlock()
+func manifestFromHelper() api.DPIManifest {
+	bypass.Lock()
+	h := bypass.h
+	bypass.Unlock()
 	if h != nil {
 		if m, err := h.DPIManifest(); err == nil {
 			return m
 		}
 	}
-	tmp, err := dpiDial()
+	tmp, err := dialEngine()
 	if err != nil {
 		return api.DPIManifest{}
 	}
@@ -967,12 +966,12 @@ func dpiManifestFromHelper() api.DPIManifest {
 	return m
 }
 
-// embeddedDPIManifest reads the presets and sets the embedded bundle offers,
+// embeddedManifest reads the presets and sets the embedded bundle offers,
 // for the UI, without going through the helper. These are our own compiled-in
 // bytes, so they are parsed for display without re-verifying — the helper still
 // verifies the signature before it stages or runs anything from them.
-func embeddedDPIManifest() api.DPIManifest {
-	if len(embeddedDPIBundle.manifest) == 0 {
+func embeddedManifest() api.DPIManifest {
+	if len(embeddedBundle.manifest) == 0 {
 		return api.DPIManifest{}
 	}
 	var m struct {
@@ -1001,7 +1000,7 @@ func embeddedDPIManifest() api.DPIManifest {
 			Kind  string            `json:"kind"`
 		} `json:"vpn"`
 	}
-	if err := json.Unmarshal(embeddedDPIBundle.manifest, &m); err != nil {
+	if err := json.Unmarshal(embeddedBundle.manifest, &m); err != nil {
 		return api.DPIManifest{}
 	}
 	out := api.DPIManifest{Version: m.Version}
@@ -1020,144 +1019,122 @@ func embeddedDPIManifest() api.DPIManifest {
 	return out
 }
 
-// embeddedDPIBundle is the bundle compiled into this build, set once at startup
+// embeddedBundle is the bundle compiled into this build, set once at startup
 // by the Windows embedding seam. It is staged with the helper when the helper
 // has none, so the DPI engine works offline on a fresh install; the signed
 // channel is the fallback and the source of updates. Written at init, before
 // any goroutine reads it, so it needs no lock.
-var embeddedDPIBundle struct {
+var embeddedBundle struct {
 	manifest, sig, archive []byte
 }
 
-// SetEmbeddedDPIBundle records the bundle that ships inside Vair. A build with
+// SetEmbeddedBundle records the bundle that ships inside Vair. A build with
 // no embedded bundle never calls it and the fields stay nil.
-func SetEmbeddedDPIBundle(manifest, sig, archive []byte) {
-	embeddedDPIBundle.manifest = manifest
-	embeddedDPIBundle.sig = sig
-	embeddedDPIBundle.archive = archive
+func SetEmbeddedBundle(manifest, sig, archive []byte) {
+	embeddedBundle.manifest = manifest
+	embeddedBundle.sig = sig
+	embeddedBundle.archive = archive
 }
 
-// maybeStartDPIAtLaunch brings the bypass up at startup when the user asked for
+// StartAtLaunch brings the bypass up at startup when the user asked for
 // it to run from launch. Errors are logged, not surfaced: a launch is not where
 // a modal belongs, and the main window's dpi control shows the real state.
-func maybeStartDPIAtLaunch() {
-	if dpiLaunchOver == nil {
+func StartAtLaunch() {
+	if launchOver == nil {
 		return
 	}
-	defer dpiLaunchOver()
-	ensureADPIHalf()
-	dpiOp.Lock()
-	err := startDPILocked()
+	defer launchOver()
+	ensureAHalf()
+	engineOp.Lock()
+	err := startLocked()
 	if err != nil {
-		syncDPIAfterFailure()
+		syncAfterFailure()
 	}
-	dpiOp.Unlock()
+	engineOp.Unlock()
 	if err != nil {
-		vlog("warning", "DPI bypass did not start at launch: %v", err)
-		dpi.Lock()
-		dpi.note = "the bypass did not start with Vair: " + err.Error()
-		dpi.Unlock()
+		Logf("warning", "DPI bypass did not start at launch: %v", err)
+		bypass.Lock()
+		bypass.note = "the bypass did not start with Vair: " + err.Error()
+		bypass.Unlock()
 	}
 	// The window read the state while this was still starting: tell it again.
-	broadcastDPI()
+	announce()
 }
 
 // ── restarts ─────────────────────────────────────────────────────────────────
 
-// dpiRestartQueued coalesces restarts: a second request while one is waiting
+// restartQueued coalesces restarts: a second request while one is waiting
 // adds nothing, since the waiting one reads the settings when it runs.
-var dpiRestartQueued atomic.Bool
+var restartQueued atomic.Bool
 
-// queueDPIRestart restarts a running engine on the current settings and server
+// queueRestart restarts a running engine on the current settings and server
 // list, in the background. Nothing happens when the bypass is off.
-func queueDPIRestart(why string) {
-	dpi.Lock()
-	on := dpi.run.on
-	dpi.Unlock()
-	if !on || !dpiRestartQueued.CompareAndSwap(false, true) {
+func queueRestart(why string) {
+	bypass.Lock()
+	on := bypass.run.on
+	bypass.Unlock()
+	if !on || !restartQueued.CompareAndSwap(false, true) {
 		return
 	}
 	go func() {
-		dpiOp.Lock()
-		defer dpiOp.Unlock()
-		dpiRestartQueued.Store(false)
-		dpi.Lock()
-		on := dpi.run.on
-		dpi.Unlock()
+		engineOp.Lock()
+		defer engineOp.Unlock()
+		restartQueued.Store(false)
+		bypass.Lock()
+		on := bypass.run.on
+		bypass.Unlock()
 		if !on {
 			return // turned off while this waited
 		}
-		vlog("info", "DPI bypass: restarting the engine (%s)", why)
-		if err := startDPILocked(); err != nil {
-			vlog("warning", "DPI bypass: the restart was refused: %v", err)
-			syncDPIAfterFailure()
-			dpi.Lock()
-			if dpi.run.on {
-				dpi.warn = "the change was not applied: " + err.Error()
+		Logf("info", "DPI bypass: restarting the engine (%s)", why)
+		if err := startLocked(); err != nil {
+			Logf("warning", "DPI bypass: the restart was refused: %v", err)
+			syncAfterFailure()
+			bypass.Lock()
+			if bypass.run.on {
+				bypass.warn = "the change was not applied: " + err.Error()
 			} else {
-				dpi.note = "the bypass could not be restarted: " + err.Error()
+				bypass.note = "the bypass could not be restarted: " + err.Error()
 			}
-			dpi.Unlock()
+			bypass.Unlock()
 		}
-		broadcastDPI()
+		announce()
 	}()
 }
 
-// AfterDPISettingsChange applies a changed preset, selection or game filter to
+// AfterSettingsChange applies a changed preset, selection or game filter to
 // a running engine: it is restarted on the new choice. These settings used to
 // wait for the next time the bypass was turned on, which made "try another
 // preset" a three-step affair.
-func AfterDPISettingsChange(old, applied AppSettings) {
-	if old.DPIFallback != applied.DPIFallback {
-		dpiFallbackSwitched(applied.DPIFallback)
+func AfterSettingsChange(old, now Settings) {
+	if old.Fallback != now.Fallback {
+		fallbackSwitched(now.Fallback)
 	}
-	same := old.DPIPreset == applied.DPIPreset && (old.DPIGameFilter == nil || *old.DPIGameFilter) == (applied.DPIGameFilter == nil || *applied.DPIGameFilter) &&
-		old.DPIVPN == applied.DPIVPN && old.DPIVPNStrategy == applied.DPIVPNStrategy &&
-		old.DPIVPNQUIC == applied.DPIVPNQUIC && old.DPIVPNWireGuard == applied.DPIVPNWireGuard &&
-		old.DPISitesOff == applied.DPISitesOff &&
-		sameStrings(old.DPIDomains, applied.DPIDomains) && sameStrings(old.DPIServices, applied.DPIServices) &&
-		sameStrings(old.DPISubnets, applied.DPISubnets) &&
-		(old.DPIServices == nil) == (applied.DPIServices == nil)
-	if same {
+	if old.sameEngine(now) {
 		return
 	}
-	dpi.Lock()
-	on := dpi.run.on
-	dpi.Unlock()
-	if on {
-		queueDPIRestart("the bypass settings changed")
+	if runNow().on {
+		queueRestart("the bypass settings changed")
 	} else {
-		broadcastDPI() // the would-be selection the window shows has changed
+		announce() // the would-be selection the window shows has changed
 	}
-}
-
-func sameStrings(a, b []string) bool {
-	if len(a) != len(b) {
-		return false
-	}
-	for i := range a {
-		if a[i] != b[i] {
-			return false
-		}
-	}
-	return true
 }
 
 // ── the VPN servers ──────────────────────────────────────────────────────────
 
-// dpiServersKept bounds the list of servers kept out of interception — what one
+// serversKept bounds the list of servers kept out of interception — what one
 // dpi_start may carry.
-const dpiServersKept = api.MaxServerIPs
+const serversKept = api.MaxServerIPs
 
-// noteVPNServers records the addresses a VPN connection dials, so the engine
+// NoteServers records the addresses a VPN connection dials, so the engine
 // keeps them out of interception. winws2 captures by port before any profile is
 // consulted, so a server on 443 would otherwise have every packet of the tunnel
 // pass through the bypass engine — slower, for traffic it has no business with.
 // The exclusion is part of the engine's start, so a server it has not seen yet
 // means a restart; one seen recently does not.
-func noteVPNServers(ips ...string) {
+func NoteServers(ips ...string) {
 	var fresh []string
-	dpi.Lock()
+	bypass.Lock()
 	for _, ip := range ips {
 		p := net.ParseIP(strings.TrimSpace(ip))
 		if p == nil || p.IsLoopback() || p.IsUnspecified() {
@@ -1165,56 +1142,43 @@ func noteVPNServers(ips ...string) {
 		}
 		s := p.String()
 		// Move to the end: the list is ordered by recency.
-		kept := dpi.servers[:0:0]
-		for _, have := range dpi.servers {
+		kept := bypass.servers[:0:0]
+		for _, have := range bypass.servers {
 			if have != s {
 				kept = append(kept, have)
 			}
 		}
-		dpi.servers = append(kept, s)
-		if !containsString(dpi.run.servers, s) && !(dpi.run.vpn.any() && vpnTargetSent(s)) {
+		bypass.servers = append(kept, s)
+		if !slices.Contains(bypass.run.servers, s) && !(bypass.run.vpn.any() && vpnTargetSent(s)) {
 			fresh = append(fresh, s)
 		}
 	}
-	if n := len(dpi.servers); n > dpiServersKept {
-		dpi.servers = append([]string(nil), dpi.servers[n-dpiServersKept:]...)
+	if n := len(bypass.servers); n > serversKept {
+		bypass.servers = append([]string(nil), bypass.servers[n-serversKept:]...)
 	}
-	on := dpi.run.on
-	dpi.Unlock()
+	on := bypass.run.on
+	bypass.Unlock()
 	if on && len(fresh) > 0 {
-		queueDPIRestart("a VPN server to keep out of interception")
+		queueRestart("a VPN server to keep out of interception")
 	}
 }
 
-func containsString(xs []string, v string) bool {
-	for _, x := range xs {
-		if x == v {
-			return true
-		}
-	}
-	return false
-}
-
-// dpiExcludedServers are the VPN servers a start keeps out of interception.
-func dpiExcludedServers() []string {
-	dpi.Lock()
-	defer dpi.Unlock()
-	return append([]string(nil), dpi.servers...)
+// excludedServers are the VPN servers a start keeps out of interception.
+func excludedServers() []string {
+	bypass.Lock()
+	defer bypass.Unlock()
+	return append([]string(nil), bypass.servers...)
 }
 
 // ── the signed bundle channel ────────────────────────────────────────────────
 
-// dpiManifestURLs are where zapret.json is published, mirrored like the update
+// manifestURLs are where zapret.json is published, mirrored like the update
 // manifest. The signature travels beside it (".sig"); the helper verifies both
 // the manifest and the archive, so the app only has to deliver the bytes.
-var dpiManifestURLs = []string{
+var manifestURLs = []string{
 	"https://raw.githubusercontent.com/lm705/vair/main/zapret.json",
 	"https://raw.githack.com/lm705/vair/main/zapret.json",
 }
-
-// dpiChannelClient makes the client the channel is asked with: through the VPN
-// while one is up (ownHTTPClient). A variable for the tests.
-var dpiChannelClient = ownHTTPClient
 
 // ensureBundleStaged makes sure the helper has a bundle to run. If it already
 // has one, nothing is staged. Otherwise the bundle that ships inside Vair is
@@ -1226,7 +1190,7 @@ func ensureBundleStaged(h *tunclient.Client) error {
 	if st, err := h.DPIStatus(); err == nil {
 		staged = st.BundleVersion
 	}
-	embedded := embeddedDPIManifest().Version
+	embedded := embeddedManifest().Version
 	// Stage the embedded bundle when the helper has none, OR when the one it has
 	// is older than the one shipped inside this build. Skipping on any bundle at
 	// all let a bundle from an earlier install keep hiding this build's presets,
@@ -1235,8 +1199,8 @@ func ensureBundleStaged(h *tunclient.Client) error {
 	if !embeddedBundleWanted(staged, embedded) {
 		return nil
 	}
-	if len(embeddedDPIBundle.manifest) > 0 {
-		if _, err := h.PutDPIBundle(embeddedDPIBundle.manifest, string(embeddedDPIBundle.sig), embeddedDPIBundle.archive); err == nil {
+	if len(embeddedBundle.manifest) > 0 {
+		if _, err := h.PutDPIBundle(embeddedBundle.manifest, string(embeddedBundle.sig), embeddedBundle.archive); err == nil {
 			return nil
 		}
 		// The embedded bundle would not stage (an older helper, say); the channel
@@ -1247,7 +1211,7 @@ func ensureBundleStaged(h *tunclient.Client) error {
 		// start when the embedded one would not stage and the channel is blocked.
 		return nil
 	}
-	b, err := fetchDPIBundle("")
+	b, err := fetchBundle("")
 	if err != nil {
 		return err
 	}
@@ -1266,7 +1230,7 @@ func embeddedBundleWanted(staged, embedded string) bool {
 	return embedded != "" && api.CompareBundleVersions(staged, embedded) < 0
 }
 
-// UpdateDPIBundle checks the channel for newer sets and installs them, for the
+// UpdateBundle checks the channel for newer sets and installs them, for the
 // "check for updates" on the DPI settings screen.
 //
 // Only a version newer than both what is installed and what this build carries
@@ -1276,36 +1240,36 @@ func embeddedBundleWanted(staged, embedded string) bool {
 // Everything is downloaded before the bypass is touched. A channel that is
 // blocked or slow then neither stops a running engine nor keeps the user from
 // turning it off meanwhile.
-func UpdateDPIBundle() (DPIUpdate, error) {
+func UpdateBundle() (Update, error) {
 	if err := strategyCheckRunning(); err != nil {
-		return DPIUpdate{}, err
+		return Update{}, err
 	}
-	have, err := installedDPISets()
+	have, err := installedSets()
 	if err != nil {
-		return DPIUpdate{}, err
+		return Update{}, err
 	}
-	b, err := fetchDPIBundle(have)
+	b, err := fetchBundle(have)
 	if err != nil || b == nil {
-		return DPIUpdate{Version: have}, err
+		return Update{Version: have}, err
 	}
 	if err := strategyCheckRunning(); err != nil { // started meanwhile
-		return DPIUpdate{Version: have}, err
+		return Update{Version: have}, err
 	}
-	dpiOp.Lock()
-	defer dpiOp.Unlock()
-	defer broadcastDPI()
-	return installDPIBundle(b)
+	engineOp.Lock()
+	defer engineOp.Unlock()
+	defer announce()
+	return installBundle(b)
 }
 
-// installedDPISets is the version of the sets a start would run: the newer of
+// installedSets is the version of the sets a start would run: the newer of
 // what the helper has and what this build carries.
-func installedDPISets() (string, error) {
-	dpi.Lock()
-	h := dpi.h
-	dpi.Unlock()
+func installedSets() (string, error) {
+	bypass.Lock()
+	h := bypass.h
+	bypass.Unlock()
 	if h == nil {
 		// Off: a throwaway connection, so no lease is left open with no engine.
-		tmp, err := dpiDial()
+		tmp, err := dialEngine()
 		if err != nil {
 			return "", err
 		}
@@ -1316,80 +1280,80 @@ func installedDPISets() (string, error) {
 	if st, err := h.DPIStatus(); err == nil {
 		have = st.BundleVersion
 	}
-	if e := embeddedDPIManifest().Version; api.CompareBundleVersions(have, e) < 0 {
+	if e := embeddedManifest().Version; api.CompareBundleVersions(have, e) < 0 {
 		have = e
 	}
 	return have, nil
 }
 
-// installDPIBundle hands the helper new sets. It stops a running engine for it —
+// installBundle hands the helper new sets. It stops a running engine for it —
 // the directory the engine runs from is the one being replaced — so the engine
 // is started again here: on the new sets, or, when the helper refused them, on
-// the old ones, which are still in place. dpiOp is held.
-func installDPIBundle(b *dpiBundle) (DPIUpdate, error) {
-	dpi.Lock()
-	h, wasOn := dpi.h, dpi.run.on
-	dpi.Unlock()
+// the old ones, which are still in place. engineOp is held.
+func installBundle(b *bundleFiles) (Update, error) {
+	bypass.Lock()
+	h, wasOn := bypass.h, bypass.run.on
+	bypass.Unlock()
 	if h == nil || !wasOn {
-		tmp, err := dpiDial()
+		tmp, err := dialEngine()
 		if err != nil {
-			return DPIUpdate{}, err
+			return Update{}, err
 		}
 		defer tmp.Close()
 		h = tmp
 	}
 	_, err := h.PutDPIBundle(b.manifest, b.sig, b.archive)
-	out := DPIUpdate{Version: b.version, Updated: err == nil}
+	out := Update{Version: b.version, Updated: err == nil}
 	if err != nil {
-		out.Version, _ = installedDPISets()
+		out.Version, _ = installedSets()
 	}
 	if !wasOn {
 		return out, err
 	}
-	if rerr := startDPILocked(); rerr != nil {
-		syncDPIAfterFailure()
+	if rerr := startLocked(); rerr != nil {
+		syncAfterFailure()
 		why := "the new sets were installed, but the bypass did not start on them: "
 		if err != nil {
 			why = "the bypass could not be restarted: "
 		} else {
 			err = rerr
 		}
-		dpi.Lock()
-		if !dpi.run.on {
-			dpi.note = why + rerr.Error()
+		bypass.Lock()
+		if !bypass.run.on {
+			bypass.note = why + rerr.Error()
 		}
-		dpi.Unlock()
+		bypass.Unlock()
 	}
 	return out, err
 }
 
-// dpiBundle is one version of the sets as the channel has it: the signed
+// bundleFiles is one version of the sets as the channel has it: the signed
 // manifest, its signature and the archive it names.
-type dpiBundle struct {
+type bundleFiles struct {
 	version  string
 	manifest []byte
 	sig      string
 	archive  []byte
 }
 
-// fetchDPIBundle downloads the channel's sets; nil when they are not newer than
+// fetchBundle downloads the channel's sets; nil when they are not newer than
 // have ("" takes any). Nothing is verified here: the archive's address is read
 // from the manifest before anything has checked it, which decides only what is
 // downloaded — the helper takes neither unless the signature and the checksums
 // hold.
-func fetchDPIBundle(have string) (*dpiBundle, error) {
-	m, manifest, sig, err := fetchDPIManifest()
+func fetchBundle(have string) (*bundleFiles, error) {
+	m, manifest, sig, err := fetchManifest()
 	if err != nil {
 		return nil, err
 	}
 	if have != "" && api.CompareBundleVersions(m.Version, have) <= 0 {
 		return nil, nil
 	}
-	if err := m.CheckCompat(appVersion); err != nil {
+	if err := m.CheckCompat(Version); err != nil {
 		// The helper would say the same, after stopping the engine for it.
 		return nil, err
 	}
-	client := dpiChannelClient(60 * time.Second)
+	client := ChannelClient(60 * time.Second)
 	archive, err := selfupdate.FetchBounded(client, m.ArchiveURL, api.MaxBundleBytes+1)
 	if err != nil {
 		// The same file from the manifest's mirror, when the archive is on
@@ -1408,7 +1372,7 @@ func fetchDPIBundle(have string) (*dpiBundle, error) {
 	if int64(len(archive)) > api.MaxBundleBytes {
 		return nil, errors.New("the bundle archive is larger than allowed")
 	}
-	return &dpiBundle{version: m.Version, manifest: manifest, sig: sig, archive: archive}, nil
+	return &bundleFiles{version: m.Version, manifest: manifest, sig: sig, archive: archive}, nil
 }
 
 // readChannelManifest tells the channel's manifest and signature from any other
@@ -1430,13 +1394,13 @@ func readChannelManifest(manifest, sig []byte) (m zapret.Manifest, err error) {
 	return m, nil
 }
 
-// fetchDPIManifest pulls zapret.json and its signature from the first mirror
+// fetchManifest pulls zapret.json and its signature from the first mirror
 // that has them. No verification here — that is the helper's, with the key the
 // app does not hold.
-func fetchDPIManifest() (m zapret.Manifest, manifest []byte, sig string, err error) {
-	client := dpiChannelClient(15 * time.Second)
+func fetchManifest() (m zapret.Manifest, manifest []byte, sig string, err error) {
+	client := ChannelClient(15 * time.Second)
 	last := errors.New("no bundle mirror configured")
-	for _, u := range dpiManifestURLs {
+	for _, u := range manifestURLs {
 		var s []byte
 		if manifest, last = selfupdate.FetchBounded(client, u, 256*1024); last != nil {
 			continue

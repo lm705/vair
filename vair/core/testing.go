@@ -13,6 +13,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"vair/internal/dpi"
 	"vair/internal/history"
 	"vair/internal/link"
 
@@ -785,7 +786,7 @@ func runExitAll(onlyIndices []int) {
 	defer unregisterManualTest(tabID, cancelCh)
 	entries := loadTestEntries(tabID, onlyIndices)
 	state.broadcast(SSEEvent{Type: "bulk_exit_start", Payload: len(entries), Tab: tabID})
-	prepareVPNTargets(entries)
+	dpi.PrepareServers(rawsOf(entries))
 	sem := make(chan struct{}, currentExitConcurrency())
 	var wg sync.WaitGroup
 	var done int64
@@ -1010,8 +1011,8 @@ func runPingAll(onlyIndices []int) {
 	entries := loadTestEntries(tabID, onlyIndices)
 	state.broadcast(SSEEvent{Type: "bulk_ping_start", Payload: len(entries), Tab: tabID})
 	// The VPN servers' bypass takes the whole run's servers at once, before the
-	// first test (dpi_vpn.go).
-	prepareVPNTargets(entries)
+	// first test (dpi.PrepareServers).
+	dpi.PrepareServers(rawsOf(entries))
 	sem := make(chan struct{}, currentPingConcurrency())
 	var wg sync.WaitGroup
 	var done int64
@@ -1112,7 +1113,7 @@ func runSpeedAll(onlyIndices []int) {
 	defer atomic.StoreInt32(&state.speedRunning, 0)
 	entries := loadTestEntries(tabID, onlyIndices)
 	state.broadcast(SSEEvent{Type: "bulk_speed_start", Payload: len(entries), Tab: tabID})
-	prepareVPNTargets(entries) // see runPingAll
+	dpi.PrepareServers(rawsOf(entries)) // see runPingAll
 	sem := make(chan struct{}, currentSpeedConcurrency())
 	var wg sync.WaitGroup
 	var done int64

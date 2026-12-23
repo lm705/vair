@@ -2,6 +2,7 @@ package core
 
 import (
 	"context"
+	"vair/internal/dpi"
 	"vair/internal/link"
 )
 
@@ -197,13 +198,13 @@ func StartBackground() {
 	go func() {
 		// Its first sweep ranks the servers, and picks among those that answer:
 		// not before the bypass that some of them answer only through.
-		waitDPIStart(context.Background())
+		dpi.WaitStart(context.Background())
 		startAutoSupervisor()
 	}()
 	go logFlushLoop()     // flush batched engine/app logs to the "log" event
 	go startAutoRefresh() // per-tab RefreshMin source refresh (1.10 routes.go)
-	go maybeStartDPIAtLaunch()
-	go dpiFallbackLoop() // the fallback to the VPN, when its switch is on (dpi_fallback.go)
+	go dpi.StartAtLaunch()
+	go dpi.FallbackLoop() // the fallback to the VPN, when its switch is on
 	refreshSourcesAtStart()
 }
 

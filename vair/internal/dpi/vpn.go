@@ -1,4 +1,4 @@
-package core
+package dpi
 
 import (
 	"context"
@@ -53,7 +53,7 @@ const vpnTargetsMax = 2048
 // change of the engine's lists.
 const vpnApplyDebounce = 150 * time.Millisecond
 
-var dpiVPN = struct {
+var vpnList = struct {
 	sync.Mutex
 	used    map[api.DPIVPNTarget]uint64 // target → when it was last dialled, as a count
 	seq     uint64                      // the count
@@ -202,17 +202,17 @@ func vpnHopPorts(spec string, port int) string {
 // noteVPNTargets records targets as used now. fresh is true when one was not
 // on the list.
 func noteVPNTargets(ts ...api.DPIVPNTarget) (fresh bool) {
-	dpiVPN.Lock()
-	defer dpiVPN.Unlock()
+	vpnList.Lock()
+	defer vpnList.Unlock()
 	for _, t := range ts {
-		if _, ok := dpiVPN.used[t]; !ok {
+		if _, ok := vpnList.used[t]; !ok {
 			fresh = true
 		}
-		dpiVPN.seq++
-		dpiVPN.used[t] = dpiVPN.seq
+		vpnList.seq++
+		vpnList.used[t] = vpnList.seq
 	}
 	if fresh {
-		dpiVPN.gen++
+		vpnList.gen++
 		trimVPNTargetsLocked()
 	}
 	return fresh
@@ -222,22 +222,22 @@ func noteVPNTargets(ts ...api.DPIVPNTarget) (fresh bool) {
 // server of the connection: tests of a long list would take it out of the
 // engine while it is the one being used.
 func trimVPNTargetsLocked() {
-	if len(dpiVPN.used) <= vpnTargetsMax {
+	if len(vpnList.used) <= vpnTargetsMax {
 		return
 	}
 	type tu struct {
 		t api.DPIVPNTarget
 		u uint64
 	}
-	all := make([]tu, 0, len(dpiVPN.used))
-	for t, u := range dpiVPN.used {
-		if t != dpiVPN.conn {
+	all := make([]tu, 0, len(vpnList.used))
+	for t, u := range vpnList.used {
+		if t != vpnList.conn {
 			all = append(all, tu{t, u})
 		}
 	}
 	sort.Slice(all, func(i, j int) bool { return all[i].u < all[j].u })
-	for _, x := range all[:len(dpiVPN.used)-vpnTargetsMax] {
-		delete(dpiVPN.used, x.t)
+	for _, x := range all[:len(vpnList.used)-vpnTargetsMax] {
+		delete(vpnList.used, x.t)
 	}
 }
 
@@ -245,24 +245,24 @@ func trimVPNTargetsLocked() {
 // strategy for: the connection's server first, then the most recently used,
 // with at most api.MaxVPNUDPServers addresses of UDP servers.
 func vpnTargetList(k vpnKinds) []api.DPIVPNTarget {
-	dpiVPN.Lock()
-	defer dpiVPN.Unlock()
+	vpnList.Lock()
+	defer vpnList.Unlock()
 	return vpnTargetListLocked(k)
 }
 
 func vpnTargetListLocked(k vpnKinds) []api.DPIVPNTarget {
-	out := make([]api.DPIVPNTarget, 0, len(dpiVPN.used))
-	for t := range dpiVPN.used {
+	out := make([]api.DPIVPNTarget, 0, len(vpnList.used))
+	for t := range vpnList.used {
 		if k.of(t.Proto) != "" {
 			out = append(out, t)
 		}
 	}
-	conn := dpiVPN.conn
+	conn := vpnList.conn
 	sort.Slice(out, func(i, j int) bool {
 		if ci, cj := out[i] == conn, out[j] == conn; ci != cj {
 			return ci
 		}
-		return dpiVPN.used[out[i]] > dpiVPN.used[out[j]]
+		return vpnList.used[out[i]] > vpnList.used[out[j]]
 	})
 	udp := map[string]bool{}
 	kept := out[:0]
@@ -313,11 +313,11 @@ func reconcileVPNStrategy(id string, m api.DPIManifest) string {
 	return vpnStrategyOfKind(id, m, "")
 }
 
-// dpiVPNKinds is the strategy a start runs for each kind of server: the
+// chosenKinds is the strategy a start runs for each kind of server: the
 // switch and the chosen strategies checked against the sets — or, during a
 // pass of the strategy picker, the one strategy it tries.
-func dpiVPNKinds(m api.DPIManifest) vpnKinds {
-	if vpnOverride.set { // a pass of the strategy picker (dpi_vpn_pick.go)
+func chosenKinds(m api.DPIManifest) vpnKinds {
+	if vpnOverride.set { // a pass of the strategy picker (pick_vpn.go)
 		var k vpnKinds
 		switch vpnOverride.kind {
 		case api.VPNProtoQUIC:
@@ -329,12 +329,12 @@ func dpiVPNKinds(m api.DPIManifest) vpnKinds {
 		}
 		return k
 	}
-	on, tls := dpiVPNSelection()
-	if !on {
+	chosen := Load()
+	if !chosen.VPN {
 		return vpnKinds{}
 	}
-	quic, wg := dpiVPNUDPSelection()
-	k := vpnKinds{TLS: reconcileVPNStrategy(tls, m)}
+	quic, wg := chosen.VPNQUIC, chosen.VPNWireGuard
+	k := vpnKinds{TLS: reconcileVPNStrategy(chosen.VPNStrategy, m)}
 	if quic != "" {
 		k.QUIC = vpnStrategyOfKind(quic, m, api.VPNProtoQUIC)
 	}
@@ -352,19 +352,19 @@ func dpiVPNKinds(m api.DPIManifest) vpnKinds {
 // the bypass, and these are the servers they are about to use. A kind goes in
 // only with servers of its own.
 func planVPNRequest(m api.DPIManifest) (*api.DPIVPN, vpnKinds, uint64) {
-	k := dpiVPNKinds(m)
+	k := chosenKinds(m)
 	if !k.any() {
-		if on, _ := dpiVPNSelection(); on && !vpnOverride.set {
-			vlog("warning", "DPI bypass: the installed sets have no strategy for the VPN servers — the bypass runs for the sites only")
+		if Load().VPN && !vpnOverride.set {
+			Logf("warning", "DPI bypass: the installed sets have no strategy for the VPN servers — the bypass runs for the sites only")
 		}
 		return nil, k, 0
 	}
 	if len(vpnTargetList(k)) == 0 {
-		seedVPNTargets(activeTabID())
+		seedVPNTargets()
 	}
-	dpiVPN.Lock()
-	ts, gen := vpnTargetListLocked(k), dpiVPN.gen
-	dpiVPN.Unlock()
+	vpnList.Lock()
+	ts, gen := vpnTargetListLocked(k), vpnList.gen
+	vpnList.Unlock()
 	if len(ts) == 0 {
 		return nil, k, 0
 	}
@@ -372,20 +372,21 @@ func planVPNRequest(m api.DPIManifest) (*api.DPIVPN, vpnKinds, uint64) {
 	return &api.DPIVPN{Strategy: run.TLS, QUIC: run.QUIC, WireGuard: run.WireGuard, Targets: ts}, k, gen
 }
 
-// seedVPNTargets looks up the servers of a tab and records the ones the bypass
-// works on — with a bound on how many and how long, since a start waits on it.
-func seedVPNTargets(tabID string) {
-	entries := loadTestEntries(tabID, nil)
-	if len(entries) > 512 {
-		entries = entries[:512]
+// seedVPNTargets looks up the servers of the open tab and records the ones the
+// bypass works on — with a bound on how many and how long, since a start waits
+// on it.
+func seedVPNTargets() {
+	raws := OpenTab()
+	if len(raws) > 512 {
+		raws = raws[:512]
 	}
-	collectVPNTargets(entries, 10*time.Second)
+	collectVPNTargets(raws, 10*time.Second)
 }
 
-// collectVPNTargets resolves the entries' servers, in parallel, and records
-// those the bypass works on. Returns whether one was new.
-func collectVPNTargets(entries []*ConfigEntry, budget time.Duration) bool {
-	if len(entries) == 0 {
+// collectVPNTargets resolves the configurations' servers, in parallel, and
+// records those the bypass works on. Returns whether one was new.
+func collectVPNTargets(raws []string, budget time.Duration) bool {
+	if len(raws) == 0 {
 		return false
 	}
 	deadline := time.Now().Add(budget)
@@ -393,13 +394,10 @@ func collectVPNTargets(entries []*ConfigEntry, budget time.Duration) bool {
 	var mu sync.Mutex
 	var found []api.DPIVPNTarget
 	var wg sync.WaitGroup
-	for _, e := range entries {
+	for _, raw := range raws {
 		if time.Now().After(deadline) {
 			break
 		}
-		e.mu.Lock()
-		raw := e.Raw
-		e.mu.Unlock()
 		sem <- struct{}{}
 		wg.Add(1)
 		go func(raw string) {
@@ -418,7 +416,7 @@ func collectVPNTargets(entries []*ConfigEntry, budget time.Duration) bool {
 			if _, maybe := vpnTargetBeforeResolve(n); !maybe {
 				return
 			}
-			if preResolveHost(n) != nil {
+			if Resolve(n) != nil {
 				return
 			}
 			if t, ok := vpnTargetOf(n); ok {
@@ -443,26 +441,26 @@ func vpnTargetBeforeResolve(n *link.Node) (api.DPIVPNTarget, bool) {
 // vpnBypassWanted is whether the running engine was started for the VPN
 // servers' bypass — with servers already, or waiting for its first.
 func vpnBypassWanted() bool {
-	dpi.Lock()
-	defer dpi.Unlock()
-	return dpi.run.on && dpi.run.vpnWant.any()
+	bypass.Lock()
+	defer bypass.Unlock()
+	return bypass.run.on && bypass.run.vpnWant.any()
 }
 
 // setVPNSent records the list the engine has now.
 func setVPNSent(ts []api.DPIVPNTarget) {
-	dpiVPN.Lock()
-	defer dpiVPN.Unlock()
-	dpiVPN.sent = make(map[api.DPIVPNTarget]bool, len(ts))
+	vpnList.Lock()
+	defer vpnList.Unlock()
+	vpnList.sent = make(map[api.DPIVPNTarget]bool, len(ts))
 	for _, t := range ts {
-		dpiVPN.sent[t] = true
+		vpnList.sent[t] = true
 	}
 }
 
 // vpnTargetSent reports whether an address is a server the engine acts on.
 func vpnTargetSent(ip string) bool {
-	dpiVPN.Lock()
-	defer dpiVPN.Unlock()
-	for t := range dpiVPN.sent {
+	vpnList.Lock()
+	defer vpnList.Unlock()
+	for t := range vpnList.sent {
 		if t.IP == ip {
 			return true
 		}
@@ -470,48 +468,48 @@ func vpnTargetSent(ip string) bool {
 	return false
 }
 
-// ensureVPNTarget records the server a test is about to dial and, when the
+// EnsureServer records the server a test is about to dial and, when the
 // engine runs the VPN bypass for its kind and did not know it, has the engine
-// take it — waiting up to wait. n has been through preResolveHost.
-func ensureVPNTarget(n *link.Node, wait time.Duration) { ensureVPNTargetFor(n, wait, false) }
+// take it — waiting for it up to vpnTestWait. n has been through preResolveHost.
+func EnsureServer(n *link.Node) { ensureServer(n, vpnTestWait, false) }
 
-// ensureVPNConnTarget is ensureVPNTarget for the server a connection dials:
+// EnsureConnServer is EnsureServer for the server a connection dials:
 // it goes first in the list, and is taken even when it was known already but
 // left out — of the UDP servers, only so many fit in the engine.
-func ensureVPNConnTarget(n *link.Node) { ensureVPNTargetFor(n, vpnConnectWait, true) }
+func EnsureConnServer(n *link.Node) { ensureServer(n, vpnConnectWait, true) }
 
-func ensureVPNTargetFor(n *link.Node, wait time.Duration, conn bool) {
+func ensureServer(n *link.Node, wait time.Duration, conn bool) {
 	t, ok := vpnTargetOf(n)
 	if !ok {
 		if conn {
-			dpiVPN.Lock()
-			dpiVPN.conn = api.DPIVPNTarget{} // the session panel says so
-			dpiVPN.Unlock()
+			vpnList.Lock()
+			vpnList.conn = api.DPIVPNTarget{} // the session panel says so
+			vpnList.Unlock()
 		}
 		return
 	}
 	fresh := noteVPNTargets(t)
-	dpi.Lock()
-	wanted := dpi.run.on && dpi.run.vpnWant.of(t.Proto) != ""
-	dpi.Unlock()
-	dpiVPN.Lock()
+	bypass.Lock()
+	wanted := bypass.run.on && bypass.run.vpnWant.of(t.Proto) != ""
+	bypass.Unlock()
+	vpnList.Lock()
 	if conn {
-		dpiVPN.conn = t
+		vpnList.conn = t
 	}
 	missing := vpnMissingLocked(t, fresh, conn, wanted)
-	dpiVPN.Unlock()
+	vpnList.Unlock()
 	if missing {
 		waitVPNApplied(wait)
 	}
 }
 
 // vpnMissingLocked is whether a dial of t has to wait for the engine to take
-// the list, asking for it when nothing else has. dpiVPN is held.
+// the list, asking for it when nothing else has. vpnList is held.
 func vpnMissingLocked(t api.DPIVPNTarget, fresh, conn, wanted bool) bool {
-	if !wanted || dpiVPN.sent[t] {
+	if !wanted || vpnList.sent[t] {
 		return false
 	}
-	if !fresh && dpiVPN.applied >= dpiVPN.gen {
+	if !fresh && vpnList.applied >= vpnList.gen {
 		// Known, but not in what the engine has. A connection asks for the list
 		// again. A test does not when the server is a UDP one: their addresses
 		// are part of the engine's start, so each such test of a PING ALL past
@@ -519,21 +517,21 @@ func vpnMissingLocked(t api.DPIVPNTarget, fresh, conn, wanted bool) bool {
 		if !conn && t.Proto != "" {
 			return false
 		}
-		dpiVPN.gen++
+		vpnList.gen++
 	}
 	return true
 }
 
-// prepareVPNTargets records the servers of a PING ALL or SPEED ALL before it
+// PrepareServers records the servers of a PING ALL or SPEED ALL before it
 // starts, so the engine takes them in one change rather than one test at a
 // time. Only while the bypass runs: otherwise the tests resolve their servers
 // themselves, one by one, as they always have.
-func prepareVPNTargets(entries []*ConfigEntry) {
-	waitDPIStart(context.Background())
+func PrepareServers(raws []string) {
+	WaitStart(context.Background())
 	if !vpnBypassWanted() {
 		return
 	}
-	if collectVPNTargets(entries, 15*time.Second) {
+	if collectVPNTargets(raws, 15*time.Second) {
 		waitVPNApplied(5 * time.Second)
 	}
 }
@@ -541,20 +539,20 @@ func prepareVPNTargets(entries []*ConfigEntry) {
 // waitVPNApplied asks for the engine to take the list as it is now and waits
 // until it has, or until wait is over.
 func waitVPNApplied(wait time.Duration) {
-	dpiVPN.Lock()
-	want := dpiVPN.gen
-	if dpiVPN.applied >= want {
-		dpiVPN.Unlock()
+	vpnList.Lock()
+	want := vpnList.gen
+	if vpnList.applied >= want {
+		vpnList.Unlock()
 		return
 	}
-	if !dpiVPN.started {
-		dpiVPN.started = true
+	if !vpnList.started {
+		vpnList.started = true
 		go vpnApplyLoop()
 	}
-	done := dpiVPN.done
-	dpiVPN.Unlock()
+	done := vpnList.done
+	vpnList.Unlock()
 	select {
-	case dpiVPN.kick <- struct{}{}:
+	case vpnList.kick <- struct{}{}:
 	default:
 	}
 	deadline := time.After(wait)
@@ -564,10 +562,10 @@ func waitVPNApplied(wait time.Duration) {
 		case <-deadline:
 			return
 		}
-		dpiVPN.Lock()
-		ok := dpiVPN.applied >= want
-		done = dpiVPN.done
-		dpiVPN.Unlock()
+		vpnList.Lock()
+		ok := vpnList.applied >= want
+		done = vpnList.done
+		vpnList.Unlock()
 		if ok {
 			return
 		}
@@ -578,29 +576,29 @@ func waitVPNApplied(wait time.Duration) {
 // the engine has it, or would not take it, and nothing better is coming — and
 // wakes whoever waits for it.
 func markVPNApplied(gen uint64) {
-	dpiVPN.Lock()
-	if gen > dpiVPN.applied {
-		dpiVPN.applied = gen
+	vpnList.Lock()
+	if gen > vpnList.applied {
+		vpnList.applied = gen
 	}
-	close(dpiVPN.done)
-	dpiVPN.done = make(chan struct{})
-	dpiVPN.Unlock()
+	close(vpnList.done)
+	vpnList.done = make(chan struct{})
+	vpnList.Unlock()
 }
 
 // vpnApplyLoop hands the engine the list whenever asked: as a new list for its
 // files, or — when the list needs a port, a kind of server or an address the
 // engine was not started with — by starting it again.
 func vpnApplyLoop() {
-	for range dpiVPN.kick {
+	for range vpnList.kick {
 		time.Sleep(vpnApplyDebounce)
-		dpiOp.Lock()
-		dpi.Lock()
-		h, run := dpi.h, dpi.run
-		dpi.Unlock()
-		dpiVPN.Lock()
-		gen := dpiVPN.gen
+		engineOp.Lock()
+		bypass.Lock()
+		h, run := bypass.h, bypass.run
+		bypass.Unlock()
+		vpnList.Lock()
+		gen := vpnList.gen
 		list := vpnTargetListLocked(run.vpnWant)
-		dpiVPN.Unlock()
+		vpnList.Unlock()
 		switch {
 		case !run.on:
 			// Nothing runs; the next start takes the list as it is.
@@ -615,72 +613,66 @@ func vpnApplyLoop() {
 				restartForVPN("the VPN servers need a new start: " + err.Error())
 			} else {
 				setVPNSent(list)
-				dpi.Lock()
-				dpi.run.vpnTargets = len(list)
-				dpi.Unlock()
+				bypass.Lock()
+				bypass.run.vpnTargets = len(list)
+				bypass.Unlock()
 			}
 		}
-		dpiOp.Unlock()
+		engineOp.Unlock()
 		markVPNApplied(gen)
-		broadcastDPI()
+		announce()
 	}
 }
 
 // restartForVPN starts the engine again on the current settings and list.
-// dpiOp is held.
+// engineOp is held.
 func restartForVPN(why string) {
-	vlog("info", "DPI bypass: restarting the engine (%s)", why)
-	if err := startDPILocked(); err != nil {
-		vlog("warning", "DPI bypass: the restart was refused: %v", err)
-		syncDPIAfterFailure()
-		dpi.Lock()
-		if dpi.run.on {
-			dpi.warn = "the change was not applied: " + err.Error()
+	Logf("info", "DPI bypass: restarting the engine (%s)", why)
+	if err := startLocked(); err != nil {
+		Logf("warning", "DPI bypass: the restart was refused: %v", err)
+		syncAfterFailure()
+		bypass.Lock()
+		if bypass.run.on {
+			bypass.warn = "the change was not applied: " + err.Error()
 		} else {
-			dpi.note = "the bypass could not be restarted: " + err.Error()
+			bypass.note = "the bypass could not be restarted: " + err.Error()
 		}
-		dpi.Unlock()
+		bypass.Unlock()
 	}
 }
 
-// vpnBypassRow is the session panel's line for the bypass of the server it is
-// connected to: the strategy the engine runs with for a server of its kind, or
-// off — and why, when the bypass is switched on.
-func vpnBypassRow() SessionFactRow {
-	on, _ := dpiVPNSelection()
-	run := dpiRunNow()
-	dpiVPN.Lock()
-	server := dpiVPN.conn
-	taken := dpiVPN.sent[server]
-	dpiVPN.Unlock()
-	r := SessionFactRow{Label: "DPI bypass for the VPN server", Value: "off"}
-	switch strategy := run.vpn.of(server.Proto); {
+// ServerBypass is the bypass of the server the connection dials: the strategy
+// the engine runs with for a server of its kind, or "" — and why, when the
+// bypass is switched on.
+func ServerBypass() (strategy, note string) {
+	on, run := Load().VPN, runNow()
+	vpnList.Lock()
+	server := vpnList.conn
+	taken := vpnList.sent[server]
+	vpnList.Unlock()
+	strategy = run.vpn.of(server.Proto)
+	switch {
 	case !on:
+		return "", ""
 	case server.IP == "":
-		r.Note = vpnNoteNoHandshake
+		return "", vpnNoteNoHandshake
 	case !run.on:
-		r.Note = vpnNoteEngineOff
+		return "", vpnNoteEngineOff
 	case strategy != "" && taken:
-		r.Value = strategy
+		return strategy, ""
 	case run.vpnWant.of(server.Proto) == "":
-		r.Note = vpnNoteNoStrategy
-	default:
-		r.Note = vpnNoteNotTaken
+		return "", vpnNoteNoStrategy
 	}
-	return r
+	return "", vpnNoteNotTaken
 }
 
-// sitesBypassRow is the session panel's line for the sites' half: the preset
-// the engine runs with for them, or off.
-func sitesBypassRow() SessionFactRow {
-	dpi.Lock()
-	run := dpi.run
-	dpi.Unlock()
-	r := SessionFactRow{Label: "DPI bypass for sites", Value: "off"}
-	if run.on && len(run.services)+len(run.own) > 0 {
-		r.Value = run.preset
+// SitesBypass is the preset the engine runs with for the sites, "" while it has
+// none.
+func SitesBypass() string {
+	if run := runNow(); run.on && len(run.services)+len(run.own) > 0 {
+		return run.preset
 	}
-	return r
+	return ""
 }
 
 // The notes under that line.

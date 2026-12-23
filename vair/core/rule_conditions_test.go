@@ -35,10 +35,6 @@ func TestRuleConditionsAreRead(t *testing.T) {
 			t.Errorf("%q: %+v, want error %q", in, cs, code)
 		}
 	}
-	// What only wants site names passes them by.
-	if dpiHosts([]string{"port:443", "example.com"})[0] != "example.com" {
-		t.Error("DPI hosts took a port condition")
-	}
 	if ruleEntryTracked("port:443") || !ruleEntryTracked("example.com") {
 		t.Error("tracking: a condition is not counted, a site is")
 	}

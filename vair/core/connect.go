@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 
+	"vair/internal/dpi"
 	"vair/internal/enginecfg"
 	"vair/internal/link"
 )
@@ -176,15 +177,15 @@ func (p *connPlan) start(ctx context.Context, cm *connManager) error {
 	if err := p.resolve(ctx); err != nil {
 		return err
 	}
-	waitDPIStart(ctx)
+	dpi.WaitStart(ctx)
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
 	// The address this machine dials, a chain's first hop: the VPN servers'
-	// bypass acts on its handshake (ensureVPNConnTarget), or the DPI bypass
-	// keeps it out of its interception (noteVPNServers).
-	ensureVPNConnTarget(p.nodes[0])
-	noteVPNServers(p.nodes[0].Host)
+	// bypass acts on its handshake (dpi.EnsureConnServer), or the DPI bypass
+	// keeps it out of its interception (dpi.NoteServers).
+	dpi.EnsureConnServer(p.nodes[0])
+	dpi.NoteServers(p.nodes[0].Host)
 	if p.mode == ModeTUN {
 		return p.startTUN(ctx, cm)
 	}

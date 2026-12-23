@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"vair/helper/api"
+	"vair/internal/dpi"
 )
 
 // withDPIRunning makes the bypass look up for a test — the engine "running" on
@@ -13,45 +13,7 @@ import (
 // when routed is nil.
 func withDPIRunning(t *testing.T, routed []string) {
 	t.Helper()
-	dpi.Lock()
-	old, oldNote := dpi.run, dpi.note
-	if routed == nil {
-		dpi.run = dpiRun{}
-	} else {
-		dpi.run = dpiRun{on: true, preset: "general", own: routed, routed: routed, sig: listSignature(routed)}
-	}
-	dpi.Unlock()
-	t.Cleanup(func() {
-		dpi.Lock()
-		dpi.run, dpi.note = old, oldNote
-		dpi.Unlock()
-	})
-}
-
-// The sites go around the VPN while the engine is up, and only then.
-func TestDPIRoutedDomainsFollowTheEngine(t *testing.T) {
-	settingsMu.Lock()
-	saved := appSettings
-	appSettings.DPIDomains = []string{"youtube.com"}
-	settingsMu.Unlock()
-	t.Cleanup(func() { settingsMu.Lock(); appSettings = saved; settingsMu.Unlock() })
-
-	withDPIRunning(t, nil)
-	if got := effectiveDPIDomains(); got != nil {
-		t.Fatalf("sites routed with no engine running: %v", got)
-	}
-	if dpiRoutedSig() != "" {
-		t.Error("a signature with nothing routed")
-	}
-
-	withDPIRunning(t, []string{"youtube.com", "discord.com"})
-	got := effectiveDPIDomains()
-	if len(got) != 2 || got[0] != "youtube.com" || got[1] != "discord.com" {
-		t.Fatalf("routed sites = %v", got)
-	}
-	if dpiRoutedSig() == "" {
-		t.Error("no signature while sites are routed")
-	}
+	t.Cleanup(dpi.Pretend(routed))
 }
 
 func TestDPIProxySites(t *testing.T) {
@@ -228,87 +190,6 @@ func TestDPISitesResolveDirectInListOnlyModes(t *testing.T) {
 	}
 }
 
-// What a start runs with: a preset the sets still have, the sets' defaults when
-// nothing was ever chosen, the user's sites as bare names, and the game filter
-// only on a preset that has a game section.
-func TestPlanDPI(t *testing.T) {
-	m := api.DPIManifest{
-		Presets:  []api.DPIItem{{ID: "general"}, {ID: "voice", Game: true}},
-		Services: []api.DPIItem{{ID: "discord", Default: true}, {ID: "youtube"}},
-	}
-	set := func(preset string, services, domains []string, game bool) {
-		settingsMu.Lock()
-		appSettings.DPIPreset, appSettings.DPIServices = preset, services
-		appSettings.DPIDomains, appSettings.DPIGameFilter = domains, &game
-		settingsMu.Unlock()
-	}
-	settingsMu.Lock()
-	saved := appSettings
-	settingsMu.Unlock()
-	t.Cleanup(func() { settingsMu.Lock(); appSettings = saved; settingsMu.Unlock() })
-
-	// A fresh install: nothing chosen.
-	set("", nil, nil, false)
-	p := planDPI(m)
-	if p.preset != "general" || len(p.services) != 1 || p.services[0] != "discord" || p.game {
-		t.Errorf("fresh plan = %+v", p)
-	}
-	// A preset from older sets, a pasted address, a wildcard, an address and a
-	// duplicate among the sites.
-	set("test", []string{"youtube"}, []string{"https://Meduza.io/feature", "*.rutracker.org", "10.0.0.1", "meduza.io", " "}, true)
-	p = planDPI(m)
-	if p.preset != "general" {
-		t.Errorf("stale preset planned as %q", p.preset)
-	}
-	if len(p.own) != 2 || p.own[0] != "meduza.io" || p.own[1] != "rutracker.org" {
-		t.Errorf("own sites = %v, want [meduza.io rutracker.org]", p.own)
-	}
-	if p.game {
-		t.Error("the game filter is planned on a preset with no game section")
-	}
-	// The game filter holds where the preset has the section.
-	set("voice", []string{}, nil, true)
-	p = planDPI(m)
-	if !p.game || p.preset != "voice" {
-		t.Errorf("voice plan = %+v", p)
-	}
-	if p.services == nil || len(p.services) != 0 {
-		t.Errorf("a cleared selection was replaced: %v", p.services)
-	}
-}
-
-// The servers kept out of interception: recent ones last, bounded, addresses
-// only — and noting one never starts anything while the bypass is off.
-func TestNoteVPNServers(t *testing.T) {
-	dpi.Lock()
-	old := dpi.servers
-	dpi.servers = nil
-	dpi.Unlock()
-	t.Cleanup(func() { dpi.Lock(); dpi.servers = old; dpi.Unlock() })
-	withDPIRunning(t, nil)
-
-	noteVPNServers("203.0.113.7", "not-an-address.example", "127.0.0.1", "")
-	noteVPNServers("2001:db8::1")
-	noteVPNServers("203.0.113.7") // seen again: moves to the end, no duplicate
-	got := dpiExcludedServers()
-	if len(got) != 2 || got[0] != "2001:db8::1" || got[1] != "203.0.113.7" {
-		t.Fatalf("servers = %v", got)
-	}
-	for i := 0; i < dpiServersKept+5; i++ {
-		noteVPNServers("198.51.100." + itoa(i+1))
-	}
-	got = dpiExcludedServers()
-	if len(got) != dpiServersKept {
-		t.Fatalf("kept %d servers, want %d", len(got), dpiServersKept)
-	}
-	if got[len(got)-1] != "198.51.100."+itoa(dpiServersKept+5) {
-		t.Errorf("the latest server is not last: %v", got)
-	}
-	if dpiRestartQueued.Load() {
-		t.Error("a restart was queued with the bypass off")
-	}
-}
-
 // A session remembers what the bypass routed when its routes were written, and
 // says so when that has changed since.
 func TestSessionNoticesTheBypassChanging(t *testing.T) {
@@ -396,5 +277,21 @@ func TestDiscordVoiceGoesWithTheBypassInATunnel(t *testing.T) {
 	withDPIRunning(t, nil)
 	if find(singboxRoutingRules(true)) != nil {
 		t.Error("voice taken out of the tunnel with the bypass off")
+	}
+}
+
+// No test is made while the strategies for the VPN servers are being checked: it
+// would measure whatever strategy is being tried.
+func TestNoTestsDuringACheckOfTheVPNStrategies(t *testing.T) {
+	t.Cleanup(dpi.PretendVPNCheck())
+	for name, start := range map[string]func() error{
+		"PING ALL":  func() error { return PingAll("", "", nil) },
+		"SPEED ALL": func() error { return SpeedAll("", "", nil) },
+		"IP ALL":    func() error { return ExitAll("", "", nil) },
+		"ping":      func() error { return PingOne(0, "x") },
+	} {
+		if start() == nil {
+			t.Errorf("%s started during the check", name)
+		}
 	}
 }

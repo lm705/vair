@@ -1,4 +1,4 @@
-package core
+package dpi
 
 import (
 	"context"
@@ -30,7 +30,7 @@ func directPathDialer() (func(ctx context.Context, network, addr string) (net.Co
 			}
 		}
 		dial := func(ctx context.Context, network, addr string) (net.Conn, error) {
-			d := &net.Dialer{Timeout: dpiFBProbe}
+			d := &net.Dialer{Timeout: fbProbe}
 			if strings.HasPrefix(network, "udp") {
 				d.LocalAddr = &net.UDPAddr{IP: ip}
 			} else {

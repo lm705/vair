@@ -5,6 +5,7 @@ import (
 	"sort"
 	"strings"
 
+	"vair/internal/dpi"
 	"vair/internal/link"
 
 	"vair/internal/enginecfg"
@@ -62,7 +63,7 @@ func newSession(engine string, tun bool) *enginecfg.Session {
 		Countries:        countries,
 		Order:            set.RuleOrder,
 		JSON:             set.RulesJSONEnabled,
-		BypassSites:      effectiveDPIDomains(),
+		BypassSites:      dpi.RoutedSites(),
 		AllowLAN:         !set.BlockLAN,
 		CheckURL:         checkURLOr(set.TunnelCheckURL),
 		CheckIPHost:      set.checkIPHost(),

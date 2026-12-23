@@ -1,4 +1,4 @@
-package core
+package dpi
 
 import (
 	"context"
@@ -18,13 +18,13 @@ import (
 	"vair/internal/killswitch"
 )
 
-func probes(ok ...bool) []DPIPickProbe {
-	out := make([]DPIPickProbe, len(ok))
+func probes(ok ...bool) []PickProbe {
+	out := make([]PickProbe, len(ok))
 	for i, v := range ok {
 		if v {
-			out[i] = DPIPickProbe{OK: true, Ms: 100 * (i + 1)}
+			out[i] = PickProbe{OK: true, Ms: 100 * (i + 1)}
 		} else {
-			out[i] = DPIPickProbe{Err: "reset"}
+			out[i] = PickProbe{Err: "reset"}
 		}
 	}
 	return out
@@ -34,7 +34,7 @@ func probes(ok ...bool) []DPIPickProbe {
 // and offered first by that, then by what it opened in all, then by speed.
 func TestRankPick(t *testing.T) {
 	base := probes(true, false, false) // the first opens anyway, two are blocked
-	rows := []DPIPickRow{
+	rows := []PickRow{
 		scoreRow("general", probes(true, true, false), base),
 		scoreRow("seqovl", probes(true, true, true), base),
 		scoreRow("split", probes(false, true, true), base), // breaks one that worked
@@ -56,14 +56,14 @@ func TestRankPick(t *testing.T) {
 		t.Errorf("with nothing blocked: working %v best %q", w, b)
 	}
 	// No preset helps: no best, no working.
-	none := []DPIPickRow{scoreRow("a", probes(true, false, false), base)}
+	none := []PickRow{scoreRow("a", probes(true, false, false), base)}
 	if w, b := rankPick(none, 2); len(w) != 0 || b != "" {
 		t.Errorf("with no preset helping: working %v best %q", w, b)
 	}
 	// A tie on everything else goes to the faster one.
-	fast := scoreRow("fast", []DPIPickProbe{{OK: true, Ms: 50}, {OK: true, Ms: 50}, {OK: true, Ms: 50}}, base)
-	slow := scoreRow("slow", []DPIPickProbe{{OK: true, Ms: 500}, {OK: true, Ms: 500}, {OK: true, Ms: 500}}, base)
-	if _, b := rankPick([]DPIPickRow{slow, fast}, 2); b != "fast" {
+	fast := scoreRow("fast", []PickProbe{{OK: true, Ms: 50}, {OK: true, Ms: 50}, {OK: true, Ms: 50}}, base)
+	slow := scoreRow("slow", []PickProbe{{OK: true, Ms: 500}, {OK: true, Ms: 500}, {OK: true, Ms: 500}}, base)
+	if _, b := rankPick([]PickRow{slow, fast}, 2); b != "fast" {
 		t.Errorf("tie went to %q, want the faster", b)
 	}
 }
@@ -75,8 +75,8 @@ func TestDPIPickTargets(t *testing.T) {
 		{ID: "discord", Check: []string{"https://discord.com/", "https://discordapp.com/", "http://plain.example/"}},
 		{ID: "youtube", Check: []string{"https://www.youtube.com/"}},
 	}}
-	got := dpiPickTargets(m, []string{"discord"}, []string{"meduza.io", "discord.com"}, false)
-	want := []DPIPickTarget{
+	got := pickTargets(m, []string{"discord"}, []string{"meduza.io", "discord.com"}, false)
+	want := []PickTarget{
 		{Host: "discord.com", URL: "https://discord.com/"},
 		{Host: "discordapp.com", URL: "https://discordapp.com/"},
 		{Host: "meduza.io", URL: "https://meduza.io/"},
@@ -88,7 +88,7 @@ func TestDPIPickTargets(t *testing.T) {
 	for i := 0; i < 20; i++ {
 		many = append(many, fmt.Sprintf("site%d.example", i))
 	}
-	if n := len(dpiPickTargets(m, nil, many, false)); n != maxPickTargets {
+	if n := len(pickTargets(m, nil, many, false)); n != maxPickTargets {
 		t.Errorf("%d targets, want the cap of %d", n, maxPickTargets)
 	}
 }
@@ -126,14 +126,14 @@ func TestProbeSite(t *testing.T) {
 	saved := probeSite
 	defer func() { probeSite = saved }()
 	// Same logic as probeSite, with the test server's CA trusted.
-	probeWith := func(client *http.Client, u string) DPIPickProbe {
+	probeWith := func(client *http.Client, u string) PickProbe {
 		req, _ := http.NewRequest(http.MethodGet, u, nil)
 		resp, err := client.Do(req)
 		if err != nil {
-			return DPIPickProbe{Err: classifyProbeErr(err)}
+			return PickProbe{Err: classifyProbeErr(err)}
 		}
 		resp.Body.Close()
-		return DPIPickProbe{OK: true}
+		return PickProbe{OK: true}
 	}
 	if p := probeWith(ok.Client(), ok.URL); !p.OK {
 		t.Errorf("a 403 counted as a failure: %+v", p)
@@ -154,7 +154,7 @@ func TestProbeSite(t *testing.T) {
 			c.Close()
 		}
 	}()
-	dpiPickProbeTimeout = 2 * time.Second
+	pickProbeTimeout = 2 * time.Second
 	if p := saved(context.Background(), "https://"+ln.Addr().String()+"/"); p.OK || p.Err != "reset" {
 		t.Errorf("a closed connection gave %+v, want a reset", p)
 	}
@@ -162,19 +162,12 @@ func TestProbeSite(t *testing.T) {
 
 // The check stays out of the way of a session whose traffic it cannot measure.
 func TestDPIPickAllowed(t *testing.T) {
-	cm := state.conn
-	cm.mu.Lock()
-	saved := cm.state
-	cm.state = ConnState{Status: ConnConnected, Mode: ModeTUN}
-	cm.mu.Unlock()
-	t.Cleanup(func() { cm.mu.Lock(); cm.state = saved; cm.mu.Unlock() })
-	if err := dpiPickAllowed(); err == nil {
+	withSession(t, SessionState{Up: true, TUN: true})
+	if err := pickAllowed(); err == nil {
 		t.Error("a check was allowed during a tun session")
 	}
-	cm.mu.Lock()
-	cm.state = ConnState{Status: ConnConnected, Mode: ModeProxy}
-	cm.mu.Unlock()
-	if err := dpiPickAllowed(); err != nil && !killswitch.Standing() {
+	setSession(SessionState{Up: true})
+	if err := pickAllowed(); err != nil && !killswitch.Standing() {
 		t.Errorf("a check was refused during a proxy session: %v", err)
 	}
 }

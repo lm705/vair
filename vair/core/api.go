@@ -5,6 +5,7 @@ import (
 	"os"
 	"slices"
 
+	"vair/internal/dpi"
 	"vair/internal/history"
 	"vair/internal/link"
 
@@ -69,7 +70,7 @@ func Init() {
 	broadcastTabs()
 	state.broadcast(SSEEvent{Type: "active_tab", Payload: activeTabID()})
 	loadedSignal(activeTabID())
-	expectDPIAtLaunch() // before the connection below, which waits for it
+	dpi.ExpectAtLaunch() // before the connection below, which waits for it
 	// Last, with the tabs and configurations in memory: the connection that was
 	// up when the program closed.
 	restoreLastSession()
