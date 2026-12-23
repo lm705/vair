@@ -9,6 +9,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"vair/internal/history"
 	"vair/internal/link"
 
 	"vair/internal/enginecfg"
@@ -620,7 +621,7 @@ func autoCandidates(pool []string, excludeRaw string, cooldown map[string]time.T
 			// clock for both: the history row is where a measurement's time is
 			// recorded, whichever mode reads it.
 			spd := 0.0
-			if es.SpeedStatus == StatusOK && speedResultFresh(hashBody(es.Raw)) {
+			if es.SpeedStatus == StatusOK && history.SpeedFresh(hashBody(es.Raw)) {
 				spd = es.SpeedMBps
 			}
 			c := autoCand{entry: e, tabID: tid, raw: es.Raw, delay: es.Delay, speed: spd, rank: rank}
@@ -631,8 +632,8 @@ func autoCandidates(pool []string, excludeRaw string, cooldown map[string]time.T
 				// a history, the raw delay charged for what is unknown about it
 				// where there is not.
 				hash := hashBody(es.Raw)
-				c.score = stableScore(hash, es.Delay)
-				if st, ok := statsFor(hash); ok && st.Trusted() {
+				c.score = history.StableScore(hash, es.Delay)
+				if st, ok := history.For(hash); ok && st.Trusted() {
 					c.stable = true
 				}
 			case rankSpeedHistory:
@@ -640,7 +641,7 @@ func autoCandidates(pool []string, excludeRaw string, cooldown map[string]time.T
 				// Ranked descending, so it is negated into the same "smaller is
 				// better" score the comparator already uses — one comparator, one
 				// direction, and no second sort to keep in step with the first.
-				st, hasSt := statsFor(hashBody(es.Raw))
+				st, hasSt := history.For(hashBody(es.Raw))
 				if hasSt && st.SpeedTrusted() {
 					c.score = -st.SpeedScore()
 					c.stable = true
@@ -654,7 +655,7 @@ func autoCandidates(pool []string, excludeRaw string, cooldown map[string]time.T
 					// unmeasured one won on the strength of not being measured.
 					// Charged for what is not known about it, the two are at least
 					// judged by the same standard.
-					c.score = -spd * (1 - thinCharge(st.SpeedSeen))
+					c.score = -spd * (1 - history.ThinCharge(st.SpeedSeen))
 				} else {
 					// No speed figure at all. Every candidate that has one has
 					// already sorted ahead — those scores are negative — so this
@@ -665,7 +666,7 @@ func autoCandidates(pool []string, excludeRaw string, cooldown map[string]time.T
 					// order fell back to where the configs happen to sit in the
 					// tab, so a server nobody has ever measured could lead a
 					// server with a month of history behind it.
-					c.score = stableScore(hashBody(es.Raw), es.Delay)
+					c.score = history.StableScore(hashBody(es.Raw), es.Delay)
 					if c.score <= 0 {
 						c.score = unmeasuredScore
 					}
@@ -756,7 +757,7 @@ func autoNoteFailure(tabHint, raw, why string) {
 	if entry == nil {
 		// The config is gone from every tab — no row to mark, but the history is
 		// keyed by the config itself and still worth telling.
-		recordPingStat(hashBody(raw), 0, false)
+		history.RecordPing(hashBody(raw), 0, false)
 		return
 	}
 	autoNoteFailureOn(entry, tabID, raw, why)
@@ -775,7 +776,7 @@ func autoNoteFailureOn(entry *ConfigEntry, tabID, raw, why string) {
 		// the failure into the history, once.
 		mirrorPingResult(tabID, entry)
 	} else {
-		recordPingStat(hashBody(raw), 0, false)
+		history.RecordPing(hashBody(raw), 0, false)
 	}
 	state.broadcast(SSEEvent{Type: "entry_update", Payload: entryPayload(entry.snap()), Tab: tabID})
 }
@@ -949,10 +950,10 @@ func autoHasFasterCandidate(pool []string, cs ConnState, cooldown map[string]tim
 	// answered about the same switch, and the second one undoes the first.
 	var curScore float64
 	if byHistory {
-		if st, ok := statsFor(hashBody(cs.ConnRaw)); ok {
+		if st, ok := history.For(hashBody(cs.ConnRaw)); ok {
 			switch {
 			case mode == rankByPingHistory && st.Trusted():
-				curScore = st.PingAvg + jitterWeight*st.Jitter() + (1-st.OK)*unreliablePenaltyMs
+				curScore = st.DelayScore()
 			case mode == rankBySpeedHistory && st.SpeedTrusted():
 				curScore = -st.SpeedScore()
 			}

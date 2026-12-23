@@ -1,4 +1,7 @@
-package core
+// Package history keeps what was measured of each server: how fast it answers,
+// how steadily, how often not at all. AUTO ranks by it, and the table and the
+// history dialog show it.
+package history
 
 import (
 	"database/sql"
@@ -29,21 +32,21 @@ import (
 // Keyed by server, the history survives refreshes, follows a config that appears
 // in two tabs, and accumulates across the reloads that would otherwise reset it.
 
-// statsAlpha is the weight of the newest measurement.
+// Alpha is the weight of the newest measurement.
 //
 // 0.2 gives an effective memory of about five measurements: long enough for a
 // variance estimate to mean something, short enough that a server which was bad
 // yesterday and is good today is forgiven within a few sweeps. Higher would
 // chase noise; lower would keep punishing a node that has recovered.
-const statsAlpha = 0.2
+const Alpha = 0.2
 
-// statsMaxAge is how long an unseen server's history is kept. A list churns —
+// MaxAge is how long an unseen server's history is kept. A list churns —
 // most of what was measured last month no longer exists — and the table should
 // not grow forever because of it.
-const statsMaxAge = 30 * 24 * time.Hour
+const MaxAge = 30 * 24 * time.Hour
 
-// nodeStat is what is remembered about one server.
-type nodeStat struct {
+// Stat is what is remembered about one server.
+type Stat struct {
 	// PingAvg is the exponentially weighted mean of successful delays, ms.
 	PingAvg float64
 	// PingVar is the exponentially weighted variance of the same. Jitter is its
@@ -101,39 +104,39 @@ type nodeStat struct {
 }
 
 // Jitter is the standard deviation of the delay, in milliseconds.
-func (s nodeStat) Jitter() float64 { return math.Sqrt(math.Max(0, s.PingVar)) }
+func (s Stat) Jitter() float64 { return math.Sqrt(math.Max(0, s.PingVar)) }
 
-// statsMinSamples is how many measurements a server needs before its history is
+// MinSamples is how many measurements a server needs before its history is
 // allowed to influence ranking.
 //
 // Below it the mean is the last measurement and the variance is zero, which
 // would rank a single lucky probe above a node with a long, slightly worse
 // record — the exact mistake this file exists to stop.
-const statsMinSamples = 3
+const MinSamples = 3
 
 // Trusted reports whether there is enough history to rank on.
-func (s nodeStat) Trusted() bool { return s.Samples >= statsMinSamples }
+func (s Stat) Trusted() bool { return s.Samples >= MinSamples }
 
-// speedMaxAge is how long a speed measurement is worth ranking on. Far shorter
-// than statsMaxAge: a typical delay to a server barely moves over a month, and
+// SpeedMaxAge is how long a speed measurement is worth ranking on. Far shorter
+// than MaxAge: a typical delay to a server barely moves over a month, and
 // a download speed measured an hour ago describes the evening, the neighbours
 // and whatever else was using the line.
-const speedMaxAge = 6 * time.Hour
+const SpeedMaxAge = 6 * time.Hour
 
 // SpeedTrusted reports whether there is enough RECENT speed history to rank on.
-func (s nodeStat) SpeedTrusted() bool {
-	return s.SpeedSeen >= statsMinSamples && !s.SpeedAt.IsZero() && time.Since(s.SpeedAt) < speedMaxAge
+func (s Stat) SpeedTrusted() bool {
+	return s.SpeedSeen >= MinSamples && !s.SpeedAt.IsZero() && time.Since(s.SpeedAt) < SpeedMaxAge
 }
 
 // SpeedSpread is the standard deviation of the measured speed, in Mbps.
-func (s nodeStat) SpeedSpread() float64 { return math.Sqrt(math.Max(0, s.SpeedVar)) }
+func (s Stat) SpeedSpread() float64 { return math.Sqrt(math.Max(0, s.SpeedVar)) }
 
 // SpeedScore is what a server can be RELIED ON to deliver, in Mbps: its typical
 // speed less its variability, so a server that gives 50 Mbps every time ranks
 // above one that averages the same by alternating 90 and 10. Higher is better,
 // which is the other way round from the delay score — the two are ranked by
 // different comparators for exactly that reason.
-func (s nodeStat) SpeedScore() float64 {
+func (s Stat) SpeedScore() float64 {
 	return math.Max(0, s.SpeedAvg-speedSpreadWeight*s.SpeedSpread())
 }
 
@@ -142,17 +145,17 @@ func (s nodeStat) SpeedScore() float64 {
 // the same average, not so much that a single slow sample buries a good server.
 const speedSpreadWeight = 1.0
 
-// recordSpeedStat folds one SUCCESSFUL speed measurement into the history.
+// RecordSpeed folds one SUCCESSFUL speed measurement into the history.
 //
 // Only successes: see the comment on SpeedAvg. A test that failed tells us about
 // the test endpoint far more often than about the server.
-func recordSpeedStat(hash int64, mbps float64) {
+func RecordSpeed(hash int64, mbps float64) {
 	if hash == 0 || mbps <= 0 {
 		return
 	}
-	nodeStats.Lock()
-	defer nodeStats.Unlock()
-	st := nodeStats.m[hash]
+	known.Lock()
+	defer known.Unlock()
+	st := known.m[hash]
 	st.SpeedSeen++
 	st.SpeedAt = time.Now()
 	// Hundredths of MB/s: 327 MB/s is beyond any link this measures, and the
@@ -163,80 +166,80 @@ func recordSpeedStat(hash int64, mbps float64) {
 	}
 	st.SpeedRecent = append(st.SpeedRecent, int16(v))
 	st.SpeedRecentAt = append(st.SpeedRecentAt, unixMinutes(time.Now()))
-	if len(st.SpeedRecent) > speedRecentMax {
-		st.SpeedRecent = append([]int16(nil), st.SpeedRecent[len(st.SpeedRecent)-speedRecentMax:]...)
-		st.SpeedRecentAt = append([]int32(nil), st.SpeedRecentAt[len(st.SpeedRecentAt)-speedRecentMax:]...)
+	if len(st.SpeedRecent) > SpeedRecentMax {
+		st.SpeedRecent = append([]int16(nil), st.SpeedRecent[len(st.SpeedRecent)-SpeedRecentMax:]...)
+		st.SpeedRecentAt = append([]int32(nil), st.SpeedRecentAt[len(st.SpeedRecentAt)-SpeedRecentMax:]...)
 	}
 	if st.SpeedSeen == 1 || st.SpeedAvg == 0 {
 		// Seeded, not blended from zero — the same lesson as the delay mean.
 		st.SpeedAvg, st.SpeedVar = mbps, 0
 	} else {
 		d := mbps - st.SpeedAvg
-		st.SpeedAvg += statsAlpha * d
-		st.SpeedVar = (1 - statsAlpha) * (st.SpeedVar + statsAlpha*d*d)
+		st.SpeedAvg += Alpha * d
+		st.SpeedVar = (1 - Alpha) * (st.SpeedVar + Alpha*d*d)
 	}
 	if st.Updated.IsZero() {
 		st.Updated = time.Now()
 	}
-	nodeStats.m[hash] = st
-	nodeStats.dirty[hash] = struct{}{}
+	known.m[hash] = st
+	known.dirty[hash] = struct{}{}
 }
 
-// nodeStats is the in-memory copy of the table.
+// known is the in-memory copy of the table.
 //
 // All of it, deliberately. Ranking touches every candidate in the pool, and a
 // query per candidate would turn one decision into thousands of round trips.
 // The whole table is a few tens of bytes per distinct server ever measured, and
 // pruning on load keeps that bounded by what has actually been seen recently.
-var nodeStats = struct {
+var known = struct {
 	sync.RWMutex
-	m     map[int64]nodeStat
+	m     map[int64]Stat
 	dirty map[int64]struct{}
-}{m: map[int64]nodeStat{}, dirty: map[int64]struct{}{}}
+}{m: map[int64]Stat{}, dirty: map[int64]struct{}{}}
 
-// statsFor returns what is known about a server, and whether anything is.
-func statsFor(hash int64) (nodeStat, bool) {
+// For returns what is known about a server, and whether anything is.
+func For(hash int64) (Stat, bool) {
 	if hash == 0 {
-		return nodeStat{}, false
+		return Stat{}, false
 	}
-	nodeStats.RLock()
-	defer nodeStats.RUnlock()
-	s, ok := nodeStats.m[hash]
+	known.RLock()
+	defer known.RUnlock()
+	s, ok := known.m[hash]
 	return s, ok
 }
 
-// speedResultFresh reports whether a server's last speed measurement is recent
+// SpeedFresh reports whether a server's last speed measurement is recent
 // enough to rank on.
 //
 // Speed ages badly — an hour-old figure describes the evening, the neighbours
 // and whatever else was on the line, not a server — which is why the history
-// mode expires it after speedMaxAge. The same clock applies to the row's own
+// mode expires it after SpeedMaxAge. The same clock applies to the row's own
 // last measurement: it is persisted, so without this a restart brings back a
 // number from days ago and ranks by it. No history row at all means nothing
 // has been measured since the program last forgot, and that is not fresh
 // either.
-func speedResultFresh(hash int64) bool {
-	s, ok := statsFor(hash)
+func SpeedFresh(hash int64) bool {
+	s, ok := For(hash)
 	if !ok || s.SpeedAt.IsZero() {
 		return false
 	}
-	return time.Since(s.SpeedAt) < speedMaxAge
+	return time.Since(s.SpeedAt) < SpeedMaxAge
 }
 
-// recordPingStat folds one measurement into a server's history.
+// RecordPing folds one measurement into a server's history.
 //
 // A failure updates the success rate and nothing else: a timeout carries no
 // information about how fast the server is when it works, and letting it push
 // the mean around would make an unreliable node look slow rather than
 // unreliable — two different problems with two different answers.
-func recordPingStat(hash int64, delayMs int64, ok bool) {
+func RecordPing(hash int64, delayMs int64, ok bool) {
 	if hash == 0 {
 		return
 	}
-	nodeStats.Lock()
-	defer nodeStats.Unlock()
+	known.Lock()
+	defer known.Unlock()
 
-	s := nodeStats.m[hash]
+	s := known.m[hash]
 	s.Samples++
 	s.Updated = time.Now()
 	sample := int16(-1)
@@ -248,11 +251,11 @@ func recordPingStat(hash int64, delayMs int64, ok bool) {
 	}
 	s.Recent = append(s.Recent, sample)
 	s.RecentAt = append(s.RecentAt, unixMinutes(time.Now()))
-	if len(s.Recent) > statsRecentMax {
-		s.Recent = append([]int16(nil), s.Recent[len(s.Recent)-statsRecentMax:]...)
+	if len(s.Recent) > RecentMax {
+		s.Recent = append([]int16(nil), s.Recent[len(s.Recent)-RecentMax:]...)
 	}
-	if len(s.RecentAt) > statsRecentMax {
-		s.RecentAt = append([]int32(nil), s.RecentAt[len(s.RecentAt)-statsRecentMax:]...)
+	if len(s.RecentAt) > RecentMax {
+		s.RecentAt = append([]int32(nil), s.RecentAt[len(s.RecentAt)-RecentMax:]...)
 	}
 
 	// Both averages are SEEDED by their first measurement rather than blended in
@@ -267,8 +270,8 @@ func recordPingStat(hash int64, delayMs int64, ok bool) {
 		} else {
 			s.PingAvg, s.PingVar, s.OK = 0, 0, 0
 		}
-		nodeStats.m[hash] = s
-		nodeStats.dirty[hash] = struct{}{}
+		known.m[hash] = s
+		known.dirty[hash] = struct{}{}
 		return
 	}
 
@@ -280,16 +283,16 @@ func recordPingStat(hash int64, delayMs int64, ok bool) {
 			s.PingAvg, s.PingVar = x, 0
 		} else {
 			d := x - s.PingAvg
-			s.PingAvg += statsAlpha * d
-			s.PingVar = (1 - statsAlpha) * (s.PingVar + statsAlpha*d*d)
+			s.PingAvg += Alpha * d
+			s.PingVar = (1 - Alpha) * (s.PingVar + Alpha*d*d)
 		}
-		s.OK += statsAlpha * (1 - s.OK)
+		s.OK += Alpha * (1 - s.OK)
 	} else {
-		s.OK += statsAlpha * (0 - s.OK)
+		s.OK += Alpha * (0 - s.OK)
 	}
 
-	nodeStats.m[hash] = s
-	nodeStats.dirty[hash] = struct{}{}
+	known.m[hash] = s
+	known.dirty[hash] = struct{}{}
 }
 
 // unreliablePenaltyMs is what a server that never answers costs itself, in the
@@ -306,12 +309,12 @@ const unreliablePenaltyMs = 500
 // roughly what it feels like to use.
 const jitterWeight = 1.0
 
-// speedRecentMax is the same window for speed measurements, shorter because
+// SpeedRecentMax is the same window for speed measurements, shorter because
 // they are made far more rarely: a handful covers a day, where the same number
 // of pings covers a minute.
-const speedRecentMax = 8
+const SpeedRecentMax = 8
 
-// statsRecentMax is how many raw samples are kept for the eye — the list in the
+// RecentMax is how many raw samples are kept for the eye — the list in the
 // history dialog, and the sparkline the table can draw from it.
 //
 // Not what ranking reads: that is the running mean beside it, which every
@@ -320,7 +323,7 @@ const speedRecentMax = 8
 // so the number is a storage decision: twenty is a glance-able list at a few
 // dozen bytes per server, where a real log of samples for a quarter-million
 // servers would be millions of rows to write, index and prune.
-const statsRecentMax = 20
+const RecentMax = 20
 
 // unknownSpreadFrac is what the ranking assumes it does not know about a figure
 // resting on too few measurements, as a fraction of the figure itself.
@@ -328,47 +331,52 @@ const statsRecentMax = 20
 // A server measured once has a mean equal to that measurement and a spread of
 // zero, so it enters a "steady" ranking as if it were perfectly consistent —
 // and beats a server whose long record has been charged for the spread it
-// actually has. That is the mistake statsMinSamples exists to stop, and the
+// actually has. That is the mistake MinSamples exists to stop, and the
 // threshold alone does not stop it: it only decides which of two rulers a
 // candidate is measured with.
 //
 // A third of the figure, charged in proportion to how much of the history is
 // missing: enough that one lucky measurement does not outrank a known-good
 // server by a hair, not so much that a server measured once at twice the speed
-// cannot win. It disappears entirely at statsMinSamples.
+// cannot win. It disappears entirely at MinSamples.
 const unknownSpreadFrac = 0.35
 
-// thinCharge is that fraction for a figure built from seen measurements: 0 once
+// ThinCharge is that fraction for a figure built from seen measurements: 0 once
 // there are enough of them. Speed is discounted by it, delay inflated by it —
 // same charge, and in both cases it makes the less-known figure the worse one.
-func thinCharge(seen int64) float64 {
-	if seen >= statsMinSamples {
+func ThinCharge(seen int64) float64 {
+	if seen >= MinSamples {
 		return 0
 	}
 	if seen < 0 {
 		seen = 0
 	}
-	return unknownSpreadFrac * float64(statsMinSamples-seen) / statsMinSamples
+	return unknownSpreadFrac * float64(MinSamples-seen) / MinSamples
 }
 
-// stableScore is the delay a server should be judged on when ranking by
+// StableScore is the delay a server should be judged on when ranking by
 // stability: its typical delay, plus what its inconsistency and its failures
 // are worth.
 //
 // With too little history it is the raw delay, charged for what is not known
 // about it — a single measurement is a guess, and it used to be compared at
 // face value against figures that had been charged for their spread.
-func stableScore(hash int64, rawDelay int64) float64 {
-	s, ok := statsFor(hash)
+func StableScore(hash int64, rawDelay int64) float64 {
+	s, ok := For(hash)
 	if !ok || !s.Trusted() {
-		return float64(rawDelay) * (1 + thinCharge(s.Samples))
+		return float64(rawDelay) * (1 + ThinCharge(s.Samples))
 	}
+	return s.DelayScore()
+}
+
+// DelayScore is StableScore for a server with enough history. Lower is better.
+func (s Stat) DelayScore() float64 {
 	return s.PingAvg + jitterWeight*s.Jitter() + (1-s.OK)*unreliablePenaltyMs
 }
 
 // ── persistence ────────────────────────────────────────────────────────────
 
-const nodeStatsSchema = `
+const Schema = `
 CREATE TABLE IF NOT EXISTS node_stats (
 	body_hash  INTEGER PRIMARY KEY,
 	ping_avg   REAL    NOT NULL DEFAULT 0,
@@ -380,9 +388,9 @@ CREATE TABLE IF NOT EXISTS node_stats (
 );
 `
 
-// migrateNodeStats adds what a database written by an older build has not got.
+// Migrate adds what a database written by an older build has not got.
 // A missing column is the ordinary case here, not an error.
-func migrateNodeStats(db *sql.DB) {
+func Migrate(db *sql.DB) {
 	db.Exec(`ALTER TABLE node_stats ADD COLUMN recent TEXT NOT NULL DEFAULT ''`) //nolint:errcheck
 	// The speed history. Added rather than rebuilt: an existing row keeps its
 	// delay history and simply has no speed yet, which is the truth.
@@ -398,9 +406,9 @@ func migrateNodeStats(db *sql.DB) {
 	db.Exec(`ALTER TABLE node_stats ADD COLUMN speed_recent_at TEXT NOT NULL DEFAULT ''`) //nolint:errcheck
 }
 
-// copyNodeStatSQL gives the first hash the history of the second, unless it has
+// CopySQL gives the first hash the history of the second, unless it has
 // one of its own.
-const copyNodeStatSQL = `INSERT OR IGNORE INTO node_stats
+const CopySQL = `INSERT OR IGNORE INTO node_stats
 	(body_hash, ping_avg, ping_var, ok_rate, samples, updated_at, recent,
 	 speed_avg, speed_var, speed_seen, speed_at, recent_at, speed_recent, speed_recent_at)
 	SELECT ?, ping_avg, ping_var, ok_rate, samples, updated_at, recent,
@@ -503,23 +511,24 @@ func recentFromText(s string) []int16 {
 	return out
 }
 
-// loadNodeStats reads the table into memory and drops what has gone stale.
-func loadNodeStats(db *sql.DB) {
+// Load reads the table into memory, drops what has gone stale, and says how
+// many servers there are.
+func Load(db *sql.DB) int {
 	if db == nil {
-		return
+		return 0
 	}
-	cutoff := time.Now().Add(-statsMaxAge).Unix()
+	cutoff := time.Now().Add(-MaxAge).Unix()
 	db.Exec(`DELETE FROM node_stats WHERE updated_at < ?`, cutoff) //nolint:errcheck
 
-	migrateNodeStats(db)
+	Migrate(db)
 	rows, err := db.Query(`SELECT body_hash, ping_avg, ping_var, ok_rate, samples, updated_at, recent,
 		speed_avg, speed_var, speed_seen, speed_at, recent_at, speed_recent, speed_recent_at FROM node_stats`)
 	if err != nil {
-		return
+		return 0
 	}
 	defer rows.Close()
 
-	m := map[int64]nodeStat{}
+	m := map[int64]Stat{}
 	for rows.Next() {
 		var h, samples, updated, speedSeen, speedAt int64
 		var avg, variance, okRate, speedAvg, speedVar float64
@@ -528,7 +537,7 @@ func loadNodeStats(db *sql.DB) {
 			&speedAvg, &speedVar, &speedSeen, &speedAt, &recentAt, &speedRecent, &speedRecentAt); err != nil {
 			continue
 		}
-		st := nodeStat{PingAvg: avg, PingVar: variance, OK: okRate, Samples: samples,
+		st := Stat{PingAvg: avg, PingVar: variance, OK: okRate, Samples: samples,
 			Updated: time.Unix(updated, 0), Recent: recentFromText(recent),
 			SpeedAvg: speedAvg, SpeedVar: speedVar, SpeedSeen: speedSeen,
 			SpeedRecent: recentFromText(speedRecent)}
@@ -539,40 +548,52 @@ func loadNodeStats(db *sql.DB) {
 		}
 		m[h] = st
 	}
-	nodeStats.Lock()
-	nodeStats.m = m
-	nodeStats.Unlock()
-	vlog("info", "measurement history: %d server(s)", len(m))
+	known.Lock()
+	known.m = m
+	known.Unlock()
+	return len(m)
 }
 
-// flushNodeStats writes the servers touched since the last flush.
+// Flush writes the servers touched since the last flush.
 //
 // Called from the same place the test results are flushed, so a sweep costs one
-// transaction rather than one per measurement.
-func flushNodeStats(db *sql.DB) {
+// transaction rather than one per measurement. What could not be written is
+// written the next time.
+func Flush(db *sql.DB) (err error) {
 	if db == nil {
-		return
+		return nil
 	}
-	nodeStats.Lock()
-	if len(nodeStats.dirty) == 0 {
-		nodeStats.Unlock()
-		return
+	known.Lock()
+	if len(known.dirty) == 0 {
+		known.Unlock()
+		return nil
 	}
 	type row struct {
 		h int64
-		s nodeStat
+		s Stat
 	}
-	pending := make([]row, 0, len(nodeStats.dirty))
-	for h := range nodeStats.dirty {
-		pending = append(pending, row{h, nodeStats.m[h]})
+	pending := make([]row, 0, len(known.dirty))
+	for h := range known.dirty {
+		pending = append(pending, row{h, known.m[h]})
 	}
-	nodeStats.dirty = map[int64]struct{}{}
-	nodeStats.Unlock()
+	known.dirty = map[int64]struct{}{}
+	known.Unlock()
+	defer func() {
+		if err == nil {
+			return
+		}
+		known.Lock()
+		for _, r := range pending {
+			known.dirty[r.h] = struct{}{}
+		}
+		known.Unlock()
+	}()
 
 	tx, err := db.Begin()
 	if err != nil {
-		return
+		return err
 	}
+	defer tx.Rollback() //nolint:errcheck // does nothing after a commit
 	stmt, err := tx.Prepare(`INSERT INTO node_stats (body_hash, ping_avg, ping_var, ok_rate, samples, updated_at, recent,
 		speed_avg, speed_var, speed_seen, speed_at, recent_at, speed_recent, speed_recent_at)
 		VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)
@@ -584,24 +605,39 @@ func flushNodeStats(db *sql.DB) {
 			speed_seen=excluded.speed_seen, speed_at=excluded.speed_at,
 			speed_recent=excluded.speed_recent, speed_recent_at=excluded.speed_recent_at`)
 	if err != nil {
-		tx.Rollback() //nolint:errcheck
-		return
+		return err
 	}
+	defer stmt.Close()
 	for _, r := range pending {
 		speedAt := int64(0)
 		if !r.s.SpeedAt.IsZero() {
 			speedAt = r.s.SpeedAt.Unix()
 		}
-		stmt.Exec(r.h, r.s.PingAvg, r.s.PingVar, r.s.OK, r.s.Samples, r.s.Updated.Unix(), recentToText(r.s.Recent),
+		if _, err := stmt.Exec(r.h, r.s.PingAvg, r.s.PingVar, r.s.OK, r.s.Samples, r.s.Updated.Unix(), recentToText(r.s.Recent),
 			r.s.SpeedAvg, r.s.SpeedVar, r.s.SpeedSeen, speedAt,
-			timesToText(r.s.RecentAt), recentToText(r.s.SpeedRecent), timesToText(r.s.SpeedRecentAt)) //nolint:errcheck
+			timesToText(r.s.RecentAt), recentToText(r.s.SpeedRecent), timesToText(r.s.SpeedRecentAt)); err != nil {
+			return err
+		}
 	}
-	stmt.Close()
-	tx.Commit() //nolint:errcheck
+	return tx.Commit()
 }
 
-// StabilityDTO is one server's history as the table shows it.
-type StabilityDTO struct {
+// ResetForTest forgets everything; PutForTest makes a server's history what a
+// test needs it to be.
+func ResetForTest() {
+	known.Lock()
+	known.m, known.dirty = map[int64]Stat{}, map[int64]struct{}{}
+	known.Unlock()
+}
+
+func PutForTest(hash int64, s Stat) {
+	known.Lock()
+	known.m[hash] = s
+	known.Unlock()
+}
+
+// Stability is one server's history as the table shows it.
+type Stability struct {
 	// Percent is the share of successful checks, 0..100, or -1 while there are
 	// too few measurements to say anything.
 	Percent int `json:"percent"`
@@ -613,13 +649,13 @@ type StabilityDTO struct {
 	Samples int64 `json:"samples"`
 }
 
-// stabilityFor returns the history for one config, or nil when there is none.
-func stabilityFor(hash int64) *StabilityDTO {
-	s, ok := statsFor(hash)
+// StabilityFor returns the history for one config, or nil when there is none.
+func StabilityFor(hash int64) *Stability {
+	s, ok := For(hash)
 	if !ok || s.Samples == 0 {
 		return nil
 	}
-	d := &StabilityDTO{
+	d := &Stability{
 		Percent: -1,
 		Recent:  s.Recent,
 		Avg:     int(s.PingAvg + 0.5),

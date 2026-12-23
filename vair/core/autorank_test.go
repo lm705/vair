@@ -4,6 +4,7 @@ import (
 	"sort"
 	"testing"
 	"time"
+	"vair/internal/history"
 )
 
 // The comparator autoCandidates sorts with, exercised directly: building a
@@ -89,8 +90,8 @@ func TestHistoryOrdersCandidatesWithNoFreshPing(t *testing.T) {
 // The speed history ranks on what a server can be RELIED ON to give: the same
 // average delivered steadily beats the same average delivered in bursts.
 func TestSpeedHistoryPrefersTheSteadyServer(t *testing.T) {
-	steady := nodeStat{SpeedAvg: 50, SpeedVar: 1, SpeedSeen: 5, SpeedAt: time.Now()}
-	bursty := nodeStat{SpeedAvg: 50, SpeedVar: 400, SpeedSeen: 5, SpeedAt: time.Now()}
+	steady := history.Stat{SpeedAvg: 50, SpeedVar: 1, SpeedSeen: 5, SpeedAt: time.Now()}
+	bursty := history.Stat{SpeedAvg: 50, SpeedVar: 400, SpeedSeen: 5, SpeedAt: time.Now()}
 	if !steady.SpeedTrusted() || !bursty.SpeedTrusted() {
 		t.Fatal("both should have enough recent history")
 	}
@@ -98,7 +99,7 @@ func TestSpeedHistoryPrefersTheSteadyServer(t *testing.T) {
 		t.Errorf("steady %.1f should beat bursty %.1f", steady.SpeedScore(), bursty.SpeedScore())
 	}
 	// And a faster-but-erratic server still wins if it is far enough ahead.
-	fast := nodeStat{SpeedAvg: 90, SpeedVar: 400, SpeedSeen: 5, SpeedAt: time.Now()}
+	fast := history.Stat{SpeedAvg: 90, SpeedVar: 400, SpeedSeen: 5, SpeedAt: time.Now()}
 	if fast.SpeedScore() <= steady.SpeedScore() {
 		t.Errorf("90 Mbps ±20 (%.1f) should still beat 50 Mbps ±1 (%.1f)", fast.SpeedScore(), steady.SpeedScore())
 	}
@@ -106,11 +107,11 @@ func TestSpeedHistoryPrefersTheSteadyServer(t *testing.T) {
 
 // Speed ages badly, so old history is not history any more.
 func TestSpeedHistoryExpires(t *testing.T) {
-	old := nodeStat{SpeedAvg: 50, SpeedVar: 1, SpeedSeen: 9, SpeedAt: time.Now().Add(-24 * time.Hour)}
+	old := history.Stat{SpeedAvg: 50, SpeedVar: 1, SpeedSeen: 9, SpeedAt: time.Now().Add(-24 * time.Hour)}
 	if old.SpeedTrusted() {
 		t.Error("a day-old speed measurement should not be ranked on")
 	}
-	few := nodeStat{SpeedAvg: 50, SpeedSeen: 2, SpeedAt: time.Now()}
+	few := history.Stat{SpeedAvg: 50, SpeedSeen: 2, SpeedAt: time.Now()}
 	if few.SpeedTrusted() {
 		t.Error("two measurements are not a history")
 	}
@@ -120,14 +121,12 @@ func TestSpeedHistoryExpires(t *testing.T) {
 // being slow, so it must not touch the history at all.
 func TestFailedSpeedTestsDoNotCount(t *testing.T) {
 	const h = int64(987654321)
-	nodeStats.Lock()
-	delete(nodeStats.m, h)
-	nodeStats.Unlock()
+	history.ResetForTest()
 
-	recordSpeedStat(h, 40)
-	recordSpeedStat(h, 0) // a failure arrives as no throughput
-	recordSpeedStat(h, 44)
-	st, ok := statsFor(h)
+	history.RecordSpeed(h, 40)
+	history.RecordSpeed(h, 0) // a failure arrives as no throughput
+	history.RecordSpeed(h, 44)
+	st, ok := history.For(h)
 	if !ok {
 		t.Fatal("nothing recorded")
 	}
@@ -200,14 +199,12 @@ func TestRankModeMigratesFromTheOldSwitches(t *testing.T) {
 func TestGivingUpOnAConfigIsRecorded(t *testing.T) {
 	raw := "vless://dead@example.com:443#Germany - 8"
 	hash := hashBody(raw)
-	nodeStats.Lock()
-	delete(nodeStats.m, hash)
-	nodeStats.Unlock()
+	history.ResetForTest()
 	// Three good checks, so the history is trusted and worth spoiling.
 	for i := 0; i < 3; i++ {
-		recordPingStat(hash, 50, true)
+		history.RecordPing(hash, 50, true)
 	}
-	before, _ := statsFor(hash)
+	before, _ := history.For(hash)
 	if !before.Trusted() || before.OK != 1 {
 		t.Fatalf("setup: trusted=%v ok=%v", before.Trusted(), before.OK)
 	}
@@ -227,7 +224,7 @@ func TestGivingUpOnAConfigIsRecorded(t *testing.T) {
 	if got := e.snap().PingStatus; got != StatusFailed {
 		t.Errorf("row ping status = %q, want failed — it ranks in the top group otherwise", got)
 	}
-	after, _ := statsFor(hash)
+	after, _ := history.For(hash)
 	if after.Samples != before.Samples+1 {
 		t.Errorf("samples = %d, want exactly one more than %d", after.Samples, before.Samples)
 	}

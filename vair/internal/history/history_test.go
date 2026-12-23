@@ -1,17 +1,18 @@
-package core
+package history
 
 import (
+	"database/sql"
 	"math"
+	"path/filepath"
 	"testing"
+
+	_ "modernc.org/sqlite"
 )
 
 // resetStats gives each test its own history.
 func resetStats(t *testing.T) {
 	t.Helper()
-	nodeStats.Lock()
-	nodeStats.m = map[int64]nodeStat{}
-	nodeStats.dirty = map[int64]struct{}{}
-	nodeStats.Unlock()
+	ResetForTest()
 }
 
 // The whole point: a steady server must beat a faster one that keeps failing,
@@ -21,24 +22,24 @@ func TestStableRankingPrefersTheServerYouCanUse(t *testing.T) {
 	const steady, erratic, flaky = int64(1), int64(2), int64(3)
 
 	for i := 0; i < 10; i++ {
-		recordPingStat(steady, 100, true) // 100 ms, every time
+		RecordPing(steady, 100, true) // 100 ms, every time
 		// Same average as steady, wild swings.
 		if i%2 == 0 {
-			recordPingStat(erratic, 40, true)
+			RecordPing(erratic, 40, true)
 		} else {
-			recordPingStat(erratic, 160, true)
+			RecordPing(erratic, 160, true)
 		}
 		// Faster than either — when it answers at all, which is a third of the time.
 		if i%3 == 0 {
-			recordPingStat(flaky, 60, true)
+			RecordPing(flaky, 60, true)
 		} else {
-			recordPingStat(flaky, 0, false)
+			RecordPing(flaky, 0, false)
 		}
 	}
 
-	sSteady := stableScore(steady, 100)
-	sErratic := stableScore(erratic, 40)
-	sFlaky := stableScore(flaky, 60)
+	sSteady := StableScore(steady, 100)
+	sErratic := StableScore(erratic, 40)
+	sFlaky := StableScore(flaky, 60)
 
 	if sSteady >= sErratic {
 		t.Errorf("a steady 100 ms server must score better than an erratic 40/160 one: %.0f vs %.0f", sSteady, sErratic)
@@ -56,17 +57,17 @@ func TestStableRankingPrefersTheServerYouCanUse(t *testing.T) {
 // delay, and a charge for how little is known about it. Uncharged, one lucky
 // probe (no spread, because there is nothing to have a spread) beat a server
 // whose long record HAD been charged for the spread it really has: the same
-// mistake statsMinSamples exists to stop, arriving through the other ruler.
+// mistake MinSamples exists to stop, arriving through the other ruler.
 func TestTooLittleHistoryIsChargedForWhatIsNotKnown(t *testing.T) {
 	resetStats(t)
 	const h = int64(7)
-	one := stableScore(h, 100) // nothing recorded at all
-	recordPingStat(h, 50, true)
-	two := stableScore(h, 100)
-	for i := 0; i < statsMinSamples-1; i++ {
-		recordPingStat(h, 50, true)
+	one := StableScore(h, 100) // nothing recorded at all
+	RecordPing(h, 50, true)
+	two := StableScore(h, 100)
+	for i := 0; i < MinSamples-1; i++ {
+		RecordPing(h, 50, true)
 	}
-	full := stableScore(h, 100)
+	full := StableScore(h, 100)
 
 	if !(one > two && two > 100) {
 		t.Errorf("charges = %.0f (none) then %.0f (one sample), want both above the raw 100 and falling", one, two)
@@ -86,13 +87,13 @@ func TestFailuresMoveReliabilityNotTheMean(t *testing.T) {
 	resetStats(t)
 	const h = int64(11)
 	for i := 0; i < 5; i++ {
-		recordPingStat(h, 100, true)
+		RecordPing(h, 100, true)
 	}
-	before, _ := statsFor(h)
+	before, _ := For(h)
 	for i := 0; i < 3; i++ {
-		recordPingStat(h, 0, false)
+		RecordPing(h, 0, false)
 	}
-	after, _ := statsFor(h)
+	after, _ := For(h)
 
 	if math.Abs(after.PingAvg-before.PingAvg) > 0.001 {
 		t.Errorf("mean moved on failures: %.2f → %.2f", before.PingAvg, after.PingAvg)
@@ -111,13 +112,13 @@ func TestHistoryForgets(t *testing.T) {
 	resetStats(t)
 	const h = int64(13)
 	for i := 0; i < 20; i++ {
-		recordPingStat(h, 0, false) // a long run of failures
+		RecordPing(h, 0, false) // a long run of failures
 	}
-	bad, _ := statsFor(h)
+	bad, _ := For(h)
 	for i := 0; i < 20; i++ {
-		recordPingStat(h, 90, true) // and then it comes back
+		RecordPing(h, 90, true) // and then it comes back
 	}
-	good, _ := statsFor(h)
+	good, _ := For(h)
 
 	if bad.OK > 0.05 {
 		t.Errorf("twenty failures should leave reliability near zero, got %.2f", bad.OK)
@@ -133,9 +134,9 @@ func TestJitterIsZeroForAConstantServer(t *testing.T) {
 	resetStats(t)
 	const h = int64(17)
 	for i := 0; i < 15; i++ {
-		recordPingStat(h, 120, true)
+		RecordPing(h, 120, true)
 	}
-	s, _ := statsFor(h)
+	s, _ := For(h)
 	if j := s.Jitter(); j > 1 {
 		t.Errorf("jitter = %.2f ms for a server that always answers in 120 ms", j)
 	}
@@ -149,11 +150,11 @@ func TestJitterIsZeroForAConstantServer(t *testing.T) {
 // charge it for having none, the same as any other unmeasured candidate.
 func TestUnknownServerIsLeftAlone(t *testing.T) {
 	resetStats(t)
-	recordPingStat(0, 50, true)
-	if _, ok := statsFor(0); ok {
+	RecordPing(0, 50, true)
+	if _, ok := For(0); ok {
 		t.Error("hash 0 is not a server and must not be recorded")
 	}
-	if got := stableScore(0, 77); got != 77*(1+thinCharge(0)) {
+	if got := StableScore(0, 77); got != 77*(1+ThinCharge(0)) {
 		t.Errorf("score = %.0f, want the raw 77 charged for having no history", got)
 	}
 }
@@ -166,13 +167,13 @@ func TestAPerfectRecordIsNotPenalised(t *testing.T) {
 	resetStats(t)
 	const h = int64(23)
 	for i := 0; i < 4; i++ {
-		recordPingStat(h, 100, true)
+		RecordPing(h, 100, true)
 	}
-	s, _ := statsFor(h)
+	s, _ := For(h)
 	if s.OK < 0.99 {
 		t.Errorf("reliability = %.2f after four successes out of four, want 1", s.OK)
 	}
-	if got, want := stableScore(h, 100), 100.0; got > want+1 {
+	if got, want := StableScore(h, 100), 100.0; got > want+1 {
 		t.Errorf("score = %.1f for a flawless 100 ms server, want ~%.0f", got, want)
 	}
 }
@@ -182,13 +183,50 @@ func TestASilentServerIsNotFast(t *testing.T) {
 	resetStats(t)
 	const h = int64(29)
 	for i := 0; i < 4; i++ {
-		recordPingStat(h, 0, false)
+		RecordPing(h, 0, false)
 	}
-	s, _ := statsFor(h)
+	s, _ := For(h)
 	if s.OK > 0.01 {
 		t.Errorf("reliability = %.2f after four failures, want 0", s.OK)
 	}
-	if got := stableScore(h, 0); got < unreliablePenaltyMs {
+	if got := StableScore(h, 0); got < unreliablePenaltyMs {
 		t.Errorf("score = %.0f, want at least the full unreliability penalty %d", got, unreliablePenaltyMs)
+	}
+}
+
+// A history that could not be written waits for the next time, and is read back
+// as it was.
+func TestWhatWasNotWrittenIsWrittenNextTime(t *testing.T) {
+	resetStats(t)
+	defer ResetForTest()
+	open := func() *sql.DB {
+		db, err := sql.Open("sqlite", "file:"+filepath.ToSlash(filepath.Join(t.TempDir(), "h.db")))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return db
+	}
+	RecordPing(7, 80, true)
+	RecordSpeed(7, 12.5)
+	broken := open() // no table in it
+	defer broken.Close()
+	if Flush(broken) == nil {
+		t.Fatal("a write that failed says nothing")
+	}
+	db := open()
+	defer db.Close()
+	if _, err := db.Exec(Schema); err != nil {
+		t.Fatal(err)
+	}
+	Migrate(db)
+	if err := Flush(db); err != nil {
+		t.Fatal(err)
+	}
+	ResetForTest()
+	if n := Load(db); n != 1 {
+		t.Fatalf("%d servers read back, want 1", n)
+	}
+	if st, ok := For(7); !ok || st.PingAvg != 80 || st.SpeedAvg != 12.5 {
+		t.Errorf("read back %+v", st)
 	}
 }

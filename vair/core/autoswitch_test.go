@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"vair/internal/history"
 )
 
 // setResult puts a finished measurement on a row, the way a test run would.
@@ -29,13 +30,13 @@ func setResult(t *testing.T, tab string, idx int, delayMs int64, mbps float64) *
 func TestAnOldSpeedResultStopsCountingAsSpeed(t *testing.T) {
 	const tab = "speed-age-test"
 	withScratchTab(t, tab)
-	resetStats(t)
+	history.ResetForTest()
 	PasteChunk(tab, configLines("AAA"))
 	e := setResult(t, tab, 0, 100, 40)
 	hash := hashBody(e.snap().Raw)
 
-	recordSpeedStat(hash, 40)
-	if !speedResultFresh(hash) {
+	history.RecordSpeed(hash, 40)
+	if !history.SpeedFresh(hash) {
 		t.Fatal("a measurement taken just now is not fresh")
 	}
 	cands := autoCandidates([]string{tab}, "", nil)
@@ -44,13 +45,11 @@ func TestAnOldSpeedResultStopsCountingAsSpeed(t *testing.T) {
 	}
 
 	// Age it past the window the history mode uses.
-	nodeStats.Lock()
-	s := nodeStats.m[hash]
-	s.SpeedAt = time.Now().Add(-speedMaxAge - time.Minute)
-	nodeStats.m[hash] = s
-	nodeStats.Unlock()
+	s, _ := history.For(hash)
+	s.SpeedAt = time.Now().Add(-history.SpeedMaxAge - time.Minute)
+	history.PutForTest(hash, s)
 
-	if speedResultFresh(hash) {
+	if history.SpeedFresh(hash) {
 		t.Error("a measurement older than the window is still counted as fresh")
 	}
 	cands = autoCandidates([]string{tab}, "", nil)
@@ -66,7 +65,7 @@ func TestAnOldSpeedResultStopsCountingAsSpeed(t *testing.T) {
 func TestTheSwitchGuardFallsBackInsteadOfRefusing(t *testing.T) {
 	const tab = "switch-guard-test"
 	withScratchTab(t, tab)
-	resetStats(t)
+	history.ResetForTest()
 	PasteChunk(tab, configLines("SLOW", "FAST"))
 	slow := setResult(t, tab, 0, 900, 0) // connected, no speed ever measured
 	setResult(t, tab, 1, 90, 0)          // candidate, clearly faster, no speed either
@@ -89,7 +88,7 @@ func TestTheSwitchGuardFallsBackInsteadOfRefusing(t *testing.T) {
 func TestTheSwitchGuardStillRefusesAnEqualCandidate(t *testing.T) {
 	const tab = "switch-guard-equal-test"
 	withScratchTab(t, tab)
-	resetStats(t)
+	history.ResetForTest()
 	PasteChunk(tab, configLines("ONE", "TWO"))
 	cur := setResult(t, tab, 0, 100, 0)
 	setResult(t, tab, 1, 95, 0) // inside the 20 ms tolerance
@@ -124,7 +123,7 @@ func withRankMode(t *testing.T, mode string) {
 func TestCooldownsDoNotLockOutTheWholePool(t *testing.T) {
 	const tab = "cooldown-test"
 	withScratchTab(t, tab)
-	resetStats(t)
+	history.ResetForTest()
 	PasteChunk(tab, configLines("ONE", "TWO"))
 	one := setResult(t, tab, 0, 100, 0)
 	two := setResult(t, tab, 1, 120, 0)
@@ -186,7 +185,7 @@ func TestTheChainWordingSaysWhatHappened(t *testing.T) {
 func TestThePanelSeesTheCooldownsAndTheHistoryFlag(t *testing.T) {
 	const tab = "panel-view-test"
 	withScratchTab(t, tab)
-	resetStats(t)
+	history.ResetForTest()
 	autoCooldownView.Store(map[string]time.Time{})
 	t.Cleanup(func() { autoCooldownView.Store(map[string]time.Time{}) })
 
@@ -197,9 +196,9 @@ func TestThePanelSeesTheCooldownsAndTheHistoryFlag(t *testing.T) {
 
 	// Three checks make a history, which is what the "steady" modes rank on.
 	hash := hashBody(one.snap().Raw)
-	recordPingStat(hash, 100, true)
-	recordPingStat(hash, 105, true)
-	recordPingStat(hash, 95, true)
+	history.RecordPing(hash, 100, true)
+	history.RecordPing(hash, 105, true)
+	history.RecordPing(hash, 95, true)
 	withRankMode(t, rankByPingHistory)
 
 	publishCooldowns(map[string]time.Time{one.snap().Raw: time.Now().Add(9 * time.Minute)})
@@ -243,7 +242,7 @@ func withAutoPool(t *testing.T, tabs ...string) {
 func TestSpeedSteadyKeepsTheDelayWhenNoSpeedIsKnown(t *testing.T) {
 	const tab = "speed-steady-fallback-test"
 	withScratchTab(t, tab)
-	resetStats(t)
+	history.ResetForTest()
 	withRankMode(t, rankBySpeedHistory)
 
 	// Tab order is the reverse of the merit order: the untouched row is first.
@@ -254,9 +253,9 @@ func TestSpeedSteadyKeepsTheDelayWhenNoSpeedIsKnown(t *testing.T) {
 	newOne.mu.Unlock()
 	slow := setResult(t, tab, 1, 400, 0)
 	quick := setResult(t, tab, 2, 60, 0)
-	for i := 0; i < statsMinSamples; i++ {
-		recordPingStat(hashBody(slow.snap().Raw), 400, true)
-		recordPingStat(hashBody(quick.snap().Raw), 60, true)
+	for i := 0; i < history.MinSamples; i++ {
+		history.RecordPing(hashBody(slow.snap().Raw), 400, true)
+		history.RecordPing(hashBody(quick.snap().Raw), 60, true)
 	}
 
 	cands := autoCandidates([]string{tab}, "", nil)
@@ -272,7 +271,7 @@ func TestSpeedSteadyKeepsTheDelayWhenNoSpeedIsKnown(t *testing.T) {
 
 	// A real speed figure still outranks any delay, however good the delay is.
 	setResult(t, tab, 1, 400, 12)
-	recordSpeedStat(hashBody(slow.snap().Raw), 12)
+	history.RecordSpeed(hashBody(slow.snap().Raw), 12)
 	cands = autoCandidates([]string{tab}, "", nil)
 	if cands[0].raw != slow.snap().Raw {
 		t.Errorf("first pick = %q, want the one with a measured speed", cands[0].entry.snap().Name)
@@ -286,15 +285,15 @@ func TestSpeedSteadyKeepsTheDelayWhenNoSpeedIsKnown(t *testing.T) {
 func TestOneSpeedTestDoesNotOutrankARecordOfTheSameSpeed(t *testing.T) {
 	const tab = "thin-speed-test"
 	withScratchTab(t, tab)
-	resetStats(t)
+	history.ResetForTest()
 	withRankMode(t, rankBySpeedHistory)
 
 	PasteChunk(tab, configLines("ONCE", "KNOWN"))
 	once := setResult(t, tab, 0, 90, 12)
 	known := setResult(t, tab, 1, 90, 12)
-	recordSpeedStat(hashBody(once.snap().Raw), 12)
-	for i := 0; i < statsMinSamples; i++ {
-		recordSpeedStat(hashBody(known.snap().Raw), 12) // steady, no spread to speak of
+	history.RecordSpeed(hashBody(once.snap().Raw), 12)
+	for i := 0; i < history.MinSamples; i++ {
+		history.RecordSpeed(hashBody(known.snap().Raw), 12) // steady, no spread to speak of
 	}
 
 	cands := autoCandidates([]string{tab}, "", nil)
@@ -308,7 +307,7 @@ func TestOneSpeedTestDoesNotOutrankARecordOfTheSameSpeed(t *testing.T) {
 	// But a single measurement far above everything still wins: the charge is a
 	// discount, not a demotion.
 	setResult(t, tab, 0, 90, 40)
-	recordSpeedStat(hashBody(once.snap().Raw), 40)
+	history.RecordSpeed(hashBody(once.snap().Raw), 40)
 	if cands = autoCandidates([]string{tab}, "", nil); cands[0].raw != once.snap().Raw {
 		t.Errorf("first pick = %q, want the much faster server even with two measurements",
 			cands[0].entry.snap().Name)

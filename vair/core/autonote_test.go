@@ -4,12 +4,12 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"vair/internal/history"
 )
 
 func samplesFor(raw string) int {
-	nodeStats.Lock()
-	defer nodeStats.Unlock()
-	return int(nodeStats.m[hashBody(raw)].Samples)
+	st, _ := history.For(hashBody(raw))
+	return int(st.Samples)
 }
 
 // What AUTO learns has to reach the table, or the two disagree and the table is
@@ -20,7 +20,7 @@ func samplesFor(raw string) int {
 func TestAFailedAutoAttemptIsWrittenOnTheRow(t *testing.T) {
 	const tab = "auto-note-test"
 	withScratchTab(t, tab)
-	resetStats(t)
+	history.ResetForTest()
 	PasteChunk(tab, configLines("AAA"))
 
 	e, ok := memEntry(tab, 0)
@@ -49,7 +49,7 @@ func TestAFailedAutoAttemptIsWrittenOnTheRow(t *testing.T) {
 func TestTheLivePingUpdatesTheRowAndNotTheHistory(t *testing.T) {
 	const tab = "auto-live-test"
 	withScratchTab(t, tab)
-	resetStats(t)
+	history.ResetForTest()
 	PasteChunk(tab, configLines("AAA"))
 	e, _ := memEntry(tab, 0)
 	raw := e.snap().Raw

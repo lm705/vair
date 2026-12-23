@@ -3,6 +3,7 @@ package core
 import (
 	"testing"
 	"time"
+	"vair/internal/history"
 )
 
 // The dialog must answer from what is already recorded, and say plainly when
@@ -11,7 +12,7 @@ import (
 func TestConfigHistoryReportsWhatWasMeasured(t *testing.T) {
 	const tab = "hist-api-test"
 	withScratchTab(t, tab)
-	resetStats(t)
+	history.ResetForTest()
 	PasteChunk(tab, configLines("AAA"))
 	state.mu.Lock()
 	state.activeTab = tab
@@ -28,15 +29,15 @@ func TestConfigHistoryReportsWhatWasMeasured(t *testing.T) {
 	if h.Has {
 		t.Error("a config nobody has tested reports a history")
 	}
-	if h.MinSamples != statsMinSamples || h.KeptDays != 30 || h.SpeedHours != 6 {
+	if h.MinSamples != history.MinSamples || h.KeptDays != 30 || h.SpeedHours != 6 {
 		t.Errorf("the constants the dialog explains itself with are wrong: %+v", h)
 	}
 
 	hash := hashBody(raw)
-	recordPingStat(hash, 100, true)
-	recordPingStat(hash, 120, true)
-	recordPingStat(hash, 0, false)
-	recordSpeedStat(hash, 12.5)
+	history.RecordPing(hash, 100, true)
+	history.RecordPing(hash, 120, true)
+	history.RecordPing(hash, 0, false)
+	history.RecordSpeed(hash, 12.5)
 
 	h = ConfigHistory(0)
 	if !h.Has || h.Samples != 3 {
@@ -76,7 +77,7 @@ func TestHistoryCanBeAddressedByTheConfigurationItself(t *testing.T) {
 	const shown, other = "hist-raw-shown", "hist-raw-other"
 	withScratchTab(t, shown)
 	withScratchTab(t, other)
-	resetStats(t)
+	history.ResetForTest()
 	// Two different servers: configLines numbers the address by position, so the
 	// second tab is given two entries and the one used is its second — a config
 	// with the same body would share the record, the history being the server's
@@ -90,9 +91,9 @@ func TestHistoryCanBeAddressedByTheConfigurationItself(t *testing.T) {
 	here, _ := memEntry(shown, 0)
 	there, _ := memEntry(other, 1)
 	rawHere, rawThere := here.snap().Raw, there.snap().Raw
-	recordPingStat(hashBody(rawHere), 100, true)
-	recordPingStat(hashBody(rawThere), 250, true)
-	recordPingStat(hashBody(rawThere), 260, true)
+	history.RecordPing(hashBody(rawHere), 100, true)
+	history.RecordPing(hashBody(rawThere), 250, true)
+	history.RecordPing(hashBody(rawThere), 260, true)
 
 	// The row on screen, both ways round.
 	byIdx := ConfigHistory(0)

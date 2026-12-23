@@ -13,6 +13,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"vair/internal/history"
 	"vair/internal/link"
 
 	"vair/internal/enginecfg"
@@ -930,7 +931,7 @@ func mirrorPingResult(tabID string, e *ConfigEntry) {
 		return
 	}
 	r := e.snap()
-	recordPingStat(hashBody(r.Raw), r.Delay, r.PingStatus == StatusOK)
+	history.RecordPing(hashBody(r.Raw), r.Delay, r.PingStatus == StatusOK)
 	store.queueResult(tabID, e)
 }
 
@@ -940,11 +941,11 @@ func mirrorSpeedResult(tabID string, e *ConfigEntry) {
 	}
 	r := e.snap()
 	hash := hashBody(r.Raw)
-	recordPingStat(hash, r.Delay, r.PingStatus == StatusOK)
+	history.RecordPing(hash, r.Delay, r.PingStatus == StatusOK)
 	// Only a successful measurement: a failed speed test is usually the test
-	// endpoint refusing rather than the server being slow (see recordSpeedStat).
+	// endpoint refusing rather than the server being slow (see history.RecordSpeed).
 	if r.SpeedStatus == StatusOK {
-		recordSpeedStat(hash, r.SpeedMBps)
+		history.RecordSpeed(hash, r.SpeedMBps)
 	}
 	store.queueResult(tabID, e)
 }

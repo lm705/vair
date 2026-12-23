@@ -1,13 +1,10 @@
-package core
+package history
 
 import "testing"
 
 // The window is what the sparkline draws: newest last, failures marked, capped.
 func TestRecentWindowKeepsTheLastMeasurements(t *testing.T) {
-	nodeStats.Lock()
-	nodeStats.m = map[int64]nodeStat{}
-	nodeStats.dirty = map[int64]struct{}{}
-	nodeStats.Unlock()
+	ResetForTest()
 
 	// More checks than the window holds, with a failure early on so the mark for
 	// one is in it, and a success last so the newest sample is a number. Both
@@ -15,17 +12,17 @@ func TestRecentWindowKeepsTheLastMeasurements(t *testing.T) {
 	// of the test is that the window follows the size, not that the arithmetic
 	// happens to line up with it.
 	const h = 4242
-	const total = statsRecentMax + 5
+	const total = RecentMax + 5
 	failAt := 2
 	for i := 1; i <= total; i++ {
-		recordPingStat(h, int64(i*10), i != failAt && i != total-1)
+		RecordPing(h, int64(i*10), i != failAt && i != total-1)
 	}
-	st := stabilityFor(h)
+	st := StabilityFor(h)
 	if st == nil {
 		t.Fatalf("no history for a config that was measured %d times", total)
 	}
-	if len(st.Recent) != statsRecentMax {
-		t.Errorf("window holds %d, want %d", len(st.Recent), statsRecentMax)
+	if len(st.Recent) != RecentMax {
+		t.Errorf("window holds %d, want %d", len(st.Recent), RecentMax)
 	}
 	last := st.Recent[len(st.Recent)-1]
 	if last != int16(total*10) {
@@ -53,17 +50,14 @@ func TestRecentWindowKeepsTheLastMeasurements(t *testing.T) {
 // first stamp plus the gaps after it — a bulk test writes twenty samples inside
 // one minute, and those gaps are what keeps the column small.
 func TestTheKeptSamplesCarryTheirTimes(t *testing.T) {
-	nodeStats.Lock()
-	nodeStats.m = map[int64]nodeStat{}
-	nodeStats.dirty = map[int64]struct{}{}
-	nodeStats.Unlock()
+	ResetForTest()
 
 	const h = 5151
-	recordPingStat(h, 100, true)
-	recordSpeedStat(h, 12.34)
-	recordSpeedStat(h, 8.5)
+	RecordPing(h, 100, true)
+	RecordSpeed(h, 12.34)
+	RecordSpeed(h, 8.5)
 
-	st, ok := statsFor(h)
+	st, ok := For(h)
 	if !ok {
 		t.Fatal("nothing was recorded")
 	}

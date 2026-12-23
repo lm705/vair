@@ -15,6 +15,7 @@ import (
 
 	_ "modernc.org/sqlite"
 
+	"vair/internal/history"
 	"vair/internal/link"
 
 	"vair/internal/osutil"
@@ -52,7 +53,7 @@ func configDBPath() string { return osutil.DataPath("configs.db") }
 // the full body text (which nearly duplicated raw). The dedup-"hide" view filter
 // compares hashes. Indexing an 8-byte integer instead of a ~200-byte string cuts
 // the largest index — and the column — by ~20×.
-const configSchema = nodeStatsSchema + sessionsSchema + `
+const configSchema = history.Schema + sessionsSchema + `
 CREATE TABLE IF NOT EXISTS configs (
 	id          INTEGER PRIMARY KEY,
 	tab_id      TEXT    NOT NULL,
@@ -119,11 +120,9 @@ func openConfigStore() (*configStore, error) {
 	// journal_mode(DELETE) — the 1.10 choice (deliberately NOT WAL: a single file
 	// on disk, no persistent -wal/-shm sidecars). With synchronous(FULL) this is
 	// crash-SAFE: a kill mid-write leaves the rollback -journal, which SQLite
-	// replays on the next open to roll the incomplete transaction back — no
-	// corruption. The corruption we saw came NOT from DELETE mode but from
-	// replaceTabConfigs downgrading to `synchronous=OFF` during bulk loads (a
-	// hard kill then left the main file half-written with no journal to recover);
-	// that downgrade is removed.
+	// replays on the next open to roll the incomplete transaction back. No write
+	// may lower it, bulk loads included: a kill during one with synchronous(OFF)
+	// left the file half-written and nothing to recover it from.
 	//
 	// auto_vacuum=NONE (was incremental): the incremental pointer-map is the
 	// structure that was corrupting ("Bad ptr map entry ...") when a huge write
@@ -207,7 +206,7 @@ func openConfigStore() (*configStore, error) {
 	// Read the measurement history into memory once. Ranking consults it for
 	// every candidate in the pool, and a query per candidate would turn one
 	// decision into thousands of round trips.
-	loadNodeStats(db)
+	vlog("info", "measurement history: %d server(s)", history.Load(db))
 	return &configStore{db: db}, nil
 }
 
@@ -280,8 +279,7 @@ func migrateBodyHash(db *sql.DB) (migrated bool) {
 		}
 	}
 	// Fill body_hash from raw for still-unset rows, walking by id in chunks (O(n);
-	// each chunk its own transaction, WAL truncated between so the migration
-	// doesn't bloat it). The body_hash=0 filter makes a resumed/repeat run cheap.
+	// each chunk its own transaction, so the journal stays small). The body_hash=0 filter makes a resumed/repeat run cheap.
 	var lastID int64
 	for {
 		rows, err := db.Query(`SELECT id, raw FROM configs WHERE body_hash=0 AND id > ? ORDER BY id LIMIT 5000`, lastID)
@@ -366,7 +364,7 @@ func migrateDedupKeys(db *sql.DB) {
 	if err := db.QueryRow(`SELECT COUNT(*) FROM configs`).Scan(&n); err == nil && n > 0 {
 		fmt.Fprintf(os.Stderr, "config store: recomputing dedup keys for %d configs (one-time)…\n", n)
 	}
-	migrateNodeStats(db) // the copy below names every column
+	history.Migrate(db) // the copy below names every column
 	type row struct {
 		id, hash int64
 		raw      string
@@ -397,7 +395,7 @@ func migrateDedupKeys(db *sql.DB) {
 			tx.Rollback() //nolint:errcheck
 			return
 		}
-		history, err := tx.Prepare(copyNodeStatSQL)
+		past, err := tx.Prepare(history.CopySQL)
 		if err != nil {
 			tx.Rollback() //nolint:errcheck
 			return
@@ -411,11 +409,11 @@ func migrateDedupKeys(db *sql.DB) {
 			if h == r.hash {
 				continue
 			}
-			st.Exec(h, r.id)        //nolint:errcheck
-			history.Exec(h, r.hash) //nolint:errcheck
+			st.Exec(h, r.id)     //nolint:errcheck
+			past.Exec(h, r.hash) //nolint:errcheck
 		}
 		st.Close()
-		history.Close()
+		past.Close()
 		tx.Commit() //nolint:errcheck
 	}
 	db.Exec(fmt.Sprintf(`PRAGMA user_version = %d`, dedupKeyVersion)) //nolint:errcheck
@@ -755,7 +753,9 @@ func (s *configStore) flushResults() {
 
 	// Same cadence, separate transaction: a failure to persist the history must
 	// never cost the test results, which are what the user is looking at.
-	flushNodeStats(s.db)
+	if err := history.Flush(s.db); err != nil {
+		vlog("warn", "measurement history: %v", err)
+	}
 }
 
 // resultFlusher periodically flushes buffered test results. Started once in

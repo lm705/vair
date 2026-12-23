@@ -8,6 +8,7 @@ import (
 	"sync"
 	"sync/atomic"
 
+	"vair/internal/history"
 	"vair/internal/link"
 )
 
@@ -435,7 +436,7 @@ func memOrder(tabID string, q windowQuery, favorites []string) []*ConfigEntry {
 		k.raw = raw
 		sec := e.Security
 		e.mu.Unlock()
-		if st, ok := statsFor(hashBody(raw)); ok && st.Trusted() {
+		if st, ok := history.For(hashBody(raw)); ok && st.Trusted() {
 			k.stab = st.OK
 		}
 		// Favorites are matched on the EXACT body (a favorite marks one specific

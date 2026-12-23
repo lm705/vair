@@ -5,6 +5,7 @@ import (
 	"os"
 	"slices"
 
+	"vair/internal/history"
 	"vair/internal/link"
 
 	"vair/internal/sysproxy"
@@ -146,7 +147,7 @@ type Row struct {
 	Fav         bool   `json:"fav"` // floated to the top + starred
 	// Stab is the measurement history behind this config — the share of checks
 	// it answered and the last delays — or nil while nothing has been recorded.
-	Stab *StabilityDTO `json:"stab,omitempty"`
+	Stab *history.Stability `json:"stab,omitempty"`
 }
 
 // UITheme exposes the colour scheme ("light" or "" / "dark") to the shell — the
@@ -221,7 +222,7 @@ func Window(tabID, sort, filter string, proto []string, offset, limit int) ([]Ro
 			PingErr: e.PingErr, SpeedErr: e.SpeedErr, Fav: fav,
 			ExitSt: string(e.ExitStatus), ExitIP: e.ExitIP, ExitCC: e.ExitCC, ExitCountry: e.ExitCountry,
 			ExitCity: e.ExitCity, ExitISP: e.ExitISP, ExitErr: e.ExitErr,
-			Stab: stabilityFor(hashBody(e.Raw)),
+			Stab: history.StabilityFor(hashBody(e.Raw)),
 		}
 	}
 	return rows, total
@@ -413,7 +414,7 @@ func Paste(tabID, raw string) int {
 // the frontend's patch is unchanged apart from reading it.
 type entryEvent struct {
 	ConfigEntry
-	Stab *StabilityDTO `json:"stab,omitempty"`
+	Stab *history.Stability `json:"stab,omitempty"`
 }
 
 // entryPayload wraps a snapshot for broadcasting. Every entry_update goes
@@ -422,5 +423,5 @@ type entryEvent struct {
 func entryPayload(e ConfigEntry) entryEvent {
 	// The row a result updates shows its transport the way the table does.
 	e.Network = link.ShownNetwork(e.Network)
-	return entryEvent{ConfigEntry: e, Stab: stabilityFor(hashBody(e.Raw))}
+	return entryEvent{ConfigEntry: e, Stab: history.StabilityFor(hashBody(e.Raw))}
 }
