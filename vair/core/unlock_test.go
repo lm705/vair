@@ -21,19 +21,23 @@ func TestVerdictsReadTheAnswer(t *testing.T) {
 		body   string
 		want   unlockState
 	}{
-		{"chatgpt", 200, "fl=abc\nloc=NL\n", unlockOpen},
+		{"chatgpt", 200, `{"cookie_consent_required": false}`, unlockOpen},
+		{"chatgpt", 200, `{"error": {"code": "unsupported_country"}}`, unlockBlocked},
 		{"chatgpt", 403, "error code: 1020", unlockBlocked},
 		{"chatgpt", 0, "", unlockFailed},
-		{"claude", 200, "loc=DE", unlockOpen},
-		{"claude", 403, "", unlockBlocked},
-		{"gemini", 200, "<html>…", unlockOpen},
-		{"gemini", 200, "Gemini is not available in your country yet", unlockBlocked},
+		{"claude", 401, `{"type":"error","error":{"type":"authentication_error","message":"x-api-key header is required"}}`, unlockOpen},
+		{"claude", 403, `{"error":{"type":"forbidden","message":"Request not allowed"}}`, unlockBlocked},
+		{"gemini", 200, `null,2,1,200,"NLD",null`, unlockOpen},
+		{"gemini", 200, `null,2,1,200,"RUS",null`, unlockBlocked},
 		{"gemini", 0, "", unlockFailed},
 		{"youtube", 204, "", unlockOpen},
 		{"youtube", 0, "", unlockFailed},
 		{"netflix", 200, "<html>", unlockOpen},
-		{"netflix", 404, "page-not-found", unlockBlocked},
+		{"netflix", 200, "Oh no! This title currently isn’t available to watch in your country.", unlockBlocked},
 		{"netflix", 0, "", unlockFailed},
+		{"spotify", 200, "https://open.spotify.com/\n<html>", unlockOpen},
+		{"spotify", 200, "https://www.spotify.com/hk-en/why-not-available/\n<html>", unlockBlocked},
+		{"tiktok", 200, "https://www.tiktok.com/hk/about\n<html>", unlockBlocked},
 	} {
 		s, ok := byID[tc.id]
 		if !ok {
@@ -77,14 +81,15 @@ func TestCustomServicesAreJudgedLikeTheBuiltInOnes(t *testing.T) {
 	saved := appSettings.UnlockServices
 	appSettings.UnlockServices = []UnlockServiceDef{
 		{ID: "bank", Name: "My bank", URL: "https://bank.example/", BlockedIf: []string{"access denied"}},
-		{ID: "chatgpt", Name: "ChatGPT", URL: "https://chatgpt.com/cdn-cgi/trace", OpenIf: []string{"loc="}},
+		{ID: "chatgpt", Name: "GPT", URL: "https://chatgpt.com/cdn-cgi/trace", OpenIf: []string{"loc="}},
+		{ID: "claude", Name: "Claude", URL: "https://claude.ai/cdn-cgi/trace", OpenIf: []string{"colo="}},
 	}
 	settingsMu.Unlock()
 	defer func() { settingsMu.Lock(); appSettings.UnlockServices = saved; settingsMu.Unlock() }()
 
 	eff := effectiveUnlockServices()
-	if len(eff) != 2 {
-		t.Fatalf("effective list = %d entries, want the saved two", len(eff))
+	if len(eff) != 3 {
+		t.Fatalf("effective list = %d entries, want the saved three", len(eff))
 	}
 	byID := map[string]unlockService{}
 	for _, s := range eff {
@@ -92,6 +97,14 @@ func TestCustomServicesAreJudgedLikeTheBuiltInOnes(t *testing.T) {
 	}
 	if !byID["chatgpt"].Builtin {
 		t.Error("an edited built-in should still be marked as one, or the editor cannot offer to restore it")
+	}
+	// A copy of the rule a former version shipped is read as today's: that rule
+	// answered "open" from every country. A rule the user has made stays.
+	if s := byID["chatgpt"]; s.URL != builtinUnlockServices[0].URL || len(s.BlockedIf) == 0 || s.Name != "GPT" {
+		t.Errorf("the former rule of ChatGPT is still in use: %+v", s)
+	}
+	if s := byID["claude"]; s.URL != "https://claude.ai/cdn-cgi/trace" || s.OpenIf[0] != "colo=" {
+		t.Errorf("the user's own rule was replaced: %+v", s)
 	}
 	if byID["bank"].Builtin {
 		t.Error("a service the user invented is not a built-in")

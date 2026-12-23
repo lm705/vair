@@ -114,6 +114,7 @@
 - Одновременные тесты больше не получают один и тот же порт. Раньше тест мог измерить другой сервер.
 - Если проверить строку кнопкой во время **PING ALL**, в ней остаётся последний результат, а не части двух тестов.
 - После автообновления вкладки её серверы проверяются один раз. Раньше вкладка, из которой выбирает AUTO, проверялась дважды, а если шёл **PING ALL**, не проверялась совсем.
+- **Service check / Проверка доступа** верно определяет, открыты ли ChatGPT, Claude, Gemini и Netflix. Раньше ChatGPT и Claude отмечались как доступные на любом сервере, а отказы Gemini и Netflix программа не замечала.
 - **Service check / Проверка доступа** показывает «нет ответа», если сервис ответил «слишком много запросов», сообщил о своей ошибке или потребовал пройти проверку на робота. Раньше это считалось отказом.
 - После остановки и нового запуска **Service check / Проверка доступа** в таблице больше нет ответов прошлой проверки.
 - Фильтр `unlock:` помнит ответы и тогда, когда обновление списка меняет имена конфигураций.
@@ -241,6 +242,7 @@
 - Tests that run at the same time are never given the same port. A test could measure another server.
 - A row tested with its own button during **PING ALL** keeps the later result, not parts of both.
 - After a tab's auto-refresh its servers are tested once. A tab AUTO chooses from used to be tested twice, and not at all while **PING ALL** was running.
+- **Service check** tells correctly whether ChatGPT, Claude, Gemini and Netflix are open. ChatGPT and Claude used to be marked as open on every server, and refusals by Gemini and Netflix went unnoticed.
 - **Service check** shows "no answer" when a service says that there are too many requests, reports a fault of its own or asks for a check for robots. Those counted as refusals.
 - When **Service check** is stopped and started again, the table no longer holds answers of the last check.
 - The `unlock:` filter keeps the answers when a refresh of the list changes the names of the configurations.

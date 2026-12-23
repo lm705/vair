@@ -2,6 +2,7 @@ package core
 
 import (
 	neturl "net/url"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -77,51 +78,73 @@ const (
 // builtinUnlockServices is the list as it ships, in the order the panel shows
 // it. The user's own list starts as a copy of this one.
 //
-// The endpoints are the ones each service uses to tell a client it is not
-// welcome — not the front page, which is usually served to everyone and proves
-// nothing.
+// Where a service has one, the address is of the interface that says no by
+// country, not of its front page: that is served to everybody, or put behind a
+// check for robots, and proves nothing.
 var builtinUnlockServices = []unlockService{
 	{
 		ID: "chatgpt", Name: "ChatGPT",
-		URL: "https://chatgpt.com/cdn-cgi/trace",
-		// Cloudflare's trace names the country it sees; anything else is a
-		// challenge page. OpenAI refuses a list of countries outright with 403.
-		OpenIf:  []string{"loc="},
-		Builtin: true,
+		URL:       "https://api.openai.com/compliance/cookie_requirements",
+		OpenIf:    []string{"cookie_consent_required"},
+		BlockedIf: []string{"unsupported_country"},
 	},
 	{
+		// The API, asked without a key: "who are you" where Claude is offered,
+		// 403 "Request not allowed" where it is not.
 		ID: "claude", Name: "Claude",
-		URL:     "https://claude.ai/cdn-cgi/trace",
-		OpenIf:  []string{"loc="},
-		Builtin: true,
+		URL:    "https://api.anthropic.com/v1/models",
+		OpenIf: []string{"authentication_error"},
 	},
 	{
+		// The page is the same everywhere and holds the country Google sees; these
+		// are the ones missing from Google's list of where Gemini is offered.
 		ID: "gemini", Name: "Gemini",
-		URL:       "https://gemini.google.com/",
-		BlockedIf: []string{"not available in your country"},
-		Builtin:   true,
+		URL: "https://gemini.google.com/",
+		BlockedIf: []string{
+			`,2,1,200,"RUS"`, `,2,1,200,"BLR"`, `,2,1,200,"CHN"`, `,2,1,200,"IRN"`,
+			`,2,1,200,"PRK"`, `,2,1,200,"SYR"`, `,2,1,200,"CUB"`, `,2,1,200,"AFG"`,
+		},
 	},
 	{
 		ID: "youtube", Name: "YouTube",
-		URL:     "https://www.youtube.com/generate_204",
-		Builtin: true,
+		URL: "https://www.youtube.com/generate_204",
 	},
 	{
+		// A title of another studio: Netflix shows only its own to an address it
+		// takes for a VPN's.
 		ID: "netflix", Name: "Netflix",
-		URL:       "https://www.netflix.com/title/81280792", // a title with no local rights everywhere
-		BlockedIf: []string{"page-not-found"},
-		Builtin:   true,
+		URL:       "https://www.netflix.com/title/70143836",
+		BlockedIf: []string{"Oh no!"},
 	},
 	{
 		ID: "spotify", Name: "Spotify",
-		URL:     "https://open.spotify.com/",
-		Builtin: true,
+		URL:       "https://open.spotify.com/",
+		BlockedIf: []string{"why-not-available"},
 	},
 	{
 		ID: "tiktok", Name: "TikTok",
-		URL:     "https://www.tiktok.com/",
-		Builtin: true,
+		URL:       "https://www.tiktok.com/",
+		BlockedIf: []string{"tiktok.com/hk/"},
 	},
+}
+
+// formerUnlockServices are the rules of versions up to 3.1.0. A list the user
+// has edited holds a copy of them, and the copies left as they were are read as
+// the rules of today: the first two of these answered the same from every
+// country, and the page of the fourth never held its words.
+var formerUnlockServices = []unlockService{
+	{ID: "chatgpt", URL: "https://chatgpt.com/cdn-cgi/trace", OpenIf: []string{"loc="}},
+	{ID: "claude", URL: "https://claude.ai/cdn-cgi/trace", OpenIf: []string{"loc="}},
+	{ID: "gemini", URL: "https://gemini.google.com/", BlockedIf: []string{"not available in your country"}},
+	{ID: "netflix", URL: "https://www.netflix.com/title/81280792", BlockedIf: []string{"page-not-found"}},
+	{ID: "spotify", URL: "https://open.spotify.com/"},
+	{ID: "tiktok", URL: "https://www.tiktok.com/"},
+}
+
+// sameRule reports whether two services are the same question, read the same
+// way.
+func (s unlockService) sameRule(o unlockService) bool {
+	return s.ID == o.ID && s.URL == o.URL && slices.Equal(s.OpenIf, o.OpenIf) && slices.Equal(s.BlockedIf, o.BlockedIf)
 }
 
 // effectiveUnlockServices is the list to use: what shipped, as edited by the
@@ -130,30 +153,33 @@ func effectiveUnlockServices() []unlockService {
 	settingsMu.RLock()
 	saved := append([]UnlockServiceDef(nil), appSettings.UnlockServices...)
 	settingsMu.RUnlock()
-	if len(saved) == 0 {
-		return append([]unlockService(nil), builtinUnlockServices...)
-	}
-	builtinByID := map[string]unlockService{}
+	builtin := map[string]unlockService{}
 	for _, b := range builtinUnlockServices {
-		builtinByID[b.ID] = b
+		builtin[b.ID] = b
 	}
-	out := make([]unlockService, 0, len(saved))
+	var out []unlockService
 	for _, d := range saved {
-		if strings.TrimSpace(d.ID) == "" || strings.TrimSpace(d.URL) == "" {
-			continue
-		}
-		_, isBuiltin := builtinByID[d.ID]
-		out = append(out, unlockService{
+		s := unlockService{
 			ID:        d.ID,
 			Name:      strings.TrimSpace(d.Name),
 			URL:       strings.TrimSpace(d.URL),
 			OpenIf:    nonEmpty(d.OpenIf),
 			BlockedIf: nonEmpty(d.BlockedIf),
-			Builtin:   isBuiltin,
-		})
+		}
+		if strings.TrimSpace(s.ID) == "" || s.URL == "" {
+			continue
+		}
+		if slices.ContainsFunc(formerUnlockServices, s.sameRule) {
+			now := builtin[s.ID]
+			s.URL, s.OpenIf, s.BlockedIf = now.URL, now.OpenIf, now.BlockedIf
+		}
+		out = append(out, s)
 	}
 	if len(out) == 0 {
-		return append([]unlockService(nil), builtinUnlockServices...)
+		out = append(out, builtinUnlockServices...)
+	}
+	for i := range out {
+		_, out[i].Builtin = builtin[out[i].ID]
 	}
 	return out
 }
