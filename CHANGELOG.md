@@ -47,6 +47,7 @@
 - Проверка утечек, прямой запрос к сайтам обхода DPI и системный DNS работают на подключении PPPoE и через модем.
 - Linux: с установленной службой Vair компьютер больше не загружается без сети. systemd иногда не запускал NetworkManager из-за ошибки в файле службы.
 - Linux: если движок туннеля аварийно завершился, служба убирает и его правила маршрутизации IPv6, а блокировка kill-switch снимается, если программа не подключилась снова. Раньше эти правила оставались, а без запущенной программы блокировка держалась до перезапуска службы.
+- Linux: если программа и движок туннеля аварийно завершились одновременно, служба убирает всё, что движок настроил в системе. Раньше DNS на компьютере не работал до следующего подключения.
 - Linux: если движок туннеля не запустился, программа сразу называет причину. Раньше она сначала показывала подключение, а затем его обрыв без причины.
 - Arch Linux: после обновления пакета служба Vair сразу работает в новой версии. Раньше до перезагрузки работала старая.
 - Если блокировку kill-switch снять не удалось, программа и удаление программы сообщают об этом. Раньше кнопка снятия блокировки могла исчезнуть, хотя блокировка оставалась.
@@ -112,6 +113,7 @@
 - The leak check, direct requests to the DPI-bypass sites and the system DNS work on a PPPoE or modem connection.
 - Linux: a machine with the Vair service installed no longer boots without a network. systemd at times did not start NetworkManager because of a mistake in the unit file.
 - Linux: when the tunnel's engine crashes, the service removes its IPv6 routing rules too, and the kill-switch comes down if the program does not connect again. Before, those rules stayed, and with the program gone the block stood until the service was restarted.
+- Linux: when the program and the tunnel engine crash at the same time, the service undoes everything the engine set up in the system. Before, DNS did not work on the computer until the next connection.
 - Linux: when the tunnel engine does not start, the program names the reason at once. Before, it first showed a connection and then its loss with no reason given.
 - Arch Linux: after a package update the Vair service runs the new version at once. Before, the old one ran until the next boot.
 - When the kill-switch block could not be lifted, the program and the uninstaller say so. Before, the button that lifts it could disappear while the block stayed.

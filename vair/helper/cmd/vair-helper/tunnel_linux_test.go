@@ -3,8 +3,13 @@
 package main
 
 import (
+	"os/exec"
 	"reflect"
+	"strings"
+	"syscall"
 	"testing"
+
+	"vair/helper/api"
 )
 
 // What the engine added is what was not there before, and it is deleted by the
@@ -53,6 +58,43 @@ func TestAStartWaitsForTheTunnel(t *testing.T) {
 	} {
 		if err := (&tunnel{iface: "lo", exited: gone, tail: tail}).up(); err == nil || err.Error() != want {
 			t.Errorf("got %v, want %q", err, want)
+		}
+	}
+}
+
+// An engine that did not end by itself, in good order, left its rules behind,
+// the one that sends every DNS query to the tunnel's address among them. A stop
+// cleans up after it, also when the engine was killed at the same moment and
+// nobody had noticed yet.
+func TestAStopCleansUpAfterAnEngineThatDidNot(t *testing.T) {
+	for name, c := range map[string]struct {
+		script string
+		kill   bool
+		cleans bool
+	}{
+		"asked to stop":      {script: `trap "exit 0" TERM; echo up; while :; do sleep 0.05; done`},
+		"killed before":      {script: `trap "exit 0" TERM; echo up; while :; do sleep 0.05; done`, kill: true, cleans: true},
+		"crashed on the way": {script: `trap "exit 2" TERM; echo up; while :; do sleep 0.05; done`, cleans: true},
+	} {
+		cmd := exec.Command("sh", "-c", c.script)
+		cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+		out, err := cmd.StdoutPipe()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := cmd.Start(); err != nil {
+			t.Fatal(err)
+		}
+		out.Read(make([]byte, 2)) //nolint:errcheck // the trap is set
+		if c.kill {
+			syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) //nolint:errcheck
+		}
+		exited := make(chan struct{})
+		go func() { cmd.Wait(); close(exited) }() //nolint:errcheck
+		var said []string
+		(&tunnel{cmd: cmd, iface: "vair-test", exited: exited, logf: func(l api.LogLine) { said = append(said, l.Text) }}).stop()
+		if got := strings.Contains(strings.Join(said, "\n"), "cleaned up routing"); got != c.cleans {
+			t.Errorf("%s: cleaned up = %v, want %v", name, got, c.cleans)
 		}
 	}
 }

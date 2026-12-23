@@ -258,22 +258,15 @@ func (t *tunnel) stop() {
 	}
 	pgid := cmd.Process.Pid // Setpgid made the child its own group leader
 
-	// Dead already, and stopped before that was noticed: it cleaned nothing up.
-	died := false
-	select {
-	case <-exited:
-		died = true
-	default:
-	}
-
 	syscall.Kill(-pgid, syscall.SIGTERM) //nolint:errcheck
 
 	// Wait on the channel the reaper closes, NOT on a second Wait() — Go returns
 	// "Wait was already called" from that immediately, which made this function
 	// believe the engine was gone the moment it asked.
-	killed := false
+	gone := false
 	select {
 	case <-exited:
+		gone = true
 	case <-time.After(sigtermGrace):
 		// sing-box removes its own routes on SIGTERM, and that takes longer than
 		// a process usually needs to die. Killing it early is how the machine
@@ -285,7 +278,6 @@ func (t *tunnel) stop() {
 				Text: fmt.Sprintf("engine did not exit within %s — killing it", sigtermGrace)})
 		}
 		syscall.Kill(-pgid, syscall.SIGKILL) //nolint:errcheck
-		killed = true
 		select {
 		case <-exited:
 		case <-time.After(2 * time.Second):
@@ -295,8 +287,10 @@ func (t *tunnel) stop() {
 		}
 	}
 
-	if killed || died {
-		// It never got to clean up after itself, so we do — best effort, because
+	if !gone || !cmd.ProcessState.Success() {
+		// It never got to clean up after itself: killed here, killed by someone
+		// else (with the app, as a rule, so that this stop comes before the end
+		// of the engine is noticed), or crashed. So we do — best effort, because
 		// leaving the machine unable to reach the network is the worse outcome by
 		// a wide margin.
 		removeRouteLeftovers(iface, logf)
