@@ -1,6 +1,7 @@
 package core
 
 import (
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -215,6 +216,10 @@ func memSig(q windowQuery, favorites []string) string {
 	// suffix doesn't change WHICH data the order depends on.)
 	if f, _ := splitSort(q.sort); f == "ping" || f == "speed" || f == "stab" || f == "exit" {
 		s += "\x00" + strconv.FormatInt(atomic.LoadInt64(&memResultVer), 10)
+	}
+	// Which rows "unlock:" lets through depends on the service checks.
+	if slices.ContainsFunc(parseFilterTerms(q.filter), func(t filterTerm) bool { return t.key == "unlock" }) {
+		s += "\x00" + strconv.FormatInt(unlockVersion(), 10)
 	}
 	return s
 }

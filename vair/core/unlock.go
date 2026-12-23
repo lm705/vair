@@ -383,6 +383,7 @@ func runUnlockSweep(entries []*ConfigEntry, services []unlockService, cancel cha
 		unlockRun.running = false
 		unlockRun.cancel = nil
 		unlockRun.Unlock()
+		loadedSignal(activeTabID()) // the rows a filter by service shows
 	}()
 
 	sem := make(chan struct{}, currentPingConcurrency())

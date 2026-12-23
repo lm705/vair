@@ -87,6 +87,7 @@
 - Источник-файл в base64 читается, а в файле, сохранённом Блокнотом с меткой UTF-8, больше не теряется первая конфигурация.
 - Порты локального прокси по умолчанию не совпадают с портом удалённого доступа.
 - После импорта настроек из файла переключатель обхода DPI показывает, работает ли обход на этом компьютере, а не на том, где сделан файл.
+- Фильтр `unlock:` в таблице обновляется, когда проверка сервисов закончилась.
 - Общий трафик в статистике не считается дважды в момент отключения, а в журнале сеансов нет трафика за время, когда статистика была выключена.
 #### Windows
 - Настройки сохраняются и тогда, когда их файл на мгновение занят другой программой — антивирусом или резервным копированием.
@@ -178,6 +179,7 @@
 - A file source in base64 is read, and a file saved by Notepad with a UTF-8 mark no longer loses its first configuration.
 - The local proxy's default ports keep clear of the remote access port.
 - After settings are imported from a file, the DPI bypass switch shows whether the bypass runs on this computer, not on the one the file came from.
+- The table's `unlock:` filter updates when the service check has finished.
 - The total traffic is no longer counted twice at the moment of disconnecting, and the session log leaves out the traffic that crossed while statistics were off.
 #### Windows
 - Settings are saved even when another program — an antivirus or a backup — holds their file for a moment.
