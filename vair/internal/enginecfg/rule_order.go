@@ -15,11 +15,8 @@ import "strings"
 // is put. The default is the old fixed order, and with it every configuration
 // is the one it was.
 //
-// Names are looked up the way their traffic goes (dnsDirectRules,
-// singboxDNSDirect): when the through-VPN list is put ahead of the
-// without-VPN list or of the block list (and so of the DPI sites), its DNS
-// rule moves ahead of theirs too, so a site that goes through the tunnel is
-// never looked up outside it.
+// Names are looked up the way their traffic goes: the DNS rules come in the same
+// order (listDNSRules).
 
 const (
 	ruleOrderBlock  = "block"
@@ -33,10 +30,11 @@ var defaultRuleOrder = []string{ruleOrderBlock, ruleOrderDirect, ruleOrderProxy}
 // not an order of exactly these three.
 func (s *Session) ruleOrder() []string {
 	if s.JSON {
-		// The JSON rules keep their own order and the lists are not applied;
-		// what this still decides is the DNS rules, and there the through-VPN
-		// names go first, so a name a rule tunnels is never looked up outside.
-		return []string{ruleOrderProxy, ruleOrderBlock, ruleOrderDirect}
+		// The JSON rules keep their own order, ahead of the bypass's sites, and
+		// the lists are not applied; what this still decides is the DNS rules,
+		// and there the through-VPN names go first, so a name a rule tunnels is
+		// never looked up outside.
+		return []string{ruleOrderProxy, ruleOrderDirect, ruleOrderBlock}
 	}
 	return validRuleOrder(s.Order)
 }
@@ -61,17 +59,4 @@ func validRuleOrder(in []string) []string {
 		out = append(out, k)
 	}
 	return out
-}
-
-// ruleListBefore reports whether list a is checked before list b.
-func ruleListBefore(order []string, a, b string) bool {
-	for _, k := range order {
-		switch k {
-		case a:
-			return true
-		case b:
-			return false
-		}
-	}
-	return false
 }

@@ -215,37 +215,8 @@ func (s *Session) dnsDirectRules(servers *[]interface{}, tunnelled string) []int
 		rules = append(rules, r)
 	}
 
-	// The through-VPN list goes ahead of the lists below when the rule order
-	// checks it first (rule_order.go): its sites go through the tunnel, so
-	// their names must not be looked up outside it. Resolved as the bypass modes
-	// resolve that list further down.
-	order := s.ruleOrder()
-	proxyListDNS := func() []interface{} {
-		return dnsListRules(s.proxyNames(), tunnelled)
-	}
-	proxyFirst := ruleListBefore(order, ruleOrderProxy, ruleOrderDirect)
-	if proxyFirst {
-		rules = append(rules, proxyListDNS()...)
-	}
-
-	// 2. The without-VPN list.
-	rules = append(rules, dnsListRules(s.directNames(), "dns-direct")...)
-
-	// Or only ahead of the DPI sites, which keep their place after the block
-	// list.
-	if !proxyFirst && ruleListBefore(order, ruleOrderProxy, ruleOrderBlock) {
-		rules = append(rules, proxyListDNS()...)
-	}
-
-	// 2a. The DPI-bypass list resolves outside the tunnel too: these names go
-	// around it (singboxRules), so a
-	// FakeIP answer would route them into it, and an answer from the far side of
-	// the VPN would point them at a server near the VPN instead of near the
-	// user. Over DoH to a public resolver, straight from this machine
-	// (bypassDNSServer), unless the user chose Direct DNS: a plain answer for a
-	// blocked site is what a provider forges. Those the bypass does not open for
-	// now go through the VPN, and so do their names.
-	rules = append(rules, s.bypassDNSRules(servers, tunnelled)...)
+	// 2. The user's lists and the DPI bypass's sites.
+	rules = append(rules, s.listDNSRules(servers, tunnelled)...)
 
 	// 3. The countries a bypass mode leaves direct — the country's zone and its
 	// site list, matched the way routing matches them — so a site reached
@@ -343,6 +314,38 @@ func dnsListRules(entries []string, server string) []interface{} {
 	return rules
 }
 
+// listDNSRules are the rules for the names of the user's lists and of the DPI
+// bypass's sites, in the order the route checks them (rule_order.go): the bypass
+// has the place after the block list. A site on two of them is asked of the
+// server that goes with the way it is sent. In another order one of the bypass
+// that is also on the without-VPN list was named to Direct DNS in plain, which
+// «DNS for these sites» says does not happen.
+//
+// The through-VPN list, resolved by tunnelled, is needed only ahead of something
+// else; the names of a list checked last are resolved that way by what follows.
+//
+// The bypass's sites resolve outside the tunnel too: a FakeIP answer would route
+// them into it, and an answer from the far side of the VPN would point them at a
+// server near the VPN instead of near the user. Over DoH to a public resolver,
+// straight from this machine (bypassDNSServer), unless the user chose Direct DNS:
+// a plain answer for a blocked site is what a provider forges. Those the bypass
+// does not open for now go through the VPN, and so do their names.
+func (s *Session) listDNSRules(servers *[]interface{}, tunnelled string) []interface{} {
+	order := s.ruleOrder()
+	var rules []interface{}
+	for i, list := range order {
+		switch {
+		case list == ruleOrderBlock:
+			rules = append(rules, s.bypassDNSRules(servers, tunnelled)...)
+		case list == ruleOrderDirect:
+			rules = append(rules, dnsListRules(s.directNames(), "dns-direct")...)
+		case i < len(order)-1:
+			rules = append(rules, dnsListRules(s.proxyNames(), tunnelled)...)
+		}
+	}
+	return rules
+}
+
 // withIndependentCache adds the per-server DNS cache key to a DNS block, on the
 // engines that need to be told. See core's dnsIndependentCache for which
 // those are and why it is not simply always written.
@@ -393,30 +396,11 @@ func (s *Session) singboxDNSDirect(tunnelled, tunnelledSets []string) map[string
 	if r := s.checkDNSRule(tunServer); r != nil {
 		rules = append(rules, r)
 	}
-	// Unless the rule order checks the through-VPN list first (rule_order.go):
-	// then its names go ahead, through the tunnel, as its sites do.
-	order := s.ruleOrder()
-	proxyFirst := ruleListBefore(order, ruleOrderProxy, ruleOrderDirect)
-	if proxyFirst {
-		rules = append(rules, dnsListRules(s.proxyNames(), tunServer)...)
-	}
 	// The without-VPN list wins over every list below, as it does in the
 	// route: a site on it and on the blocked list is reached directly, so its
-	// name is looked up directly too, not abroad through the tunnel.
-	rules = append(rules, dnsListRules(s.directNames(), "dns-direct")...)
-	// Or ahead of the DPI sites only, which keep their place after the block
-	// list.
-	if !proxyFirst && ruleListBefore(order, ruleOrderProxy, ruleOrderBlock) {
-		rules = append(rules, dnsListRules(s.proxyNames(), tunServer)...)
-	}
-	// The DPI-bypass sites likewise, and ahead of the tunnelled lists for the
-	// same reason: a site on both — a blocked one the bypass was aimed at — is the
-	// bypass's while it runs. It leaves directly, so its name is looked up
-	// directly. Over DoH, as in the other modes (bypassDNSServer): these modes
-	// used to send them to Direct DNS in plain, which «DNS for these sites» said
-	// they did not — seen from outside the VM, discord.com asked of 77.88.8.8
-	// over UDP.
-	rules = append(rules, s.bypassDNSRules(&servers, tunServer)...)
+	// name is looked up directly too, not abroad through the tunnel. The
+	// bypass's sites likewise.
+	rules = append(rules, s.listDNSRules(&servers, tunServer)...)
 	// What the mode sends through the tunnel is resolved through it too: the
 	// manual and URL "through VPN" lists, the mode's own list, and the check-IP
 	// service, which every one of these modes routes through the tunnel.
