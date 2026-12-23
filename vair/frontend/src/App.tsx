@@ -420,12 +420,11 @@ export default function App() {
       mode: conn?.mode,
       connRaw: conn?.conn_raw,
       connKey: conn?.conn_key,
-      connTab: conn?.conn_tab,
       chainRaws: conn?.chain_raws || NONE,
       chainKeys: conn?.chain_keys || NONE,
     }),
     [
-      conn?.status, conn?.mode, conn?.conn_raw, conn?.conn_key, conn?.conn_tab,
+      conn?.status, conn?.mode, conn?.conn_raw, conn?.conn_key,
       conn?.chain_raws?.join('\n'), conn?.chain_keys?.join('\n'),
     ],
   )

@@ -31,7 +31,6 @@ export type Lit = {
   mode?: string
   connRaw?: string
   connKey?: string
-  connTab?: string
   chainRaws: string[]
   chainKeys: string[]
 }

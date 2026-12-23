@@ -92,15 +92,7 @@ func MoveEntries(tabID string, indices []int, target int, after bool) []int {
 		return nil
 	}
 	// Renumber to the new order: index = position, as a freshly loaded tab has.
-	remap := make(map[int]int, len(out))
-	for i, e := range out {
-		e.mu.Lock()
-		if e.Index != i {
-			remap[e.Index] = i
-			e.Index = i
-		}
-		e.mu.Unlock()
-	}
+	number(out)
 	state.tabEntries[tabID] = out
 	state.mu.Unlock()
 	memInvalidate(tabID)

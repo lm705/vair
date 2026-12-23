@@ -455,10 +455,9 @@ func expireTunConns(maxAge time.Duration) {
 // began.
 //
 // In memory, capped, never written down, and cleared by the button next to it
-// or by closing the program. Tracking still begins only when the panel is first
-// opened — nothing is collected before someone asks to see it — but it no
-// longer stops when the panel closes, because a total with holes in it is worse
-// than no total.
+// or by closing the program. Nothing is collected before someone turns recording
+// on in the panel, and closing the panel does not stop it: a total with holes in
+// it is worse than no total.
 
 // connTotalsMax bounds the table. A busy day is a few hundred pairs; the cap is
 // there so a machine that talks to thousands of hosts cannot grow it without
