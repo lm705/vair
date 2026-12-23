@@ -56,6 +56,9 @@ type sessionFacts struct {
 	AllTunnelled bool
 	// ProxyKS is the proxy-mode kill-switch, shown for a proxy session.
 	ProxyKS bool
+	// XrayResolves: the names a proxy session sends out directly are asked of
+	// the Direct DNS by its xray, not of the system (enginecfg.Session).
+	XrayResolves bool
 	// DPISig and DPISites: the sites the DPI bypass had routed around the VPN
 	// when this session's routes were written (a signature of the list, and its
 	// length). Empty and zero when the bypass was off. The routes are fixed at
@@ -130,6 +133,7 @@ func captureSessionFacts(engine string) *sessionFacts {
 		(appSettings.DirectAppsDisabled || len(appSettings.DirectApps) == 0) &&
 		f.DPISites == 0
 	f.ProxyKS = appSettings.ProxyKillSwitch
+	f.XrayResolves = proxyBlockStopsSystemDNS && f.ProxyKS && engine != "sing-box"
 	f.CheckURL = checkURLOr(appSettings.TunnelCheckURL)
 	return f
 }
@@ -373,12 +377,16 @@ func SessionInfo() SessionInfoDTO {
 		)
 		// In proxy mode a site's name goes to the proxy with the request and the
 		// VPN server looks it up; the engine resolves only what its rules send
-		// directly, with the system resolver — its configuration has no DNS of
-		// its own. The rows used to name the TUN resolvers.
+		// directly: with the system resolver, or, for xray under the
+		// kill-switch's block, with the Direct DNS.
+		outside := SessionFactRow{Label: "Sites outside the proxy", Value: "system resolver"}
+		if f.XrayResolves {
+			outside.Value, outside.Now = direct(f), cmp(direct(f), direct(now))
+		}
 		add("DNS",
 			bootstrap,
 			SessionFactRow{Label: "Sites through the proxy", Value: "the VPN server"},
-			SessionFactRow{Label: "Sites outside the proxy", Value: "system resolver"},
+			outside,
 		)
 	}
 

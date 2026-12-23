@@ -25,6 +25,7 @@ func (p *connPlan) startSplitChain(ctx context.Context, cm *connManager) error {
 	up, down := p.halves[0], p.halves[1]
 	session := proxySession(down.Engine) // the half with the user's routing
 	facts := captureSessionFacts("xray + sing-box")
+	facts.XrayResolves = facts.XrayResolves && down.Engine == "xray"
 	upCfg := session.ChainUpstream(up, bridge)
 	downCfg := session.ChainDownstream(down, ports.engineHTTP, ports.engineSOCKS, bridge)
 	if upCfg == nil || downCfg == nil {

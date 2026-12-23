@@ -38,6 +38,7 @@
 - WireGuard: `keepalive` из ссылки и `persistent-keepalive` из Clash передаются движку.
 - После быстрой смены вкладки, фильтра или подключения больше не появляются счётчики, сведения о подписке, выделение, пинг и внешний IP, запрошенные до неё.
 - Две настройки, изменённые одна сразу за другой, сохраняются обе.
+- Вкладка **session** в режиме PROXY с kill-switch показывает DNS-сервер, к которому xray обращается за адресами сайтов мимо прокси. Раньше там всегда был указан системный.
 - Время сеанса в строке подключения не отстаёт, пока окно свёрнуто или закрыто другими.
 - Сообщения о перетащенных файлах и об установке службы Vair переведены на русский, а неудачная вставка конфигураций больше не проходит молча.
 - После разворачивания или сужения окна кнопка выбора колонок стоит ровно под фильтром по типу.
@@ -100,6 +101,7 @@
 - WireGuard: `keepalive` in a link and `persistent-keepalive` in a Clash entry reach the engine.
 - After a quick change of tab, filter or connection, the counters, the subscription line, the selection, the ping and the exit IP asked for before it no longer show up.
 - Two settings changed one right after the other are both kept.
+- In PROXY mode with the kill-switch, the **session** tab shows the DNS server xray asks for the addresses of sites outside the proxy. It always named the system one.
 - The session time in the connection bar no longer falls behind while the window is minimised or covered.
 - The messages about dropped files and about installing the Vair service are translated, and a paste that failed now says so.
 - After the window is maximised or narrowed, the columns button lines up with the type filter above it.
