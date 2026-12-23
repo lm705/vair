@@ -55,21 +55,15 @@ func Init() {
 		store = s
 		go s.resultFlusher()
 	}
-	tabsOK := loadTabs()
-	// RECOVER, don't sweep: the DB may hold config rows for tab IDs that are
-	// missing from tabs.json (its metadata got lost — e.g. a truncated write, or
-	// an old build that clobbered it). Deleting those orphan rows (as an earlier
-	// build did) destroyed the user's pasted tabs. Instead, rebuild a tab entry
-	// for each orphan so its configs reappear. Only when tabs.json
-	// parsed cleanly (tabsOK) — a parse failure already left the default [main],
-	// and we must not re-save over the (still-readable) file.
-	if store != nil && tabsOK {
+	loadTabs()
+	// Rows of tabs that the list does not have — it could not be read, or an
+	// older build lost them — come back as tabs of their own rather than being
+	// swept: the user's own configurations exist nowhere else.
+	if store != nil {
 		recoverOrphanTabs()
 	}
 	loadConfigsIntoMemory()
-	if tabsOK {
-		saveTabs()
-	}
+	saveTabs()
 	loadSettings()
 	// Announce to a frontend that may already be mounted (async startup).
 	state.mu.RLock()

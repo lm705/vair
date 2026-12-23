@@ -54,7 +54,7 @@ func TestSaveSettingsLeavesNoTemporaryFile(t *testing.T) {
 	setPortAndMode(14321, "only_selected")
 	saveSettings()
 
-	entries, err := os.ReadDir(filepath.Dir(settingsFilePath()))
+	entries, err := os.ReadDir(filepath.Dir(settingsFile.path()))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -88,11 +88,11 @@ func TestSettingsComeBackFromTheBackupAfterATornWrite(t *testing.T) {
 			saveSettings()
 			loadSettings() // a clean start: this is what takes the backup
 
-			good, err := os.ReadFile(settingsFilePath())
+			good, err := os.ReadFile(settingsFile.path())
 			if err != nil {
 				t.Fatal(err)
 			}
-			if err := os.WriteFile(settingsFilePath(), torn.cut(good), 0o600); err != nil {
+			if err := os.WriteFile(settingsFile.path(), torn.cut(good), 0o600); err != nil {
 				t.Fatal(err)
 			}
 
@@ -101,14 +101,14 @@ func TestSettingsComeBackFromTheBackupAfterATornWrite(t *testing.T) {
 			if p, m := portAndMode(); p != 14321 || m != "only_selected" {
 				t.Fatalf("after a %s file: port %d mode %q, want the backup's 14321 only_selected", torn.name, p, m)
 			}
-			repaired, err := os.ReadFile(settingsFilePath())
+			repaired, err := os.ReadFile(settingsFile.path())
 			if err != nil {
 				t.Fatalf("settings.json was not put back: %v", err)
 			}
 			if _, err := decodeSettings(repaired); err != nil {
 				t.Errorf("settings.json put back but unreadable: %v", err)
 			}
-			if _, err := os.Stat(settingsFilePath() + ".broken"); err != nil {
+			if _, err := os.Stat(settingsFile.path() + ".broken"); err != nil {
 				t.Errorf("the damaged file was not kept aside: %v", err)
 			}
 		})
@@ -121,7 +121,7 @@ func TestSettingsComeBackFromTheBackupAfterATornWrite(t *testing.T) {
 func TestUnreadableSettingsAreKeptWhenThereIsNoBackup(t *testing.T) {
 	isolateSettings(t)
 	garbage := []byte(`{"http_port": 14321, "routing_mode": "only_sel`)
-	if err := os.WriteFile(settingsFilePath(), garbage, 0o600); err != nil {
+	if err := os.WriteFile(settingsFile.path(), garbage, 0o600); err != nil {
 		t.Fatal(err)
 	}
 	setPortAndMode(0, "")
@@ -130,7 +130,7 @@ func TestUnreadableSettingsAreKeptWhenThereIsNoBackup(t *testing.T) {
 	if p, m := portAndMode(); p != 0 || m != "" {
 		t.Errorf("a half-decoded file was applied: port %d mode %q — want nothing from it", p, m)
 	}
-	kept, err := os.ReadFile(settingsFilePath() + ".broken")
+	kept, err := os.ReadFile(settingsFile.path() + ".broken")
 	if err != nil {
 		t.Fatalf("the unreadable file is gone: %v", err)
 	}
@@ -138,7 +138,7 @@ func TestUnreadableSettingsAreKeptWhenThereIsNoBackup(t *testing.T) {
 		t.Errorf("kept %q, want the original bytes", kept)
 	}
 	saveSettings()
-	if again, _ := os.ReadFile(settingsFilePath() + ".broken"); string(again) != string(garbage) {
+	if again, _ := os.ReadFile(settingsFile.path() + ".broken"); string(again) != string(garbage) {
 		t.Errorf("a save touched the kept copy")
 	}
 }
@@ -150,7 +150,7 @@ func TestBackupIsNotRewrittenWhenNothingChanged(t *testing.T) {
 	setPortAndMode(14321, "only_selected")
 	saveSettings()
 	loadSettings()
-	bak := settingsFilePath() + ".bak"
+	bak := settingsFile.path() + ".bak"
 	first, err := os.Stat(bak)
 	if err != nil {
 		t.Fatalf("no backup after a clean start: %v", err)

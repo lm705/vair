@@ -3,10 +3,8 @@ package core
 import (
 	"bytes"
 	"encoding/json"
-	"errors"
 	"net"
 	"net/url"
-	"os"
 	"strconv"
 	"strings"
 	"sync"
@@ -15,8 +13,6 @@ import (
 	"unicode"
 
 	"vair/internal/enginecfg"
-
-	"vair/internal/osutil"
 )
 
 // trimBOM drops a leading UTF-8 byte-order mark.
@@ -1335,10 +1331,6 @@ var appSettings = AppSettings{SourcesEnabled: true, DNSLeakProtection: true, Kil
 
 var settingsMu sync.RWMutex
 
-func settingsFilePath() string {
-	return osutil.DataPath("settings.json")
-}
-
 // settingsRev is the current revision of the settings file. A new default
 // reaches only the files that do not mention the setting; a change that has to
 // reach the files that do is made once by migrateSettings, for a file below
@@ -1390,63 +1382,29 @@ func migrateSettings(s *AppSettings) bool {
 }
 
 func loadSettings() {
-	path := settingsFilePath()
-	// A few tries before giving up on the file. The one reader that can meet
-	// it half-replaced is a start that overlaps the previous copy still
-	// shutting down and saving on its way out; a moment later it is whole.
-	var lastErr error
-	for attempt := 0; attempt < 3; attempt++ {
-		data, err := os.ReadFile(path)
-		if os.IsNotExist(err) {
-			// First start: the defaults are the settings, and already the
-			// current revision — there is nothing older to bring up to date.
-			settingsMu.Lock()
-			appSettings.SettingsRev = settingsRev
-			settingsMu.Unlock()
-			return
+	found := settingsFile.load(func(data []byte) error {
+		s, err := decodeSettings(data)
+		if err != nil {
+			return err
 		}
-		if err == nil {
-			s, derr := decodeSettings(data)
-			if derr == nil {
-				migrated := migrateSettings(&s)
-				settingsMu.Lock()
-				appSettings = s
-				settingsMu.Unlock()
-				// The backup is the file as it was read; the migrated
-				// settings are written over the file itself.
-				keepSettingsBackup(data)
-				if migrated {
-					saveSettings()
-				}
-				return
-			}
-			lastErr = derr
-		} else {
-			lastErr = err
-		}
-		time.Sleep(150 * time.Millisecond)
+		settingsMu.Lock()
+		appSettings = s
+		settingsMu.Unlock()
+		return nil
+	})
+	settingsMu.Lock()
+	migrated := false
+	if found == stateRead || found == stateFromBackup {
+		migrated = migrateSettings(&appSettings)
+	} else {
+		// The defaults are the settings, and already the current revision:
+		// there is nothing older to bring up to date.
+		appSettings.SettingsRev = settingsRev
 	}
-
-	// The file is there and cannot be read. Said out loud, because the failure
-	// is otherwise invisible: every setting at its default, the dialog showing
-	// those defaults as if they were the user's, and the next save writing them
-	// over the file. The copy taken at the last start that read cleanly is the
-	// way back; the unreadable file is set aside rather than overwritten, so
-	// nothing is lost even when there is no copy.
-	if bak, err := os.ReadFile(path + ".bak"); err == nil {
-		if s, derr := decodeSettings(bak); derr == nil {
-			setAsideBrokenSettings(path)
-			migrateSettings(&s)
-			settingsMu.Lock()
-			appSettings = s
-			settingsMu.Unlock()
-			saveSettings()
-			vlog("warning", "settings.json could not be read (%v) — restored from settings.json.bak, the copy taken at the last start that read it; the unreadable file is kept as settings.json.broken", lastErr)
-			return
-		}
+	settingsMu.Unlock()
+	if migrated || found == stateFromBackup {
+		saveSettings()
 	}
-	setAsideBrokenSettings(path)
-	vlog("error", "settings.json could not be read (%v) and there is no usable backup — running on defaults; the unreadable file is kept as settings.json.broken", lastErr)
 }
 
 // decodeSettings reads a settings file over a COPY of the current settings and
@@ -1454,64 +1412,21 @@ func loadSettings() {
 // as it goes, so decoding straight into appSettings left a file that failed
 // halfway applied halfway: some of the user's values, some defaults.
 func decodeSettings(data []byte) (AppSettings, error) {
-	data = trimBOM(data)
-	if len(bytes.TrimSpace(data)) == 0 {
-		return AppSettings{}, errEmptySettings
-	}
 	settingsMu.RLock()
 	s := appSettings
 	settingsMu.RUnlock()
-	if err := json.Unmarshal(data, &s); err != nil {
+	if err := json.Unmarshal(trimBOM(data), &s); err != nil {
 		return AppSettings{}, err
 	}
 	return s, nil
 }
 
-var errEmptySettings = errors.New("the file is empty")
-
-// keepSettingsBackup keeps settings.json.bak equal to the last file that was
-// read cleanly at a start. Written only when it differs, so an ordinary start
-// costs one read and no write.
-func keepSettingsBackup(data []byte) {
-	bak := settingsFilePath() + ".bak"
-	if old, err := os.ReadFile(bak); err == nil && bytes.Equal(old, data) {
-		return
-	}
-	if err := osutil.WriteFileDurable(bak, data, 0o600); err != nil {
-		vlog("warning", "settings.json.bak could not be written: %v", err)
-	}
-}
-
-// setAsideBrokenSettings moves an unreadable settings.json out of the way so
-// the next save cannot overwrite it. One copy is kept; a later failure
-// replaces it.
-func setAsideBrokenSettings(path string) {
-	if _, err := os.Stat(path); err != nil {
-		return
-	}
-	os.Remove(path + ".broken")     //nolint:errcheck
-	os.Rename(path, path+".broken") //nolint:errcheck
-}
-
-// settingsSaveMu puts saves in a line. Each one takes a snapshot and writes
-// it; two at once could finish in the other order and leave the OLDER
-// snapshot on disk. In line, the last save writes the latest state.
-var settingsSaveMu sync.Mutex
-
 func saveSettings() {
-	settingsSaveMu.Lock()
-	defer settingsSaveMu.Unlock()
-	settingsMu.RLock()
-	data, _ := json.MarshalIndent(appSettings, "", "  ")
-	settingsMu.RUnlock()
-	os.MkdirAll(osutil.AppDir(), 0o755) //nolint:errcheck
-	// 0600: this file carries the web-interface token and the local proxy
-	// passwords. The Chmod is for the copy an older version already wrote —
-	// the rename keeps the new file's mode, but a failed save leaves the old.
-	if err := osutil.WriteFileDurable(settingsFilePath(), data, 0o600); err != nil {
-		vlog("error", "settings.json could not be saved: %v", err)
-	}
-	os.Chmod(settingsFilePath(), 0o600) //nolint:errcheck
+	settingsFile.save(func() ([]byte, error) {
+		settingsMu.RLock()
+		defer settingsMu.RUnlock()
+		return json.MarshalIndent(appSettings, "", "  ")
+	})
 }
 
 // currentCheckIPURL is the address the "check IP" button asks, and

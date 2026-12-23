@@ -190,6 +190,7 @@ func StartBackground() {
 	}
 	SetFileLogging(toFile) // re-open the log file if the user left it on
 	announceDBRecovery()   // a damaged database found at start: say so
+	announceStateRecovery()
 	go startAutoSupervisor()
 	go logFlushLoop()     // flush batched engine/app logs to the "log" event
 	go startAutoRefresh() // per-tab RefreshMin source refresh (1.10 routes.go)

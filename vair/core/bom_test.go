@@ -39,11 +39,11 @@ func TestSettingsSurviveAByteOrderMark(t *testing.T) {
 	saveSettings()
 
 	// The same file, re-saved by an editor that adds the mark.
-	body, err := os.ReadFile(settingsFilePath())
+	body, err := os.ReadFile(settingsFile.path())
 	if err != nil {
 		t.Fatalf("read back: %v", err)
 	}
-	if err := os.WriteFile(settingsFilePath(), append([]byte{0xEF, 0xBB, 0xBF}, body...), 0o600); err != nil {
+	if err := os.WriteFile(settingsFile.path(), append([]byte{0xEF, 0xBB, 0xBF}, body...), 0o600); err != nil {
 		t.Fatalf("write with BOM: %v", err)
 	}
 

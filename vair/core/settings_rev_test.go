@@ -31,7 +31,7 @@ func TestSettingsRevisionHidesDescriptionsOnce(t *testing.T) {
 	if err := os.MkdirAll(osutil.DataDir(), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(settingsFilePath(), []byte(`{"hide_hints": false, "http_port": 14321}`), 0o644); err != nil {
+	if err := os.WriteFile(settingsFile.path(), []byte(`{"hide_hints": false, "http_port": 14321}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	startFromDefaults()
@@ -41,7 +41,7 @@ func TestSettingsRevisionHidesDescriptionsOnce(t *testing.T) {
 	}
 	// Written back, so the next start does not depend on running it again.
 	var onDisk map[string]any
-	data, _ := os.ReadFile(settingsFilePath())
+	data, _ := os.ReadFile(settingsFile.path())
 	if err := json.Unmarshal(data, &onDisk); err != nil {
 		t.Fatal(err)
 	}

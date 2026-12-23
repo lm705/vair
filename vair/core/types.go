@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -315,72 +314,6 @@ func (t *Tab) gitHubReady() bool {
 		t.GitHubFile != "" && t.GitHubPAT != ""
 }
 
-type persistedTab struct {
-	ID              string    `json:"id"`
-	Name            string    `json:"name"`
-	SourceURL       string    `json:"source_url,omitempty"`
-	SourceURLs      []string  `json:"source_urls,omitempty"`
-	SourceDisabled  []string  `json:"source_disabled,omitempty"`
-	SourceFiles     []TabFile `json:"source_files,omitempty"`
-	RefreshMin      int       `json:"refresh_min,omitempty"`
-	ExcludeFilter   []string  `json:"exclude_filter,omitempty"`
-	ExcludeDisabled bool      `json:"exclude_disabled,omitempty"`
-	RefreshDisabled bool      `json:"refresh_disabled,omitempty"`
-	// Two fields cover the migration: old builds wrote `dedup: true` for
-	// what's now `dedup_mode: "hide"`. loadTabs picks DedupMode if set,
-	// otherwise upgrades the legacy bool.
-	Dedup           bool      `json:"dedup,omitempty"`
-	DedupMode       string    `json:"dedup_mode,omitempty"`
-	AutoRefreshTest string    `json:"auto_refresh_test,omitempty"`
-	Subs            []subMeta `json:"subs,omitempty"`
-	Sub             *subMeta  `json:"sub,omitempty"` // legacy single-sub form; migrated on load
-	Configs         []string  `json:"configs,omitempty"`
-	// GitHub private-repo import (see Tab).
-	GitHubEnabled bool   `json:"github_enabled,omitempty"`
-	GitHubOwner   string `json:"github_owner,omitempty"`
-	GitHubRepo    string `json:"github_repo,omitempty"`
-	GitHubFile    string `json:"github_file,omitempty"`
-	GitHubPAT     string `json:"github_pat,omitempty"`
-	// SourceLoaded (see Tab). Absent in files written before it existed: a tab
-	// with sources is then taken to hold what they loaded.
-	SourceLoaded *bool `json:"source_loaded,omitempty"`
-}
-type persistedData struct {
-	Tabs []persistedTab `json:"tabs"`
-	// Deleting lists tabs deleted whose rows are still being removed from the
-	// database. A start that finds one removes the rows; it used to take them
-	// for a tab whose settings had been lost and bring them back as
-	// "Recovered N" — configurations the user had deleted.
-	Deleting []string `json:"deleting,omitempty"`
-}
-
-// pendingTabDeletes is that list in memory.
-var pendingTabDeletes = struct {
-	sync.Mutex
-	ids map[string]bool
-}{ids: map[string]bool{}}
-
-func markTabDeleting(id string, on bool) {
-	pendingTabDeletes.Lock()
-	if on {
-		pendingTabDeletes.ids[id] = true
-	} else {
-		delete(pendingTabDeletes.ids, id)
-	}
-	pendingTabDeletes.Unlock()
-}
-
-func tabsBeingDeleted() []string {
-	pendingTabDeletes.Lock()
-	defer pendingTabDeletes.Unlock()
-	out := make([]string, 0, len(pendingTabDeletes.ids))
-	for id := range pendingTabDeletes.ids {
-		out = append(out, id)
-	}
-	sort.Strings(out)
-	return out
-}
-
 // strInSlice reports whether s is present in list (exact match).
 func strInSlice(s string, list []string) bool {
 	for _, v := range list {
@@ -389,18 +322,6 @@ func strInSlice(s string, list []string) bool {
 		}
 	}
 	return false
-}
-
-// subsOf returns a persisted tab's subscription metadata, migrating the legacy
-// single `sub` field to the new `subs` list when an old tabs.json is loaded.
-func (pt persistedTab) subsOf() []subMeta {
-	if len(pt.Subs) > 0 {
-		return pt.Subs
-	}
-	if pt.Sub != nil {
-		return []subMeta{*pt.Sub}
-	}
-	return nil
 }
 
 // ─────────────────────────── SSE / state ─────────────────────────
@@ -484,144 +405,6 @@ func migrateDataLayout() {
 		"last-singbox-proxy.json", "last-singbox-hybrid.json", "last-singbox-tun.json", "last-xray-hybrid.json"} {
 		move(n, "runtime")
 	}
-}
-
-func tabsFilePath() string {
-	return osutil.DataPath("tabs.json")
-}
-
-func saveTabs() {
-	state.mu.RLock()
-	var pd persistedData
-	for _, t := range state.tabs {
-		pt := persistedTab{
-			ID: t.ID, Name: t.Name,
-			SourceURLs: t.SourceURLs, SourceDisabled: t.SourceDisabled,
-			SourceFiles: t.SourceFiles, RefreshMin: t.RefreshMin,
-			ExcludeFilter: t.ExcludeFilter, ExcludeDisabled: t.ExcludeDisabled,
-			RefreshDisabled: t.RefreshDisabled, DedupMode: t.DedupMode,
-			AutoRefreshTest: t.AutoRefreshTest, Subs: t.Subs,
-			GitHubEnabled: t.GitHubEnabled, GitHubOwner: t.GitHubOwner,
-			GitHubRepo: t.GitHubRepo, GitHubFile: t.GitHubFile, GitHubPAT: t.GitHubPAT,
-		}
-		loaded := t.SourceLoaded
-		pt.SourceLoaded = &loaded
-		if len(t.SourceURLs) == 1 {
-			pt.SourceURL = t.SourceURLs[0]
-		}
-		// Configs are NOT written here anymore — they live in the SQLite store
-		// (configs.db), which is the persistence. tabs.json holds only metadata.
-		// (Export still snapshots configs from the store; see buildSettingsExport.)
-		pd.Tabs = append(pd.Tabs, pt)
-	}
-	state.mu.RUnlock()
-	pd.Deleting = tabsBeingDeleted()
-	dir := osutil.AppDir()
-	os.MkdirAll(dir, 0755)
-	data, err := json.MarshalIndent(pd, "", "  ")
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "⚠ saveTabs: %v\n", err)
-		return
-	}
-	// Atomic write: a kill mid-write must never leave a truncated tabs.json (that
-	// would drop the user's tabs on the next load). Write a temp file, fsync, then
-	// rename over the target — the rename is atomic on the same filesystem.
-	tmp := tabsFilePath() + ".tmp"
-	if f, err := os.OpenFile(tmp, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600); err == nil {
-		_, werr := f.Write(data)
-		f.Sync()
-		f.Close()
-		if werr == nil {
-			if err := os.Rename(tmp, tabsFilePath()); err != nil {
-				fmt.Fprintf(os.Stderr, "⚠ saveTabs rename: %v\n", err)
-			}
-			return
-		}
-	}
-	// Fallback (rename unsupported / temp failed): best-effort direct write.
-	// 0600 for the same reason as settings.json: tab settings carry source
-	// URLs and a GitHub token.
-	if err := os.WriteFile(tabsFilePath(), data, 0o600); err != nil {
-		fmt.Fprintf(os.Stderr, "⚠ saveTabs write: %v\n", err)
-	}
-	os.Chmod(tabsFilePath(), 0o600) //nolint:errcheck — an older version's copy
-}
-
-// loadTabs reads tabs.json into state.tabs. Returns false when the file exists
-// but couldn't be parsed — the caller MUST NOT then re-save (that would clobber
-// the user's tabs with the default [main]). A missing file returns true (a
-// fresh install; saving the default is correct).
-func loadTabs() (ok bool) {
-	data, err := os.ReadFile(tabsFilePath())
-	if err != nil {
-		return true // no file yet → first run; default [main] is fine to persist
-	}
-	var pd persistedData
-	defer func() {
-		for _, id := range pd.Deleting {
-			markTabDeleting(id, true)
-		}
-	}()
-	if err := json.Unmarshal(trimBOM(data), &pd); err != nil {
-		fmt.Fprintf(os.Stderr, "⚠ loadTabs (keeping file, not overwriting): %v\n", err)
-		return false
-	}
-	state.mu.Lock()
-	defer state.mu.Unlock()
-	for _, pt := range pd.Tabs {
-		// Main tab: update settings only (ExcludeFilter, RefreshMin)
-		if pt.ID == "main" {
-			for i, t := range state.tabs {
-				if t.ID == "main" {
-					state.tabs[i].ExcludeFilter = pt.ExcludeFilter
-					state.tabs[i].RefreshMin = pt.RefreshMin
-					state.tabs[i].ExcludeDisabled = pt.ExcludeDisabled
-					state.tabs[i].RefreshDisabled = pt.RefreshDisabled
-					state.tabs[i].AutoRefreshTest = pt.AutoRefreshTest
-					state.tabs[i].Subs = pt.subsOf()
-					break
-				}
-			}
-			continue
-		}
-		urls := pt.SourceURLs
-		if len(urls) == 0 && pt.SourceURL != "" {
-			urls = []string{pt.SourceURL}
-		}
-		// Upgrade pre-3-state dev builds: `dedup: true` → DedupMode "hide".
-		// The new explicit DedupMode wins if present.
-		mode := pt.DedupMode
-		if mode == "" && pt.Dedup {
-			mode = "hide"
-		}
-		tab := Tab{
-			ID: pt.ID, Name: pt.Name, IsMain: false, Closable: true,
-			SourceURLs: urls, SourceDisabled: pt.SourceDisabled, SourceFiles: pt.SourceFiles,
-			RefreshMin: pt.RefreshMin, ExcludeFilter: pt.ExcludeFilter,
-			ExcludeDisabled: pt.ExcludeDisabled, RefreshDisabled: pt.RefreshDisabled,
-			DedupMode:       mode,
-			AutoRefreshTest: pt.AutoRefreshTest, Subs: pt.subsOf(),
-			GitHubEnabled: pt.GitHubEnabled, GitHubOwner: pt.GitHubOwner,
-			GitHubRepo: pt.GitHubRepo, GitHubFile: pt.GitHubFile, GitHubPAT: pt.GitHubPAT,
-		}
-		if pt.SourceLoaded != nil {
-			tab.SourceLoaded = *pt.SourceLoaded
-		} else {
-			tab.SourceLoaded = len(urls) > 0 || len(pt.SourceFiles) > 0 || tab.gitHubReady()
-		}
-		state.tabs = append(state.tabs, tab)
-		// One-time migration: older tabs.json embedded the configs (pt.Configs).
-		// Seed the store from them ONLY if the store has none for this tab. Write
-		// straight to SQLite (NOT storeReplace — we already hold state.mu, and
-		// storeReplace would re-take it → deadlock); loadConfigsIntoMemory() loads
-		// it into memory right after loadTabs returns.
-		if len(pt.Configs) > 0 && store != nil {
-			if n, _ := store.tabCount(tab.ID); n == 0 {
-				store.replaceTabConfigs(tab.ID, parseConfigLines(strings.Join(pt.Configs, "\n")))
-			}
-		}
-	}
-	return true
 }
 
 func nextTabNumber() int {
