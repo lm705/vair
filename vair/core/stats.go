@@ -412,3 +412,12 @@ func persistCounterDelta(counter *trafficCounter) {
 		saveSettings()
 	}
 }
+
+// statsEnabled reports whether traffic statistics collection is on.
+// We store the negation (StatsDisabled) so the JSON zero-value/omitted
+// case means "enabled", matching the default-on UI.
+func statsEnabled() bool {
+	settingsMu.RLock()
+	defer settingsMu.RUnlock()
+	return !appSettings.StatsDisabled
+}
