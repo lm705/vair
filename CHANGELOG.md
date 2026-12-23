@@ -58,6 +58,7 @@
 - Цепочка, подключённая в режиме TUN, восстанавливается при запуске целиком. Раньше программа подключалась напрямую к её первому серверу.
 - После неудачной смены сервера в режиме PROXY системный прокси возвращается к прежней настройке. Раньше он оставался направлен на порт, где уже никто не отвечает.
 - Проверка связи с прежним сервером больше не обрывает новое подключение, если вы успели переключиться во время проверки.
+- Локальный порт прокси продолжает работать после единичной ошибки приёма соединения. Раньше он переставал отвечать до следующего подключения.
 - Если системный прокси включить не удалось, прежняя настройка возвращается целиком, а программа показывает уведомление. Раньше об этом ничего не сообщалось.
 - Отчёт для диагностики берёт конец журнала и тогда, когда файл журнала только что начат заново: недостающие строки читаются из прошлого файла.
 - Строки, которые приходят в момент открытия журнала, не теряются и не показываются дважды.
@@ -121,6 +122,7 @@
 - A chain connected in TUN mode is restored whole at the next start. Before, the program connected straight to its first server.
 - After a failed switch of servers in PROXY mode the system proxy goes back to the previous setting. It used to stay pointed at a port where nothing answers any more.
 - A check of the previous server no longer ends the new connection when you switched while it was running.
+- The local proxy port goes on working after one failed accept. Before, it stopped answering until the next connection.
 - When the system proxy cannot be set, the previous setting is put back in full and a notification says so. Before, nothing did.
 - The diagnostics report has the end of the log also right after the log file is started anew: the missing lines are read from the previous file.
 - Log lines that come while the log is being opened are neither lost nor shown twice.

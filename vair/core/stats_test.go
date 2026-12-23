@@ -1,10 +1,16 @@
 package core
 
 import (
+	"context"
+	"errors"
 	"io"
+	"net"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 )
 
 // chunks hands its parts out one Read at a time, the way a socket does.
@@ -37,5 +43,48 @@ func TestOnlyTheServersBytesProveItIsAlive(t *testing.T) {
 	io.Copy(io.Discard, r) //nolint:errcheck
 	if server.Load() != int64(len(hello)) {
 		t.Fatalf("the server's answer was not counted: %d", server.Load())
+	}
+}
+
+// flakyListener fails once before it goes on accepting.
+type flakyListener struct {
+	net.Listener
+	failed atomic.Bool
+}
+
+func (l *flakyListener) Accept() (net.Conn, error) {
+	if l.failed.CompareAndSwap(false, true) {
+		return nil, errors.New("accept: connection reset")
+	}
+	return l.Listener.Accept()
+}
+
+// One failed accept used to end the loop: the port went on taking connections
+// and nobody answered them.
+func TestTheProxyPortOutlivesAFailedAccept(t *testing.T) {
+	engine := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) }))
+	defer engine.Close()
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	ended := make(chan struct{})
+	go func() {
+		serveCounted(ctx, &flakyListener{Listener: ln}, engine.Listener.Addr().(*net.TCPAddr).Port, &trafficCounter{}, "proxy-http")
+		close(ended)
+	}()
+	client := http.Client{Timeout: 3 * time.Second, Transport: &http.Transport{DisableKeepAlives: true}}
+	if resp, err := client.Get("http://" + ln.Addr().String()); err != nil {
+		t.Error(err)
+	} else {
+		resp.Body.Close()
+	}
+	cancel()
+	ln.Close()
+	select {
+	case <-ended:
+	case <-time.After(3 * time.Second):
+		t.Error("the loop goes on after its listener is closed")
 	}
 }

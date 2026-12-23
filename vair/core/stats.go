@@ -2,6 +2,7 @@ package core
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -165,19 +166,25 @@ func startCountingForwarder(ctx context.Context, bindHost string, listenPort, ta
 		<-ctx.Done()
 		ln.Close()
 	}()
-	go func() {
-		for {
-			conn, err := ln.Accept()
-			if err != nil {
-				// Listener closed (normal during shutdown) or transient.
-				// Returning ends the accept loop; ctx.Done() above is the
-				// reliable signal that we're winding down.
+	go serveCounted(ctx, ln, targetPort, counter, label)
+	return port, nil
+}
+
+// serveCounted relays what ln accepts until ctx ends.
+func serveCounted(ctx context.Context, ln net.Listener, targetPort int, counter *trafficCounter, label string) {
+	for {
+		conn, err := ln.Accept()
+		if err != nil {
+			// Only the listener's own end is one. A connection reset before
+			// it was accepted, a moment without free descriptors: with the
+			// loop ended by those, the port took connections nobody served.
+			if errors.Is(err, net.ErrClosed) || !pause(ctx, 50*time.Millisecond) {
 				return
 			}
-			go relayCountedConn(conn, targetPort, counter, label)
+			continue
 		}
-	}()
-	return port, nil
+		go relayCountedConn(conn, targetPort, counter, label)
+	}
 }
 
 // relayCountedConn shuttles bytes between a client and xray, counting
