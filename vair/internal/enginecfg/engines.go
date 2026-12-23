@@ -127,6 +127,9 @@ func UnsupportedReason(n *link.Node) string {
 	if n.Hysteria2 != nil && n.Hysteria2.ECH != "" && !link.ValidECHConfig(n.Hysteria2.ECH) {
 		return "ech= is not an ECH configuration: expected base64"
 	}
+	if n.JSON != nil && n.JSON.Engine == "singbox" && link.ECHLookedUp(n.JSON) {
+		return "tls.ech has no config: sing-box would ask for it by the server's name in plain DNS"
+	}
 	if n.Kind == link.KindHysteria && n.Hysteria != nil && n.Hysteria.Protocol != "udp" {
 		return link.HysteriaProtocolUnsupported
 	}

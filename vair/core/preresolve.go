@@ -4,11 +4,13 @@ import (
 	"context"
 	"fmt"
 	"net"
+	"net/url"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
 
+	"vair/internal/enginecfg"
 	"vair/internal/link"
 
 	"vair/internal/netprobe"
@@ -41,6 +43,16 @@ func preResolveHost(n *link.Node) error {
 	if sp != nil {
 		defer keepHostHeader(sp, n.Host)
 	}
+	if d := n.XHTTPDownload(); d.Address() != "" {
+		ip := d.Address()
+		if err := resolveHostIntoSNI(&ip, nil); err != nil {
+			return err
+		}
+		if ip != d.Address() {
+			d.SetAddress(ip)
+		}
+	}
+	defer n.EachECH(privateECH) // after the lookup, which shows whether the bootstrap DNS answers
 	switch n.Kind {
 	case link.KindVLESS:
 		if n.Vless == nil {
@@ -114,6 +126,27 @@ func preResolveHost(n *link.Node) error {
 			return err
 		}
 		n.Host = n.Hysteria.Host
+	case link.KindWireGuard:
+		if n.WireGuard == nil {
+			return nil
+		}
+		// No name in a WireGuard handshake: the address is all there is.
+		if err := resolveHostIntoSNI(&n.WireGuard.Host, nil); err != nil {
+			return err
+		}
+		n.Host = n.WireGuard.Host
+	case link.KindSOCKS, link.KindHTTP:
+		if n.Proxy == nil {
+			return nil
+		}
+		var sni *string
+		if n.Proxy.TLS {
+			sni = &n.Proxy.SNI
+		}
+		if err := resolveHostIntoSNI(&n.Proxy.Host, sni); err != nil {
+			return err
+		}
+		n.Host = n.Proxy.Host
 	case link.KindJSON:
 		if n.JSON == nil {
 			return nil
@@ -277,6 +310,11 @@ const (
 var underBlockLookups = lookupsUnderBlock
 
 func lookupServerIPUncached(ctx context.Context, host string) ([]net.IP, error) {
+	if enginecfg.LocalName(host) {
+		// A proxy on this computer or in its network. No public server has the
+		// answer; the system does — its hosts file, the router, mDNS.
+		return netprobe.LookupIP(ctx, net.DefaultResolver, host)
+	}
 	// With or without leak protection. It was only with, so turning protection
 	// off also sent the VPN server's own name to the provider's resolver,
 	// which is not what the switch is about: it decides how the names of the
@@ -353,4 +391,32 @@ func preResolveJSON(p *link.JSONParams) error {
 	}
 	p.Host = host
 	return nil
+}
+
+// privateECH is an ech= value whose lookup says nothing to anyone on the path.
+// xray can be told to look a server's ECH keys up itself, "name+https://…" or
+// "name+udp://…". A question over udp:// carries the name ECH is there to hide,
+// in the clear; and a resolver given by its name has to be looked up first, in
+// the system's DNS, which a tunnel sends into itself. Both are asked of the
+// Bootstrap DNS over HTTPS instead, as the server's own name is.
+func privateECH(v string) string {
+	name, resolver := "", v
+	if i := strings.LastIndex(v, "+"); i >= 0 {
+		name, resolver = v[:i+1], v[i+1:]
+	}
+	u, err := url.Parse(resolver)
+	if err != nil || !strings.Contains(resolver, "://") {
+		return v // the keys themselves, not a place to ask for them
+	}
+	if ip := net.ParseIP(u.Hostname()); ip != nil && (u.Scheme == "https" || ip.IsLoopback() || ip.IsPrivate()) {
+		return v
+	}
+	settingsMu.RLock()
+	strict := appSettings.BootstrapStrict
+	settingsMu.RUnlock()
+	server := bootstrapDNSIP()
+	if !speaksDoH(server) || !strict && time.Now().Before(bootstrapUnreachableUntil.Load().(time.Time)) {
+		return v
+	}
+	return name + enginecfg.DNSServer{Type: "https", Host: server, Path: "/dns-query"}.URL()
 }

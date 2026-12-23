@@ -179,11 +179,11 @@ func (p *connPlan) start(ctx context.Context, cm *connManager) error {
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
-	// The address this machine dials, a chain's first hop: the VPN servers'
+	// The addresses this machine dials, a chain's first hop: the VPN servers'
 	// bypass acts on its handshake (dpi.EnsureConnServer), or the DPI bypass
 	// keeps it out of its interception (dpi.NoteServers).
 	dpi.EnsureConnServer(p.nodes[0])
-	dpi.NoteServers(p.nodes[0].Host)
+	dpi.NoteServers(p.nodes[0].Dials()...)
 	if p.mode == ModeTUN {
 		return p.startTUN(ctx, cm)
 	}

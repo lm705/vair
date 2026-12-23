@@ -160,6 +160,7 @@
 - Linux: если программа упала, kill-switch держит блокировку ещё 20 секунд, как на Windows. Так же она остаётся после неудачной попытки подключения при смене сервера. Раньше в этих случаях блокировка снималась сразу.
 - Linux: служба Vair выполняет команды только той учётной записи, для которой её установили, и root. Раньше в системах, где у всех пользователей одна основная группа, службой мог управлять любой из них.
 - Kill-switch и постоянная блокировка держат и трафик, который компьютер пересылает за другие устройства: контейнеры, виртуальные машины за NAT, раздачу интернета. Под блокировкой он идёт только через туннель, а на Linux ещё и в локальную сеть, если она разрешена. Раньше, пока туннеля не было, он выходил напрямую.
+- Адреса серверов WireGuard, SOCKS и HTTP-прокси, а также отдельного адреса загрузки XHTTP (`downloadSettings`) программа узнаёт сама через **Bootstrap DNS**, по зашифрованному DNS, как и у остальных протоколов. Раньше их искал движок через системный DNS, и имя сервера видел провайдер. Ключи ECH (`ech=имя+udp://…`) тоже больше не запрашиваются открытым DNS.
 - Linux: пока kill-switch держит блокировку без туннеля, запросы DNS не уходят и к роутеру. Адрес следующего VPN-сервера в это время узнаёт служба Vair. Раньше при разрешённой локальной сети такие запросы получал роутер, а через него провайдер.
 
 ---
@@ -318,6 +319,7 @@
 - Linux: when the program crashes, the kill-switch keeps the block for 20 more seconds, as on Windows. The block also stays after a failed attempt to connect when switching servers. Before, it was taken down at once in these cases.
 - Linux: the Vair service takes commands only from the account it was installed for, and from root. Before, on systems where all users share one primary group, any of them could control it.
 - The kill-switch and the persistent block also hold the traffic the computer forwards for other devices: containers, virtual machines behind NAT, a shared connection. Under the block it goes only through the tunnel and, on Linux, to the local network when that is allowed. Before, it went out directly while there was no tunnel.
+- The program itself looks up the addresses of WireGuard servers, of SOCKS and HTTP proxies and of a separate XHTTP download address (`downloadSettings`), through **Bootstrap DNS** and encrypted, as for the other protocols. Before, the engine asked the system DNS, and the provider saw the server's name. ECH keys (`ech=name+udp://…`) are no longer asked for in plain DNS either.
 - Linux: while the kill-switch holds the block with no tunnel up, DNS queries do not reach the router either. The Vair service looks up the address of the next VPN server meanwhile. Before, with the local network allowed, the router got these queries, and through it the provider.
 
 ## [3.1.0] - 2026-12-21

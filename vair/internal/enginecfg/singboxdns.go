@@ -293,6 +293,21 @@ var dnsLocalNames = func() []string {
 	return names
 }()
 
+// LocalName reports whether a name is one only this computer or its network
+// can know: a single label, or under one of the suffixes above.
+func LocalName(host string) bool {
+	host = strings.ToLower(strings.TrimSuffix(host, "."))
+	if !strings.Contains(host, ".") || strings.HasSuffix(host, ".localhost") {
+		return true
+	}
+	for _, suffix := range dnsLocalNames {
+		if strings.HasSuffix(host, "."+suffix) {
+			return true
+		}
+	}
+	return false
+}
+
 // dnsLocalRule sends the local names to the system resolver ("dns-local", which
 // every module has).
 func dnsLocalRule() map[string]interface{} {

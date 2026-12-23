@@ -161,7 +161,7 @@ func (s *Session) KeepInTunnel() {
 // routedAround are the addresses kept out of the routes of a shared machine's
 // tunnel: the server first dials, and the local network unless it is blocked.
 func (s *Session) routedAround(first *link.Node) []string {
-	out := hostPrefixes(first.Host)
+	out := hostPrefixes(first.Dials()...)
 	if s.AllowLAN {
 		out = append(out, "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "169.254.0.0/16", "fc00::/7", "fe80::/10")
 	}

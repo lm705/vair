@@ -216,7 +216,7 @@ func (s *Session) HybridTUN(nodes []*link.Node, iface string, xraySOCKSPort int)
 	// a connection before the connection exists, which is an upstream bug we
 	// cannot fix from here. Pinning the server IP to direct is the backstop that
 	// always holds. Prepended so it wins over `final: proxy`.
-	if servers := hostPrefixes(nodes[0].Host); len(servers) > 0 {
+	if servers := hostPrefixes(nodes[0].Dials()...); len(servers) > 0 {
 		rules = append([]interface{}{
 			map[string]interface{}{"ip_cidr": servers, "outbound": "direct"},
 		}, rules...)
