@@ -28,8 +28,8 @@ import (
 // sets; a set it fails to open twice in a row is taken out of the bypass's
 // routes and goes where the routing mode sends it — through the VPN — until two
 // checks in a row open it again. A strategy that stops working then costs the
-// user a reconnect, not the sites. Off by default (DPIFallback), switched in the
-// DPI panel.
+// user a reconnect, not the sites; so does an engine that stopped by itself
+// (fallbackEngineLost). Off by default (DPIFallback), switched in the DPI panel.
 //
 // The check is the bypass's own path, not the user's route: a connection from
 // this program bound to the physical adapter — around the tunnel, where the
@@ -47,8 +47,9 @@ import (
 // the first is rebuilt from several tabs, the second is AUTO's to restart.
 //
 // The lookups are the control: when none of the names can be resolved over the
-// direct path, it is the network that is down, not the bypass, and the round
-// is not counted.
+// direct path and the VPN carries nothing either, it is the network that is
+// down, not the bypass, and the round is not counted. With the VPN working it is
+// the bypass's resolver that does not answer, and its sites open for nobody.
 
 // dpiOwnSet is the key of the user's own sites among the sets.
 const dpiOwnSet = "*own"
@@ -63,8 +64,25 @@ var (
 	dpiFBProbe   = 8 * time.Second
 )
 
-// dpiFBNeed is how many checks in a row move a set either way.
-const dpiFBNeed = 2
+// dpiFBNeed is how many checks in a row move a set either way. Every further
+// fall doubles what a set needs to come back, up to dpiFBNeedMax: a strategy
+// that works now and then would otherwise reconnect the VPN every few minutes.
+// A set that stays open for dpiFBForget checks in a row has a clean record.
+const (
+	dpiFBNeed    = 2
+	dpiFBNeedMax = 16
+	dpiFBForget  = 20
+)
+
+// needToReturn is how many successes in a row bring back a set that has fallen
+// so many times.
+func needToReturn(falls int) int {
+	need := dpiFBNeed
+	for ; falls > 1 && need < dpiFBNeedMax; falls-- {
+		need *= 2
+	}
+	return need
+}
 
 // dpiFBMaxOwn bounds the user's own sites a round opens (their front pages).
 const dpiFBMaxOwn = 3
@@ -74,6 +92,7 @@ var dpiFB struct {
 	via     map[string]bool // the sets sent through the VPN
 	fails   map[string]int  // failures in a row
 	oks     map[string]int  // successes in a row
+	falls   map[string]int  // how many times each set has fallen (needToReturn)
 	runKey  string          // what the bypass runs on: a new strategy or new sites start over
 	next    time.Time
 	checked time.Time
@@ -155,14 +174,14 @@ func dpiFallbackSwitched(on bool) {
 	dpiFB.Unlock()
 	broadcastDPI()
 	if !on && had {
-		go reconnectForDPI("the fallback to the VPN was turned off: the sets it had sent through the VPN go around it again")
+		go dpiReconnect("the fallback to the VPN was turned off: the sets it had sent through the VPN go around it again")
 	}
 }
 
 // resetFallbackLocked starts over: no set through the VPN, no counts, the
 // first check after dpiFBFirst. dpiFB is held.
 func resetFallbackLocked(key string, now time.Time) {
-	dpiFB.via, dpiFB.fails, dpiFB.oks = nil, map[string]int{}, map[string]int{}
+	dpiFB.via, dpiFB.fails, dpiFB.oks, dpiFB.falls = nil, map[string]int{}, map[string]int{}, map[string]int{}
 	dpiFB.runKey = key
 	dpiFB.next = now.Add(dpiFBFirst)
 	dpiFB.checked = time.Time{}
@@ -208,7 +227,7 @@ func dpiFallbackTick(now time.Time) {
 		dpiFB.Unlock()
 		if had {
 			broadcastDPI()
-			go reconnectForDPI("the bypass runs on another strategy or other sites: every set gets a new chance")
+			go dpiReconnect("the bypass runs on another strategy or other sites: every set gets a new chance")
 		}
 		return
 	}
@@ -232,12 +251,31 @@ func dpiFallbackTick(now time.Time) {
 	dpiFB.Unlock()
 	go func() {
 		results, reachable := dpiFallbackRound(run)
+		if !reachable && len(results) > 0 && vpnCarries() {
+			vlog("warning", "DPI bypass: its resolver does not answer around the tunnel, and the VPN works — no set opens this way")
+			reachable = true
+		}
 		changed := dpiFallbackRecord(key, results, reachable, time.Now())
 		broadcastDPI()
 		if changed {
-			reconnectForDPI("the fallback to the VPN moved a set")
+			dpiReconnect("the fallback to the VPN moved a set")
 		}
 	}()
+}
+
+// vpnCarries is whether the connection carries traffic at this moment.
+var vpnCarries = func() bool {
+	ok, _ := probeLiveTunnel(state.conn)
+	return ok && state.conn.snap().Status == ConnConnected // no connection passes the check too
+}
+
+// fallbackEngineLost is for an engine that stopped by itself: with the fallback
+// on, the sites a live session still sends around the VPN go back into it — on
+// the direct path nothing opens them now.
+func fallbackEngineLost(run dpiRun) {
+	if dpiFallbackOn() && len(withoutFallenSets(run.routed, run.bySet, dpiFallbackVia())) > 0 {
+		go dpiReconnect("the bypass has stopped: its sites go through the VPN")
+	}
 }
 
 // dpiFallbackActive says whether a round may run now, and if a reason should
@@ -344,7 +382,7 @@ func dpiFallbackRecord(key string, results map[string]bool, reachable bool, now 
 	}
 	dpiFB.note = ""
 	if dpiFB.fails == nil {
-		dpiFB.fails, dpiFB.oks = map[string]int{}, map[string]int{}
+		dpiFB.fails, dpiFB.oks, dpiFB.falls = map[string]int{}, map[string]int{}, map[string]int{}
 	}
 	changed := false
 	pending := false
@@ -368,14 +406,17 @@ func dpiFallbackRecord(key string, results map[string]bool, reachable bool, now 
 			}
 			dpiFB.via[set] = true
 			dpiFB.oks[set] = 0
+			dpiFB.falls[set]++
 			changed = true
-			vlog("warning", "DPI bypass: the bypass did not open %s twice in a row — its sites go through the VPN until it opens them again", setLabel(set))
-		case dpiFB.via[set] && dpiFB.oks[set] >= dpiFBNeed:
+			vlog("warning", "DPI bypass: the bypass did not open %s twice in a row — its sites go through the VPN until it opens them %d times in a row", setLabel(set), needToReturn(dpiFB.falls[set]))
+		case dpiFB.via[set] && dpiFB.oks[set] >= needToReturn(dpiFB.falls[set]):
 			delete(dpiFB.via, set)
-			dpiFB.fails[set] = 0
+			dpiFB.oks[set] = 0
 			changed = true
 			vlog("info", "DPI bypass: the bypass opens %s again — its sites go around the VPN again", setLabel(set))
-		case !dpiFB.via[set] && dpiFB.fails[set] > 0, dpiFB.via[set] && dpiFB.oks[set] > 0:
+		case !dpiFB.via[set] && dpiFB.oks[set] >= dpiFBForget:
+			delete(dpiFB.falls, set)
+		case !dpiFB.via[set] && dpiFB.fails[set] > 0, dpiFB.via[set] && dpiFB.oks[set] > 0 && dpiFB.oks[set] < dpiFBNeed:
 			pending = true
 		}
 	}
@@ -402,6 +443,11 @@ func setLabel(set string) string {
 	}
 	return "the set " + strconv.Quote(set)
 }
+
+// dpiReconnect is reconnectForDPI; a variable for the tests.
+var dpiReconnect func(why string)
+
+func init() { dpiReconnect = reconnectForDPI }
 
 // reconnectForDPI rebuilds the live session's routes by connecting it again. A
 // chain or an AUTO session is left to the connection bar's "reconnect to apply".

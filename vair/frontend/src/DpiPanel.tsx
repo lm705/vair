@@ -946,7 +946,7 @@ export default function DpiPanel({
               <Toggle on={!!stg?.dpi_fallback} onChange={(v) => apply({ dpi_fallback: v })} />
             </div>
             <Hint
-              en="While a VPN is connected, Vair checks every few minutes whether the bypass opens the chosen sets of sites. If a set does not open two checks in a row, its sites go through the VPN. Once the bypass opens them again two checks in a row, they go back to the bypass. Each such switch reconnects the VPN. With a chain, or with AUTO on, Vair does not reconnect by itself: the connection bar offers to reconnect."
+              en="While a VPN is connected, Vair checks every few minutes whether the bypass opens the chosen sets of sites. If a set does not open two checks in a row, its sites go through the VPN. Once the bypass opens them again two checks in a row, they go back to the bypass; after each repeated failure it takes more checks, up to sixteen. If the bypass itself stops working, all its sites go through the VPN. Each such switch reconnects the VPN. With a chain, or with AUTO on, Vair does not reconnect by itself: the connection bar offers to reconnect."
               opts={[whenOn('sets the bypass does not open go through the VPN.'), whenOff('the sets always go through the bypass, whether it opens them or not.', true)]}
             />
             {stg?.dpi_fallback && <div className={'dpi-pop-state dpi-note ' + fbLine.cls}>{fbLine.text}</div>}

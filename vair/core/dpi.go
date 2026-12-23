@@ -582,7 +582,7 @@ func startDPIWith(presetOverride string) error {
 	// The sites of the chosen services, for routing: they leave around the VPN,
 	// where the engine can act on them. Without the lists the bypass still runs,
 	// it just has only the user's own sites to work on while a VPN is up.
-	routed := append([]string(nil), plan.own...)
+	routed, warn := append([]string(nil), plan.own...), ""
 	bySet := map[string][]string{}
 	if len(plan.own) > 0 {
 		bySet[dpiOwnSet] = append([]string(nil), plan.own...)
@@ -591,6 +591,7 @@ func startDPIWith(presetOverride string) error {
 		lists, lerr := h.DPILists(plan.services)
 		if lerr != nil {
 			vlog("warning", "DPI bypass: the lists of the chosen sets could not be read (%v) — their sites stay in the VPN", lerr)
+			warn = "while a VPN is connected the chosen sets go through it, because their lists could not be read: " + lerr.Error()
 		}
 		seen := map[string]bool{}
 		for _, d := range routed {
@@ -621,7 +622,7 @@ func startDPIWith(presetOverride string) error {
 		dpi.run.vpnTargets, sent = len(vpn.Targets), vpn.Targets
 	}
 	setVPNSent(sent)
-	dpi.note, dpi.warn = "", ""
+	dpi.note, dpi.warn = "", warn
 	dpi.Unlock()
 	if vpn != nil {
 		markVPNApplied(vpnGen)
@@ -734,16 +735,17 @@ func dpiEngineLost(h *tunclient.Client, why string) {
 		dpi.h = nil
 	default:
 	}
-	was := dpi.run.on
+	was := dpi.run
 	dpi.run = dpiRun{}
-	if was {
+	if was.on {
 		dpi.note = why
 	}
 	dpi.Unlock()
-	if !was {
+	if !was.on {
 		return
 	}
 	vlog("error", "DPI bypass stopped: %s", why)
+	fallbackEngineLost(was)
 	broadcastDPI()
 }
 

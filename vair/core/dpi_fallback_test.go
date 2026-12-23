@@ -2,8 +2,11 @@ package core
 
 import (
 	"reflect"
+	"strings"
+	"sync"
 	"testing"
 	"time"
+	"vair/helper/api"
 )
 
 // withFallbackState sets the fallback's state for a test and restores it after.
@@ -11,17 +14,17 @@ func withFallbackState(t *testing.T, key string, via map[string]bool) {
 	t.Helper()
 	dpiFB.Lock()
 	old := struct {
-		via         map[string]bool
-		fails, oks  map[string]int
-		key, note   string
-		next, check time.Time
-	}{dpiFB.via, dpiFB.fails, dpiFB.oks, dpiFB.runKey, dpiFB.note, dpiFB.next, dpiFB.checked}
-	dpiFB.via, dpiFB.fails, dpiFB.oks = via, map[string]int{}, map[string]int{}
+		via               map[string]bool
+		fails, oks, falls map[string]int
+		key, note         string
+		next, check       time.Time
+	}{dpiFB.via, dpiFB.fails, dpiFB.oks, dpiFB.falls, dpiFB.runKey, dpiFB.note, dpiFB.next, dpiFB.checked}
+	dpiFB.via, dpiFB.fails, dpiFB.oks, dpiFB.falls = via, map[string]int{}, map[string]int{}, map[string]int{}
 	dpiFB.runKey, dpiFB.note, dpiFB.busy = key, "", false
 	dpiFB.Unlock()
 	t.Cleanup(func() {
 		dpiFB.Lock()
-		dpiFB.via, dpiFB.fails, dpiFB.oks = old.via, old.fails, old.oks
+		dpiFB.via, dpiFB.fails, dpiFB.oks, dpiFB.falls = old.via, old.fails, old.oks, old.falls
 		dpiFB.runKey, dpiFB.note, dpiFB.next, dpiFB.checked = old.key, old.note, old.next, old.check
 		dpiFB.busy = false
 		dpiFB.Unlock()
@@ -164,5 +167,161 @@ func TestFallbackTickDoesNotWaitOnItself(t *testing.T) {
 	case <-got:
 	case <-time.After(3 * time.Second):
 		t.Fatal("the bypass's routes could not be read")
+	}
+}
+
+// A strategy that works now and then: every further fall asks for more
+// successes in a row, and a set that stays open starts clean again.
+func TestASetThatKeepsFallingComesBackMoreSlowly(t *testing.T) {
+	withFallbackState(t, "k", nil)
+	now := time.Now()
+	round := func(ok bool) bool { return dpiFallbackRecord("k", map[string]bool{"youtube": ok}, true, now) }
+	successes := func() int {
+		for n := 1; n < 100; n++ {
+			if round(true) {
+				return n
+			}
+			want := dpiFBEvery
+			if n < dpiFBNeed {
+				want = dpiFBRecheck
+			}
+			if got := dpiFB.next.Sub(now); got != want {
+				t.Errorf("success %d of a fallen set: the next round is in %v, want %v", n, got, want)
+			}
+		}
+		t.Fatal("the set never came back")
+		return 0
+	}
+	fall := func() { round(false); round(false) }
+	for i, want := range []int{2, 4, 8, 16, 16} {
+		if fall(); !dpiFallbackVia()["youtube"] {
+			t.Fatal("two failures did not move the set")
+		}
+		if got := successes(); got != want {
+			t.Errorf("fall %d: back after %d successes, want %d", i+1, got, want)
+		}
+	}
+	for i := 0; i < dpiFBForget; i++ {
+		round(true)
+	}
+	fall()
+	if got := successes(); got != 2 {
+		t.Errorf("after a long time open: back after %d successes, want 2", got)
+	}
+}
+
+// withFallbackSession is a session up, the bypass running for youtube and the
+// fallback on; it returns what the bypass asked to reconnect for.
+func withFallbackSession(t *testing.T) (reconnects func() []string) {
+	t.Helper()
+	withDPIHelper(t)
+	withProxySettings(t, func(s *AppSettings) { s.DPIServices, s.DPIFallback = []string{"youtube"}, true })
+	withFallbackState(t, "", nil)
+	cm := state.conn
+	cm.mu.Lock()
+	saved := cm.state
+	cm.state = ConnState{Status: ConnConnected, Mode: ModeProxy}
+	cm.mu.Unlock()
+	var mu sync.Mutex
+	var why []string
+	old := dpiReconnect
+	dpiReconnect = func(w string) { mu.Lock(); why = append(why, w); mu.Unlock() }
+	t.Cleanup(func() {
+		dpiReconnect = old
+		cm.mu.Lock()
+		cm.state = saved
+		cm.mu.Unlock()
+	})
+	if err := SetDPIEnabled(true); err != nil {
+		t.Fatal(err)
+	}
+	return func() []string { mu.Lock(); defer mu.Unlock(); return append([]string(nil), why...) }
+}
+
+// The bypass's resolver blocked by the provider: no name resolves around the
+// tunnel, no site of the bypass opens — and it used to pass for a network that
+// is down as long as it lasted. The VPN tells the two apart.
+func TestAnUnansweringResolverIsAFailureWhenTheVPNWorks(t *testing.T) {
+	reconnects := withFallbackSession(t)
+	round, carries := dpiFallbackRound, vpnCarries
+	t.Cleanup(func() { dpiFallbackRound, vpnCarries = round, carries })
+	dpiFallbackRound = func(dpiRun) (map[string]bool, bool) { return map[string]bool{"youtube": false}, false }
+
+	now := time.Now()
+	dpiFallbackTick(now) // a new run: starts over
+	rounds := func(vpn bool) {
+		for i := 0; i < dpiFBNeed; i++ {
+			vpnCarries = func() bool { return vpn }
+			dpiFB.Lock()
+			dpiFB.checked = time.Time{}
+			due := dpiFB.next
+			dpiFB.Unlock()
+			dpiFallbackTick(due)
+			eventually(t, "the round is counted", func() bool {
+				dpiFB.Lock()
+				defer dpiFB.Unlock()
+				return !dpiFB.checked.IsZero() && !dpiFB.busy
+			})
+		}
+	}
+	rounds(false)
+	if via := dpiFallbackVia(); len(via) > 0 || len(reconnects()) > 0 {
+		t.Fatalf("with no network at all a set was moved: %v", via)
+	}
+	rounds(true)
+	if !dpiFallbackVia()["youtube"] || len(effectiveDPIDomains()) > 0 {
+		t.Error("the set does not go through the VPN")
+	}
+	eventually(t, "the session is reconnected", func() bool { return len(reconnects()) == 1 })
+}
+
+// An engine that stopped by itself leaves its sites on a direct path nothing
+// opens: with the fallback on, the session is rebuilt without them.
+func TestAnEngineThatStoppedSendsItsSitesThroughTheVPN(t *testing.T) {
+	reconnects := withFallbackSession(t)
+	dpi.Lock()
+	h := dpi.h
+	dpi.Unlock()
+	dpiEngineLost(h, "gone")
+	eventually(t, "the session is reconnected", func() bool { return len(reconnects()) == 1 })
+
+	// Not when its sites were in the VPN already, and not with the fallback off.
+	for _, via := range []map[string]bool{{"youtube": true}, nil} {
+		if err := SetDPIEnabled(true); err != nil {
+			t.Fatal(err)
+		}
+		withFallbackState(t, "", via)
+		if via == nil {
+			withProxySettings(t, func(s *AppSettings) { s.DPIFallback = false })
+		}
+		dpi.Lock()
+		h = dpi.h
+		dpi.Unlock()
+		dpiEngineLost(h, "gone")
+	}
+	time.Sleep(50 * time.Millisecond)
+	if n := len(reconnects()); n != 1 {
+		t.Errorf("%d reconnects, want none more", n)
+	}
+}
+
+// Lists that could not be read are named in the panel: the bypass runs, and
+// with a VPN up opens nothing of the chosen sets.
+func TestListsThatCouldNotBeReadAreSaid(t *testing.T) {
+	f := withDPIHelper(t)
+	withProxySettings(t, func(s *AppSettings) { s.DPIServices = []string{"youtube"} })
+	f.set(func() {
+		f.refuse = func(r *api.Request) string {
+			if r.Op == api.OpDPILists {
+				return "no such file"
+			}
+			return ""
+		}
+	})
+	if err := SetDPIEnabled(true); err != nil {
+		t.Fatal(err)
+	}
+	if w := DPIStatus().Warn; !strings.Contains(w, "could not be read: no such file") {
+		t.Errorf("warning %q", w)
 	}
 }
