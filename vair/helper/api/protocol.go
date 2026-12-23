@@ -356,6 +356,10 @@ const MaxVPNPortRanges = 16
 // tunnel's own packets never pass through the engine.
 const MaxVPNUDPServers = 16
 
+// AccountVar is the variable the Linux unit's drop-in names the account in: the
+// uid the service was installed for, and the only one it serves beside root.
+const AccountVar = "VAIR_HELPER_UID"
+
 // BlockHandoverSec is how long a kept block waits for the next tunnel — the
 // same grace the Windows block has (tunnelHandoverGrace in core).
 const BlockHandoverSec = 20

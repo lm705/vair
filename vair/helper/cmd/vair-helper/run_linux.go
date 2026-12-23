@@ -79,6 +79,11 @@ func run(o options) (err error) {
 		return fmt.Errorf("read the group of %s: %w", api.DirPath, err)
 	}
 
+	account, err := servedAccount(os.Getenv(api.AccountVar))
+	if err != nil {
+		return err
+	}
+
 	t := &tunnel{}
 	// The DPI bundle is persistent state (it survives reboots and is updated out
 	// of band), so it lives under /var/lib, not the /run tmpfs the socket is on.
@@ -93,6 +98,7 @@ func run(o options) (err error) {
 	bundles := dpirun.NewStore(dpiBundleDir, version)
 	bundles.Load()
 	srv := &server{
+		account: account,
 		tunnel:  t,
 		dpi:     &dpiEngineLinux{path: filepath.Join(filepath.Dir(EnginePath), "nfqws2")},
 		bundles: bundles,
@@ -135,6 +141,10 @@ func run(o options) (err error) {
 
 // server is the shared state behind every connection.
 type server struct {
+	// account is the uid served beside root's; "" is anyone the socket's group
+	// lets in (a drop-in written before AccountVar, or by hand).
+	account string
+
 	tunnel *tunnel
 
 	// turns is taken before mu, by whoever starts, stops or blocks.
@@ -163,6 +173,26 @@ type server struct {
 	// tcpts holds the machine's TCP timestamps on while a preset that fools
 	// with them runs (see dpi_tcpts.go).
 	tcpts *dpirun.TCPTimestamps
+}
+
+// servedAccount reads AccountVar. A value that is not a uid stops the service
+// rather than open it to the whole group.
+func servedAccount(v string) (string, error) {
+	if v == "" {
+		return "", nil
+	}
+	if _, err := strconv.ParseUint(v, 10, 32); err != nil {
+		return "", fmt.Errorf("%s: %q is not a uid", api.AccountVar, v)
+	}
+	return v, nil
+}
+
+// serves says whether uid may use the service. The socket's group lets in every
+// account that has it, and on some systems all accounts share one; what the
+// service does — the machine's routes, its firewall, a root engine — was agreed
+// to by one of them.
+func (srv *server) serves(uid string) bool {
+	return srv.account == "" || uid == srv.account || uid == "0"
 }
 
 // dropBlock takes the kill-switch down now and stops waiting for a successor.
@@ -281,6 +311,14 @@ func (srv *server) serve(nc net.Conn) {
 		srv.leaveDPI(s, peer)
 		log.Printf("client gone (%s)", peer)
 	}()
+	if !srv.serves(s.uid) {
+		// Answered, not only closed, so that its Vair can say why.
+		log.Printf("refused %s: the service is uid %s's", peer, srv.account)
+		if req, err := s.c.ReadRequest(); err == nil {
+			s.write(&api.Response{ID: req.ID, Error: "the Vair service was installed for another account of this computer"})
+		}
+		return
+	}
 
 	for {
 		req, err := s.c.ReadRequest()

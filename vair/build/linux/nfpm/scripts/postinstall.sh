@@ -47,6 +47,10 @@ fi
 # package's prerm that runs — so the state is not to be trusted here. Without
 # the drop-in nothing is started: installing the helper is the user's decision,
 # taken through the app, and a package never makes it.
+#
+# --update names the account in a drop-in written before the service was tied
+# to one; it does nothing when there is no drop-in.
+/usr/lib/vair/vair-helper-install --update >/dev/null 2>&1 || true
 if command -v systemctl >/dev/null 2>&1; then
   systemctl daemon-reload >/dev/null 2>&1 || true
   if [ -f /etc/systemd/system/vair-helper.service.d/10-group.conf ]; then

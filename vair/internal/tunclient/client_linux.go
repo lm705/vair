@@ -42,7 +42,8 @@ func Dial() (*Client, error) {
 			return nil, errors.New("the Vair helper is not installed")
 		}
 		// EACCES here means the socket exists but this account is not in its
-		// group — the helper was installed for someone else.
+		// group — the helper was installed for someone else. When the two share
+		// a group, the helper answers the handshake with a refusal instead.
 		return nil, fmt.Errorf("cannot reach the helper: %w", err)
 	}
 	return New(nc)

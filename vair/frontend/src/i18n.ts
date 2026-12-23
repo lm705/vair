@@ -890,6 +890,7 @@ export const RU: Record<string, string> = {
     "Not added": "Не добавлено",
     "TUN mode needs the Vair service, which the setup program installs. Reinstall Vair.": "Для режима TUN нужна служба Vair, её ставит установщик. Переустановите Vair.",
     "The Vair service is missing. Reinstall Vair.": "Службы Vair нет. Переустановите Vair.",
+    "the Vair service was installed for another account of this computer": "служба Vair установлена для другой учётной записи этого компьютера",
     "Reinstall Vair.": "Переустановите Vair.",
     "The Vair service could not be repaired": "Не удалось восстановить службу Vair",
     "Vair could not be restarted as administrator": "Не удалось перезапустить Vair от имени администратора",

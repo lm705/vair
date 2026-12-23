@@ -158,6 +158,7 @@
 - Windows: служба и программа запускают системные программы (PowerShell, netsh) по полному пути. Раньше они искались по переменной PATH, и вместо них могла запуститься чужая программа с правами службы.
 - Windows: правила брандмауэра для общего прокси в локальной сети открывают порты только для Vair и sing-box. Раньше TCP-порты открывались для любой программы, которая их займёт.
 - Linux: если программа упала, kill-switch держит блокировку ещё 20 секунд, как на Windows. Так же она остаётся после неудачной попытки подключения при смене сервера. Раньше в этих случаях блокировка снималась сразу.
+- Linux: служба Vair выполняет команды только той учётной записи, для которой её установили, и root. Раньше в системах, где у всех пользователей одна основная группа, службой мог управлять любой из них.
 
 ---
 
@@ -313,6 +314,7 @@
 - Windows: the service and the program start system programs (PowerShell, netsh) by their full path. Before, they were looked up in PATH, and another program could have started in their place with the rights of the service.
 - Windows: the firewall rules for the proxy shared over the local network open the ports for Vair and sing-box only. Before, the TCP ports were open for any program that took them.
 - Linux: when the program crashes, the kill-switch keeps the block for 20 more seconds, as on Windows. The block also stays after a failed attempt to connect when switching servers. Before, it was taken down at once in these cases.
+- Linux: the Vair service takes commands only from the account it was installed for, and from root. Before, on systems where all users share one primary group, any of them could control it.
 
 ## [3.1.0] - 2026-12-21
 
