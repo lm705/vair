@@ -114,15 +114,33 @@ func (s *Store) Rotate(staging string) error {
 	if err := os.RemoveAll(s.PreviousDir()); err != nil {
 		return fmt.Errorf("clear the previous bundle: %w", err)
 	}
+	had := false
 	if _, err := os.Stat(s.CurrentDir()); err == nil {
 		if err := os.Rename(s.CurrentDir(), s.PreviousDir()); err != nil {
 			return fmt.Errorf("retire the current bundle: %w", err)
 		}
+		had = true
 	}
 	if err := os.Rename(staging, s.CurrentDir()); err != nil {
+		// The bundle that was in use goes back: the store still offers it.
+		if had {
+			s.putBack(s.PreviousDir())
+		}
 		return fmt.Errorf("install the new bundle: %w", err)
 	}
 	return nil
+}
+
+// putBack returns a bundle that was moved aside to the current place. When even
+// that fails there is no bundle, and the store says so rather than offer
+// strategies whose files are gone.
+func (s *Store) putBack(from string) {
+	if os.Rename(from, s.CurrentDir()) == nil {
+		return
+	}
+	s.mu.Lock()
+	s.manifest = nil
+	s.mu.Unlock()
 }
 
 // markConfirmed records that a start has succeeded on the active bundle, so it
@@ -150,12 +168,17 @@ func (s *Store) Rollback() (bool, error) {
 	if err := os.RemoveAll(tmp); err != nil {
 		return false, err
 	}
+	had := false
 	if _, err := os.Stat(s.CurrentDir()); err == nil {
 		if err := os.Rename(s.CurrentDir(), tmp); err != nil {
 			return false, fmt.Errorf("set the failed bundle aside: %w", err)
 		}
+		had = true
 	}
 	if err := os.Rename(s.PreviousDir(), s.CurrentDir()); err != nil {
+		if had {
+			s.putBack(tmp)
+		}
 		return false, fmt.Errorf("restore the previous bundle: %w", err)
 	}
 	os.RemoveAll(tmp) //nolint:errcheck

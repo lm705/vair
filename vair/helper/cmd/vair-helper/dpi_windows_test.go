@@ -257,6 +257,27 @@ func TestBundleStoreRotateAndRollback(t *testing.T) {
 	}
 }
 
+// A new bundle that cannot be put in place leaves the one in use where it was:
+// the store goes on offering it, so its files have to be there.
+func TestBundleStoreKeepsTheBundleWhenTheNewOneWillNotGoIn(t *testing.T) {
+	store := dpirun.NewStore(t.TempDir(), version)
+	writeBundleDir(t, store, store.StagingDir(), "v1")
+	if err := store.Rotate(store.StagingDir()); err != nil {
+		t.Fatal(err)
+	}
+	store.Load()
+	if err := store.Rotate(store.StagingDir()); err == nil { // nothing was staged
+		t.Fatal("a missing bundle went in")
+	}
+	m, dir := store.Current()
+	if m == nil || m.Version != "v1" {
+		t.Fatalf("current is %+v, want v1", m)
+	}
+	if _, err := os.Stat(store.ManifestFile(dir)); err != nil {
+		t.Errorf("the bundle in use is not in its place: %v", err)
+	}
+}
+
 // A restart that is refused must leave the running engine's list of the user's
 // own domains as it was. It used to be rewritten — or, for an empty selection,
 // deleted — while the request was still being checked.
