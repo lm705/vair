@@ -661,21 +661,22 @@ func (srv *server) startTUN(s *session, req *api.Request) error {
 			return failed(err)
 		}
 	}
+	// With every tunnel, whatever the settings (see guard_linux.go), and before
+	// the engine: its redirect of DNS queries is in force from the moment it
+	// runs.
+	if err := installGuard(iface, nets); err != nil {
+		return failed(fmt.Errorf("tunnel guard: %w", err))
+	}
 	if err := srv.tunnel.start(cfg, iface,
 		logf,
 		func() { srv.engineDied(s, run) }); err != nil {
+		removeGuard()
 		return failed(err)
 	}
 
 	srv.mu.Lock()
 	srv.blockIface, srv.blockNets = iface, nets
 	srv.mu.Unlock()
-
-	// With every tunnel, whatever the settings: see guard_linux.go.
-	if err := installGuard(iface, nets); err != nil {
-		srv.tunnel.stop()
-		return failed(fmt.Errorf("tunnel guard: %w", err))
-	}
 
 	// Now with the interface the engine has created, replacing the table from
 	// before the engine in one transaction.
