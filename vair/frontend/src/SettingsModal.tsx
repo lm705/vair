@@ -22,6 +22,7 @@ import CloseX from './closex'
 import ConfirmDiscard from './confirm'
 import { pressable } from './press'
 import Group from './setgroup'
+import { supportURL } from './support'
 import { directDNS, dohAddress, isIPAddress, remoteDNS } from './dns'
 import PresetField from './PresetField'
 import type { Preset } from './PresetField'
@@ -2832,7 +2833,7 @@ export default function SettingsModal({
               {tt('Telegram channel')}
             </a>{' '}
             ·{' '}
-            <a title="dalink.to/lm705" onClick={() => openLink('https://dalink.to/lm705')}>
+            <a title="github.com/lm705/vair" onClick={() => openLink(supportURL(lang))}>
               {tt('Support Vair')}
             </a>
           </div>
