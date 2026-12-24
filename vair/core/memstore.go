@@ -1,11 +1,16 @@
 package core
 
 import (
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
+
+	"vair/internal/configdb"
+	"vair/internal/history"
+	"vair/internal/link"
 )
 
 // memResultVer bumps whenever a config's ping/speed result changes (every
@@ -41,9 +46,10 @@ var (
 	memCacheGen uint64
 )
 
-// loadConfigsIntoMemory fills state.tabEntries from the durable SQLite store at
-// startup — all reads are served from memory.
-func loadConfigsIntoMemory() {
+// loadConfigsIntoMemory fills state.tabEntries at startup — all reads are served
+// from memory. rows is what was read of the database (readConfigStore); a tab
+// that is not there may have been written to it since (loadTabs).
+func loadConfigsIntoMemory(rows map[string][]configdb.Row) {
 	if store == nil {
 		return
 	}
@@ -52,18 +58,19 @@ func loadConfigsIntoMemory() {
 	for i, t := range state.tabs {
 		ids[i] = t.ID
 	}
-	active := state.activeTab
 	state.mu.RUnlock()
 	for _, id := range ids {
-		ents, err := store.allEntriesOrdered(id)
-		if err != nil {
-			continue
+		ents := entriesFromDB(rows[id])
+		if len(ents) == 0 {
+			var err error
+			if ents, err = store.loadTab(id); err != nil {
+				vlog("warning", "the configurations of a tab could not be read: %v", err)
+				continue
+			}
 		}
+		delete(rows, id)
 		state.mu.Lock()
 		state.tabEntries[id] = ents
-		if active == id {
-			state.entries = ents
-		}
 		state.mu.Unlock()
 	}
 }
@@ -75,24 +82,40 @@ func resetTabResultsMem(tabID string) int {
 	state.mu.RLock()
 	ents := state.tabEntries[tabID]
 	state.mu.RUnlock()
+	var broken []*ConfigEntry
 	for _, e := range ents {
 		e.mu.Lock()
-		e.PingStatus = StatusPending
-		e.Delay = -1
-		e.PingErr = ""
-		e.SpeedStatus = StatusPending
-		e.SpeedMBps = 0
-		e.SpeedLive = 0
-		e.SpeedErr = ""
-		e.ExitStatus, e.ExitErr = "", ""
-		e.ExitIP, e.ExitCC, e.ExitCountry, e.ExitCity, e.ExitISP = "", "", "", "", ""
+		e.clearResults()
+		// One that cannot be read has no server, and the reason is its result.
+		if e.Host == "" {
+			if _, err := link.ParseNode(e.Raw); err != nil {
+				e.PingStatus, e.PingErr = StatusFailed, err.Error()
+				e.SpeedStatus, e.SpeedErr = StatusFailed, err.Error()
+				broken = append(broken, e)
+			}
+		}
 		e.mu.Unlock()
 	}
 	memInvalidate(tabID)
 	if store != nil {
-		store.resetTabResults(tabID)
+		if err := store.ResetResults(tabID); err != nil {
+			vlog("warning", "test results could not be reset in the database: %v", err)
+		}
+		for _, e := range broken {
+			store.queueResult(tabID, e)
+		}
 	}
 	return len(ents)
+}
+
+// clearResults makes a configuration an untested one, also for a test of it
+// that is under way: what that one finds is dropped. Caller holds e.mu.
+func (e *ConfigEntry) clearResults() {
+	e.delayTest, e.exitTest = nil, nil
+	e.PingStatus, e.Delay, e.PingErr = StatusPending, -1, ""
+	e.SpeedStatus, e.SpeedMBps, e.SpeedLive, e.SpeedErr = StatusPending, 0, 0, ""
+	e.ExitStatus, e.ExitErr = "", ""
+	e.ExitIP, e.ExitCC, e.ExitCountry, e.ExitCity, e.ExitISP = "", "", "", "", ""
 }
 
 // memInvalidate drops the cached sorted order. Pass "" to clear unconditionally
@@ -105,6 +128,20 @@ func memInvalidate(tabID string) {
 		memCacheOrd = nil
 	}
 	memCacheMu.Unlock()
+}
+
+// windowQuery describes a window request: sort + filter + dedup + favorites +
+// the [offset, offset+limit) slice.
+type windowQuery struct {
+	sort      string   // "idx" (default) | "ping" | "speed"
+	filter    string   // free-text search (name/host/network/security/protocol)
+	proto     []string // type-pill filter (chip protocols: vless, ss2022, …); empty = all
+	dedupHide bool     // hide body-duplicates (keep first by idx)
+	exclude   []string // per-tab exclude filter — a VIEW filter (hides matching configs
+	// on read; the store keeps them, so toggling it is instant both ways)
+	favorites []string // raw URLs that float to the top
+	offset    int
+	limit     int
 }
 
 // tabStatsT holds the header counters over the filtered set.
@@ -203,6 +240,10 @@ func memSig(q windowQuery, favorites []string) string {
 	// suffix doesn't change WHICH data the order depends on.)
 	if f, _ := splitSort(q.sort); f == "ping" || f == "speed" || f == "stab" || f == "exit" {
 		s += "\x00" + strconv.FormatInt(atomic.LoadInt64(&memResultVer), 10)
+	}
+	// Which rows "unlock:" lets through depends on the service checks.
+	if slices.ContainsFunc(parseFilterTerms(q.filter), func(t filterTerm) bool { return t.key == "unlock" }) {
+		s += "\x00" + strconv.FormatInt(unlockVersion(), 10)
 	}
 	return s
 }
@@ -313,14 +354,14 @@ func termHitKey(k *sortKey, key, val string) bool {
 		return strings.Contains(k.protocol, val) || strings.Contains(k.chip, val)
 	case "transport":
 		if known {
-			return normNetwork(k.network) == normNetwork(val)
+			return link.NormNetwork(k.network) == link.NormNetwork(val)
 		}
 		return strings.Contains(k.network, val)
 	case "security":
 		// It had no case of its own and fell through to "any column": tls found
 		// every server with "tls" in its name.
 		if known {
-			return normSecurity(k.security) == normSecurity(val)
+			return link.NormSecurity(k.security) == link.NormSecurity(val)
 		}
 		return strings.Contains(k.security, val)
 	case "unlock":
@@ -377,12 +418,12 @@ func memOrder(tabID string, q windowQuery, favorites []string) []*ConfigEntry {
 	}
 
 	// Favorites are matched by BODY (the raw without its #name), so a config
-	// stays starred under any name and across tabs. nodeBody() also normalizes
+	// stays starred under any name and across tabs. link.NodeBody() also normalizes
 	// older raw-keyed favorites, so a settings file from before this change keeps
 	// working without a migration.
 	favSet := make(map[string]struct{}, len(favorites))
 	for _, f := range favorites {
-		favSet[nodeBody(f)] = struct{}{}
+		favSet[link.NodeBody(f)] = struct{}{}
 	}
 	// The filter is one or more '+'-separated AND terms — every term must match.
 	// Each term may carry a "field:" prefix (name:, host:, type:/proto:,
@@ -411,22 +452,22 @@ func memOrder(tabID string, q windowQuery, favorites []string) []*ConfigEntry {
 			pStatus: e.PingStatus, sStatus: e.SpeedStatus,
 			exitSt: e.ExitStatus, exitCC: strings.ToUpper(e.ExitCC), exitIP: e.ExitIP,
 			name: nameLower, nameSearch: searchableName(nameLower), host: strings.ToLower(e.Host),
-			network: shownNetwork(e.Network), security: strings.ToLower(e.Security),
+			network: link.ShownNetwork(e.Network), security: strings.ToLower(e.Security),
 			protocol: strings.ToLower(e.Protocol),
 		}
 		raw := e.Raw
 		k.raw = raw
 		sec := e.Security
 		e.mu.Unlock()
-		if st, ok := statsFor(hashBody(raw)); ok && st.Trusted() {
+		if st, ok := history.For(link.DedupHash(raw)); ok && st.Trusted() {
 			k.stab = st.OK
 		}
 		// Favorites are matched on the EXACT body (a favorite marks one specific
-		// config), while dedup uses the canonical identity (see dedupKey) so the
+		// config), while dedup uses the canonical identity (see link.DedupKey) so the
 		// same server written differently collapses to one row.
 		var body string
 		if len(favSet) > 0 {
-			body = nodeBody(strings.TrimSpace(raw))
+			body = link.NodeBody(strings.TrimSpace(raw))
 		}
 		k.chip = chipProtoOf(k.protocol, sec)
 		_, k.fav = favSet[body]
@@ -445,7 +486,7 @@ func memOrder(tabID string, q windowQuery, favorites []string) []*ConfigEntry {
 			continue
 		}
 		if q.dedupHide {
-			k.body = dedupKey(raw)
+			k.body = link.DedupKey(raw)
 			if _, dup := seen[k.body]; dup {
 				continue
 			}
@@ -599,7 +640,7 @@ func lessKey(a, b *sortKey, mode string) bool {
 
 // memWindow returns the requested window of rows (as snapshots), the total
 // matching count, and — when withStats — the header counters.
-func memWindow(tabID string, q windowQuery, favorites []string, withStats bool) (rows []ConfigEntry, total int, st tabStatsT) {
+func memWindow(tabID string, q windowQuery, favorites []string, withStats bool) (rows []EntryData, total int, st tabStatsT) {
 	ord := memOrder(tabID, q, favorites)
 	total = len(ord)
 	off := q.offset
@@ -614,7 +655,7 @@ func memWindow(tabID string, q windowQuery, favorites []string, withStats bool) 
 		end = total
 	}
 	win := ord[off:end]
-	rows = make([]ConfigEntry, len(win))
+	rows = make([]EntryData, len(win))
 	for i, e := range win {
 		rows[i] = e.snap()
 	}
@@ -644,6 +685,8 @@ func memWindow(tabID string, q windowQuery, favorites []string, withStats bool) 
 // all" over the whole filtered set).
 func memIndices(tabID string, q windowQuery, favorites []string) []int {
 	ord := memOrder(tabID, q, favorites)
+	state.mu.RLock()
+	defer state.mu.RUnlock()
 	out := make([]int, len(ord))
 	for i, e := range ord {
 		out[i] = e.Index
@@ -653,10 +696,11 @@ func memIndices(tabID string, q windowQuery, favorites []string) []int {
 
 // memRawsOrdered returns the matching entries' indices and raw URLs in screen
 // order. Backs "copy / select all": the windowed client copies the whole
-// filtered set without ever loading every row. Raw is effectively immutable, so
-// it's read without the per-entry lock.
+// filtered set without ever loading every row.
 func memRawsOrdered(tabID string, q windowQuery, favorites []string) (idx []int, raw []string) {
 	ord := memOrder(tabID, q, favorites)
+	state.mu.RLock()
+	defer state.mu.RUnlock()
 	idx = make([]int, len(ord))
 	raw = make([]string, len(ord))
 	for i, e := range ord {
@@ -717,12 +761,21 @@ func memTabVisibleCount(tabID string) int {
 	return n
 }
 
+// loadTabEntries returns a COPY of a tab's in-memory config slice, in
+// idx order. A copy, so that what a caller does to it does not reach a read
+// going on at the same time.
+// (The entry pointers are shared; result fields are read via e.snap().)
+func loadTabEntries(tabID string) []*ConfigEntry {
+	state.mu.RLock()
+	defer state.mu.RUnlock()
+	return append([]*ConfigEntry(nil), state.tabEntries[tabID]...)
+}
+
 // memEntryByRaw finds a config by its raw URL in memory, preferring preferTab
 // then any tab. Exact raw match first; if none, falls back to matching by node
 // BODY — a source refresh re-disambiguates names and rewrites the raw's #name
 // fragment, so the exact raw of a connected config can stop existing while the
-// same server (body) is still in the list. (Raw is effectively immutable per
-// entry, so an unlocked read is safe enough for this infrequent path.)
+// same server (body) is still in the list.
 func memEntryByRaw(preferTab, raw string) (*ConfigEntry, string, bool) {
 	state.mu.RLock()
 	defer state.mu.RUnlock()
@@ -740,20 +793,20 @@ func memEntryByRaw(preferTab, raw string) (*ConfigEntry, string, bool) {
 			}
 		}
 	}
-	body := nodeBody(raw)
+	body := link.NodeBody(raw)
 	if body == "" {
 		return nil, "", false
 	}
 	if preferTab != "" {
 		for _, e := range state.tabEntries[preferTab] {
-			if nodeBody(e.Raw) == body {
+			if link.NodeBody(e.Raw) == body {
 				return e, preferTab, true
 			}
 		}
 	}
 	for tid, ents := range state.tabEntries {
 		for _, e := range ents {
-			if nodeBody(e.Raw) == body {
+			if link.NodeBody(e.Raw) == body {
 				return e, tid, true
 			}
 		}

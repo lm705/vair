@@ -45,7 +45,7 @@ var (
 // harmless tidy-up and was not: the name goes straight into the "apps without
 // VPN" list, and sing-box matched it byte for byte, so every program with a
 // capital letter in its name was added to the list and then ignored by the
-// engine. The matching is case-insensitive now (see core.processMatchRegex), and
+// engine. The matching is case-insensitive now (see enginecfg.ProcessMatchRegex), and
 // showing "Discord.exe" as Discord.exe is what the person reading the list
 // expects. Deduplication and sorting stay case-insensitive.
 func ListRunningProcessNames() []string {

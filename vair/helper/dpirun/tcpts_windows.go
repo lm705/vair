@@ -5,11 +5,10 @@ package dpirun
 import (
 	"fmt"
 	"os/exec"
-	"path/filepath"
 	"strings"
 	"syscall"
+	"vair/helper/winsys"
 
-	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/registry"
 )
 
@@ -38,15 +37,11 @@ func tcpTimestampsOn() (bool, error) {
 // the running stack (new connections) and records it, leaving window scaling
 // as it was.
 func setTCPTimestamps(on bool) error {
-	sys, err := windows.GetSystemDirectory()
-	if err != nil {
-		return err
-	}
 	state := "disabled"
 	if on {
 		state = "enabled"
 	}
-	cmd := exec.Command(filepath.Join(sys, "netsh.exe"), "interface", "tcp", "set", "global", "timestamps="+state)
+	cmd := exec.Command(winsys.SystemProgram("netsh.exe"), "interface", "tcp", "set", "global", "timestamps="+state)
 	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
 	if out, err := cmd.CombinedOutput(); err != nil {
 		return fmt.Errorf("netsh: %v: %s", err, strings.TrimSpace(string(out)))

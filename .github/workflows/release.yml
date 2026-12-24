@@ -1,0 +1,230 @@
+# Builds a release: the portable Vair.exe and the setup program on Windows,
+# the deb, rpm and Arch packages on Linux, then attests where every file came
+# from (`gh attestation verify <file> -R lm705/vair`).
+#
+# A v* tag builds that tag and leaves a DRAFT release with the files and the
+# notes from CHANGELOG.md; the maintainer checks the files, signs version.json
+# on their own machine and only then publishes the release. No signing key is
+# ever here. A pushed build/<name> branch, or a run by hand, builds without a
+# release and keeps the files as a run artifact: a test build. (A run by hand
+# needs this file on main, which it reaches with the first release after it.)
+name: Release build
+
+on:
+  push:
+    tags: ["v*"]
+    branches: ["build/**"]
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Branch, tag or commit to build
+        required: true
+        default: dev
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ inputs.ref || github.ref }}
+  cancel-in-progress: false
+
+env:
+  REF: ${{ inputs.ref || github.ref }}
+
+jobs:
+  windows:
+    name: Windows
+    runs-on: windows-2025
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: vair
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.REF }}
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: vair/go.mod
+          cache-dependency-path: vair/go.sum
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: vair/frontend/package-lock.json
+      - name: wails3
+        run: |
+          # The version go.mod pins. Retried: a dropped connection to the module
+          # proxy or the checksum database should not fail the run.
+          v=$(go list -m -f '{{.Version}}' github.com/wailsapp/wails/v3)
+          for i in 1 2 3; do
+            go install "github.com/wailsapp/wails/v3/cmd/wails3@$v" && break
+            [ "$i" = 3 ] && exit 1
+            sleep 20
+          done
+      - name: Engines (pinned, SHA-256 checked)
+        # Without PSModulePath: the runner's PowerShell 7 puts its own modules
+        # there, which Windows PowerShell 5.1 cannot load.
+        run: env -u PSModulePath powershell -NoProfile -ExecutionPolicy Bypass -File scripts/download-engines.ps1
+      - name: Inno Setup 7 (pinned, SHA-256 checked)
+        # The runner image has Inno Setup 6, which cannot compile vair.iss.
+        shell: pwsh
+        env:
+          IS_URL: https://github.com/jrsoftware/issrc/releases/download/is-7_1_1/innosetup-7.1.1-x64.exe
+          IS_SHA256: 8a5a6711c3766a6e5fb74f280ba0e3551e719ce94538d901fdbd1f8f9920b3f0
+        run: |
+          $ProgressPreference = 'SilentlyContinue'
+          $exe = Join-Path $env:RUNNER_TEMP 'innosetup.exe'
+          Invoke-WebRequest -Uri $env:IS_URL -OutFile $exe
+          $got = (Get-FileHash -Algorithm SHA256 -Path $exe).Hash.ToLowerInvariant()
+          if ($got -ne $env:IS_SHA256) { throw "Inno Setup installer: SHA-256 $got, want $env:IS_SHA256" }
+          $dir = Join-Path $env:RUNNER_TEMP 'innosetup7'
+          $p = Start-Process -FilePath $exe -Wait -PassThru -ArgumentList `
+            '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/SP-', '/CURRENTUSER', "/DIR=$dir"
+          if ($p.ExitCode -ne 0) { throw "Inno Setup installer exited with $($p.ExitCode)" }
+          if (-not (Test-Path "$dir\ISCC.exe")) { throw "ISCC.exe not found in $dir" }
+          "ISCC=$($dir.Replace('\', '/'))/ISCC.exe" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
+      - name: Setup program
+        run: wails3 task windows:package ISCC="$ISCC"
+      # Last: both builds write bin/Vair.exe, and the portable one is the one
+      # that is published.
+      - name: Portable Vair.exe
+        run: wails3 task windows:build:portable
+      - name: Collect and check the version
+        run: |
+          version=$(sed -n 's/^  VERSION: "\(.*\)"$/\1/p' Taskfile.yml)
+          mkdir -p ../out
+          cp bin/Vair.exe "bin/Vair_${version}_setup.exe" ../out/
+          file_version=$(env -u PSModulePath powershell -NoProfile -Command "(Get-Item ../out/Vair.exe).VersionInfo.FileVersion" | tr -d '\r')
+          echo "Taskfile $version, Vair.exe $file_version"
+          case "$file_version" in "$version"|"$version.0") ;; *) echo "version mismatch"; exit 1 ;; esac
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows
+          path: out/
+          if-no-files-found: error
+          retention-days: 1  # only for the next job: vair-release has them all
+
+  linux:
+    name: Linux
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: vair
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.REF }}
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: vair/go.mod
+          cache-dependency-path: vair/go.sum
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: vair/frontend/package-lock.json
+      - name: GTK 4 and WebKitGTK 6.0
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends build-essential pkg-config libgtk-4-dev libwebkitgtk-6.0-dev
+      - name: wails3
+        run: |
+          # The version go.mod pins. Retried: a dropped connection to the module
+          # proxy or the checksum database should not fail the run.
+          v=$(go list -m -f '{{.Version}}' github.com/wailsapp/wails/v3)
+          for i in 1 2 3; do
+            go install "github.com/wailsapp/wails/v3/cmd/wails3@$v" && break
+            [ "$i" = 3 ] && exit 1
+            sleep 20
+          done
+      - name: Engines (pinned, SHA-256 checked)
+        run: scripts/download-engines.sh
+      - name: Packages
+        run: wails3 task linux:package
+      - name: Collect
+        run: |
+          mkdir -p ../out
+          cp bin/*.deb bin/*.rpm bin/*.pkg.tar.zst ../out/
+          ls -l ../out
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: linux
+          path: out/
+          if-no-files-found: error
+          retention-days: 1  # only for the next job: vair-release has them all
+
+  attest:
+    name: Checksums and provenance
+    needs: [windows, linux]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: dist
+          merge-multiple: true
+      - name: SHA-256
+        working-directory: dist
+        run: sha256sum * | tee ../SHA256SUMS
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: dist/*
+      - run: mv SHA256SUMS dist/
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: vair-release
+          path: dist/
+          if-no-files-found: error
+
+  draft:
+    name: Draft release
+    # A pushed tag only: a run by hand may stand on a tag and build another ref.
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    needs: attest
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: vair-release
+          path: dist
+      - name: Notes from CHANGELOG.md
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          version=$(sed -n 's/^  VERSION: "\(.*\)"$/\1/p' vair/Taskfile.yml)
+          if [ "v$version" != "$TAG" ]; then
+            echo "tag $TAG, but the Taskfile says $version"; exit 1
+          fi
+          python3 - "$version" > notes.md <<'EOF'
+          import re, sys
+          v = sys.argv[1]
+          text = open("CHANGELOG.md", encoding="utf-8").read()
+          m = re.search(r"^## \[" + re.escape(v) + r"\][^\n]*\n(.*?)(?=^## \[|\Z)", text, re.S | re.M)
+          if not m or not m.group(1).strip():
+              sys.exit("CHANGELOG.md has no section for " + v)
+          print(m.group(1).strip())
+          EOF
+          prev=$(git describe --tags --abbrev=0 "$TAG^")
+          printf '\n**Full Changelog**: https://github.com/%s/compare/%s...%s\n' "$GITHUB_REPOSITORY" "$prev" "$TAG" >> notes.md
+          cat notes.md
+      - name: Draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          gh release create "$TAG" --draft --verify-tag --title "Vair $TAG" --notes-file notes.md \
+            $(ls dist/* | grep -v SHA256SUMS)

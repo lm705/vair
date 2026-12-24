@@ -34,18 +34,7 @@ func buildSettingsExport() settingsExport {
 	state.mu.RLock()
 	var tabs []persistedTab
 	for _, t := range state.tabs {
-		pt := persistedTab{
-			ID: t.ID, Name: t.Name,
-			SourceURLs: t.SourceURLs, SourceDisabled: t.SourceDisabled, SourceFiles: t.SourceFiles,
-			RefreshMin: t.RefreshMin, ExcludeFilter: t.ExcludeFilter,
-			ExcludeDisabled: t.ExcludeDisabled, RefreshDisabled: t.RefreshDisabled,
-			DedupMode:       t.DedupMode,
-			AutoRefreshTest: t.AutoRefreshTest, Subs: t.Subs,
-			GitHubEnabled: t.GitHubEnabled, GitHubOwner: t.GitHubOwner,
-			GitHubRepo: t.GitHubRepo, GitHubFile: t.GitHubFile, GitHubPAT: t.GitHubPAT,
-		}
-		loaded := t.SourceLoaded
-		pt.SourceLoaded = &loaded
+		pt := persistTab(t)
 		if !t.IsMain {
 			// Snapshot the raw config strings (from memory; state.mu held) so the
 			// import on another machine sees the same configs without needing the
@@ -62,6 +51,7 @@ func buildSettingsExport() settingsExport {
 	settingsMu.RLock()
 	settingsCopy := appSettings
 	settingsMu.RUnlock()
+	keepRemoteAccess(&settingsCopy, AppSettings{})
 	return settingsExport{
 		Version:     settingsExportVersion,
 		ExportedAt:  time.Now().UTC().Format(time.RFC3339),
@@ -69,6 +59,15 @@ func buildSettingsExport() settingsExport {
 		AppSettings: settingsCopy,
 		Tabs:        tabs,
 	}
+}
+
+// keepRemoteAccess leaves remote access as cur has it. It is not in an export
+// and is not taken from one: with the key in the file, whoever has the file
+// controls this Vair, and whoever made the file controls the one it is
+// imported into.
+func keepRemoteAccess(s *AppSettings, cur AppSettings) {
+	s.RemoteEnabled, s.RemoteToken = cur.RemoteEnabled, cur.RemoteToken
+	s.RemotePort, s.RemoteIP = cur.RemotePort, cur.RemoteIP
 }
 
 // ExportSettingsFilename is the name the save dialog suggests
@@ -95,7 +94,10 @@ type BackupProgress struct {
 	Total   int    `json:"total"`
 	Path    string `json:"path,omitempty"`
 	Error   string `json:"error,omitempty"`
-	Seq     uint64 `json:"seq"`
+	// NetworkFiles is how many source files an import switched off (see
+	// switchOffNetworkFiles).
+	NetworkFiles int    `json:"network_files,omitempty"`
+	Seq          uint64 `json:"seq"`
 }
 
 var backupProg struct {
@@ -171,7 +173,8 @@ func ExportSettingsToFile(path string) (err error) {
 	}()
 
 	tmp := path + ".part"
-	f, err := os.Create(tmp)
+	// Private: the servers and their credentials are in it.
+	f, err := os.OpenFile(tmp, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600)
 	if err != nil {
 		return err
 	}
@@ -346,15 +349,18 @@ func ImportSettingsFromFile(path string, includeTabs bool) string {
 
 func importSettings(body []byte, includeTabs bool, path string) (res string) {
 	setBackupProgress(BackupProgress{Op: "import", Phase: "read", Running: true})
-	total := 0
+	total, networkFiles := 0, 0
 	defer func() {
 		if res != "" {
 			setBackupProgress(BackupProgress{Op: "import", Total: total, Error: res})
 		} else {
-			setBackupProgress(BackupProgress{Op: "import", Done: total, Total: total, Path: path})
+			setBackupProgress(BackupProgress{Op: "import", Done: total, Total: total, Path: path, NetworkFiles: networkFiles})
 		}
 	}()
-	var imp settingsExport
+	// Over the defaults, as the settings file is read: what an older or a
+	// shortened file does not mention is not switched off by it, the kill-switch
+	// and the DNS leak protection among it.
+	imp := settingsExport{AppSettings: defaultSettings()}
 	// The most hand-carried file of the three: an export is mailed, edited and
 	// re-saved, and a mark picked up on the way would make it "not valid JSON".
 	if err := json.Unmarshal(trimBOM(body), &imp); err != nil {
@@ -372,43 +378,39 @@ func importSettings(body []byte, includeTabs bool, path string) (res string) {
 	// done holding the state lock, which stopped the table for all of it.
 	var imported map[string][]*ConfigEntry // tabID → parsed configs
 	if includeTabs {
+		fixTabIDs(imp.Tabs)
+		networkFiles = switchOffNetworkFiles(imp.Tabs)
 		imported, total = parseImportedTabs(imp.Tabs, func(done, total int) {
 			setBackupProgress(BackupProgress{Op: "import", Phase: "parse", Running: true, Done: done, Total: total})
 		})
 	}
 
-	// Take ownership of the new state. Stop any running tests so they don't
-	// reference about-to-be-replaced *ConfigEntry pointers.
-	if atomic.LoadInt32(&state.pingRunning) == 1 {
-		cancelPingAll()
-	}
-	if atomic.LoadInt32(&state.speedRunning) == 1 {
-		cancelSpeedAll()
-	}
-	stopConnection()
+	// Take ownership of the new state. The tests are of rows about to be
+	// replaced.
+	stopTests(func(*testRun) bool { return true })
+	stopConnection("settings were restored from a file")
 
 	// Replace app settings (atomic on disk + in memory). The file goes through
-	// the checks a settings save makes — it was taken whole, so a value the
-	// window refuses (a test address without a scheme)
-	// arrived from a file unchecked. Two things stay this machine's own: its
-	// traffic totals, and the session mark — the import has just ended the
-	// connection, and the mark carried in the file was the other computer's,
-	// which made the next start restore a session this one never had.
+	// checks a change made in a window does. Four things stay this machine's own:
+	// its traffic totals, its background picture, remote access, and the session
+	// mark — the import has just ended the connection, and the mark carried in the
+	// file was the other computer's, which made the next start restore a session
+	// this one never had.
 	settingsMu.Lock()
 	next := imp.AppSettings
-	sanitizeTestURLs(&next, appSettings)
-	// Colours reach a stylesheet, so a file's go through the same checks; the
-	// background picture is this machine's file, and stays.
-	sanitizeTheme(&next)
-	sanitizeBackground(&next, appSettings)
-	next.StatsTotalUp, next.StatsTotalDown = appSettings.StatsTotalUp, appSettings.StatsTotalDown
-	next.LastSessionActive = false
 	// A file exported by an older version is brought up to date as one read
 	// at a start would be.
 	migrateSettings(&next)
+	sanitizeTestURLs(&next, appSettings)
+	sanitizeBackground(&next, appSettings)
+	sanitizeSettings(&next)
+	keepRemoteAccess(&next, appSettings)
+	next.StatsTotalUp, next.StatsTotalDown = appSettings.StatsTotalUp, appSettings.StatsTotalDown
+	next.LastSessionActive = false
 	appSettings = next
 	settingsMu.Unlock()
 	saveSettings()
+	SetFileLogging(next.LogToFile) // as a save from the settings window does
 	// Every window, the detached AUTO panel included, draws from these.
 	broadcastSettings(next)
 
@@ -417,95 +419,48 @@ func importSettings(body []byte, includeTabs bool, path string) (res string) {
 		return ""
 	}
 
-	// Rebuild tabs in memory from the imported document. Mirrors loadTabs but
-	// on injected data instead of tabs.json.
+	tabs := tabsOf(imp.Tabs)
 	state.mu.Lock()
-	state.tabs = []Tab{{ID: "main", Name: "Sources", IsMain: true, Closable: false}}
-	state.tabEntries = make(map[string][]*ConfigEntry) // wipe in-memory configs (rebuilt below)
-	state.entries = nil
-	for _, pt := range imp.Tabs {
-		if pt.ID == "main" {
-			for i, t := range state.tabs {
-				if t.ID == "main" {
-					state.tabs[i].ExcludeFilter = pt.ExcludeFilter
-					state.tabs[i].RefreshMin = pt.RefreshMin
-					state.tabs[i].ExcludeDisabled = pt.ExcludeDisabled
-					state.tabs[i].RefreshDisabled = pt.RefreshDisabled
-					break
-				}
-			}
-			continue
-		}
-		mode := pt.DedupMode
-		if mode == "" && pt.Dedup {
-			mode = "hide"
-		}
-		urls := pt.SourceURLs
-		if len(urls) == 0 && pt.SourceURL != "" {
-			urls = []string{pt.SourceURL}
-		}
-		tab := Tab{
-			ID: pt.ID, Name: pt.Name, IsMain: false, Closable: true,
-			SourceURLs: urls, SourceDisabled: pt.SourceDisabled, SourceFiles: pt.SourceFiles,
-			RefreshMin: pt.RefreshMin, ExcludeFilter: pt.ExcludeFilter,
-			ExcludeDisabled: pt.ExcludeDisabled, RefreshDisabled: pt.RefreshDisabled,
-			DedupMode:       mode,
-			AutoRefreshTest: pt.AutoRefreshTest, Subs: pt.subsOf(),
-			GitHubEnabled: pt.GitHubEnabled, GitHubOwner: pt.GitHubOwner,
-			GitHubRepo: pt.GitHubRepo, GitHubFile: pt.GitHubFile, GitHubPAT: pt.GitHubPAT,
-		}
-		if pt.SourceLoaded != nil {
-			tab.SourceLoaded = *pt.SourceLoaded
-		} else {
-			tab.SourceLoaded = len(urls) > 0 || len(pt.SourceFiles) > 0 || tab.gitHubReady()
-		}
-		state.tabs = append(state.tabs, tab)
+	for id := range state.fetches {
+		dropFetchLocked(id) // asked of tabs that are going
 	}
-	// Make sure the active tab still exists; fall back to "main" otherwise.
-	activeOK := false
-	for _, t := range state.tabs {
-		if t.ID == state.activeTab {
-			activeOK = true
-			break
-		}
-	}
-	if !activeOK {
+	imported["main"] = state.tabEntries["main"] // the built-in list is not in the file
+	state.tabs, state.tabEntries = tabs, imported
+	if tabLocked(state.activeTab) == nil {
 		state.activeTab = "main"
 	}
 	state.mu.Unlock()
-	// Import rebuilds everything: wipe the store, then write each tab's configs,
-	// counting them as they go into the database.
+	// No undo of what was deleted before: the tabs it was in are gone.
+	forgetDelete()
+	expireTabDelete()
+	memInvalidate("")
+	saveTabs()
 	if store != nil {
-		store.deleteAll()
 		step := backupStep(total)
-		saved := 0
-		lastStep := 0
+		saved, lastStep := 0, 0
 		setBackupProgress(BackupProgress{Op: "import", Phase: "save", Running: true, Total: total})
-		for tid, ents := range imported {
-			memReplace(tid, ents)
-			base := saved
+		for _, t := range tabs[1:] { // all but SOURCES
+			n, base := len(imported[t.ID]), saved
 			// The rows go in a batch at a time, so the count jumps; an update
 			// goes out whenever it passes into the next step.
-			if err := store.rewriteTab(tid, ents, false, func(n int) {
+			if err := store.WriteTab(t.ID, rowsNow(t.ID), !tabHasSource(t.ID), func(n int) {
 				if done := base + n; done/step != lastStep {
 					lastStep = done / step
 					setBackupProgress(BackupProgress{Op: "import", Phase: "save", Running: true, Done: done, Total: total})
 				}
 			}); err != nil {
-				vlog("warning", "config store replace %s: %v", tid, err)
+				vlog("warning", "the configurations of an imported tab could not be saved: %v", err)
 			}
-			saved += len(ents)
+			saved += n
 		}
-	} else {
-		for tid, ents := range imported {
-			memReplace(tid, ents)
-		}
+		// The rows of the tabs there were before go last: a program closed in the
+		// middle of an import still has them, or the new ones.
+		store.deleteGoneTabs()
 	}
-	saveTabs()
 
 	// Push the new tab list + active tab; the client re-fetches the window.
-	state.broadcast(SSEEvent{Type: "tabs_update", Payload: state.tabs})
-	state.broadcast(SSEEvent{Type: "active_tab", Payload: state.activeTab})
-	loadedSignal(state.activeTab)
+	broadcastTabs()
+	state.broadcast(SSEEvent{Type: "active_tab", Payload: activeTabID()})
+	loadedSignal(activeTabID())
 	return ""
 }

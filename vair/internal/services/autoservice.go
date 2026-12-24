@@ -1,6 +1,8 @@
 package services
 
 import (
+	"sync"
+
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/wailsapp/wails/v3/pkg/events"
 
@@ -18,8 +20,20 @@ import (
 // windows: closing the panel while the main window is hidden restores it.
 type AutoService struct{}
 
-// autoWindow is the AUTO panel window (nil while closed).
-var autoWindow *application.WebviewWindow
+// autoWindow is the AUTO panel window (nil while closed). Calls come from both
+// windows at once, and the closing of the window from a goroutine of its own.
+var (
+	autoWindow   *application.WebviewWindow
+	autoWindowMu sync.Mutex
+)
+
+// openPanel is the panel window, or nil. The lock is not held while the window
+// is asked for anything: that waits for the interface thread.
+func openPanel() *application.WebviewWindow {
+	autoWindowMu.Lock()
+	defer autoWindowMu.Unlock()
+	return autoWindow
+}
 
 // Enabled reports whether auto-connect is on.
 func (a *AutoService) Enabled() bool { return core.AutoEnabled() }
@@ -39,7 +53,8 @@ func (a *AutoService) Sweep() core.AutoSweepProgress { return core.AutoSweep() }
 func (a *AutoService) Candidates() []core.AutoCandDTO { return core.AutoCandidates() }
 
 // ConnectCand connects to the candidate with the given raw URL (panel click).
-func (a *AutoService) ConnectCand(raw, mode string) bool { return core.AutoConnectCand(raw, mode) }
+// Returns as ConnService.Connect does.
+func (a *AutoService) ConnectCand(raw, mode string) string { return core.AutoConnectCand(raw, mode) }
 
 // ReloadPool re-fetches the sources of every pool tab (the panel's reload).
 func (a *AutoService) ReloadPool() { core.ReloadPool() }
@@ -53,13 +68,18 @@ func (a *AutoService) MainVisible() bool {
 // OpenAuto opens (or focuses) the AUTO panel window ALONGSIDE the main window —
 // the header's auto button. Both windows stay visible.
 func (a *AutoService) OpenAuto() {
-	if autoWindow != nil {
-		autoWindow.Show()
-		autoWindow.Focus()
+	if w := openPanel(); w != nil {
+		w.Show()
+		w.Focus()
 		return
 	}
 	panelW, panelH := shell.PanelWindowSize(620, 760)
-	autoWindow = shell.App().Window.NewWithOptions(application.WebviewWindowOptions{
+	autoWindowMu.Lock()
+	defer autoWindowMu.Unlock()
+	if autoWindow != nil {
+		return // opened by a second call meanwhile
+	}
+	w := shell.App().Window.NewWithOptions(application.WebviewWindowOptions{
 		// Same title as the main window ON PURPOSE: the window is frameless (the
 		// title shows only in Task Manager / Alt-Tab), and Windows 10's Task
 		// Manager kept displaying a distinct title ("Vair — Auto") for the whole
@@ -78,8 +98,13 @@ func (a *AutoService) OpenAuto() {
 	// The panel's ✕ (or a stray OS close) closes just the panel — but never
 	// leaves the app with no visible window: if the main window is hidden
 	// (detached mode), bring it back.
-	autoWindow.OnWindowEvent(events.Common.WindowClosing, func(_ *application.WindowEvent) {
-		autoWindow = nil
+	autoWindow = w
+	w.OnWindowEvent(events.Common.WindowClosing, func(_ *application.WindowEvent) {
+		autoWindowMu.Lock()
+		if autoWindow == w {
+			autoWindow = nil
+		}
+		autoWindowMu.Unlock()
 		if shell.MainWindow() == nil || !shell.MainWindow().IsVisible() {
 			shell.ShowMain()
 		}
@@ -103,8 +128,8 @@ func (a *AutoService) Attach() {
 // CloseAuto closes the panel window (its titlebar ✕). The WindowClosing hook
 // set in OpenAuto restores the main window if it was hidden.
 func (a *AutoService) CloseAuto() {
-	if autoWindow != nil {
-		autoWindow.Close()
+	if w := openPanel(); w != nil {
+		w.Close()
 	}
 }
 

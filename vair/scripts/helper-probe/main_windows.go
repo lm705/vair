@@ -142,25 +142,39 @@ func run(anon, noCheck bool, steps []string) error {
 					req.KillSwitch = true
 				case "lan":
 					req.AllowLAN = true
+				default:
+					return fmt.Errorf("start: unknown option %q", p)
 				}
 			}
 		case "stop":
 			req = &api.Request{Op: api.OpStop}
 		case "stopkeep":
 			req = &api.Request{Op: api.OpStop, KeepBlock: true}
-		case "ks":
-			req = &api.Request{Op: api.OpKillSwitch, KillSwitch: arg == "on"}
-		case "session":
-			req = &api.Request{Op: api.OpSessionBlock, Enable: arg == "on"}
-		case "persist":
-			req = &api.Request{Op: api.OpPersistentBlock, Enable: arg == "on"}
+		case "ks", "session", "persist":
+			if arg != "on" && arg != "off" {
+				return fmt.Errorf("%s=%s: want on or off", name, arg)
+			}
+			switch name {
+			case "ks":
+				req = &api.Request{Op: api.OpKillSwitch, KillSwitch: arg == "on"}
+			case "session":
+				req = &api.Request{Op: api.OpSessionBlock, Enable: arg == "on"}
+			case "persist":
+				req = &api.Request{Op: api.OpPersistentBlock, Enable: arg == "on"}
+			}
 		case "firewall":
-			n := strings.Split(arg, ",")
+			// Three ports, 0 for a rule not wanted; fewer would remove the rules
+			// there are.
 			req = &api.Request{Op: api.OpFirewall}
-			if len(n) == 3 {
-				req.RemotePort, _ = strconv.Atoi(n[0])
-				req.LANHTTPPort, _ = strconv.Atoi(n[1])
-				req.LANSocksPort, _ = strconv.Atoi(n[2])
+			n := strings.Split(arg, ",")
+			if len(n) != 3 {
+				return fmt.Errorf("firewall=%s: want <remote>,<http>,<socks>", arg)
+			}
+			for i, port := range []*int{&req.RemotePort, &req.LANHTTPPort, &req.LANSocksPort} {
+				var err error
+				if *port, err = strconv.Atoi(n[i]); err != nil {
+					return fmt.Errorf("firewall: %w", err)
+				}
 			}
 		case "ruleset":
 			data, err := os.ReadFile(arg)
@@ -169,7 +183,10 @@ func run(anon, noCheck bool, steps []string) error {
 			}
 			req = &api.Request{Op: api.OpPutRuleSet, Name: filepath.Base(arg), Data: data}
 		case "wait":
-			sec, _ := strconv.Atoi(arg)
+			sec, err := strconv.Atoi(arg)
+			if err != nil {
+				return fmt.Errorf("wait: %w", err)
+			}
 			end := time.Now().Add(time.Duration(sec) * time.Second)
 			for time.Now().Before(end) {
 				select {

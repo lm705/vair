@@ -12,6 +12,7 @@ import (
 	"golang.org/x/sys/windows/registry"
 
 	"vair/core"
+	"vair/internal/osutil"
 )
 
 // notifyAppIDKey is where core registers the app id that lets Windows show our
@@ -186,7 +187,7 @@ func RunUninstallCleanup() {
 
 func writeUninstallLog(report string) {
 	for _, path := range []string{
-		filepath.Join(core.AppRootDir(), "uninstall.log"),
+		filepath.Join(osutil.AppDir(), "uninstall.log"),
 		filepath.Join(os.TempDir(), "vair-uninstall.log"),
 	} {
 		if f, err := os.Create(path); err == nil {
@@ -230,9 +231,9 @@ func hasFlag(args []string, want string) bool {
 // about a program that starts by itself — and the first time the user touched
 // that switch, it would turn autostart off by "turning it on".
 func RunEnableAutostart() {
-	s := core.GetSettings()
-	s.AutostartEnabled = true
-	core.SetSettings(s)
+	if _, _, err := core.ChangeSettings(map[string]any{"autostart_enabled": true}); err != nil {
+		log.Printf("autostart: %v", err)
+	}
 	if err := ApplyAutostart(true); err != nil {
 		log.Printf("autostart: %v", err)
 	}

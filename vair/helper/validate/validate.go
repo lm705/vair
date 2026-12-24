@@ -10,7 +10,9 @@
 //
 // So this is a WHITELIST, and it rejects by default. A config that a future
 // version of the app legitimately needs will be rejected until this file learns
-// about it, and that is the correct direction to fail in.
+// about it, and that is the correct direction to fail in. And what runs is what
+// was checked: Config returns the document to run, written again from the parts
+// it looked at.
 //
 // What it does NOT do, stated plainly rather than implied: it does not
 // understand sing-box semantics, and it does not stop a caller who is allowed to
@@ -24,6 +26,7 @@ import (
 	"fmt"
 	"path"
 	"regexp"
+	"strconv"
 	"strings"
 )
 
@@ -57,142 +60,189 @@ var ifaceName = regexp.MustCompile(`^vair[0-9]{0,2}$`)
 // adapter a crash left behind; the helper sweeps vair-* adapters itself.
 var ifaceNameWindows = regexp.MustCompile(`^vair-[0-9]{1,5}$`)
 
-// topLevel is every key allowed at the root of the document.
-//
-// "experimental" is deliberately absent. It is where sing-box keeps its HTTP
-// control API and the cache file — a control surface and a file write, both of
-// which would be running as root.
-var topLevel = map[string]bool{
-	"log":       true,
-	"dns":       true,
-	"inbounds":  true,
-	"outbounds": true,
-	"route":     true,
-	// endpoints carries protocols that own an interface rather than dialling
-	// out — WireGuard, and whatever sing-box adds there later. Allowed, but not
-	// blindly: checkEndpoints below admits one type and refuses the rest,
-	// because "a top-level key we now permit" is exactly how a whitelist stops
-	// being one.
-	"endpoints": true,
-}
+// The keys allowed in the objects whose every field is known: what the app
+// writes there, and nothing else. An object not listed here (an outbound, a
+// routing rule) may carry whatever sing-box knows, because a user can bring an
+// outbound of their own; checkValues looks through those for what reaches past
+// the network.
+var (
+	// "experimental" is deliberately absent. It is where sing-box keeps its HTTP
+	// control API and the cache file — a control surface and a file write, both
+	// of which would be running as root. So are "services", "ntp" and the
+	// certificate blocks.
+	topLevel = set("log", "dns", "inbounds", "outbounds", "endpoints", "route")
+	// Not "output": an arbitrary file write as root — the single most direct
+	// escalation available in an otherwise innocuous block.
+	logKeys = set("level", "timestamp", "disabled")
+	dnsKeys = set("servers", "rules", "final", "strategy", "independent_cache",
+		"disable_cache", "disable_expire", "cache_capacity", "reverse_mapping", "client_subnet")
+	tunKeys = set("type", "tag", "interface_name", "address", "mtu", "auto_route",
+		"strict_route", "auto_redirect", "stack", "route_exclude_address")
+	// The LAN-sharing listeners. No "tls": its certificates can be fetched and
+	// kept in a directory of the config's choosing. No "set_system_proxy": the
+	// system proxy is the app's to set, and it would be root's here.
+	listenerKeys = set("type", "tag", "listen", "listen_port", "users")
+	routeKeys    = set("rules", "rule_set", "final", "auto_detect_interface",
+		"default_domain_resolver", "find_process")
+	ruleSetKeys = set("type", "tag", "format", "path")
+	// No "system" and "name": those make an interface of the operating system's,
+	// under any name. No "listen_port": it would be root's to bind.
+	wireguardKeys = set("type", "tag", "address", "private_key", "peers", "mtu",
+		"detour", "inet4_bind_address", "inet6_bind_address")
+)
 
-// Config returns nil when raw is safe for the helper to run, and an error
-// naming the first problem otherwise.
-func Config(raw []byte, opt Options) error {
-	if opt.MinListenPort == 0 {
-		opt.MinListenPort = DefaultMinListenPort
-	}
+// outboundTypes are the ways out the app builds, and the ones a user's own JSON
+// outbound may be (internal/link, singboxJSONTypes). Not "tor", which runs a
+// program with arguments the configuration gives.
+var outboundTypes = set("direct", "socks", "http", "shadowsocks", "shadowtls",
+	"vmess", "vless", "trojan", "anytls", "hysteria", "hysteria2", "tuic", "naive", "ssh")
 
-	var doc map[string]json.RawMessage
-	if err := json.Unmarshal(raw, &doc); err != nil {
-		return fmt.Errorf("config is not a JSON object: %w", err)
-	}
+// dnsServerTypes are the resolvers the app builds. Not "resolved" and
+// "tailscale", which work with services of the system, nor "dhcp".
+var dnsServerTypes = set("local", "hosts", "fakeip", "udp", "tcp", "tls", "quic", "https", "h3")
 
-	for k := range doc {
-		if !topLevel[k] {
-			return fmt.Errorf("unsupported top-level key %q", k)
-		}
-	}
-
-	if err := checkLog(doc["log"]); err != nil {
-		return err
-	}
-	if err := checkInbounds(doc["inbounds"], opt); err != nil {
-		return err
-	}
-	if err := checkEndpoints(doc["endpoints"]); err != nil {
-		return err
-	}
-	// Paths are checked over the WHOLE document rather than at the places we
-	// expect them: rule_set today, something else after the next sing-box
-	// release. A whitelist that only looks where it remembers to look is not one.
-	var anyDoc interface{}
-	if err := json.Unmarshal(raw, &anyDoc); err != nil {
-		return fmt.Errorf("config is not valid JSON: %w", err)
-	}
-	return checkPaths(anyDoc, "", false, opt)
-}
-
-// checkLog rejects log.output, which is an arbitrary file write as root — the
-// single most direct escalation available in an otherwise innocuous block.
-func checkLog(raw json.RawMessage) error {
-	if len(raw) == 0 {
-		return nil
-	}
-	var log map[string]interface{}
-	if err := json.Unmarshal(raw, &log); err != nil {
-		return fmt.Errorf("log: %w", err)
-	}
-	if _, ok := log["output"]; ok {
-		return fmt.Errorf("log.output is not allowed: it would write a file as root")
-	}
-	return nil
-}
-
-// allowedEndpointTypes is what may appear in the endpoints list.
+// endpointTypes is what may appear in the endpoints list — protocols that own
+// an interface rather than dialling out.
 //
 // One entry, and it should stay short. sing-box's other endpoint type is
 // Tailscale, which authenticates, keeps state on disk and can expose an SSH
 // server — none of which an unprivileged caller should be able to ask a root
 // service for.
-var allowedEndpointTypes = map[string]bool{"wireguard": true}
+var endpointTypes = set("wireguard")
 
-// checkEndpoints admits WireGuard and refuses everything else by name.
-func checkEndpoints(raw json.RawMessage) error {
-	if len(raw) == 0 || string(raw) == "null" {
-		return nil
+func set(names ...string) map[string]bool {
+	m := make(map[string]bool, len(names))
+	for _, n := range names {
+		m[n] = true
 	}
-	var eps []map[string]interface{}
-	if err := json.Unmarshal(raw, &eps); err != nil {
-		return fmt.Errorf("endpoints: %w", err)
-	}
-	for i, ep := range eps {
-		t, _ := ep["type"].(string)
-		if !allowedEndpointTypes[t] {
-			return fmt.Errorf("endpoints[%d]: unsupported type %q", i, t)
-		}
-	}
-	return nil
+	return m
 }
 
-func checkInbounds(raw json.RawMessage, opt Options) error {
-	if len(raw) == 0 {
-		return fmt.Errorf("no inbounds: a TUN configuration needs exactly one tun inbound")
+// Config checks raw and returns the configuration to run: the same document,
+// written again from what was checked. The caller must run what it gets back
+// and not raw. sing-box reads JSON its own way — a key in any letter case, the
+// last of two equal keys — and a document it understands differently from this
+// package is a document nobody checked.
+func Config(raw []byte, opt Options) ([]byte, error) {
+	if opt.MinListenPort == 0 {
+		opt.MinListenPort = DefaultMinListenPort
 	}
-	var inbounds []map[string]interface{}
-	if err := json.Unmarshal(raw, &inbounds); err != nil {
-		return fmt.Errorf("inbounds: %w", err)
+	doc, err := decode(raw)
+	if err != nil {
+		return nil, err
 	}
+	if err := checkDocument(doc, opt); err != nil {
+		return nil, err
+	}
+	return json.Marshal(doc)
+}
 
+func checkDocument(doc object, opt Options) error {
+	if err := onlyKeys("the configuration", doc, topLevel); err != nil {
+		return err
+	}
+	log, err := child(doc, "log")
+	if err != nil {
+		return err
+	}
+	if err := onlyKeys("log", log, logKeys); err != nil {
+		return err
+	}
+	if err := checkInbounds(doc, opt); err != nil {
+		return err
+	}
+	if err := each(doc, "outbounds", func(where string, o object) error {
+		return checkType(where, o, outboundTypes)
+	}); err != nil {
+		return err
+	}
+	if err := each(doc, "endpoints", func(where string, o object) error {
+		if err := checkType(where, o, endpointTypes); err != nil {
+			return err
+		}
+		return onlyKeys(where, o, wireguardKeys)
+	}); err != nil {
+		return err
+	}
+	if err := checkDNS(doc); err != nil {
+		return err
+	}
+	if err := checkRoute(doc); err != nil {
+		return err
+	}
+	return checkValues(doc, "", place{}, opt)
+}
+
+func checkDNS(doc object) error {
+	dns, err := child(doc, "dns")
+	if err != nil {
+		return err
+	}
+	if err := onlyKeys("dns", dns, dnsKeys); err != nil {
+		return err
+	}
+	return each(dns, "servers", func(where string, o object) error {
+		return checkType("dns."+where, o, dnsServerTypes)
+	})
+}
+
+func checkRoute(doc object) error {
+	route, err := child(doc, "route")
+	if err != nil {
+		return err
+	}
+	if err := onlyKeys("route", route, routeKeys); err != nil {
+		return err
+	}
+	return each(route, "rule_set", func(where string, o object) error {
+		// Files the helper holds; a remote set would have root fetch it.
+		if err := checkType("route."+where, o, set("local")); err != nil {
+			return err
+		}
+		return onlyKeys("route."+where, o, ruleSetKeys)
+	})
+}
+
+func checkInbounds(doc object, opt Options) error {
 	tunCount := 0
-	for i, in := range inbounds {
-		typ, _ := in["type"].(string)
-		switch typ {
+	err := each(doc, "inbounds", func(where string, in object) error {
+		switch typ, _ := in["type"].(string); typ {
 		case "tun":
 			tunCount++
+			if err := onlyKeys(where, in, tunKeys); err != nil {
+				return err
+			}
 			name, _ := in["interface_name"].(string)
 			if opt.Windows {
 				if !ifaceNameWindows.MatchString(name) {
-					return fmt.Errorf("inbound %d: interface_name %q is not one of ours (want vair-1234)", i, name)
+					return fmt.Errorf("%s: interface_name %q is not one of ours (want vair-1234)", where, name)
 				}
-				break
+				return nil
 			}
 			if !ifaceName.MatchString(name) {
-				return fmt.Errorf("inbound %d: interface_name %q is not one of ours (want vair, vair0, vair12…)", i, name)
+				return fmt.Errorf("%s: interface_name %q is not one of ours (want vair, vair0, vair12…)", where, name)
 			}
+			return nil
 		case "mixed", "socks", "http":
-			// The LAN-sharing inbounds. Bounded by port only; what they carry is
-			// the caller's business, what they bind is ours.
-			port, ok := numberField(in, "listen_port")
+			// The LAN-sharing inbounds. What they carry is the caller's
+			// business, what they bind is ours.
+			if err := onlyKeys(where, in, listenerKeys); err != nil {
+				return err
+			}
+			port, ok := portField(in, "listen_port")
 			if !ok {
-				return fmt.Errorf("inbound %d (%s): listen_port is required", i, typ)
+				return fmt.Errorf("%s (%s): listen_port is required", where, typ)
 			}
 			if port < opt.MinListenPort {
-				return fmt.Errorf("inbound %d (%s): listen_port %d is below %d — root must not bind a privileged port", i, typ, port, opt.MinListenPort)
+				return fmt.Errorf("%s (%s): listen_port %d is below %d — root must not bind a privileged port", where, typ, port, opt.MinListenPort)
 			}
+			return nil
 		default:
-			return fmt.Errorf("inbound %d: unsupported type %q", i, typ)
+			return fmt.Errorf("%s: unsupported type %q", where, typ)
 		}
+	})
+	if err != nil {
+		return err
 	}
 	if tunCount != 1 {
 		return fmt.Errorf("expected exactly one tun inbound, found %d", tunCount)
@@ -200,48 +250,141 @@ func checkInbounds(raw json.RawMessage, opt Options) error {
 	return nil
 }
 
-func numberField(m map[string]interface{}, key string) (int, bool) {
-	v, ok := m[key]
+func portField(o object, key string) (int, bool) {
+	n, ok := o[key].(json.Number)
 	if !ok {
 		return 0, false
 	}
-	f, ok := v.(float64) // encoding/json gives every number as float64
-	if !ok {
-		return 0, false
-	}
-	return int(f), true
+	v, err := strconv.ParseUint(n.String(), 10, 16)
+	return int(v), err == nil
 }
 
-// checkPaths walks the decoded document and constrains every string that names
-// a file.
+// checkType refuses an object whose type is not among allowed; one without a
+// type too, since sing-box may have a default for it.
+func checkType(where string, o object, allowed map[string]bool) error {
+	t, _ := o["type"].(string)
+	if !allowed[t] {
+		return fmt.Errorf("%s: unsupported type %q", where, t)
+	}
+	return nil
+}
+
+func onlyKeys(where string, o object, allowed map[string]bool) error {
+	for k := range o {
+		if !allowed[k] {
+			return fmt.Errorf("%s: %q is not allowed", where, k)
+		}
+	}
+	return nil
+}
+
+// child is the object under key; nil when there is none.
+func child(o object, key string) (object, error) {
+	switch v := o[key].(type) {
+	case nil:
+		return nil, nil
+	case object:
+		return v, nil
+	default:
+		return nil, fmt.Errorf("%s is not an object", key)
+	}
+}
+
+// each calls check for every object of the list under key. sing-box also takes
+// a single object where a list of one is meant; the app never writes that, and
+// it is refused.
+func each(o object, key string, check func(where string, o object) error) error {
+	switch v := o[key].(type) {
+	case nil:
+		return nil
+	case []interface{}:
+		for i, e := range v {
+			where := fmt.Sprintf("%s[%d]", key, i)
+			m, ok := e.(object)
+			if !ok {
+				return fmt.Errorf("%s is not an object", where)
+			}
+			if err := check(where, m); err != nil {
+				return err
+			}
+		}
+		return nil
+	default:
+		return fmt.Errorf("%s is not a list", key)
+	}
+}
+
+// place is where in the document checkValues is, as far as the meaning of a
+// bare "path" goes.
+type place struct {
+	section string // the list the object is in: "outbounds", "servers"…
+	urlPath bool   // "path" is a part of a URL in this object
+}
+
+var sections = set("inbounds", "outbounds", "endpoints", "servers", "rules", "rule_set")
+
+// checkValues walks the whole document for what reaches past the network: a
+// file, a directory, a network namespace. The whole document rather than the
+// places we expect: an outbound may be the user's own JSON, and the next
+// sing-box release brings fields this package has never heard of. A whitelist
+// that only looks where it remembers to look is not one.
 //
 // Anything ending in "_path" is a file wherever it appears — certificate_path,
-// key_path, cache_file's path — so that test is schema-agnostic and stays right
-// as sing-box grows fields this package has never heard of.
-//
-// A bare "path" is not. sing-box uses that name for two unrelated things, and
-// treating them alike was wrong: a DoH server's `"path": "/dns-query"` is a URL
-// component, not a file, and the blanket check rejected the app's own
-// configuration for it. So a bare "path" counts only inside route.rule_set,
-// which is the one place it names a file — found by validating what the app
-// actually generates rather than by reading the schema.
-func checkPaths(node interface{}, key string, inRuleSet bool, opt Options) error {
+// private_key_path. A bare "path" is one too, except in the three places where
+// it is the path of a URL: a DNS-over-HTTPS server, a transport and an HTTP
+// proxy.
+func checkValues(node interface{}, key string, at place, opt Options) error {
 	switch v := node.(type) {
-	case map[string]interface{}:
-		for k, child := range v {
-			if err := checkPaths(child, k, inRuleSet || k == "rule_set", opt); err != nil {
+	case object:
+		in := place{section: at.section}
+		typ, _ := v["type"].(string)
+		switch {
+		case at.section == "servers":
+			in.urlPath = typ == "https" || typ == "h3"
+		case at.section == "outbounds":
+			in.urlPath = typ == "http" || key == "transport"
+		}
+		for k, c := range v {
+			if nameMaps[k] {
+				continue // names and plain strings, no fields (decode)
+			}
+			next := in
+			if sections[k] {
+				next = place{section: k}
+			}
+			if err := checkValues(c, k, next, opt); err != nil {
 				return err
 			}
 		}
 	case []interface{}:
-		for _, child := range v {
-			if err := checkPaths(child, key, inRuleSet, opt); err != nil {
+		for _, c := range v {
+			if err := checkValues(c, key, at, opt); err != nil {
 				return err
 			}
 		}
-	case string:
-		if strings.HasSuffix(key, "_path") || (key == "path" && inRuleSet) {
-			return checkPath(key, v, opt)
+	case nil:
+	default:
+		s, _ := v.(string)
+		switch {
+		case strings.HasSuffix(key, "_path"), key == "path" && !at.urlPath:
+			return checkPath(key, s, opt)
+		case strings.HasSuffix(key, "_directory"), key == "netns":
+			return fmt.Errorf("%s is not allowed", key)
+		case key == "plugin_opts":
+			return checkPluginOpts(s)
+		}
+	}
+	return nil
+}
+
+// checkPluginOpts refuses the one option of the built-in Shadowsocks plugins
+// that names a file: v2ray-plugin's cert=. The options are "a;b=c" with a
+// backslash before a character taken as it is; the backslashes are dropped
+// before the split, which can only find more options than there are.
+func checkPluginOpts(opts string) error {
+	for _, o := range strings.Split(strings.ReplaceAll(opts, `\`, ""), ";") {
+		if name, _, _ := strings.Cut(o, "="); strings.EqualFold(strings.TrimSpace(name), "cert") {
+			return fmt.Errorf("plugin_opts: cert is not allowed: it names a file")
 		}
 	}
 	return nil

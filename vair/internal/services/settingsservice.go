@@ -2,6 +2,7 @@ package services
 
 import (
 	"vair/core"
+	"vair/internal/enginecfg"
 	"vair/internal/remote"
 	"vair/internal/shell"
 )
@@ -31,12 +32,15 @@ func (s *SettingsService) ClearBackgroundImage() core.AppSettings { return core.
 // BackgroundImage is the background picture as a data URL, "" with none.
 func (s *SettingsService) BackgroundImage() string { return core.BackgroundImage() }
 
-// Set applies a settings save and returns the applied settings.
-func (s *SettingsService) Set(ns core.AppSettings) core.AppSettings {
-	old := core.GetSettings()
-	applied := core.SetSettings(ns)
-	afterSettingsChange(old, applied)
-	return applied
+// Change sets the settings named in patch, as the settings file names them, and
+// returns them all as they are now.
+func (s *SettingsService) Change(patch map[string]any) (core.AppSettings, error) {
+	was, now, err := core.ChangeSettings(patch)
+	if err != nil {
+		return now, err
+	}
+	afterSettingsChange(was, now)
+	return now, nil
 }
 
 // afterSettingsChange carries out what a changed setting does outside the
@@ -46,10 +50,14 @@ func (s *SettingsService) Set(ns core.AppSettings) core.AppSettings {
 // remote-access port or LAN sharing waited for the next unrelated change.
 func afterSettingsChange(old, applied core.AppSettings) {
 	if applied.AutostartEnabled != old.AutostartEnabled {
-		_ = shell.ApplyAutostart(applied.AutostartEnabled)
+		if err := shell.ApplyAutostart(applied.AutostartEnabled); err != nil {
+			core.LogEvent("error", "autostart: %v", err)
+		}
 	}
 	if applied.DeepLinkEnabled != old.DeepLinkEnabled {
-		_ = shell.RegisterDeepLink(applied.DeepLinkEnabled)
+		if err := shell.RegisterDeepLink(applied.DeepLinkEnabled); err != nil {
+			core.LogEvent("error", "vair:// links: %v", err)
+		}
 	}
 	// Switching the watch on sends one notification straight away, so whether
 	// this machine shows them is answered now rather than during an outage.
@@ -111,6 +119,9 @@ type RemoteInfo struct {
 	// why it is not although it is switched on (a fixed English phrase).
 	Listening bool   `json:"listening"`
 	Problem   string `json:"problem,omitempty"`
+	// PublicNetwork: Windows counts the network as public and lets no other
+	// device in — to the web interface or to the shared proxy.
+	PublicNetwork bool `json:"public_network,omitempty"`
 }
 
 // Remote returns the current remote-access info (ensuring a token exists so the
@@ -122,7 +133,7 @@ func (s *SettingsService) Remote() RemoteInfo {
 	}
 	listening, problem := remote.Status()
 	return RemoteInfo{Enabled: enabled, Token: token, Port: remote.Port(), IPs: remote.LocalIPv4s(),
-		Listening: listening, Problem: problem}
+		Listening: listening, Problem: problem, PublicNetwork: shell.OnlyPublicNetworks()}
 }
 
 // RegenerateRemoteToken replaces the access key (old links/QRs/cookies stop
@@ -160,25 +171,27 @@ func (s *SettingsService) RuleStats() core.RuleStatsDTO { return core.RuleStats(
 
 // CheckRules reads typed rule lines the way the configuration will: each comes
 // back in the form to keep, or with what is wrong with it.
-func (s *SettingsService) CheckRules(entries []string) []core.RuleCheck {
-	return core.CheckRules(entries)
+func (s *SettingsService) CheckRules(entries []string) []enginecfg.RuleCheck {
+	return enginecfg.CheckRules(core.RuleSetRoot(), entries)
 }
 
 // CheckRulesJSON reads the JSON rules as typed, the way a connection will: how
 // many rules it takes, what is wrong, what it leaves out.
-func (s *SettingsService) CheckRulesJSON(text string) core.RulesJSONCheck {
-	return core.CheckRulesJSON(text)
+func (s *SettingsService) CheckRulesJSON(text string) enginecfg.RulesJSONCheck {
+	return enginecfg.CheckRulesJSON(core.RuleSetRoot(), text)
 }
 
 // RulesToJSON writes the custom lists as JSON rules: what the JSON rules start
 // from when they are switched on.
-func (s *SettingsService) RulesToJSON(l core.RuleLists) string { return core.RuleListsToJSON(l) }
+func (s *SettingsService) RulesToJSON(l enginecfg.RuleLists) string {
+	return enginecfg.RuleListsToJSON(l)
+}
 
 // RulesFromJSON writes the JSON rules back into the custom lists, and says
 // which rules the lists cannot hold: what the lists get when the JSON rules
 // are switched off.
-func (s *SettingsService) RulesFromJSON(text string) core.RulesFromJSON {
-	return core.RuleListsFromJSON(text)
+func (s *SettingsService) RulesFromJSON(text string) enginecfg.RulesFromJSON {
+	return enginecfg.RuleListsFromJSON(text)
 }
 
 // OpenDataFolder shows the app's data directory in the file manager.
@@ -186,8 +199,8 @@ func (s *SettingsService) OpenDataFolder() {
 	shell.OpenPath(core.DataDir())
 }
 
-// TesterReport saves a testers' report (a test build only) and returns its
-// path; see core.TesterReport for what it holds.
+// TesterReport saves a diagnostics report and returns its path; see
+// internal/report for what it holds.
 func (s *SettingsService) TesterReport(in core.TesterReportInput) (string, error) {
 	return core.TesterReport(in)
 }
@@ -205,7 +218,7 @@ func (s *SettingsService) OpenReportFolder() {
 // that took. Progress is reported as export_progress (see core).
 func (s *SettingsService) Export() string {
 	path, err := shell.App().Dialog.SaveFile().
-		SetMessage("Vair — export settings").
+		SetMessage(shell.T("Vair — export settings", "Vair — экспорт настроек")).
 		SetFilename(core.ExportSettingsFilename()).
 		AddFilter("JSON (*.json)", "*.json").
 		PromptForSingleSelection()
@@ -227,7 +240,7 @@ func (s *SettingsService) BackupProgress() core.BackupProgress { return core.Bac
 // Returns "" on success, "cancelled", or an error text.
 func (s *SettingsService) Import(includeTabs bool) string {
 	paths, err := shell.App().Dialog.OpenFile().
-		SetTitle("Vair — import settings").
+		SetTitle(shell.T("Vair — import settings", "Vair — импорт настроек")).
 		CanChooseFiles(true).
 		AddFilter("JSON (*.json)", "*.json").
 		PromptForMultipleSelection()

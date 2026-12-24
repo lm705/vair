@@ -10,6 +10,8 @@ import (
 	"unsafe"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
+
+	"vair/internal/osutil"
 )
 
 var (
@@ -53,7 +55,7 @@ const (
 // look). ICON_SMALL uses SM_CXSMICON (16px @100%, 20px @125%).
 func ApplyWindowIcon() {
 	// Write the embedded .ico next to the engines so LoadImageW can read it.
-	iconPath := filepath.Join(os.Getenv("LOCALAPPDATA"), "vair", "bin", "icon.ico")
+	iconPath := filepath.Join(osutil.AppDir(), "bin", "icon.ico")
 	_ = os.MkdirAll(filepath.Dir(iconPath), 0o755)
 	_ = os.WriteFile(iconPath, windowIcon, 0o644)
 	pathW, err := syscall.UTF16PtrFromString(iconPath)
@@ -150,11 +152,7 @@ func RaiseWindow(w *application.WebviewWindow) {
 // default %APPDATA%\<BinaryName.exe>) keeps the WebView2 cache next to the rest
 // of the app's data. It holds only browser cache — no user data to migrate.
 func WebviewDataPath() string {
-	base := os.Getenv("LOCALAPPDATA")
-	if base == "" {
-		base = os.TempDir()
-	}
-	p := filepath.Join(base, "Vair", "WebView2")
+	p := filepath.Join(osutil.AppDir(), "WebView2")
 	_ = os.MkdirAll(p, 0o755)
 	return p
 }

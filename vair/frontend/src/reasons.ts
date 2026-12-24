@@ -29,64 +29,64 @@ export function endReasonText(r: string, tt: (s: string) => string): string {
     const tail = port[4].startsWith(',') ? tt('and no other port is free') : tt('choose another port in Settings → Local proxy')
     return tt('The proxy port is in use') + ': ' + port[1] + ' (' + port[2] + '), ' + owner + ' — ' + tail
   }
-  // "came up and carried nothing", with the kill-switch's half after it when a
-  // block holds (core noTrafficMessage). Two halves, each translated.
-  for (const head of [
-    'the proxy started but no traffic goes through it',
-    'the tunnel started but no traffic goes through it',
-    'the chain started but no traffic goes through it — test its configs one by one to find the one that does not answer',
-    // What the check found out, when it could (core noTrafficMessageWith).
-    'the tunnel started, but Windows sends traffic past it — another VPN or a network program holds the routes',
-    "the server answers, but programs' traffic does not get through the tunnel — an antivirus, a firewall, a DNS filter or another VPN on this computer may be in the way",
+  // The kill-switch's half, after any reason (core heldNote).
+  for (const held of [
+    'traffic stays blocked for 20 s (kill-switch), then the normal connection returns',
+    'traffic stays blocked (kill-switch); disconnect to release it',
   ]) {
-    if (r.startsWith(head)) {
-      const tail = r.slice(head.length)
-      const tails: Record<string, string> = {
-        '': '',
-        ' — traffic stays blocked for 20 s (kill-switch), then the normal connection returns':
-          ' — ' + tt('traffic stays blocked for 20 s (kill-switch), then the normal connection returns'),
-        ' — traffic stays blocked (kill-switch); disconnect to release it':
-          ' — ' + tt('traffic stays blocked (kill-switch); disconnect to release it'),
-      }
-      if (tail in tails) return tt(head) + tails[tail]
-    }
+    if (r.endsWith(' — ' + held)) return endReasonText(r.slice(0, -held.length - 3), tt) + ' — ' + tt(held)
   }
   // "resolve server: <the resolver's own words>"
   if (r.startsWith('resolve server: ')) return tt('could not resolve the server name') + ': ' + r.slice('resolve server: '.length)
   const known: Record<string, string> = {
+    'the configuration is no longer in the tab': tt('the configuration is no longer in the tab'),
+    'the configuration is no longer among the candidates': tt('the configuration is no longer among the candidates'),
     'TUN mode requires administrator/root. Run the program as admin.': tt(
       'TUN mode requires administrator rights. Start Vair as administrator.',
     ),
     'switched by hand': tt('switched by hand'),
     'disconnected by hand': tt('disconnected by hand'),
+    'Vair was closed': tt('Vair was closed'),
+    'settings were restored from a file': tt('settings were restored from a file'),
+    disconnected: tt('disconnected'),
     'auto: probe failed': tt('AUTO: the server stopped responding'),
+    'auto: the connection stopped answering': tt('AUTO: the server stopped responding'),
     'auto: no longer among the candidates': tt('AUTO: no longer among the candidates'),
     'auto: the candidate tabs changed': tt('AUTO: no longer among the candidates'),
     'the engine stopped': tt('the engine stopped'),
     'the tunnel interface is gone': tt('the tunnel interface is gone'),
     'the tunnel engine stopped unexpectedly': tt('the tunnel engine stopped unexpectedly'),
-    'came up but carried no traffic': tt('came up but carried no traffic'),
-    'the server stopped responding — connection closed': tt('the server stopped responding — connection closed'),
-    'the server stopped responding — traffic stays blocked (kill-switch); disconnect to release it': tt(
-      'the server stopped responding — traffic stays blocked (kill-switch); disconnect to release it',
+    'the connection to the Vair service was lost, and the tunnel stopped with it': tt(
+      'the connection to the Vair service was lost, and the tunnel stopped with it',
     ),
+    'came up but carried no traffic': tt('came up but carried no traffic'),
+    // Came up and carried nothing (core noTrafficMessageWith), the last three
+    // with what the check found out.
+    'the proxy started but no traffic goes through it': tt('the proxy started but no traffic goes through it'),
+    'the tunnel started but no traffic goes through it': tt('the tunnel started but no traffic goes through it'),
+    'the chain started but no traffic goes through it — test its configs one by one to find the one that does not answer': tt(
+      'the chain started but no traffic goes through it — test its configs one by one to find the one that does not answer',
+    ),
+    'the tunnel started, but Windows sends traffic past it — another VPN or a network program holds the routes': tt(
+      'the tunnel started, but Windows sends traffic past it — another VPN or a network program holds the routes',
+    ),
+    "the server answers, but programs' traffic does not get through the tunnel — an antivirus, a firewall, a DNS filter or another VPN on this computer may be in the way": tt(
+      "the server answers, but programs' traffic does not get through the tunnel — an antivirus, a firewall, a DNS filter or another VPN on this computer may be in the way",
+    ),
+    "the server's certificate is not the one in the link (SHA-256) — it was replaced on the server, or someone on the way intercepts the connection": tt(
+      "the server's certificate is not the one in the link (SHA-256) — it was replaced on the server, or someone on the way intercepts the connection",
+    ),
+    'the server stopped responding': tt('the server stopped responding'),
+    'the server stopped responding — connection closed': tt('the server stopped responding — connection closed'),
+    'the chain stopped responding': tt('the chain stopped responding'),
     'the chain stopped responding — connection closed (auto-connect does not rebuild a chain)': tt(
       'the chain stopped responding — connection closed (auto-connect does not rebuild a chain)',
-    ),
-    'the chain stopped responding — traffic stays blocked (kill-switch); disconnect to release it': tt(
-      'the chain stopped responding — traffic stays blocked (kill-switch); disconnect to release it',
     ),
     'not restored: the configuration is no longer in any tab': tt(
       'not restored: the configuration is no longer in any tab',
     ),
     'not restored: a configuration of the chain is no longer in any tab': tt(
       'not restored: a configuration of the chain is no longer in any tab',
-    ),
-    'not restored: the configuration is no longer in any tab — traffic stays blocked (kill-switch); disconnect to release it': tt(
-      'not restored: the configuration is no longer in any tab — traffic stays blocked (kill-switch); disconnect to release it',
-    ),
-    'not restored: a configuration of the chain is no longer in any tab — traffic stays blocked (kill-switch); disconnect to release it': tt(
-      'not restored: a configuration of the chain is no longer in any tab — traffic stays blocked (kill-switch); disconnect to release it',
     ),
     'xray no longer allows turning off the certificate check (allowInsecure) — pin the certificate instead: pinnedPeerCertSha256 in the configuration': tt(
       'xray no longer allows turning off the certificate check (allowInsecure) — pin the certificate instead: pinnedPeerCertSha256 in the configuration',
@@ -122,6 +122,9 @@ export function chainErrText(r: string, tt: (s: string) => string): string {
     'unparseable config in selection': tt('A config in the selection could not be read'),
     'bad idx': tt('A config of the selection is no longer in the tab'),
     'chain: a selected config is no longer in the tab': tt('A config of the selection is no longer in the tab'),
+    'a chain that needs both engines runs in proxy mode only': tt(
+      'This chain needs both engines, xray and sing-box. Such chains work only in PROXY mode.',
+    ),
     'this chain changes engine more than once — reorder it so all the WireGuard/Hysteria2/TUIC hops sit together': tt(
       'This chain changes engine more than once — reorder it so all the WireGuard/Hysteria2/TUIC configs sit together',
     ),
@@ -150,6 +153,9 @@ export function srcErrText(r: string, tt: (s: string) => string): string {
     'file not found': tt('file not found'),
     'no permission to read the file': tt('no permission to read the file'),
     'incomplete GitHub config': tt('the GitHub fields are not all filled in'),
+    'the server redirects to an address without encryption (http)': tt(
+      'the server redirects to an address without encryption (http)',
+    ),
   }
   if (known[r]) return known[r]
   if (/no such host/i.test(r)) return tt('the server name was not found') + ' (' + r + ')'
@@ -202,6 +208,41 @@ export function updErrText(r: string, tt: (s: string) => string): string {
   return r
 }
 
+// What dropping files onto the window came to (core ImportFiles).
+export function dropText(p: any, tt: (s: string) => string): string {
+  if (p?.refused) return tt("Files can't be added to the SOURCES tab")
+  const parts: string[] = []
+  if (p?.files > 0) parts.push(tt('files') + ': ' + p.files)
+  if (p?.seen > 0) parts.push(tt('sources') + ': ' + p.sources + ' / ' + p.seen)
+  const got = parts.length > 0
+  if (p?.skipped > 0) parts.push(tt('not read') + ': ' + p.skipped)
+  return (got ? tt('Imported') : tt('Nothing to import')) + (parts.length ? ' — ' + parts.join(', ') : '')
+}
+
+// Why the service TUN mode needs could not be installed or repaired (core
+// EnsurePrivilege), in the interface language. What a system tool said stays as
+// it came.
+export function privilegeErrText(r: string, tt: (s: string) => string): string {
+  if (/^the Vair helper service is missing from .* — reinstall Vair$/.test(r))
+    return tt('The Vair service is missing. Reinstall Vair.')
+  if (/^the Vair helper service is not repaired from a folder other accounts can change/.test(r))
+    return tt("Vair's service folder can be changed by other accounts") + '. ' + tt('Reinstall Vair.')
+  if (r === 'TUN mode needs the Vair helper service, which the setup program installs. Reinstall Vair.')
+    return tt('TUN mode needs the Vair service, which the setup program installs. Reinstall Vair.')
+  const rep = /^the Vair helper service could not be repaired: (.*)$/s.exec(r)
+  if (rep) return tt('The Vair service could not be repaired') + ' (' + rep[1] + ')'
+  const el = /^could not start the elevation helper: (.*)$/s.exec(r)
+  if (el) return tt('Vair could not be restarted as administrator') + ' (' + el[1] + ')'
+  if (r.startsWith('TUN mode needs the Vair helper, which comes with the .deb/.rpm package'))
+    return tt('TUN mode needs the Vair service. It comes with the .deb and .rpm packages; this copy was not installed from one.')
+  const hand = /^no pkexec on this system — install the helper by hand: (.*)$/.exec(r)
+  if (hand) return tt('This system has no pkexec. Install the Vair service by hand') + ': ' + hand[1]
+  if (r === 'the installation was cancelled') return tt('The installation was cancelled')
+  const never = /^the installer finished but .* never appeared — check: (.*)$/.exec(r)
+  if (never) return tt('The installer finished, but the Vair service did not start. Check') + ': ' + never[1]
+  return tt(r)
+}
+
 // Why the configuration form will not build or save a configuration (core
 // formToURL, BuildConfigURL, AddManualConfig, UpdateConfig), in the interface
 // language. What the parser said after "didn't validate" is its own detail and
@@ -217,4 +258,17 @@ export function formErrText(r: string, tt: (s: string) => string): string {
   const ip = /^"(.*)" looks like an incomplete IP address$/.exec(r)
   if (ip) return ip[1] + ': ' + tt('looks like an incomplete IP address')
   return tt(r)
+}
+
+// Why the kill-switch's block does not hold (internal/killswitch Gap), in the
+// interface language. The last two are about a block an earlier version put up
+// through Windows Firewall.
+export function blockGapText(r: string, tt: (s: string) => string): string {
+  if (r === "the block's filters are not in place in the Windows Filtering Platform")
+    return tt("the block's filters are not in place in the Windows Filtering Platform")
+  const off = /^the Windows firewall is switched off for this network \(the (\w+) profile\), so the block does not apply to it$/.exec(r)
+  if (off) return tt('Windows Firewall is switched off for this network, so the block does not apply to it') + ' (' + off[1] + ')'
+  const other = /^the (\w+) profile did not take the block/.exec(r)
+  if (other) return tt('Windows Firewall did not take the block for this network') + ' (' + other[1] + ')'
+  return r
 }

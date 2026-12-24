@@ -1,17 +1,13 @@
 package core
 
 import (
-	"bytes"
 	"context"
-	"encoding/binary"
 	"errors"
 	"fmt"
-	"io"
 	"net"
-	"net/http"
-	"strings"
 	"sync"
 	"time"
+	"vair/internal/netprobe"
 )
 
 // The VPN server's name, asked for encrypted.
@@ -21,172 +17,113 @@ import (
 // was no longer the one answering, but anyone on the path — the provider's DPI
 // first of all — still read which VPN server this machine was about to use. It
 // is now asked over DNS over HTTPS (RFC 8484) at the bootstrap server's own
-// address, which every preset answers on (Quad9 over HTTP/2 only). A server
-// that does not — a custom address — is asked in plain DNS as before, and the
-// log says so once; one that did answer is not dropped to plain DNS for a
-// single failure, which an attacker on the path could cause on purpose.
+// address (Quad9 over HTTP/2 only).
+//
+// Plain DNS is left for one case: an address of the user's own that has never
+// answered over HTTPS. A failure is no reason for it anywhere else, because
+// anyone on the path can cause one: dropping a few packets to port 443 was all
+// it took to have the name asked in the clear, for the rest of the run. So the
+// servers known to speak it (dohServers) are never asked any other way, one
+// that has answered once is remembered in the settings, and one that has not is
+// tried again every dohRetryAfter.
 
-// bootstrapDoHURL is where a server's DoH endpoint is; a var only for tests.
-var bootstrapDoHURL = func(server string) string {
-	return "https://" + net.JoinHostPort(server, "443") + "/dns-query"
+// bootstrapDoHURL is where a server's DoH endpoint is, and bootstrapDoHClient
+// what asks it; vars only for tests.
+var (
+	bootstrapDoHURL    = netprobe.DoHURL
+	bootstrapDoHClient = netprobe.NewDoHClient()
+)
+
+// bootstrapWay is who asks the bootstrap server: this program, or the service
+// for it (lookupsUnderBlock).
+type bootstrapWay struct {
+	https, plain func(ctx context.Context, server, host string) ([]net.IP, error)
 }
 
-// bootstrapDoHClient is shared, without keep-alive (see ownHTTPClient), with
-// HTTP/2 allowed — Quad9 refuses HTTP/1.1.
-var bootstrapDoHClient = &http.Client{
-	Timeout:   2500 * time.Millisecond,
-	Transport: &http.Transport{ForceAttemptHTTP2: true, DisableKeepAlives: true, TLSHandshakeTimeout: 2 * time.Second},
+var ownWay = bootstrapWay{
+	https: func(ctx context.Context, server, host string) ([]net.IP, error) {
+		return netprobe.LookupDoH(ctx, bootstrapDoHClient, bootstrapDoHURL(server), host)
+	},
+	plain: func(ctx context.Context, server, host string) ([]net.IP, error) {
+		return netprobe.LookupIP(ctx, bootstrapResolver(server), host)
+	},
 }
 
-// dohState remembers, per server, whether it has answered over DoH: one that
-// never has is treated as a plain-DNS server after the first failure (no point
-// waiting on it at every lookup), one that has is never quietly downgraded.
+// dohServers are the public resolvers known to answer DNS over HTTPS at their
+// address: the ones the settings offer, and the second address of each.
+var dohServers = map[string]bool{
+	"9.9.9.9": true, "149.112.112.112": true, // Quad9
+	"1.1.1.1": true, "1.0.0.1": true, // Cloudflare
+	"8.8.8.8": true, "8.8.4.4": true, // Google
+	"94.140.14.14": true, "94.140.15.15": true, // AdGuard
+}
+
+const (
+	// dohRetryAfter is how long a server that did not answer over HTTPS is
+	// asked in plain DNS before HTTPS is tried again.
+	dohRetryAfter = 10 * time.Minute
+	// dohFirstTry is the part of a lookup's time HTTPS gets at a server not
+	// known to speak it, so that plain DNS has some left.
+	dohFirstTry = 1500 * time.Millisecond
+)
+
+// dohState is when each server last failed to answer over HTTPS, for the
+// servers plain DNS is allowed at.
 var dohState = struct {
 	sync.Mutex
-	works map[string]bool // true: answered; false: tried and does not
-}{works: map[string]bool{}}
+	failed map[string]time.Time
+}{failed: map[string]time.Time{}}
 
-// lookupBootstrap resolves host at the bootstrap server: DoH, and plain DNS
-// only for a server that has never answered DoH.
-func lookupBootstrap(ctx context.Context, server, host string) ([]net.IP, error) {
+// speaksDoH reports whether server is known to answer over HTTPS.
+func speaksDoH(server string) bool {
+	settingsMu.RLock()
+	defer settingsMu.RUnlock()
+	return dohServers[server] || appSettings.BootstrapDoHSeen == server
+}
+
+// noteSpeaksDoH remembers that server answered over HTTPS, across restarts.
+func noteSpeaksDoH(server string) {
 	dohState.Lock()
-	works, known := dohState.works[server]
+	delete(dohState.failed, server)
 	dohState.Unlock()
-	if !known || works {
-		ips, err := dohLookupA(ctx, server, host)
-		if err == nil || errors.Is(err, errDNSNotFound) {
-			// "No such name" is an answer too, and it came over DoH: the
-			// server speaks it, and nothing more is asked anywhere else.
-			dohState.Lock()
-			dohState.works[server] = true
-			dohState.Unlock()
-			return ips, err
+	if speaksDoH(server) {
+		return
+	}
+	settingsMu.Lock()
+	appSettings.BootstrapDoHSeen = server
+	settingsMu.Unlock()
+	saveSettings()
+}
+
+// lookup resolves host at the bootstrap server: over HTTPS, and in
+// plain DNS only at a server that has never answered that way.
+func (w bootstrapWay) lookup(ctx context.Context, server, host string) ([]net.IP, error) {
+	if speaksDoH(server) {
+		ips, err := w.https(ctx, server, host)
+		if err != nil && !errors.Is(err, netprobe.ErrNoSuchHost) && ctx.Err() == nil {
+			ips, err = w.https(ctx, server, host) // a connection cut short gets one more try
 		}
-		if works {
-			// It has answered before: a failure now is not a reason to hand
-			// the name to anyone listening on the path.
+		if err != nil && !errors.Is(err, netprobe.ErrNoSuchHost) {
 			return nil, fmt.Errorf("DNS over HTTPS at %s: %w", server, err)
 		}
+		return ips, err
+	}
+	dohState.Lock()
+	failed, tried := dohState.failed[server]
+	dohState.Unlock()
+	if !tried || time.Since(failed) > dohRetryAfter {
+		tctx, cancel := context.WithTimeout(ctx, dohFirstTry)
+		ips, err := w.https(tctx, server, host)
+		cancel()
+		if err == nil || errors.Is(err, netprobe.ErrNoSuchHost) {
+			// "No such name" is an answer too, and it came over HTTPS.
+			noteSpeaksDoH(server)
+			return ips, err
+		}
 		dohState.Lock()
-		dohState.works[server] = false
+		dohState.failed[server] = time.Now()
 		dohState.Unlock()
 		vlog("warning", "bootstrap DNS %s does not answer DNS over HTTPS (%v) — the VPN server's name is asked for in plain DNS, which anyone on the path can read", server, err)
 	}
-	return bootstrapResolver(server).LookupIP(ctx, "ip4", host)
-}
-
-// dohLookupA asks server for host's IPv4 addresses with an RFC 8484 POST.
-func dohLookupA(ctx context.Context, server, host string) ([]net.IP, error) {
-	q, err := dnsQueryA(host)
-	if err != nil {
-		return nil, err
-	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, bootstrapDoHURL(server), bytes.NewReader(q))
-	if err != nil {
-		return nil, err
-	}
-	req.Header.Set("Content-Type", "application/dns-message")
-	req.Header.Set("Accept", "application/dns-message")
-	resp, err := bootstrapDoHClient.Do(req)
-	if err != nil {
-		return nil, err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("HTTP %d", resp.StatusCode)
-	}
-	body, err := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
-	if err != nil {
-		return nil, err
-	}
-	return dnsAnswersA(body)
-}
-
-// dnsQueryA is a DNS question for host's A records, recursion desired, id 0
-// (RFC 8484 recommends 0 for cacheability).
-func dnsQueryA(host string) ([]byte, error) {
-	host = strings.TrimSuffix(host, ".")
-	q := []byte{0, 0, 0x01, 0x00, 0, 1, 0, 0, 0, 0, 0, 0}
-	for _, label := range strings.Split(host, ".") {
-		if label == "" || len(label) > 63 {
-			return nil, fmt.Errorf("not a DNS name: %q", host)
-		}
-		q = append(q, byte(len(label)))
-		q = append(q, label...)
-	}
-	return append(q, 0, 0, 1, 0, 1), nil
-}
-
-var errShortDNS = errors.New("truncated DNS answer")
-
-// errDNSNotFound is a server's answer that the name has no IPv4 address —
-// NXDOMAIN, or a name with no A record. An answer, not a failure to get one:
-// asking another resolver would only hand the name to one more party.
-var errDNSNotFound = errors.New("no such host")
-
-// dnsNotFound reports whether err is that answer, from DoH or plain DNS.
-func dnsNotFound(err error) bool {
-	var de *net.DNSError
-	return errors.Is(err, errDNSNotFound) || (errors.As(err, &de) && de.IsNotFound)
-}
-
-// dnsAnswersA reads the A records out of a DNS response.
-func dnsAnswersA(m []byte) ([]net.IP, error) {
-	if len(m) < 12 {
-		return nil, errShortDNS
-	}
-	if rcode := m[3] & 0x0f; rcode == 3 {
-		return nil, errDNSNotFound
-	} else if rcode != 0 {
-		return nil, fmt.Errorf("DNS error code %d", rcode)
-	}
-	qd, an := int(binary.BigEndian.Uint16(m[4:])), int(binary.BigEndian.Uint16(m[6:]))
-	off := 12
-	skipName := func() error {
-		for {
-			if off >= len(m) {
-				return errShortDNS
-			}
-			l := int(m[off])
-			switch {
-			case l == 0:
-				off++
-				return nil
-			case l&0xc0 == 0xc0:
-				off += 2
-				return nil
-			default:
-				off += 1 + l
-			}
-		}
-	}
-	for i := 0; i < qd; i++ {
-		if err := skipName(); err != nil {
-			return nil, err
-		}
-		off += 4
-	}
-	var ips []net.IP
-	for i := 0; i < an; i++ {
-		if err := skipName(); err != nil {
-			return nil, err
-		}
-		if off+10 > len(m) {
-			return nil, errShortDNS
-		}
-		typ := binary.BigEndian.Uint16(m[off:])
-		rdlen := int(binary.BigEndian.Uint16(m[off+8:]))
-		off += 10
-		if off+rdlen > len(m) {
-			return nil, errShortDNS
-		}
-		if typ == 1 && rdlen == 4 {
-			ips = append(ips, net.IPv4(m[off], m[off+1], m[off+2], m[off+3]))
-		}
-		off += rdlen
-	}
-	if len(ips) == 0 {
-		return nil, errDNSNotFound
-	}
-	return ips, nil
+	return w.plain(ctx, server, host)
 }

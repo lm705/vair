@@ -236,7 +236,7 @@ func payloadName(b []byte) (string, int) {
 	return "", spyNot
 }
 
-// tlsServerName finds server_name in a TLS ClientHello.
+// TLSServerName finds server_name in a TLS ClientHello.
 func tlsServerName(b []byte) (string, int) {
 	if len(b) < 5 {
 		return "", spyNeedMore

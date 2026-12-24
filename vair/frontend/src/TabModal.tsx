@@ -18,13 +18,13 @@ import {
   SubInfoSection,
   emptyExInput,
   emptyExMap,
-  fmtBytes,
   mapToRules,
   rulesToMap,
   type ExInput,
   type ExMap,
 } from './tabshared'
 import CloseX from './closex'
+import { fmtBytes } from './format'
 import { srcErrText } from './reasons'
 
 type UrlRow = { url: string; disabled: boolean }
@@ -113,27 +113,30 @@ export default function TabModal({
   }, [tabId])
 
   // What the fetches started from here found — a source that did not load,
-  // and why — arrives with the tab list; the dialog shows it while open.
+  // and why — is asked for when the tabs change; the dialog shows it while open.
   useEffect(() => {
-    const off = Events.On('tabs_update', (e: any) => {
-      const t = ((e?.data?.payload || []) as any[]).find((x) => x?.id === tabId)
-      if (!t) return
-      setTab((prev: any) => (prev ? { ...prev, subs: t.subs, github_error: t.github_error } : prev))
-      // Auto-refresh can also be changed from the AUTO panel: take what is
-      // saved, unless an edit made here is still waiting to be applied.
-      if (loadedRef.current && !applyTimer.current) {
-        setRefreshMin(t.refresh_min || 0)
-        setRefreshDisabled(!!t.refresh_disabled)
-        setRefreshTest(t.auto_refresh_test || '')
-      }
-      setFiles((prev) =>
-        prev.map((f) => {
-          const m = (t.source_files || []).find((x: any) => x.path === f.path)
-          return m ? { ...f, error: m.error || '' } : f
-        }),
-      )
+    let gone = false
+    const off = Events.On('tabs_update', () => {
+      TabService.Detail(tabId).then((t: any) => {
+        if (gone || t?.id !== tabId) return
+        setTab((prev: any) => (prev ? { ...prev, subs: t.subs, github_error: t.github_error } : prev))
+        // Auto-refresh can also be changed from the AUTO panel: take what is
+        // saved, unless an edit made here is still waiting to be applied.
+        if (loadedRef.current && !applyTimer.current) {
+          setRefreshMin(t.refresh_min || 0)
+          setRefreshDisabled(!!t.refresh_disabled)
+          setRefreshTest(t.auto_refresh_test || '')
+        }
+        setFiles((prev) =>
+          prev.map((f) => {
+            const m = (t.source_files || []).find((x: any) => x.path === f.path)
+            return m ? { ...f, error: m.error || '' } : f
+          }),
+        )
+      })
     })
     return () => {
+      gone = true
       off?.()
     }
   }, [tabId])
@@ -205,12 +208,17 @@ export default function TabModal({
       flushApply()
     }, 250)
   }
+  // Every edit is applied as it is made; closing applies the one still waiting
+  // and what was typed into a filter without Enter. With neither, nothing is
+  // written: what changed elsewhere meanwhile — in the web interface, in the
+  // AUTO panel — would go back to what this dialog opened with.
   const closeModal = () => {
-    if (applyTimer.current) {
+    const typed = Object.values(efInput).some((v) => v.trim())
+    if (applyTimer.current || (loadedRef.current && typed)) {
       window.clearTimeout(applyTimer.current)
       applyTimer.current = 0
+      flushApply()
     }
-    if (loadedRef.current) flushApply()
     onClose()
   }
 

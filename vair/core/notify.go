@@ -1,0 +1,212 @@
+package core
+
+import (
+	"strings"
+	"sync/atomic"
+
+	"vair/internal/osutil"
+)
+
+// notifyMuted stops desktopNotify. The tests set it: a test that reaches a
+// notification showed a real one on the desktop it ran on, and on Windows
+// pointed Vair's notification icon in the registry at the test binary, which
+// is deleted when the run ends.
+var notifyMuted atomic.Bool
+
+// desktopNotify shows a system notification.
+func desktopNotify(title, body string) {
+	if !notifyMuted.Load() {
+		osutil.Notify(title, body)
+	}
+}
+
+// NotificationsBlockedReason returns a sentence to show the user when the
+// system will swallow our notifications, or "" when it will not.
+func NotificationsBlockedReason(lang string) string {
+	if osutil.NotificationsAllowed() {
+		return ""
+	}
+	if lang == "ru" {
+		return "Уведомления выключены в самой Windows (Параметры → Система → Уведомления) — сообщение о молчащем сервере не появится, пока они выключены"
+	}
+	return "Notifications are switched off in Windows itself (Settings → System → Notifications) — nothing will be shown until they are turned back on"
+}
+
+// notifyServerGone is the message shown when the watch gives up on a node.
+//
+// Written here rather than passed in from the frontend: a notification is
+// raised while nothing is on screen, and there may be no frontend listening at
+// all. The language is the one the dialogs are set to — the same setting, so
+// the notification does not arrive in a language the user did not choose.
+func notifyServerGone(name string, blocked bool) string {
+	settingsMu.RLock()
+	lang := appSettings.Language
+	settingsMu.RUnlock()
+	name = strings.TrimSpace(name)
+	if name != "" {
+		name += ": "
+	}
+	lapses := blocked && blockWillLapse()
+	if lang == "ru" {
+		if lapses {
+			return name + "сервер не отвечает. Трафик заблокирован ещё на 20 секунд, затем вернётся обычное соединение"
+		}
+		if blocked {
+			return name + "сервер не отвечает. Трафик заблокирован — отключитесь, чтобы снять блокировку"
+		}
+		return name + "сервер не отвечает — соединение закрыто"
+	}
+	if lapses {
+		return name + "the server stopped responding. Traffic is blocked for 20 more seconds, then the normal connection returns"
+	}
+	if blocked {
+		return name + "the server stopped responding. Traffic is blocked — disconnect to release it"
+	}
+	return name + "the server stopped responding — connection closed"
+}
+
+// notifyServerSilent is the message for a server that stopped answering while
+// nothing is set to act on it: the connection stays, and what to do is named.
+func notifyServerSilent(name string) string {
+	settingsMu.RLock()
+	lang := appSettings.Language
+	settingsMu.RUnlock()
+	name = strings.TrimSpace(name)
+	if name != "" {
+		name += ": "
+	}
+	if lang == "ru" {
+		return name + "сервер не отвечает. Подключение не закрыто — подключитесь к другому серверу или включите «Отключаться, если сервер не отвечает»"
+	}
+	return name + "the server is not answering. The connection is still open — connect to another server, or turn on \"Disconnect when the server stops answering\""
+}
+
+// notifyNoOther is the message for a dead server when AUTO has no other to move
+// to.
+func notifyNoOther(name string) string {
+	settingsMu.RLock()
+	lang := appSettings.Language
+	settingsMu.RUnlock()
+	name = strings.TrimSpace(name)
+	if name != "" {
+		name += ": "
+	}
+	if lang == "ru" {
+		return name + "сервер не отвечает, а других кандидатов у авто-подключения нет. Подключение не закрыто"
+	}
+	return name + "the server is not answering, and auto-connect has no other candidate. The connection is still open"
+}
+
+// notifyChainGone is the message for a chain that stopped answering.
+//
+// Its own wording, because its ending is different: for a single config AUTO
+// moves to another one and the user need not know, but a chain is a route the
+// user built — through this country, then that one — and AUTO has no way to
+// build another. Replacing it with one hop would quietly hand back a weaker
+// connection than the one that was asked for, so the session ends and this
+// says so.
+func notifyChainGone(name string, blocked bool) string {
+	settingsMu.RLock()
+	lang := appSettings.Language
+	settingsMu.RUnlock()
+	name = strings.TrimSpace(name)
+	if name != "" {
+		name += ": "
+	}
+	lapses := blocked && blockWillLapse()
+	if lang == "ru" {
+		if lapses {
+			return name + "цепочка перестала отвечать. Трафик заблокирован ещё на 20 секунд, затем вернётся обычное соединение"
+		}
+		if blocked {
+			return name + "цепочка перестала отвечать. Трафик заблокирован — отключитесь, чтобы снять блокировку"
+		}
+		return name + "цепочка перестала отвечать — соединение закрыто, автопереключение цепочку не пересобирает"
+	}
+	if lapses {
+		return name + "the chain stopped responding. Traffic is blocked for 20 more seconds, then the normal connection returns"
+	}
+	if blocked {
+		return name + "the chain stopped responding. Traffic is blocked — disconnect to release it"
+	}
+	return name + "the chain stopped responding — connection closed; auto-connect does not rebuild a chain"
+}
+
+// NotifyWatchTurnedOn confirms, in the place the real message will arrive, that
+// notifications work at all.
+//
+// Worth a toast of its own: everything about this feature is invisible until
+// something goes wrong, and a person who switches it on has no way of knowing
+// whether their machine will actually show them anything. One message at the
+// moment of switching answers that.
+func NotifyWatchTurnedOn() {
+	settingsMu.RLock()
+	lang := appSettings.Language
+	settingsMu.RUnlock()
+	// A machine that will not show the notification should say so somewhere the
+	// user is already looking, instead of staying silent about staying silent.
+	if reason := NotificationsBlockedReason(lang); reason != "" {
+		vlog("warning", "%s", reason)
+		return
+	}
+	if lang == "ru" {
+		desktopNotify("Vair", "Уведомления работают: сюда придёт сообщение, если сервер перестанет отвечать")
+		return
+	}
+	desktopNotify("Vair", "Notifications work: this is where a server that stops answering will be reported")
+}
+
+// notifyRestoreGone is raised when a start was to bring the last connection
+// back and its configuration — or one hop of its chain — is no longer in any
+// tab. No block is standing; the connection bar says which one is missing.
+func notifyRestoreGone() string {
+	settingsMu.RLock()
+	lang := appSettings.Language
+	settingsMu.RUnlock()
+	if lang == "ru" {
+		return "Подключение не восстановлено: его конфигурации больше нет ни в одной вкладке"
+	}
+	return "The connection was not restored: its configuration is no longer in any tab"
+}
+
+// notifyRestoreNotConnected is raised when a start spent its time trying to
+// bring the last connection back and none of the attempts connected. No block
+// is standing; the reason is on the connection bar.
+func notifyRestoreNotConnected() string {
+	settingsMu.RLock()
+	lang := appSettings.Language
+	settingsMu.RUnlock()
+	if lang == "ru" {
+		return "Не удалось восстановить подключение — причина в окне программы"
+	}
+	return "The connection could not be restored — the reason is in the app"
+}
+
+// notifyRestoreFailed is raised when the connection a start tried to bring back
+// did not come up and a firewall block had to be lifted for it. Both halves
+// matter: the tunnel is not there, and the protection that was standing in for
+// it is not there either.
+func notifyRestoreFailed() string {
+	settingsMu.RLock()
+	lang := appSettings.Language
+	settingsMu.RUnlock()
+	if lang == "ru" {
+		return "Не удалось восстановить подключение. Трафик остаётся заблокированным — снимите блокировку в окне программы или подключитесь заново"
+	}
+	return "The connection could not be restored. Traffic stays blocked — release it in the app, or connect something else"
+}
+
+// notifyBlockedAfterStart is raised when the program starts on a machine the
+// block is still holding — after a crash, and after the reboot a Windows update
+// makes, which is where most people will meet it. Nothing is wrong: the setting
+// is doing exactly what it says. But a computer with no internet and no
+// explanation is a computer somebody is about to start repairing.
+func notifyBlockedAfterStart() string {
+	settingsMu.RLock()
+	lang := appSettings.Language
+	settingsMu.RUnlock()
+	if lang == "ru" {
+		return "Трафик заблокирован постоянным kill-switch. Интернета нет, пока вы не подключитесь или не нажмёте «трафик заблокирован ✕» в окне Vair"
+	}
+	return "Traffic is blocked by the persistent kill-switch. There is no internet until you connect, or press \"traffic blocked ✕\" in Vair"
+}

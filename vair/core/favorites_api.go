@@ -1,5 +1,10 @@
 package core
 
+import (
+	"slices"
+	"vair/internal/link"
+)
+
 // The starred configurations, laid out where they can be seen.
 //
 // A star is kept in the settings file, keyed by the node body, so that it
@@ -52,7 +57,7 @@ func Favorites() []FavoriteDTO {
 	want := make(map[string]int, len(favs))
 	out := make([]FavoriteDTO, 0, len(favs))
 	for _, f := range favs {
-		body := nodeBody(f)
+		body := link.NodeBody(f)
 		if _, dup := want[body]; dup {
 			continue
 		}
@@ -68,14 +73,14 @@ func Favorites() []FavoriteDTO {
 	for tid, entries := range state.tabEntries {
 		for _, e := range entries {
 			es := e.snap()
-			i, ok := want[nodeBody(es.Raw)]
+			i, ok := want[link.NodeBody(es.Raw)]
 			if !ok || out[i].Present {
 				continue
 			}
 			out[i].Present = true
 			out[i].Raw = es.Raw
 			out[i].Name = es.Name
-			out[i].Host = hostPort(es.Host, es.Port)
+			out[i].Host = link.HostPort(es.Host, es.Port)
 			out[i].Proto = es.Protocol
 			out[i].Tab = titles[tid]
 		}
@@ -88,8 +93,8 @@ func Favorites() []FavoriteDTO {
 			continue
 		}
 		out[i].Raw = out[i].Body
-		if n, err := parseNode(out[i].Body); err == nil {
-			out[i].Host = hostPort(n.Host, n.Port)
+		if n, err := link.ParseNode(out[i].Body); err == nil {
+			out[i].Host = link.HostPort(n.Host, n.Port)
 			out[i].Proto = string(n.Kind)
 		}
 	}
@@ -116,19 +121,20 @@ func RemoveFavorites(bodies []string) int {
 	}
 	drop := make(map[string]struct{}, len(bodies))
 	for _, b := range bodies {
-		drop[nodeBody(b)] = struct{}{}
+		drop[link.NodeBody(b)] = struct{}{}
 	}
 	settingsMu.Lock()
-	kept := appSettings.Favorites[:0]
+	// A new list: the old one is in every copy of the settings handed out.
+	kept := make([]string, 0, len(appSettings.Favorites))
 	removed := 0
 	for _, f := range appSettings.Favorites {
-		if _, gone := drop[nodeBody(f)]; gone {
+		if _, gone := drop[link.NodeBody(f)]; gone {
 			removed++
 			continue
 		}
 		kept = append(kept, f)
 	}
-	appSettings.Favorites = append([]string(nil), kept...)
+	appSettings.Favorites = kept
 	settingsMu.Unlock()
 	if removed == 0 {
 		return 0
@@ -149,18 +155,20 @@ func RestoreFavorites(bodies []string) int {
 	settingsMu.Lock()
 	have := make(map[string]bool, len(appSettings.Favorites))
 	for _, f := range appSettings.Favorites {
-		have[nodeBody(f)] = true
+		have[link.NodeBody(f)] = true
 	}
+	favs := slices.Clone(appSettings.Favorites) // the old list is in copies read without the lock
 	added := 0
 	for _, b := range bodies {
-		body := nodeBody(b)
+		body := link.NodeBody(b)
 		if body == "" || have[body] {
 			continue
 		}
 		have[body] = true
-		appSettings.Favorites = append(appSettings.Favorites, body)
+		favs = append(favs, body)
 		added++
 	}
+	appSettings.Favorites = favs
 	settingsMu.Unlock()
 	if added == 0 {
 		return 0

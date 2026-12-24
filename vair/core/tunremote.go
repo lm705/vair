@@ -1,9 +1,8 @@
 package core
 
 import (
-	"context"
-	"os"
-	"os/exec"
+	"vair/internal/killswitch"
+	"vair/internal/tunclient"
 )
 
 // tunStopper is a TUN engine we do not own the process of.
@@ -19,39 +18,27 @@ type tunStopper interface {
 	Close()
 }
 
-// hybridParts carries the unprivileged half of a hybrid TUN session — the xray
-// child and the accounting around it — to whichever function finishes the
-// connect. Bundled rather than passed as eight parameters, and shared between
-// platforms so the two paths cannot disagree about what a session owns.
-type hybridParts struct {
-	xrayCmd     *exec.Cmd
-	xrayCancel  context.CancelFunc
-	xrayTmp     string
-	hopHTTPPort int // the xray's HTTP inbound: connManager.hopHTTPPort
-	counter     *trafficCounter
-	fwdCancel   context.CancelFunc
-	isChain     bool
-	chainLabels []string
-	chainRaws   []string
-	// facts is what the session was built with, captured by the connect path.
-	facts *sessionFacts
-}
-
-// stopHybridParts tears down that half. Used when the front-end fails to start
-// and the session never happens.
+// stopRemoteTunnel asks the helper to take the tunnel down — the interface, the
+// routes, its nftables rules — and closes the connection to it. Closing alone
+// would do it too, a dropped owner being a teardown; asking brings back what
+// went wrong.
 //
-//lint:ignore U1000 called from tunstart_linux.go; on Windows the app runs the engine itself
-func (h hybridParts) stop() {
-	if h.fwdCancel != nil {
-		h.fwdCancel()
+// The kill-switch's block stays for the next tunnel, as the Windows block does
+// (killswitch.HandOver): most teardowns are a switch. A disconnect takes it down
+// right after (endConnection).
+func stopRemoteTunnel(t tunStopper) {
+	defer t.Close()
+	stop := t.Stop
+	if h, ok := t.(*tunclient.Client); ok {
+		stop = func() error {
+			kept, err := h.StopForHandover()
+			if kept {
+				killswitch.NoteKept()
+			}
+			return err
+		}
 	}
-	if h.xrayCmd != nil && h.xrayCmd.Process != nil {
-		h.xrayCmd.Process.Kill() //nolint:errcheck
-	}
-	if h.xrayCancel != nil {
-		h.xrayCancel()
-	}
-	if h.xrayTmp != "" {
-		os.Remove(h.xrayTmp) //nolint:errcheck
+	if err := stop(); err != nil {
+		vlog("warn", "helper stop: %v", err)
 	}
 }

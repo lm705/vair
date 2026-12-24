@@ -3,7 +3,7 @@
 // (github.com/RixyPow/netzapret, presets/ — Zapret GUI's own and the
 // "Universal" ones NetZapret composes from the same sections, MIT).
 //
-// Usage, from dev/ (the NetZapret checkout is data: it is read, never run):
+// Usage, from vair/ (the NetZapret checkout is data: it is read, never run):
 //
 //	go run ./scripts/port-zapretgui -src <netzapret checkout> -rev <commit>
 //
@@ -168,15 +168,7 @@ func run(src, out, rev string) error {
 		}
 		parts[f] = strings.Join(strings.Fields(string(raw)), " ")
 	}
-	// Start from empty output directories: what a re-run no longer uses goes.
-	for _, d := range []string{"presets/zapretgui", listDir, binDir} {
-		if err := os.RemoveAll(filepath.Join(out, d)); err != nil {
-			return err
-		}
-		if err := os.MkdirAll(filepath.Join(out, d), 0o755); err != nil {
-			return err
-		}
-	}
+	o := bundlespec.NewOutput(out, "presets/zapretgui", listDir, binDir)
 	var ported []zapret.Preset
 	bins := map[string]bool{}
 	lists := map[string]bool{}
@@ -197,7 +189,7 @@ func run(src, out, rev string) error {
 			lists[l] = true
 		}
 		rel := "presets/zapretgui/" + strings.TrimPrefix(p.id, "zg-") + ".txt"
-		if err := os.WriteFile(filepath.Join(out, rel), []byte(text), 0o644); err != nil {
+		if err := o.Add(rel, []byte(text)); err != nil {
 			return err
 		}
 		ported = append(ported, zapret.Preset{ID: p.id, Name: map[string]string{"en": p.name, "ru": p.name}, File: rel, Group: "zapretgui"})
@@ -205,46 +197,38 @@ func run(src, out, rev string) error {
 	}
 	// Zapret GUI's own files are in vendor/zapret-gui; NetZapret's ("nz-" in a
 	// preset) are its config/lists and config/blobs, as its build lays them out.
-	copyAll := func(from, nzFrom, to string, names map[string]bool, text bool) error {
-		for name := range names {
-			path := filepath.Join(src, "vendor", "zapret-gui", from, name)
-			if rest, ok := strings.CutPrefix(name, "nz-"); ok {
-				path = filepath.Join(src, "config", nzFrom, rest)
-			}
-			data, err := os.ReadFile(path)
-			if err != nil {
-				return err
-			}
-			if text {
-				data = []byte(strings.ReplaceAll(string(data), "\r\n", "\n"))
-			}
-			if err := os.WriteFile(filepath.Join(out, to, name), data, 0o644); err != nil {
-				return err
-			}
+	where := func(name, gui, nz string) (dir, file string) {
+		if rest, ok := strings.CutPrefix(name, "nz-"); ok {
+			return filepath.Join(src, "config", nz), rest
 		}
-		return nil
+		return filepath.Join(src, "vendor", "zapret-gui", gui), name
 	}
-	if err := copyAll("bin", "blobs", binDir, bins, false); err != nil {
-		return err
+	for name := range bins {
+		dir, file := where(name, "bin", "blobs")
+		data, err := bundlespec.ReadFake(dir, file)
+		if err != nil {
+			return err
+		}
+		if err := o.Add(binDir+name, data); err != nil {
+			return err
+		}
 	}
-	if err := copyAll("lists", "lists", listDir, lists, true); err != nil {
-		return err
+	for name := range lists { // plain names: listName
+		dir, file := where(name, "lists", "lists")
+		data, err := os.ReadFile(filepath.Join(dir, file))
+		if err != nil {
+			return err
+		}
+		if err := o.Add(listDir+name, bundlespec.Text(data)); err != nil {
+			return err
+		}
 	}
 	fmt.Printf("%d lists, %d blobs\n", len(lists), len(bins))
 
-	var keep []zapret.Preset
-	for _, p := range spec.Presets {
-		if !strings.HasPrefix(p.ID, "zg-") {
-			keep = append(keep, p)
-		}
-	}
-	spec.Presets = append(keep, ported...)
-	for _, f := range []string{zapret.VairLua, "licenses/zapret-gui.txt"} {
-		if !bundlespec.Contains(spec.Files, f) {
-			spec.Files = append(spec.Files, f)
-		}
-	}
-	return bundlespec.Write(filepath.Join(out, "bundle.json"), spec)
+	spec.Presets = bundlespec.ReplacePresets(spec.Presets, "zg-", ported)
+	spec.AddFile(zapret.VairLua)
+	spec.AddFile("licenses/zapret-gui.txt")
+	return o.Write(spec)
 }
 
 // ref is one include list of a profile that belongs to a Vair set.

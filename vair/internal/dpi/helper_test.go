@@ -1,0 +1,339 @@
+package dpi
+
+import (
+	"context"
+	"net"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"vair/helper/api"
+
+	"vair/internal/tunclient"
+)
+
+// fakeHelper is the service's side of the DPI requests, with no engine
+// behind it: what it was asked, and what it answers.
+type fakeHelper struct {
+	mu       sync.Mutex
+	manifest api.DPIManifest
+	lists    map[string][]string
+	running  bool
+	conflict string
+	starts   []*api.Request // every dpi_start, refused ones too
+	stops    int
+	bundles  int
+	targets  []api.DPIVPNTarget // of the last dpi_start or dpi_vpn_targets
+	conns    []net.Conn
+	// refuse is asked about every request before it is carried out; an answer
+	// other than "" is the error it gets. It may block, as an engine that takes
+	// its time does.
+	refuse func(*api.Request) string
+}
+
+// withHelper gives a test a service of its own and a bypass that is off, and
+// puts back what was there.
+func withHelper(t *testing.T) *fakeHelper {
+	t.Helper()
+	f := &fakeHelper{
+		manifest: api.DPIManifest{
+			Version:  "2026.12.01",
+			Presets:  []api.DPIItem{{ID: "general", Game: true}, {ID: "second"}},
+			Services: []api.DPIItem{{ID: "youtube", Default: true, Check: []string{"https://www.youtube.com/"}}},
+			VPN: []api.DPIItem{{ID: "tls-1"}, {ID: "tls-2"},
+				{ID: "quic-1", Kind: api.VPNProtoQUIC}, {ID: "wg-1", Kind: api.VPNProtoWireGuard}},
+		},
+		lists: map[string][]string{"youtube": {"youtube.com", "googlevideo.com"}},
+	}
+	oldDial := dialEngine
+	dialEngine = f.dial
+	bypass.Lock()
+	h, run, note, warn, servers, starting := bypass.h, bypass.run, bypass.note, bypass.warn, bypass.servers, bypass.starting
+	bypass.h, bypass.run, bypass.note, bypass.warn, bypass.servers, bypass.starting = nil, engineRun{}, "", "", nil, nil
+	bypass.Unlock()
+	withEmptyVPNTargets(t)
+	t.Cleanup(func() {
+		engineOp.Lock() // whatever a test left running is over
+		CloseClient()
+		dialEngine = oldDial
+		bypass.Lock()
+		bypass.h, bypass.run, bypass.note, bypass.warn, bypass.servers, bypass.starting = h, run, note, warn, servers, starting
+		bypass.Unlock()
+		engineOp.Unlock()
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		for _, c := range f.conns {
+			c.Close()
+		}
+	})
+	return f
+}
+
+func (f *fakeHelper) dial() (*tunclient.Client, error) {
+	near, far := net.Pipe()
+	f.mu.Lock()
+	f.conns = append(f.conns, far)
+	f.mu.Unlock()
+	go f.serve(api.NewConn(far))
+	return tunclient.New(near)
+}
+
+func (f *fakeHelper) serve(c *api.Conn) {
+	for {
+		r, err := c.ReadRequest()
+		if err != nil {
+			return
+		}
+		resp := f.answer(r)
+		resp.ID = r.ID
+		if c.WriteResponse(resp) != nil {
+			return
+		}
+	}
+}
+
+func (f *fakeHelper) answer(r *api.Request) *api.Response {
+	f.mu.Lock()
+	refuse := f.refuse
+	if r.Op == api.OpDPIStart {
+		f.starts = append(f.starts, r)
+	}
+	f.mu.Unlock()
+	if refuse != nil {
+		if why := refuse(r); why != "" {
+			return &api.Response{Error: why}
+		}
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	resp := &api.Response{OK: true}
+	switch r.Op {
+	case api.OpHello:
+		resp.Protocol, resp.Version = api.ProtocolVersion, "test"
+	case api.OpDPIStart:
+		f.running, f.targets = true, nil
+		if r.VPN != nil {
+			f.targets = r.VPN.Targets
+		}
+	case api.OpDPIStop:
+		f.running = false
+		f.stops++
+	case api.OpPutDPIBundle:
+		f.running = false
+		f.bundles++
+	case api.OpDPIVPNTargets:
+		f.targets = r.VPN.Targets
+	case api.OpDPIManifest:
+		m := f.manifest
+		resp.DPIManifest = &m
+	case api.OpDPILists:
+		resp.DPILists = f.lists
+	}
+	resp.DPI = &api.DPIState{Running: f.running, BundleVersion: f.manifest.Version, Conflict: f.conflict}
+	return resp
+}
+
+// set changes the service's state.
+func (f *fakeHelper) set(change func()) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	change()
+}
+
+// has reports whether the engine knows an address as a VPN server.
+func (f *fakeHelper) has(ip string) bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.ContainsFunc(f.targets, func(t api.DPIVPNTarget) bool { return t.IP == ip })
+}
+
+// eventually waits for something that happens on another goroutine.
+func eventually(t *testing.T, what string, ok func() bool) {
+	t.Helper()
+	for end := time.Now().Add(5 * time.Second); time.Now().Before(end); time.Sleep(5 * time.Millisecond) {
+		if ok() {
+			return
+		}
+	}
+	t.Fatalf("never happened: %s", what)
+}
+
+func noteNow() (note string, on bool) {
+	bypass.Lock()
+	defer bypass.Unlock()
+	return bypass.note, bypass.run.on
+}
+
+// An engine that stopped by itself stops being routed for, and the window is
+// told why.
+func TestAnEngineThatStoppedByItselfIsNotShownAsRunning(t *testing.T) {
+	f := withHelper(t)
+	withSettings(t, func(s *Settings) { s.Services = []string{"youtube"} })
+	if err := SetEnabled(true); err != nil {
+		t.Fatal(err)
+	}
+	if len(RoutedSites()) == 0 {
+		t.Fatal("no sites routed with the bypass on")
+	}
+	f.set(func() { f.running, f.conflict = false, "GoodbyeDPI" })
+	tunclient.DPIChanged(api.DPIState{Running: false})
+	note, on := noteNow()
+	if on || RoutedSites() != nil {
+		t.Error("sites are still routed around the VPN for an engine that is gone")
+	}
+	if !strings.Contains(note, "GoodbyeDPI") {
+		t.Errorf("the reason does not name the conflicting tool: %q", note)
+	}
+}
+
+// The service's word that it has given up on an engine, arriving after another
+// has been started, is about the one before.
+func TestALateWordAboutTheLastEngineIsNotAboutThisOne(t *testing.T) {
+	withHelper(t)
+	withSettings(t, func(s *Settings) { s.Services = []string{"youtube"} })
+	if err := SetEnabled(true); err != nil {
+		t.Fatal(err)
+	}
+	tunclient.DPIChanged(api.DPIState{Running: false})
+	if note, on := noteNow(); !on || note != "" {
+		t.Errorf("a running engine is shown as stopped: on %v, %q", on, note)
+	}
+}
+
+// A state read between the stop and the start of a restart does not turn the
+// bypass off.
+func TestAStatusReadDuringARestartDoesNotTurnTheBypassOff(t *testing.T) {
+	f := withHelper(t)
+	withSettings(t, func(s *Settings) { s.Services = []string{"youtube"} })
+	if err := SetEnabled(true); err != nil {
+		t.Fatal(err)
+	}
+	engineOp.Lock()
+	f.set(func() { f.running = false }) // new sets are going in
+	Status()
+	f.set(func() { f.running = true })
+	engineOp.Unlock()
+	eventually(t, "the question was asked again", func() bool { return !recheckQueued.Load() })
+	engineOp.Lock() // after it
+	engineOp.Unlock()
+	if note, on := noteNow(); !on || note != "" {
+		t.Errorf("a restart turned the bypass off: on %v, %q", on, note)
+	}
+}
+
+// A connection to the service that ends between the engine's start and the end
+// of the operation takes the engine with it.
+func TestALostConnectionDuringAStartIsNotARunningBypass(t *testing.T) {
+	f := withHelper(t)
+	withSettings(t, func(s *Settings) { s.Services = []string{"youtube"} })
+	f.refuse = func(r *api.Request) string {
+		if r.Op == api.OpDPILists { // the engine is up, and the service goes away
+			f.mu.Lock()
+			for _, c := range f.conns {
+				c.Close()
+			}
+			f.mu.Unlock()
+		}
+		return ""
+	}
+	SetEnabled(true) //nolint:errcheck — which of the two notices first is not what is tested
+	eventually(t, "the bypass is off", func() bool { _, on := noteNow(); return !on })
+}
+
+// A server on its way to being dialled waits until the engine has it, not until
+// the engine has been asked to take it.
+func TestADialWaitsForTheEngineToHaveItsServer(t *testing.T) {
+	f := withHelper(t)
+	withSettings(t, func(s *Settings) { s.SitesOff, s.VPN, s.VPNStrategy = true, true, "tls-1" })
+	first := "vless://" + vlessUUID + "@203.0.113.7:443?security=reality&sni=example.com&pbk=AAAA&type=tcp#a"
+	if n := mustNode(t, first); n != nil {
+		ensureServer(n, time.Second, false)
+	}
+	if err := SetEnabled(true); err != nil {
+		t.Fatal(err)
+	}
+	// The next server needs a port the engine was not started with: a restart,
+	// which takes a while.
+	f.set(func() {
+		f.refuse = func(r *api.Request) string {
+			switch r.Op {
+			case api.OpDPIVPNTargets:
+				return "a new port"
+			case api.OpDPIStart:
+				time.Sleep(400 * time.Millisecond)
+			}
+			return ""
+		}
+	})
+	ensureServer(mustNode(t, strings.Replace(first, "203.0.113.7:443", "203.0.113.8:8443", 1)), 5*time.Second, false)
+	if !f.has("203.0.113.8") {
+		t.Error("the handshake went out before the engine had the server")
+	}
+
+	// A restart that is refused is an answer too: the dial does not wait it out.
+	f.set(func() {
+		f.refuse = func(r *api.Request) string {
+			if r.Op == api.OpDPIVPNTargets || r.Op == api.OpDPIStart {
+				return "refused"
+			}
+			return ""
+		}
+	})
+	start := time.Now()
+	ensureServer(mustNode(t, strings.Replace(first, "203.0.113.7:443", "203.0.113.9:9443", 1)), 5*time.Second, false)
+	if d := time.Since(start); d > 2*time.Second {
+		t.Errorf("waited %v for an engine that had refused", d)
+	}
+}
+
+// A connection made while the bypass comes up waits for it, and no longer than
+// it takes.
+func TestAConnectionWaitsForABypassThatIsComingUp(t *testing.T) {
+	f := withHelper(t)
+	withSettings(t, func(s *Settings) { s.Services, s.StartWithApp = []string{"youtube"}, true })
+	WaitStart(context.Background()) // nothing coming up: at once
+	ExpectAtLaunch()
+	f.refuse = func(r *api.Request) string {
+		if r.Op == api.OpDPIStart {
+			time.Sleep(200 * time.Millisecond)
+		}
+		return ""
+	}
+	go StartAtLaunch()
+	WaitStart(context.Background())
+	if len(RoutedSites()) == 0 {
+		t.Error("the wait ended before the bypass was up")
+	}
+
+	// The one that follows a connection given up does not wait at all.
+	over := comingUp()
+	defer over()
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	start := time.Now()
+	WaitStart(ctx)
+	if d := time.Since(start); d > time.Second {
+		t.Errorf("a cancelled connection waited %v", d)
+	}
+}
+
+// A connection the app has already replaced says nothing about the engine that
+// runs now when it ends.
+func TestTheEndOfAReplacedConnectionStopsNothing(t *testing.T) {
+	f := withHelper(t)
+	withSettings(t, func(s *Settings) { s.Services = []string{"youtube"} })
+	if err := SetEnabled(true); err != nil {
+		t.Fatal(err)
+	}
+	old, err := f.dial()
+	if err != nil {
+		t.Fatal(err)
+	}
+	old.Close()
+	engineLost(old, "gone")
+	if note, on := noteNow(); !on || note != "" {
+		t.Errorf("on %v, note %q", on, note)
+	}
+}

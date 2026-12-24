@@ -2,12 +2,16 @@
 
 [Русский](README.md) | [English](README_EN.md) | **فارسی** | [中文](README_ZH.md)
 
-[![Download](https://img.shields.io/github/downloads/lm705/vair/total?label=Download&logo=github)](https://github.com/lm705/vair/releases)
 [![Release](https://img.shields.io/github/v/release/lm705/vair?label=Release)](https://github.com/lm705/vair/releases/latest)
-![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20Linux-blue)
-[![License](https://img.shields.io/github/license/lm705/vair)](LICENSE)
-[![Stars](https://img.shields.io/github/stars/lm705/vair?style=flat)](https://github.com/lm705/vair/stargazers)
+[![Downloads](https://img.shields.io/github/downloads/lm705/vair/total?label=Downloads&logo=github)](https://github.com/lm705/vair/releases)
+[![Latest version downloads](https://img.shields.io/github/downloads/lm705/vair/latest/total?label=Latest%20version)](https://github.com/lm705/vair/releases/latest)
+[![Stars](https://img.shields.io/github/stars/lm705/vair?style=flat&label=Stars)](https://github.com/lm705/vair)
+[![License](https://img.shields.io/github/license/lm705/vair?label=License)](LICENSE)
+![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20Linux-blue)<br>
 [![Telegram](https://img.shields.io/badge/Telegram-vair705-26A5E4?logo=telegram&logoColor=white)](https://t.me/vair705)
+[![Wiki](https://img.shields.io/badge/Wiki-in%20Russian-6E5494?logo=gitbook&logoColor=white)](https://github.com/lm705/vair/wiki)
+[![Codeberg](https://img.shields.io/badge/Mirror-Codeberg-2185D0?logo=codeberg&logoColor=white)](https://codeberg.org/lm705/vair)
+[![Tribute](https://img.shields.io/badge/Support-Tribute-EA4AAA?logo=githubsponsors&logoColor=white)](https://t.me/tribute/app?startapp=dXb6)
 
 > ⚠️ این ترجمه توسط هوش مصنوعی انجام شده و ممکن است نادقیق باشد. نسخهٔ [روسی](README.md) مرجع اصلی است.
 
@@ -21,7 +25,7 @@ Vair تأخیر، سرعت و IP خروجی پیکربندی‌ها را برر�
 
 > ℹ️ **توجه:** این فهرست داخلی فقط **در خاک روسیه** جمع‌آوری و آزمایش می‌شود، بنابراین ممکن است در کشور شما کار نکند. در این صورت اشتراک‌ها و پیکربندی‌های خودتان را اضافه کنید — همهٔ امکانات زیر با آن‌ها هم دقیقاً به همین شکل کار می‌کند.
 
-<a href="screenshots/main-window.png"><img src="screenshots/main-window.png" alt="پنجرهٔ اصلی Vair: پیکربندی‌های پروتکل‌های مختلف با نتایج آزمایش" width="900"></a>
+[<img src="screenshots/main-window.png" alt="پنجرهٔ اصلی Vair: پیکربندی‌های پروتکل‌های مختلف با نتایج آزمایش" width="900">](screenshots/main-window.png)
 
 <details>
 <summary><b>تصاویر بیشتر</b></summary>
@@ -30,11 +34,11 @@ Vair تأخیر، سرعت و IP خروجی پیکربندی‌ها را برر�
 
 **پنل AUTO: اتصال، گزینه‌ها و بررسی IP**
 
-<a href="screenshots/auto-panel.png"><img src="screenshots/auto-panel.png" alt="پنل AUTO: اتصال، گزینه‌ها و بررسی IP" width="450"></a>
+[<img src="screenshots/auto-panel.png" alt="پنل AUTO: اتصال، گزینه‌ها و بررسی IP" width="450">](screenshots/auto-panel.png)
 
 **پنل DPI: عبور از DPI برای سایت‌های انتخابی و استراتژی**
 
-<a href="screenshots/dpi-panel.png"><img src="screenshots/dpi-panel.png" alt="پنل DPI: عبور برای سایت‌ها روشن است، انتخاب سایت‌ها و استراتژی" width="360"></a>
+[<img src="screenshots/dpi-panel.png" alt="پنل DPI: عبور برای سایت‌ها روشن است، انتخاب سایت‌ها و استراتژی" width="360">](screenshots/dpi-panel.png)
 
 **AUTO از سروری که دیگر پاسخ نمی‌دهد جدا می‌شود (تصویر نمایشی)**
 
@@ -42,15 +46,15 @@ Vair تأخیر، سرعت و IP خروجی پیکربندی‌ها را برر�
 
 **تنظیمات: بخش Tunnel و توضیح kill-switch**
 
-<a href="screenshots/settings.png"><img src="screenshots/settings.png" alt="تنظیمات، بخش Tunnel، با توضیح باز kill-switch" width="720"></a>
+[<img src="screenshots/settings.png" alt="تنظیمات، بخش Tunnel، با توضیح باز kill-switch" width="720">](screenshots/settings.png)
 
 **پنل Connections: کدام برنامه‌ها از طریق Vair به کجا وصل می‌شوند**
 
-<a href="screenshots/connections.png"><img src="screenshots/connections.png" alt="پنل Connections: برنامه‌ها، مقصدها و ترافیک از طریق تونل" width="900"></a>
+[<img src="screenshots/connections.png" alt="پنل Connections: برنامه‌ها، مقصدها و ترافیک از طریق تونل" width="900">](screenshots/connections.png)
 
 **تاریخچهٔ اندازه‌گیری‌های یک پیکربندی**
 
-<a href="screenshots/history.png"><img src="screenshots/history.png" alt="تاریخچهٔ اندازه‌گیری: تأخیر، سرعت و آخرین بررسی‌ها" width="520"></a>
+[<img src="screenshots/history.png" alt="تاریخچهٔ اندازه‌گیری: تأخیر، سرعت و آخرین بررسی‌ها" width="520">](screenshots/history.png)
 
 </details>
 
@@ -62,7 +66,7 @@ Vair تأخیر، سرعت و IP خروجی پیکربندی‌ها را برر�
 
 ## دانلود
 
-همهٔ فایل‌ها در صفحهٔ [**Releases**](https://github.com/lm705/vair/releases/latest) هستند.
+همهٔ فایل‌ها در صفحهٔ [**Releases**](https://github.com/lm705/vair/releases/latest) هستند. اگر GitHub باز نمی‌شود، آخرین نسخه در سایت آینه هم هست: [**Codeberg**](https://codeberg.org/lm705/vair/releases/latest).
 
 | فایل | سیستم | توضیح |
 |---|---|---|
@@ -80,7 +84,7 @@ sudo pacman -U ./vair-*-x86_64.pkg.tar.zst      # Arch
 
 **پیش‌نیازها.** ویندوز — WebView2 Runtime: در ویندوز ۱۱ از پیش وجود دارد و اگر نباشد، نصب‌کننده آن را نصب می‌کند. لینوکس — x86_64، GTK 4.10+ و WebKitGTK 6.0 (Ubuntu 22.04 مناسب نیست)؛ عبور از DPI به `nftables` نیاز دارد که بسته نصب آن را توصیه می‌کند. موتورهای xray، sing-box و عبور از DPI (winws2 همراه WinDivert در Windows، و nfqws2 در Linux) همراه برنامه ارائه می‌شوند.
 
-**بررسی فایل‌ها.** فایل‌های ویندوز با گواهی امضا نشده‌اند، به همین دلیل ممکن است ویندوز در اولین اجرا پیام «Windows protected your PC» را نشان دهد: روی «More info» و سپس «Run anyway» کلیک کنید. SHA-256 هر فایل در صفحهٔ انتشار نمایش داده می‌شود. به‌روزرسانی از داخل برنامه فایل را فقط وقتی دانلود می‌کند که امضای فهرست به‌روزرسانی معتبر باشد، و فقط وقتی نصب می‌کند که SHA-256 آن مطابقت داشته باشد.
+**بررسی فایل‌ها.** فایل‌های ویندوز با گواهی امضا نشده‌اند، به همین دلیل ممکن است ویندوز در اولین اجرا پیام «Windows protected your PC» را نشان دهد: روی «More info» و سپس «Run anyway» کلیک کنید. SHA-256 هر فایل در صفحهٔ انتشار در GitHub نمایش داده می‌شود. به‌روزرسانی از داخل برنامه فایل را فقط وقتی دانلود می‌کند که امضای فهرست به‌روزرسانی معتبر باشد، و فقط وقتی نصب می‌کند که SHA-256 آن مطابقت داشته باشد.
 
 اطلاعات بیشتر در [نصب و اجرا](https://github.com/lm705/vair/wiki/Установка-и-запуск) *(به زبان روسی)*.
 
@@ -137,6 +141,8 @@ sudo pacman -U ./vair-*-x86_64.pkg.tar.zst      # Arch
 
 فهرستی از پیکربندی‌های رایگان VLESS که در روسیه کار می‌کنند.
 
+فایل‌های به‌روز: [vless_alive.txt](https://raw.githubusercontent.com/lm705/vair/main/vless_alive.txt)، [all_alive.txt](https://raw.githubusercontent.com/lm705/vair/main/all_alive.txt).
+
 این فهرست از پیش در تب **SOURCES** برنامه بارگذاری شده است. دکمه **RELOAD** آخرین نسخه فایل را دریافت می‌کند.
 
 تفاوت `all_alive.txt` در این است که پیکربندی‌های همهٔ پروتکل‌ها را در خود دارد: VLESS، VMess، Trojan، Shadowsocks، Hysteria2 و TUIC.
@@ -188,14 +194,16 @@ sudo pacman -U ./vair-*-x86_64.pkg.tar.zst      # Arch
 
 ## حمایت مالی
 
-[DALINK](https://dalink.to/lm705) (برای نمایش قیمت به روبل، بدون VPN باز کنید)
+- [**Tribute**](https://t.me/tribute/app?startapp=dXb6) — در تلگرام
+- [**DALINK**](https://dalink.to/lm705) (برای نمایش قیمت به روبل، بدون VPN باز کنید)
 
 | شبکه | آدرس |
 |---|---|
-| ERC20 (USDT) | `0x37072eb42019a258a801df002e5c8d5542709165` |
+| ERC20 (USDT, ETH) | `0x37072eb42019a258a801df002e5c8d5542709165` |
 | TRC20 (USDT) | `TGz3wkGFL7PNjSoxpDnM5WgXEvod3qfz3k` |
 | SOL (USDT) | `F7pVS8N74ARDJYmiTqFeViRVHZhXJ8toJsxyrmWstfmi` |
-| TON (USDT) | `UQBxGaG0hBVKarg6TJVaqvCN0hOFAodQjnCZ9rdnUaWxcbDV` |
+| TON (USDT, TON) | `UQBxGaG0hBVKarg6TJVaqvCN0hOFAodQjnCZ9rdnUaWxcbDV` |
+| BTC | `18X54xGMxqNW7zfJikLm7yQMpKpP94uVJ2` |
 
 اطلاعات آدرس‌های «پرداخت» صرفاً جهت اطلاع‌رسانی ارائه شده است.
 

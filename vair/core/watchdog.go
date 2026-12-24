@@ -1,14 +1,17 @@
 package core
 
-import "time"
+import (
+	"context"
+	"time"
+	"vair/internal/osutil"
+)
 
-// What the supervisor may conclude without asking the network, and when it must
-// stop trusting what it measured earlier.
+// The health of the connection that is up: what may be concluded without asking
+// the network, when to ask, and when to stop trusting what was measured
+// earlier.
 //
-// Two questions, both about the same loop.
-//
-// The first is whether a probe is needed at all. Every fifteen seconds the
-// supervisor sends a request through the tunnel to find out whether it still
+// Whether a check is needed at all is the first question. Every fifteen seconds
+// one sends a request through the tunnel to find out whether it still
 // carries anything — while the user's own traffic is going through it and
 // answering that question far better than any probe could. Vair copies every
 // byte of that traffic through its own relay in both modes, so the counters are
@@ -16,10 +19,11 @@ import "time"
 // nothing coming back are the first sign of the failure the probe exists to
 // catch, and neither costs a packet to observe.
 //
-// The second is whether the machine was asleep. A laptop that is shut and
-// opened an hour later comes back to a supervisor whose timers all fired at
-// once and whose last measurement is an hour old — which used to read as a dead
-// tunnel and cost the user their connection for no reason.
+// Whether its answer means anything is the second. A laptop that is shut and
+// opened an hour later comes back to timers that all fired at once and a
+// measurement an hour old, and one that has left its Wi-Fi has no server that
+// answers — which used to read as a dead tunnel and cost the user their
+// connection for no reason.
 
 // livenessHint is what the byte counters say about a connection nobody has
 // probed yet.
@@ -54,18 +58,17 @@ const (
 
 // livenessWatch remembers the counters between ticks. Zero value is ready.
 type livenessWatch struct {
-	raw      string // the configuration these counters belong to
 	up, down int64
 	seen     bool
 	sentAt   time.Time // when bytes first went out with nothing coming back
 }
 
-// look reports what the counters have to say. raw identifies the session, so a
-// reconnect — whose counters start again at zero — is never read as traffic
-// that stopped.
-func (w *livenessWatch) look(raw string, up, down int64, now time.Time) livenessHint {
-	if !w.seen || w.raw != raw {
-		*w = livenessWatch{raw: raw, up: up, down: down, seen: true}
+// look reports what the counters of a session have to say. A reconnect, whose
+// counters start again at zero, takes a new watch (linkHealth): it is not
+// traffic that stopped.
+func (w *livenessWatch) look(up, down int64, now time.Time) livenessHint {
+	if !w.seen {
+		*w = livenessWatch{up: up, down: down, seen: true}
 		return livenessUnknown
 	}
 	prevUp, prevDown := w.up, w.down
@@ -99,24 +102,125 @@ func (w *livenessWatch) look(raw string, up, down int64, now time.Time) liveness
 // answers the question they raised.
 func (w *livenessWatch) answered() { w.sentAt = time.Time{} }
 
-// reset forgets the counters, for a caller that knows the evidence is stale.
-func (w *livenessWatch) reset() { *w = livenessWatch{} }
+// linkHealth is what has been seen of one session. The next one starts with
+// none of it.
+type linkHealth struct {
+	session uint64
+	fails   int       // failed checks in a row
+	asked   time.Time // the last check; zero before the first
+	bytes   livenessWatch
+}
 
-// clockJumped reports whether the world moved on without this loop.
+// checkAgain is how soon after a failed check the next one goes out.
 //
-// wallGap is how much time passed on the clock on the wall, monoGap how much
-// passed for the process; tick is how long the loop meant to wait. The two
-// disagree when the machine slept — every operating system stops the monotonic
-// clock while it is suspended, and the wall clock comes back with the hours
-// that went by — and the loop alone falls behind when the process was frozen
-// for some other reason: a paused virtual machine, a host swapping heavily.
-//
-// Both mean the same thing to a supervisor: what was measured before it is not
-// evidence about now.
-func clockJumped(wallGap, monoGap, tick time.Duration) bool {
-	const slack = 4 * time.Second
-	if wallGap-monoGap > slack {
-		return true // the clock ran while we did not
+// A server that has died usually keeps accepting connections — the socket opens,
+// the handshake completes, and nothing comes back. Only a real request notices,
+// and only failures in a row are trusted enough to act on. At a 30-second
+// interval that is a minute and a half of a tunnel that swallows everything
+// while the app says "connected".
+const checkAgain = 5 * time.Second
+
+func (h *linkHealth) follow(cs ConnState) {
+	if h.session != cs.Session {
+		*h = linkHealth{session: cs.Session}
 	}
-	return monoGap > tick+slack // we did not run
+}
+
+// due reports whether it is time to ask the tunnel. Bytes coming back are proof
+// already, and bytes leaving into silence are the failure itself, caught sooner
+// than the interval would have caught it.
+func (h *linkHealth) due(cs ConnState, cm *connManager) bool {
+	h.follow(cs)
+	if cs.Checking {
+		return false // that check is the first
+	}
+	up, down := cm.bytes()
+	hint := h.bytes.look(up, down, time.Now())
+	wait := autoHealthInterval()
+	switch {
+	case h.fails > 0:
+		// Whatever the counters say. A failed check is not a silent one: it opens
+		// a connection, and a server that accepts and then answers nothing useful
+		// still sends bytes back through the counting relay. They were read as
+		// "traffic is flowing", the failures never added up, and a dead server
+		// was never left.
+		wait = min(wait, checkAgain)
+	case hint == livenessAlive:
+		wait = livenessQuietProbe
+	case hint == livenessSuspect:
+		wait = livenessSuspectRecheck
+	}
+	last := h.asked
+	if last.IsZero() {
+		last = cs.StartedAt // it was checked when it came up
+	}
+	return time.Since(last) >= wait
+}
+
+// linkVerdict is what a check of the tunnel says about its server.
+type linkVerdict int
+
+const (
+	// linkUnknown: nothing. The session has been replaced since, or the machine
+	// slept through the question, or it has no network to ask over.
+	linkUnknown linkVerdict = iota
+	linkAlive
+	linkDead
+)
+
+// check asks the tunnel whether it still carries traffic: how fast, or why not.
+// It does not count the failure; the caller knows what else is one.
+func (h *linkHealth) check(cs ConnState, cm *connManager) (linkVerdict, time.Duration, string) {
+	h.asked = time.Now()
+	from := osutil.SinceBoot()
+	alive, rtt, why := probeLiveTunnel(context.Background(), cm)
+	if _, away := sleptThrough(from, 20*time.Second); away {
+		h.fails = 0
+		return linkUnknown, 0, ""
+	}
+	if !sessionStillOurs(cm, cs.Session) {
+		return linkUnknown, 0, ""
+	}
+	if alive {
+		h.bytes.answered()
+		markNoAnswer(cm, cs.Session, false)
+		noteLiveRTT(cs, rtt)
+		return linkAlive, rtt, ""
+	}
+	if !networkLooksUp() {
+		return linkUnknown, 0, ""
+	}
+	autoLiveRtt.Store(0)
+	if why == "" {
+		why = "no answer"
+	}
+	return linkDead, 0, why
+}
+
+// markNoAnswer sets the NoAnswer of a session, while that is the one that is
+// up, and reports whether it changed.
+func markNoAnswer(cm *connManager, session uint64, on bool) bool {
+	cm.mu.Lock()
+	if cm.state.Status != ConnConnected || cm.state.Session != session || cm.state.NoAnswer == on {
+		cm.mu.Unlock()
+		return false
+	}
+	cm.state.NoAnswer = on
+	cm.mu.Unlock()
+	state.broadcast(SSEEvent{Type: "conn_update", Payload: cm.snap()})
+	return true
+}
+
+// sleptThrough reports whether this program was stopped since from (as
+// osutil.SinceBoot counts), in the middle of something that takes at most
+// limit, and how long ago from is: the computer slept, or the process stood
+// still — a paused virtual machine, a disk that swaps. What was measured before
+// is no evidence about now.
+//
+// Not by the clock: a clock that is being corrected runs faster than time, and
+// a check of a dead server took longer by it than any check can, so the failed
+// checks were never counted.
+func sleptThrough(from, limit time.Duration) (time.Duration, bool) {
+	gap := osutil.SinceBoot() - from
+	return gap, gap > limit+4*time.Second
 }

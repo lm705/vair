@@ -1,0 +1,300 @@
+package core
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+	"sync"
+	"time"
+
+	"vair/internal/dpi"
+	"vair/internal/enginecfg"
+	"vair/internal/link"
+)
+
+// Starting a connection, whoever asks for it: the window, AUTO, a restore. A
+// connection is planned first (planConnection) — everything that can refuse it
+// without the network is asked while the running one is still up — and then
+// made (connPlan.connect). connect_proxy.go and connect_tun.go are the two
+// modes.
+
+// connPlan is a connection that can be made: one configuration, or the hops of
+// a chain in order, the entry first.
+type connPlan struct {
+	entries []*ConfigEntry
+	nodes   []*link.Node // entries, read; nodes[0] is dialled from this machine
+	name    string       // what the connection bar shows
+	tab     string
+	mode    ConnMode
+	engine  string                   // "xray" or "singbox"; "" when it takes both
+	halves  []enginecfg.ChainSegment // the two halves of a chain that takes both
+}
+
+// planConnection reads the configurations and picks the engine for them. why is
+// the reason they cannot be connected in this mode; nothing has been touched
+// then, and a connection that is up goes on.
+func planConnection(entries []*ConfigEntry, tab string, mode ConnMode) (p *connPlan, why string) {
+	if len(entries) == 0 {
+		return nil, configGone
+	}
+	if mode == ModeTUN {
+		// What TUN needs before it can start is the platform's question: rights
+		// or the service on Windows, always the helper on Linux.
+		if why := tunPreconditionError(); why != "" {
+			return nil, why
+		}
+	}
+	p = &connPlan{entries: entries, tab: tab, mode: mode}
+	names := make([]string, len(entries))
+	for i, e := range entries {
+		n, err := link.ParseNode(e.Raw)
+		if err != nil {
+			if len(entries) > 1 {
+				return nil, "chain: unparseable config in selection"
+			}
+			return nil, err.Error()
+		}
+		e.mu.Lock()
+		e.Protocol = string(n.Kind)
+		e.mu.Unlock()
+		p.nodes = append(p.nodes, n)
+		names[i] = n.Name
+	}
+	p.name = strings.Join(names, " → ")
+	if len(p.nodes) == 1 {
+		if why := enginecfg.UnsupportedReason(p.nodes[0]); why != "" {
+			return nil, why
+		}
+		p.engine = enginecfg.EngineForNode(p.nodes[0])
+		return p, ""
+	}
+
+	// Two engines when the chain mixes hops only xray gets through (REALITY)
+	// with hops only sing-box can dial at all (WireGuard, Hysteria2, TUIC).
+	halves, why := enginecfg.SplitChain(p.nodes)
+	if why != "" {
+		return nil, why
+	}
+	if len(halves) == 2 {
+		if mode == ModeTUN {
+			return nil, "a chain that needs both engines runs in proxy mode only"
+		}
+		p.halves = halves
+		return p, ""
+	}
+	p.engine = halves[0].Engine
+	return p, ""
+}
+
+// configGone is the refusal of a row that left the tab before the click got here.
+const configGone = "the configuration is no longer in the tab"
+
+// refused is where the reason a configuration was not connected goes. With
+// nothing up, that is the connection bar, and there is nothing to return. A
+// connection that is up or coming up keeps the bar, and the reason is returned
+// for the window to show.
+func refused(e *ConfigEntry, tab, why string) string {
+	if s := state.conn.snap().Status; s == ConnIdle || s == ConnError {
+		setConnError(state.conn, e, tab, why)
+		return ""
+	}
+	vlog("warning", "connect %s: %s — the current connection stays", autoLabel(e), why)
+	return why
+}
+
+// connectByUser makes the connection the user has just asked for. The newest
+// request is the one that counts: the attempt under way is given up for it, and
+// one still waiting its turn is dropped when another follows.
+func (p *connPlan) connectByUser() {
+	gen := noteUserConnAction()
+	// The user connected, so AUTO keeps the connection up from here on — but
+	// does not move it to another server on its own account.
+	autoWant.Store(true)
+	autoLiveRtt.Store(0)
+	go func() {
+		state.conn.actionMu.Lock()
+		defer state.conn.actionMu.Unlock()
+		if userConnGen.Load() == gen {
+			noteSessionEndReason("switched by hand") // the one that makes room for this
+			p.connect(gen)
+			noteSessionEndReason("")
+		}
+	}()
+}
+
+// connect ends the connection that is up, if any, and makes this one. It
+// reports whether the connection is up with traffic going through it; when not,
+// the reason is on the connection bar. gen is userConnGen as the caller knew
+// it: a connect or disconnect by the user since then ends the attempt, and the
+// state is left to that request. The caller holds actionMu.
+func (p *connPlan) connect(gen int64) bool {
+	cm := state.conn
+	ctx, done := beginAttempt(gen)
+	defer done()
+	if ctx.Err() != nil {
+		return false
+	}
+
+	// Proxy after proxy leaves the system proxy set: nothing goes out directly
+	// between the two.
+	stopConnectionLocked(cm, p.mode == ModeProxy, false)
+	// After the teardown, and in both modes: a sweep an earlier disconnect left
+	// running removes adapters and kills engines by path, the ones about to be
+	// started included.
+	awaitTUNReap()
+
+	cm.mu.Lock()
+	cm.state = p.state(ConnConnecting)
+	cm.mu.Unlock()
+	state.broadcast(SSEEvent{Type: "conn_update", Payload: cm.snap()})
+
+	err := p.start(ctx, cm)
+	if err == nil {
+		return true
+	}
+	if ctx.Err() != nil {
+		vlog("info", "connect %s: given up, another request followed", p.name)
+		return false
+	}
+	if p.mode == ModeTUN {
+		claimTUNIface("") // no such adapter, or one for the sweeps
+	}
+	// Set by the session before this one, and nothing listens there now. AUTO
+	// keeps it until its last candidate has failed (autoSweepInFlight).
+	if !autoSweepInFlight.Load() {
+		dropSystemProxy()
+	}
+	setConnError(cm, p.entries[0], p.tab, err.Error())
+	return false
+}
+
+// start brings the connection up. On an error nothing of it is left running.
+func (p *connPlan) start(ctx context.Context, cm *connManager) error {
+	for _, n := range p.nodes {
+		noteCertCheckOnXray(n)
+	}
+	if err := p.resolve(ctx); err != nil {
+		return err
+	}
+	dpi.WaitStart(ctx)
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	// The addresses this machine dials, a chain's first hop: the VPN servers'
+	// bypass acts on its handshake (dpi.EnsureConnServer), or the DPI bypass
+	// keeps it out of its interception (dpi.NoteServers).
+	dpi.EnsureConnServer(p.nodes[0])
+	dpi.NoteServers(p.nodes[0].Dials()...)
+	if p.mode == ModeTUN {
+		return p.startTUN(ctx, cm)
+	}
+	return p.startProxy(ctx, cm)
+}
+
+// resolve looks the servers' names up, so that the engines get addresses: under
+// the kill-switch and strict_route they could not ask for them themselves.
+func (p *connPlan) resolve(ctx context.Context) error {
+	err := resolveServers(ctx, p.nodes...)
+	if err != nil && ctx.Err() == nil {
+		return fmt.Errorf("resolve server: %w", err)
+	}
+	return err
+}
+
+// state is the connection as the window sees it.
+func (p *connPlan) state(s ConnStatus) ConnState {
+	e := p.entries[0]
+	st := ConnState{
+		Status: s, Mode: p.mode, ConnTab: p.tab, ConnRaw: e.Raw,
+		EntryName: p.name,
+	}
+	if len(p.nodes) > 1 {
+		for i, n := range p.nodes {
+			st.Chain = append(st.Chain, n.Name)
+			st.ChainRaws = append(st.ChainRaws, p.entries[i].Raw)
+		}
+	}
+	return st
+}
+
+// goesUp makes st the session that is up, running on parts, and returns the
+// number it is known by from here on. facts is what it was built with, taken
+// before anything could change underneath it: the settings dialog only ever
+// says what the next one will be.
+func (cm *connManager) goesUp(st ConnState, parts sessionParts, facts *sessionFacts) (session uint64) {
+	st.Status, st.Checking, st.StartedAt = ConnConnected, true, time.Now()
+	st.Session = lastSession.Add(1)
+	cm.mu.Lock()
+	cm.sessionParts, cm.startedWith, cm.state = parts, facts, st
+	cm.mu.Unlock()
+	state.broadcast(SSEEvent{Type: "conn_update", Payload: cm.snap()})
+	return st.Session
+}
+
+// holds is called once the check has passed: the connection is the one to
+// restore, and it is watched from here on. iface is the tunnel's adapter.
+func (p *connPlan) holds(cm *connManager, session uint64, parts sessionParts, iface string) {
+	watchSession(cm, session, parts.engines, iface)
+	// After the check, so that a session that never carried anything is not the
+	// one the next start brings back. For a chain, the "last" badge goes to the
+	// exit — where the traffic comes out — and the restore gets every hop.
+	var chain []string
+	for _, e := range p.entries {
+		chain = append(chain, e.Raw)
+	}
+	recordLastConnected(chain[len(chain)-1], chain, p.mode)
+	state.broadcast(SSEEvent{Type: "conn_update", Payload: cm.snap()})
+	startUptimeTicker(cm, session)
+	startStatsTicker(cm, session)
+}
+
+// ── the attempt under way ────────────────────────────────────────────────────
+
+var connAttempt struct {
+	sync.Mutex
+	cancel context.CancelFunc
+}
+
+// beginAttempt gives an attempt the context its waits end with when the user
+// connects or disconnects anything else. gen as for connect.
+func beginAttempt(gen int64) (ctx context.Context, done func()) {
+	ctx, cancel := context.WithCancel(context.Background())
+	connAttempt.Lock()
+	connAttempt.cancel = cancel
+	connAttempt.Unlock()
+	if userConnGen.Load() != gen {
+		cancel() // asked for before there was anything to cancel
+	}
+	return ctx, func() {
+		connAttempt.Lock()
+		connAttempt.cancel = nil
+		connAttempt.Unlock()
+		cancel()
+	}
+}
+
+// noteUserConnAction is called by every connect and disconnect the user asks
+// for. It gives up the attempt under way and returns the new userConnGen.
+func noteUserConnAction() int64 {
+	gen := userConnGen.Add(1)
+	connAttempt.Lock()
+	defer connAttempt.Unlock()
+	if connAttempt.cancel != nil {
+		connAttempt.cancel()
+	}
+	return gen
+}
+
+// errOvertaken ends an attempt the user has replaced with another request.
+var errOvertaken = errors.New("another request followed")
+
+// pause waits for d, and reports false when ctx ended first.
+func pause(ctx context.Context, d time.Duration) bool {
+	select {
+	case <-ctx.Done():
+		return false
+	case <-time.After(d):
+		return true
+	}
+}

@@ -35,7 +35,7 @@ export default function ColumnsMenu({
 
   useEffect(() => {
     // A press anywhere else closes it — but not one on the Columns button
-    // (App.tsx), which closes it with its own click: closed here first, the
+    // (app/TableHead.tsx), which closes it with its own click: closed here first, the
     // click that followed opened it again.
     const down = (e: MouseEvent) => {
       const t = e.target as Element
@@ -48,13 +48,14 @@ export default function ColumnsMenu({
         closeRef.current()
       }
     }
+    const resized = () => closeRef.current()
     document.addEventListener('mousedown', down, true)
     window.addEventListener('keydown', key, true)
-    window.addEventListener('resize', closeRef.current)
+    window.addEventListener('resize', resized)
     return () => {
       document.removeEventListener('mousedown', down, true)
       window.removeEventListener('keydown', key, true)
-      window.removeEventListener('resize', closeRef.current)
+      window.removeEventListener('resize', resized)
     }
   }, [])
 

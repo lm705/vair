@@ -1,9 +1,18 @@
 package core
 
 import (
+	"context"
+	"errors"
+	"net/http"
 	"regexp"
 	"strings"
 	"sync"
+	"time"
+
+	"vair/internal/link"
+	"vair/internal/logbuf"
+
+	"vair/internal/enginecfg"
 )
 
 // How a configuration has the server's certificate checked.
@@ -15,98 +24,51 @@ import (
 // stops xray before it starts, with a line about its own config parser, so
 // every such configuration failed to connect, test or take part in AUTO.
 // sing-box still has it. So a configuration that asks for no check runs on
-// sing-box (engineForNode), and on xray the field is never written.
-
-// skipsCertCheck reports whether a node asks for its server's certificate not
-// to be checked and gives nothing to check it against instead.
-func skipsCertCheck(n *Node) bool {
-	if n == nil {
-		return false
-	}
-	if sp := n.stream(); sp != nil {
-		return sp.Security == "tls" && sp.AllowInsecure && sp.PinnedCertSHA256 == "" && sp.VerifyCertName == ""
-	}
-	if n.Kind == KindHTTP || n.Kind == KindSOCKS {
-		p := n.Proxy
-		return p != nil && p.TLS && p.AllowInsecure
-	}
-	return false
-}
-
-// certPinOf is the node's pcs= value, or "".
-func certPinOf(n *Node) string {
-	if sp := n.stream(); sp != nil {
-		return sp.PinnedCertSHA256
-	}
-	return ""
-}
-
-// validCertPins accepts what xray takes for pinnedPeerCertSha256: one or more
-// SHA-256 hashes in hexadecimal, comma-separated, with or without colons
-// between the bytes. Base64 — which some panels write — is refused by xray,
-// so it is refused here, where the reason can be said.
-func validCertPins(s string) bool {
-	parts := strings.Split(s, ",")
-	for _, p := range parts {
-		h := strings.ReplaceAll(strings.TrimSpace(p), ":", "")
-		if len(h) != 64 {
-			return false
-		}
-		for _, c := range h {
-			if !(c >= '0' && c <= '9' || c >= 'a' && c <= 'f' || c >= 'A' && c <= 'F') {
-				return false
-			}
-		}
-	}
-	return len(parts) > 0
-}
+// sing-box (EngineForNode), and on xray the field is never written.
 
 // certCheckLabel is how a node's certificate is checked, for the session
 // panel: "" for a node with no TLS of its own to check.
-func certCheckLabel(n *Node) string {
+func certCheckLabel(n *link.Node) string {
 	if n == nil {
 		return ""
 	}
 	pin, name, insecure, tls := "", "", false, false
 	switch n.Kind {
-	case KindVLESS:
+	case link.KindVLESS:
 		if p := n.Vless; p != nil {
 			if p.Security == "reality" {
 				return "REALITY key"
 			}
 			tls, insecure, pin, name = p.Security == "tls", p.AllowInsecure, p.PinnedCertSHA256, p.VerifyCertName
 		}
-	case KindTrojan:
+	case link.KindTrojan:
 		if p := n.Trojan; p != nil {
 			if p.Security == "reality" {
 				return "REALITY key"
 			}
 			tls, insecure, pin, name = p.Security == "tls", p.AllowInsecure, p.PinnedCertSHA256, p.VerifyCertName
 		}
-	case KindVMess:
+	case link.KindVMess:
 		if p := n.Vmess; p != nil {
 			tls, insecure, pin, name = p.Security == "tls", p.AllowInsecure, p.PinnedCertSHA256, p.VerifyCertName
 		}
-	case KindHTTP, KindSOCKS:
+	case link.KindHTTP, link.KindSOCKS:
 		if p := n.Proxy; p != nil {
 			tls, insecure = p.TLS, p.AllowInsecure
 		}
-	case KindHysteria2:
-		// Its pinSHA256 is read from the link but not handed to the engine
-		// (sing-box pins a public key, not a certificate), so it is not
-		// claimed here.
+	case link.KindHysteria2:
 		if p := n.Hysteria2; p != nil {
-			tls, insecure = true, p.Insecure
+			tls, insecure, pin = true, p.Insecure, p.PinSHA256
 		}
-	case KindTUIC:
+	case link.KindTUIC:
 		if p := n.TUIC; p != nil {
 			tls, insecure = true, p.Insecure
 		}
-	case KindAnyTLS:
+	case link.KindAnyTLS:
 		if p := n.AnyTLS; p != nil {
 			tls, insecure = true, p.Insecure
 		}
-	case KindHysteria:
+	case link.KindHysteria:
 		if p := n.Hysteria; p != nil {
 			tls, insecure = true, p.Insecure
 		}
@@ -118,7 +80,11 @@ func certCheckLabel(n *Node) string {
 		return "pinned (SHA-256)"
 	case name != "":
 		return "checked against the name in the link"
-	case insecure:
+	case insecure && enginecfg.EngineForNode(n) != "xray":
+		// Only where it is honoured. A configuration that asks for no check
+		// runs on sing-box when sing-box can carry it (EngineForNode); when it
+		// cannot, it runs on xray, which has no such option and checks the
+		// certificate (noteCertCheckOnXray says so in the log).
 		return "not checked (allowInsecure)"
 	}
 	return "checked"
@@ -128,11 +94,39 @@ func certCheckLabel(n *Node) string {
 // for no certificate check and is getting one anyway: sing-box cannot carry
 // its transport, and xray no longer skips the check. A server with a valid
 // certificate connects as before; a self-signed one fails the check.
-func noteCertCheckOnXray(n *Node) {
-	if skipsCertCheck(n) && engineForNode(n) == "xray" {
+func noteCertCheckOnXray(n *link.Node) {
+	if link.SkipsCertCheck(n) && enginecfg.EngineForNode(n) == "xray" {
 		vlog("warning", "%s asks for no certificate check (allowInsecure), which xray no longer allows, and its transport runs only on xray — the server's certificate is checked; a self-signed server needs its certificate's SHA-256 in the link (pcs=)", n.Name)
 	}
 }
+
+// errOtherCertificate is why a test of a pinned configuration failed when the
+// server answered with a certificate that is not the pinned one.
+var errOtherCertificate = errors.New("the server's certificate is not the one in the link (SHA-256)")
+
+// refusedByPin reports whether xray's output says that. The line is an info
+// one, so whoever needs it runs xray at that level.
+func refusedByPin(out string) bool {
+	return strings.Contains(out, "unrecognized (against pinnedPeerCertSha256)")
+}
+
+// serverHasOtherCertificate asks the server of a pinned configuration once more,
+// in a test of its own, whether the pin is what stands in the way: the session's
+// xray does not say so at the level it runs at. False for one without a pin.
+func serverHasOtherCertificate(ctx context.Context, raw string) bool {
+	n, err := link.ParseNode(raw)
+	if err != nil || link.CertPinOf(n) == "" {
+		return false
+	}
+	return errors.Is(withEngine(ctx, n, pinQuestionTTL, func(ctx context.Context, tr *http.Transport) error {
+		_, err := measurePing(ctx, tr)
+		return err
+	}), errOtherCertificate)
+}
+
+// pinQuestionTTL bounds that test: a refused certificate is known within a
+// round trip or two.
+const pinQuestionTTL = 6 * time.Second
 
 // engineErrorText is the error line for an engine that stopped before it was
 // ready, from what it printed (engineFailure picks the line that says why).
@@ -189,7 +183,7 @@ var engineLogPrefixRe = regexp.MustCompile(`^(\d{4}/\d\d/\d\d \d\d:\d\d:\d\d(\.\
 // anyone reading it. sing-box colours its level word even into a pipe.
 // The removed-allowInsecure line is kept whole: engineErrorText recognises it.
 func engineFailure(out string) string {
-	out = stripANSI(strings.ReplaceAll(out, "\r", ""))
+	out = logbuf.StripANSI(strings.ReplaceAll(out, "\r", ""))
 	lines := strings.Split(out, "\n")
 	pick := ""
 	for i := len(lines) - 1; i >= 0; i-- {

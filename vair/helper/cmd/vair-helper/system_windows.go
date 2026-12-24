@@ -15,6 +15,9 @@ import (
 // handling can be tested without touching the machine.
 type system interface {
 	openSessionBlock(o wfp.BlockOptions) (func(), error)
+	// leftSessionBlock finds the block a service that died left standing, and
+	// returns what takes it down; nil when there is none.
+	leftSessionBlock() (func(), error)
 	installPersistent(o wfp.BlockOptions) error
 	removePersistent() error
 	persistentPresent() (present, known bool)
@@ -40,7 +43,8 @@ type system interface {
 
 type realSystem struct{}
 
-func (realSystem) openSessionBlock(o wfp.BlockOptions) (func(), error) { return wfp.OpenSession(o) }
+func (realSystem) openSessionBlock(o wfp.BlockOptions) (func(), error) { return wfp.OpenStanding(o) }
+func (realSystem) leftSessionBlock() (func(), error)                   { return wfp.TakeStanding() }
 func (realSystem) installPersistent(o wfp.BlockOptions) error          { return wfp.InstallPersistent(o) }
 func (realSystem) removePersistent() error                             { return wfp.RemovePersistent() }
 func (realSystem) persistentPresent() (bool, bool)                     { return wfp.PersistentPresent() }

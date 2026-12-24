@@ -1,0 +1,17 @@
+name: Предложение / Suggestion
+description: Новая возможность или изменение / A new feature or a change
+labels: [enhancement]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: Что предлагаете / What you suggest
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: Зачем это нужно / Why it is needed
+      description: Какую задачу это решает / What problem it solves
+    validations:
+      required: true

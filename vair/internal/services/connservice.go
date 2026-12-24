@@ -1,4 +1,4 @@
-// Package services holds the ten objects the frontend calls.
+// Package services holds the objects the frontend calls.
 //
 // They are deliberately thin: each method translates a request into one call
 // into core (or into internal/shell for anything that touches the system) and
@@ -16,10 +16,12 @@ import "vair/core"
 // changes also arrive via the "conn_update" Wails event.
 type ConnService struct{}
 
-// Connect starts a connection to row idx of the table's tab. mode is "proxy"
-// (default) or "tun". Returns false if idx is invalid.
-func (c *ConnService) Connect(idx int, mode string) bool {
-	return core.Connect(idx, mode)
+// Connect starts a connection to row idx of the table's tab; raw is the
+// configuration the table showed there. mode is "proxy" (default) or "tun".
+// Returns why it did not when the connection bar does not say it: a connection
+// that is up stays, and the bar is its own.
+func (c *ConnService) Connect(idx int, raw, mode string) string {
+	return core.Connect(idx, raw, mode)
 }
 
 // Disconnect tears down the current connection.
@@ -33,14 +35,17 @@ func (c *ConnService) Disconnect() {
 func (c *ConnService) ReleaseBlock() { core.ForceReleaseBlock() }
 
 // State returns the current connection state.
+func (c *ConnService) State() core.ConnState {
+	return core.ConnSnapshot()
+}
+
 // SessionInfo is what the running session was actually built with — the panel
 // behind the mark on the connection bar. Answers from the settings when nothing
 // is running, which is the same question asked in advance.
 func (c *ConnService) SessionInfo() core.SessionInfoDTO { return core.SessionInfo() }
 
-func (c *ConnService) State() core.ConnState {
-	return core.ConnSnapshot()
-}
+// LastKey is the key of the row the "last" badge goes to.
+func (c *ConnService) LastKey() string { return core.LastConnectedKey() }
 
 // CheckExit fetches the public exit IP/geo through the live tunnel (the
 // conn-bar "check IP" chip). Synchronous, ~8s cap.

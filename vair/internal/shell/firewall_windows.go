@@ -7,6 +7,7 @@ import (
 
 	"vair/core"
 	"vair/helper/winsys"
+	"vair/internal/tunclient"
 )
 
 // Windows Firewall inbound rules for the LAN remote server and the LAN-shared
@@ -19,7 +20,7 @@ import (
 // EnsureFirewallRule (re)creates the inbound allow rule for the web interface
 // on port, for this program only.
 func EnsureFirewallRule(port int) {
-	if core.ServiceMode() {
+	if tunclient.Installed() {
 		core.ServiceFirewallRemote(port)
 		return
 	}
@@ -29,7 +30,7 @@ func EnsureFirewallRule(port int) {
 
 // RemoveFirewallRule deletes the rule (idempotent).
 func RemoveFirewallRule() {
-	if core.ServiceMode() {
+	if tunclient.Installed() {
 		core.ServiceFirewallRemote(0)
 		return
 	}
@@ -37,10 +38,10 @@ func RemoveFirewallRule() {
 }
 
 // EnsureProxyFirewallRule (re)creates the rules for the LAN-shared proxy: TCP
-// on both ports, and UDP for Vair's own relay (proxy mode) and sing-box (TUN
+// on both ports and UDP, for Vair's own relay (proxy mode) and sing-box (TUN
 // mode).
 func EnsureProxyFirewallRule(httpPort, socksPort int) {
-	if core.ServiceMode() {
+	if tunclient.Installed() {
 		core.ServiceFirewallLAN(httpPort, socksPort)
 		return
 	}
@@ -50,9 +51,13 @@ func EnsureProxyFirewallRule(httpPort, socksPort int) {
 
 // RemoveProxyFirewallRule deletes them (idempotent).
 func RemoveProxyFirewallRule() {
-	if core.ServiceMode() {
+	if tunclient.Installed() {
 		core.ServiceFirewallLAN(0, 0)
 		return
 	}
 	winsys.RemoveLANProxyRule()
 }
+
+// OnlyPublicNetworks reports whether Windows counts every network this
+// computer is on as public, where the rules above let nobody in.
+func OnlyPublicNetworks() bool { return winsys.OnlyPublicNetworks() }

@@ -11,7 +11,7 @@ import (
 // appVersion is the running version. 1.10 kept this const in selfupdate.go;
 // relocated here (remove selfupdate.go's copy when it ports). Must stay a const
 // because subFetchUserAgent (fetch.go) concatenates it at compile time.
-const appVersion = "3.1.0"
+const appVersion = "3.1.3"
 
 // Engine timeouts (relocated from the 1.10 main.go const block; the others there
 // are already defined within the ported engine files).
@@ -95,6 +95,10 @@ func ruleSetRoot() string {
 	return binDir
 }
 
+// RuleSetRoot is ruleSetRoot for the settings screen, which looks a typed
+// category up in xray's databases there.
+func RuleSetRoot() string { return ruleSetRoot() }
+
 // SetEngines records the on-disk paths of the extracted engine binaries so the
 // connect path can spawn them — and so the routing rules can name them.
 //
@@ -117,7 +121,7 @@ func SetEngines(xray, singbox string) {
 // engineBins returns the two engine paths, or empty strings before they are
 // registered (which is every unit test that does not set them).
 //
-// For readers that hold no lock — which is the probe helpers in connection.go
+// For readers that hold no lock — which is the probe helpers in testengine.go
 // and nothing else. Every connect path reads state.xrayBin/state.singboxBin
 // directly and must keep doing so: those run with state.mu already held by
 // their caller (the "…Locked" helpers around them say so), and a second
@@ -154,40 +158,32 @@ func randomHex(n int) string {
 	return hex.EncodeToString(b)
 }
 
-// Spawned engine PIDs are tracked so test/connection processes can be reaped on
-// shutdown (relocated from routes.go).
+// The test engines that are running, for a shutdown in the middle of a test.
+// The processes themselves rather than their numbers: a number is somebody
+// else's soon after its process has ended.
 var (
-	spawnedPIDs   []int
-	spawnedPIDsMu sync.Mutex
+	spawned   = map[*os.Process]bool{}
+	spawnedMu sync.Mutex
 )
 
-func trackPID(pid int) {
-	spawnedPIDsMu.Lock()
-	spawnedPIDs = append(spawnedPIDs, pid)
-	spawnedPIDsMu.Unlock()
+func trackProc(p *os.Process) {
+	spawnedMu.Lock()
+	spawned[p] = true
+	spawnedMu.Unlock()
 }
 
-func untrackPID(pid int) {
-	spawnedPIDsMu.Lock()
-	for i, p := range spawnedPIDs {
-		if p == pid {
-			spawnedPIDs = append(spawnedPIDs[:i], spawnedPIDs[i+1:]...)
-			break
-		}
-	}
-	spawnedPIDsMu.Unlock()
+func untrackProc(p *os.Process) {
+	spawnedMu.Lock()
+	delete(spawned, p)
+	spawnedMu.Unlock()
 }
 
-// KillOrphanedXray reaps any tracked engine processes; the shell calls it on quit.
+// KillOrphanedXray ends the test engines still running; the shell calls it on quit.
 func KillOrphanedXray() {
-	spawnedPIDsMu.Lock()
-	pids := make([]int, len(spawnedPIDs))
-	copy(pids, spawnedPIDs)
-	spawnedPIDsMu.Unlock()
-	for _, pid := range pids {
-		if p, err := os.FindProcess(pid); err == nil {
-			_ = p.Kill()
-		}
+	spawnedMu.Lock()
+	defer spawnedMu.Unlock()
+	for p := range spawned {
+		p.Kill() //nolint:errcheck
 	}
 }
 

@@ -3,8 +3,13 @@ Description=Vair privileged helper (TUN mode and the DPI bypass)
 Documentation=https://github.com/lm705/vair
 # The tunnel is torn down before the network goes away, not after: stopping in
 # the other order leaves routes pointing at an interface whose owner is gone.
+# After= gives that too, as units stop in the reverse order. A Before= on a
+# network target next to it is a cycle, which systemd breaks by dropping a job:
+# at times NetworkManager's, and the machine boots without a network.
 After=network.target
-Before=network-pre.target
+# Started again however often it fails: a kill-switch left by a helper that was
+# killed is taken down by the one that starts after it, and by nothing else.
+StartLimitIntervalSec=0
 
 [Service]
 Type=simple

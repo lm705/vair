@@ -232,6 +232,9 @@ function Mark({ desc, body }: { desc: Desc; body: ReactNode }) {
       ro = new ResizeObserver(again)
       const dialog = box.current?.closest('.modal-box')
       if (dialog) ro.observe(dialog)
+      // The card or section around it, for a field that opens between the
+      // setting's row and the mark: only that field is drawn again.
+      if (box.current?.parentElement) ro.observe(box.current.parentElement)
       const label = box.current ? ownerLabel(box.current) : null
       if (label) ro.observe(label)
     }
@@ -282,6 +285,8 @@ function ownerLabel(from: HTMLElement): HTMLElement | null {
         const first = p.firstElementChild as HTMLElement | null
         if (first && (first.tagName === 'SPAN' || first.tagName === 'DIV') && (first.textContent || '').trim())
           return first
+        // The rest of the row above it: its own field under a list.
+        if (p.classList.contains('row-cont')) continue
         return null
       }
       // A label of its own, above what it names: a list of rows (a tab's
@@ -416,7 +421,12 @@ function HintPopover({
     setPos({ x: nx, y: ny })
   }, [x, y, desc, cur])
   useEffect(() => {
-    const esc = (e: KeyboardEvent) => e.key === 'Escape' && onClose()
+    const esc = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return
+      // Taken: what is behind the popup would close with the same key.
+      e.preventDefault()
+      onClose()
+    }
     window.addEventListener('keydown', esc)
     return () => window.removeEventListener('keydown', esc)
   }, [onClose])

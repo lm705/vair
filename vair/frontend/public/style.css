@@ -137,9 +137,12 @@ input,textarea{user-select:text;-webkit-user-select:text}
 .cexit.testing{color:var(--accent);border-color:color-mix(in srgb,var(--accent) 40%,transparent)}
 
 .cdot{width:8px;height:8px;min-width:8px;max-width:8px;border-radius:50%;flex-shrink:0;align-self:center;background:var(--dim2);transition:background .3s}
-.cdot.cp{background:var(--m-proxy);animation:pulse 2s infinite}
-.cdot.conn-tun{background:var(--m-tun);animation:pulse 2s infinite}
-.cdot.conn-dpi{background:var(--m-dpi);animation:pulse 2s infinite}
+/* Three times and still: an endless one had the whole window drawn 60 times a
+   second for as long as the session was up, most of a processor core where there
+   is no graphics card to do it. */
+.cdot.cp{background:var(--m-proxy);animation:pulse 2s 3}
+.cdot.conn-tun{background:var(--m-tun);animation:pulse 2s 3}
+.cdot.conn-dpi{background:var(--m-dpi);animation:pulse 2s 3}
 .cdot.cc{background:var(--accent);animation:blink .7s infinite}
 .cdot.ce{background:var(--red)}
 @keyframes pulse{0%,100%{opacity:1}50%{opacity:.4}}
@@ -290,10 +293,10 @@ body.auto-standalone .main-row{display:none!important}
 .dpi-sw-st.busy{color:var(--accent)}
 .cardset .set-card .modal-row.dpi-sw.on{box-shadow:inset 3px 0 0 var(--accent)}
 /* The tabs: the whole width, Settings' segmented control. */
-.dpi-tabs{display:flex;margin:0}
+.seg-group.dpi-tabs{display:flex;margin:0}
 .dpi-tabs .seg-btn{flex:1;display:flex;align-items:center;justify-content:center;padding:6px 4px;text-align:center}
 /* A row whose control sits under its name (a list, the chips, a field). */
-.cardset .set-card .modal-row.dpi-stack{display:flex;flex-direction:column;align-items:stretch;gap:7px}
+.cardset .set-card .modal-row.dpi-stack{display:flex;flex-flow:column nowrap;align-items:stretch;gap:7px}
 .dpi-panel .auto-tabs-wrap{margin:0}
 .dpi-panel .auto-collapse-head{margin:0}
 .dpi-panel .auto-tab-pill{gap:5px}
@@ -355,6 +358,9 @@ body.auto-standalone .main-row{display:none!important}
 .pick-badge.bad{color:var(--red);border-color:color-mix(in srgb,var(--red) 40%,transparent)}
 .pick-badge.dim{color:var(--dim)}
 .pick-badge.run{color:var(--accent);border-color:color-mix(in srgb,var(--accent) 45%,transparent);animation:blink 1.2s infinite}
+/* "Find a working strategy · <source>" is longer than a narrow panel; the
+   description's mark stands after it. */
+.pick-line .btn{white-space:normal;max-width:calc(100% - 26px)}
 .pick-line{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
 .pick-sum{line-height:1.45}
 .pick-sum b{color:var(--green);font-weight:700}
@@ -408,7 +414,7 @@ header{
 .spacer{flex:1}
 /* The "star it on GitHub" line in the header's free room: a footnote, not a
    control — dim, lit only under the pointer. Whether it fits is measured in
-   App.tsx (starFits); it is hidden whole, never cut. */
+   app/Header.tsx (starFits); it is hidden whole, never cut. */
 .hdr-star-wrap{display:flex;justify-content:center;min-width:0;overflow:hidden}
 .hdr-star{font-size:calc(var(--app-fs-base) - 2px);color:var(--dim);opacity:.7;white-space:nowrap;cursor:pointer;text-decoration:none;transition:opacity .15s,color .15s}
 .hdr-star:hover{opacity:1;color:var(--accent)}
@@ -682,7 +688,7 @@ button:focus-visible,a[href]:focus-visible,[role=button]:focus-visible,[role=tab
 .modal-overlay.modal-nested{z-index:10001}
 /* "Leave without saving?" in front of a dialog (confirm.tsx). */
 .confirm-box{width:auto;max-width:min(420px,92vw)}
-.confirm-text{font-size:var(--modal-fs-base);line-height:1.5;margin-bottom:14px}
+.confirm-text{font-size:var(--modal-fs-base);line-height:1.5;margin-bottom:14px;white-space:pre-line}
 .confirm-btns{display:flex;justify-content:flex-end;gap:8px}
 /* Modal text scale.
  * A single CSS variable on :root drives every font-size in the Settings
@@ -754,6 +760,17 @@ textarea.modal-input{resize:vertical;min-width:0}
 .modal-btns{display:flex;gap:8px;justify-content:flex-end;margin-top:6px}
 .modal-row{display:flex;align-items:center;justify-content:space-between;margin-bottom:12px}
 .modal-row-label{font-size:var(--modal-fs-base);color:var(--text)}
+/* A setting's row at any width of the dialog or the side panel: the control
+   stays beside the name while the name has 9em left, and goes under it, at the
+   right, when it has not. Without this a long list ran out of the card. */
+:where(#settings-modal,.cardset) .modal-row{flex-wrap:wrap;gap:4px 10px}
+:where(#settings-modal,.cardset) .modal-row:where(:has(> .modal-row-label)){justify-content:flex-end}
+:where(#settings-modal,.cardset) .modal-row:where(:not(.dpi-stack)) > .modal-row-label{flex:1 1 9em;min-width:0}
+:where(#settings-modal,.cardset) .modal-row > .modal-input{max-width:100%}
+/* Room after the name for the description's mark, which is laid over the row
+   and takes none of its own (hints.tsx: 6px after the text, 16px wide). */
+.modal-row:has(+ .hint-mark) > .modal-row-label,
+.modal-row:has(+ .row-cont + .hint-mark) > .modal-row-label{padding-right:26px}
 .toggle{position:relative;width:36px;height:20px;cursor:pointer;flex-shrink:0}
 /* The checkbox stays in the page, invisible and over the switch, so Tab
    reaches it and Space flips it; with display:none no switch in the program
@@ -767,6 +784,8 @@ textarea.modal-input{resize:vertical;min-width:0}
 .toggle-wrap{display:inline-flex}
 /* Flipped, and what it turns on is still starting: the new position, pulsing. */
 .toggle.busy{cursor:progress}
+.toggle.off{opacity:.45}
+.toggle.off,.toggle.off input{cursor:default}
 .toggle.busy input{cursor:progress}
 .toggle.busy .toggle-thumb{animation:blink 1s infinite}
 .toggle-wrap.off-limits{opacity:.45;pointer-events:none}
@@ -1033,7 +1052,7 @@ textarea.modal-input{resize:vertical;min-width:0}
 .chip-hit.never{background:color-mix(in srgb,var(--red) 22%,transparent);color:var(--red)}
 /* A rule line the program cannot read: kept where it is, marked, and left out
    of the configuration until it is fixed or removed. */
-.chip.bad{background:color-mix(in srgb,var(--red) 14%,transparent);color:var(--red);border-color:color-mix(in srgb,var(--red) 45%,transparent);text-decoration:line-through}
+.chip.bad,.dpi-chip.bad{background:color-mix(in srgb,var(--red) 14%,transparent);color:var(--red);border-color:color-mix(in srgb,var(--red) 45%,transparent);text-decoration:line-through}
 /* Why the text left in the field was not added. A row of its own in the box. */
 .chip-err{flex:1 1 100%;font-size:calc(var(--modal-fs-base) - 2px);color:var(--red);padding:2px 2px 0;user-select:text;-webkit-user-select:text}
 /* Nothing to say yet: not loaded, not countable, or nothing routed so far. */
@@ -1070,6 +1089,9 @@ textarea.modal-input{resize:vertical;min-width:0}
 .dep-note{display:flex;flex-wrap:wrap;gap:4px 10px;align-items:baseline;margin:2px 0 8px;padding:5px 8px;border-left:2px solid var(--accent);background:var(--bg3);color:var(--text);font-size:calc(var(--modal-fs-base) - 1px);line-height:1.45}
 .dep-note .linkish{color:var(--accent);white-space:nowrap}
 .dep-body{opacity:.45;user-select:none}
+/* A row whose own switch is off: what the switch stands for is dimmed, the
+   switch is not — it is what turns the row on again. */
+.row-off .modal-row-label,.row-off .num-input{opacity:.45}
 /* The row "Show" took you to, marked for a moment. */
 .setting-flash{animation:settingFlash 1.7s ease-out}
 @keyframes settingFlash{0%,35%{background:color-mix(in srgb,var(--accent) 22%,transparent)}100%{background:transparent}}
@@ -1445,7 +1467,7 @@ body.no-hints .hist-foot{display:none}
    Rows are grids, not table rows, and every one of them — including the
    heading row, which lives outside the scrolling box — reads the same track
    list from --cols. That is the whole arrangement: one list, written once per
-   resize by App.tsx, and the browser doing the arithmetic.
+   resize by app/columnfit.ts, and the browser doing the arithmetic.
 
    What it replaces: a <colgroup> whose entries had to be kept in step with the
    cells by hand, widths computed in JavaScript because a <col> understands
@@ -1454,13 +1476,13 @@ body.no-hints .hist-foot{display:none}
 .gtable{display:block;min-width:var(--row-w,0)}
 /* The floors the two flexible columns may not go below, in characters, and the
    least room the action buttons keep on their right. Written here so the narrow
-   layout can say something different without the measuring pass in App.tsx
+   layout can say something different without the measuring pass in columnfit.ts
    holding a second opinion. */
 /* --act-gap-min is the room left of ACTIONS' buttons less the 4 px the
    measured ink of the cell already carries: the buttons then stand 10 px into
    their cell, as every other column's content does. */
 :root{--cn-floor:15;--ch-floor:13;--act-gap-min:6}
-/* Switching tabs (App.tsx, tabFade): the table dims at once and comes back up
+/* Switching tabs (app/ConfigTable.tsx, tabFade): the table dims at once and comes back up
    as the incoming tab's rows arrive. */
 .tw,.thw{transition:opacity .16s ease-out}
 /* A tab seen for the first time dims a little, over a few frames, while its
@@ -1469,7 +1491,7 @@ body.no-hints .hist-foot{display:none}
 .tw.tab-fade,.thw.tab-fade{opacity:.6;transition:opacity .08s ease-in}
 .tw.tab-fade .grow:not([data-idx]){visibility:hidden}
 @media (prefers-reduced-motion:reduce){.tw,.thw{transition:none}.tw.tab-fade,.thw.tab-fade{opacity:1}}
-/* The crossfade (App.tsx, tabCrossfade): for the length of a tab switch the
+/* The crossfade (app/crossfade.ts, tabCrossfade): for the length of a tab switch the
    header and the rows are named, so they blend from the tab being left into
    the one opened while the rest of the window changes at once. Named only
    then: a name makes its element a stacking context, which the table has no
@@ -1696,6 +1718,7 @@ body.col-resizing,body.col-resizing *{cursor:col-resize!important;user-select:no
 .upd-banner{position:fixed;top:54px;left:50%;transform:translateX(-50%);z-index:10000;display:flex;align-items:center;gap:14px;max-width:90%;padding:8px 14px;background:var(--bg2);border:1px solid var(--accent);border-radius:6px;color:var(--text);font-size:var(--app-fs-base);box-shadow:0 6px 20px rgba(0,0,0,.5)}
 .upd-banner-txt{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:60vw}
 .upd-banner-btns{display:flex;gap:8px;align-items:center;flex-shrink:0}
+.upd-banner.remote-lost{border-color:var(--red);width:max-content}
 /* ── The dock under the table: the log, the connections, or both ──
    One height for the dock (dragged at its top edge); two panes side by side
    when both are open, divided by a strip that is dragged sideways. */
@@ -1825,7 +1848,6 @@ body.col-resizing,body.col-resizing *{cursor:col-resize!important;user-select:no
 /* A paused candidate is still listed in its ranked place — dimmed, so the top
    of the list cannot silently be a config AUTO will not touch for a while. */
 .auto-cand.cooling{opacity:.6}
-.auto-switch-now{margin-top:10px;display:inline-flex;align-self:flex-start}
 /* Small "recommended" tag appended to a setting label. */
 .rec-badge{font-size:calc(var(--modal-fs-base) - 3px);font-weight:700;text-transform:uppercase;letter-spacing:.05em;
   color:var(--green);border:1px solid var(--green);border-radius:3px;padding:0 4px;margin-left:4px;
@@ -1908,7 +1930,7 @@ body.auto-standalone #auto-modal .modal-box{
 .auto-tab-pill.active{color:var(--accent);background:color-mix(in srgb,var(--accent) 8%,transparent);box-shadow:inset 0 -2px 0 var(--accent)}
 .auto-tab-pill .atp-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:170px}
 td{padding:5px 10px;vertical-align:middle;font-size:calc(var(--app-fs-base) - 1px)}
-/* Column widths live in one place now: COLSPEC in App.tsx, written to the
+/* Column widths live in one place now: COLSPEC in app/columnfit.ts, written to the
    --cols custom property and read by .grow. Nothing here. */
 /* A narrow window pays for padding ten times over, so it gives that up first. */
 @media (max-width:1150px){
@@ -1944,7 +1966,7 @@ td{padding:5px 10px;vertical-align:middle;font-size:calc(var(--app-fs-base) - 1p
 .pill{font-size:calc(var(--app-fs-base) - 3px);font-weight:700;padding:2px 7px;border-radius:5px;min-width:66px;text-align:center;letter-spacing:.02em;border:1px solid;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 /* The chips in PING, SPEED and EXIT IP are one size in their column: the
    column's own width, which is at least the longest reading the chip must
-   hold (measured in App.tsx) — so a reading is never cut, a column dragged
+   hold (measured in app/columnfit.ts) — so a reading is never cut, a column dragged
    wider shows more of an error, and an error longer than that ends in an
    ellipsis instead of setting the column's width. The whole text is in the
    title. */
@@ -2032,7 +2054,7 @@ td{padding:5px 10px;vertical-align:middle;font-size:calc(var(--app-fs-base) - 1p
 #sub-bar .sb-item.sb-stale{opacity:.6}
 .cpb-ico{display:block;width:1.15em;height:1.15em;fill:none;stroke:currentColor;stroke-width:1.4;
   stroke-linecap:round;stroke-linejoin:round}
-/* Set with --act-gap by the column sizing in App.tsx: where the row ends on
+/* Set with --act-gap by the column sizing in app/columnfit.ts: where the row ends on
    the window's right-hand line, the last icon's empty padding hangs past it. */
 .act-cell > :last-child{margin-right:var(--cpb-pull,0px)}
 .cpb:hover{color:var(--accent)}.cpb.done{color:var(--green)}
@@ -2168,9 +2190,9 @@ td{padding:5px 10px;vertical-align:middle;font-size:calc(var(--app-fs-base) - 1p
    size is raised. */
 .btn.icon svg{display:block;width:1.36em;height:1.36em}
 
-/* AUTO panel action buttons (Switch now / Reload): same 5px spacing as the
-   main window's ctrls row. */
-.auto-switch-now + .auto-switch-now{margin-left:5px}
+/* AUTO panel action buttons (Switch now / Reload / Check IP): same 5px spacing
+   as the main window's ctrls row, between the lines too. */
+.auto-btns{display:flex;flex-wrap:wrap;gap:5px;margin-top:10px}
 /* The AUTO panel's check IP result, under its buttons. */
 .auto-exit{margin-top:6px;font-size:calc(var(--modal-fs-base) - 1px);color:var(--text);cursor:pointer}
 .auto-exit.testing{color:var(--dim)}
@@ -2265,7 +2287,7 @@ body.theme-light .tw::-webkit-scrollbar-button:single-button:vertical:increment:
 
   /* Table: the columns that matter on a phone are the ones left standing —
      #, transport, security and the host are given up by the fit check in
-     App.tsx, in that order, as the room runs out. The action buttons stay:
+     app/columnfit.ts, in that order, as the room runs out. The action buttons stay:
      connect/ping/speed is the point of remote control. */
   /* Long names must ellipsize instead of spilling over the ping cell. */
   .cn{min-width:0;max-width:none;overflow:hidden}
@@ -2328,7 +2350,7 @@ body.theme-light .tw::-webkit-scrollbar-button:single-button:vertical:increment:
        buttons keep four pixels rather than ten. Twelve because the star and
        the flag are inside the name's cell: at eight the name itself came down
        to two letters while the stability column stayed — now that column is
-       the one that goes (App.tsx, DROP_ORDER). The floor is read in the ROW's
+       the one that goes (app/columnfit.ts, DROP_ORDER). The floor is read in the ROW's
        font, a size larger than the cells'. */
     --cn-floor:12;--ch-floor:8;--act-gap-min:4}
   /* Four pixels a side, not six. Twenty pixels across the row is the
@@ -2366,24 +2388,15 @@ body.theme-light .tw::-webkit-scrollbar-button:single-button:vertical:increment:
 
   /* Settings on a phone. The section list keeps a third of a 375px dialog if
      it is left at 150px, which puts the divider down the middle and leaves the
-     settings themselves 139px to stand in. It gets 96 here, the dialog keeps
-     less of its side padding, and a row whose label and control cannot share a
-     line puts the control on the next one rather than crushing it. */
+     settings themselves 139px to stand in. It gets 96 here, and the dialog
+     keeps less of its side padding. */
   :root{--set-side:96px}
   #settings-modal > .modal-box{width:min(720px,96vw);padding:14px 12px}
   .set-split{gap:10px}
   .set-side{padding-right:6px}
   .set-pane{padding-right:6px}
   .set-tab{white-space:normal;padding:4px 6px;font-size:calc(var(--modal-fs-base) - 1px)}
-  /* Only in Settings. The AUTO window is narrower than this breakpoint as a
-     matter of course, and there the rows are fine as they are — a label with
-     its switch beside it. Stacking them there put every control under its own
-     label, which is not what a small window needs, only what a small SCREEN
-     with a thirteen-section dialog in it does. */
-  #settings-modal .modal-row{flex-wrap:wrap;gap:4px 8px}
-  #settings-modal .modal-row-label{flex:1 1 60%;min-width:0}
   #settings-modal .modal-row .modal-input{margin-bottom:0}
-  #settings-modal .modal-row > *:not(.modal-row-label){margin-left:auto}
   /* The title row carries the theme and language pickers; on this width they
      go under the title instead of pushing it out of the dialog. Written
      through .set-title so it beats the rules further down the file — a media
@@ -2642,13 +2655,6 @@ body.theme-light .tw::-webkit-scrollbar-button:single-button:vertical:increment:
   #settings-modal .set-tab{flex:none;width:auto;white-space:nowrap;border-left:0;border-bottom:2px solid transparent;border-radius:5px 5px 0 0}
   #settings-modal .set-tab.on{border-bottom-color:var(--accent)}
   #settings-modal .set-pane{padding:12px 6px 14px}
-  /* A row whose control is wider than what is left beside its label puts the
-     control under it, at the right, rather than past the dialog's edge — the
-     AUTO ranking list was cut off there. */
-  .cardset .modal-row{flex-wrap:wrap}
-  .cardset .modal-row-label{flex:1 1 60%;min-width:0}
-  .cardset .modal-row > *:not(.modal-row-label){margin-left:auto}
-  .cardset .modal-row .modal-input{max-width:100%;min-width:0}
   .set-actions .btn{white-space:normal;max-width:100%;text-align:left}
 }
 
@@ -2656,7 +2662,7 @@ body.theme-light .tw::-webkit-scrollbar-button:single-button:vertical:increment:
    Controls sized for a pointer are 20-27px tall; a finger needs more. On a
    touch screen the controls a phone is driven with get at least 36px to land
    on — the platforms advise 44, and the table keeps a little less so a screen
-   still holds a useful number of rows (its height is raised in App.tsx). */
+   still holds a useful number of rows (its height is raised in app/ConfigTable.tsx). */
 @media (pointer:coarse){
   .ctrls .btn,#toolbar .btn,#conn-bar .btn,.modal-box .btn,.modal-box .xbtn,#dock .btn,.tab-add{min-height:36px}
   .modal-box .xbtn,#dock .xbtn,.tab-add{min-width:36px}
@@ -2672,6 +2678,8 @@ body.theme-light .tw::-webkit-scrollbar-button:single-button:vertical:increment:
   .hint-i{width:22px;height:22px}
   .hint-i::before{top:4px;width:3px;height:3px;margin-left:-1.5px}
   .hint-i::after{top:8px;width:3px;height:7px;margin-left:-1.5px}
+  .modal-row:has(+ .hint-mark) > .modal-row-label,
+  .modal-row:has(+ .row-cont + .hint-mark) > .modal-row-label{padding-right:32px}
   /* A row is moved from its menu on a touch screen, at any width: a grip under
      a finger competes with scrolling, and a phone held sideways is wider than
      the phone layout. */

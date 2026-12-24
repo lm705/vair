@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"os/user"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -28,12 +29,11 @@ const minUID = 1000
 
 // adminGroups must never end up owning the socket.
 //
-// This is the crux of the whole design, so it is worth stating plainly: the
-// helper's security boundary is membership of the group named in the drop-in.
-// Anyone in that group can ask a root process to build a tunnel. Pointing it at
-// a shared administrative group would quietly hand that to every account in it,
-// which is exactly the mistake that turns "install once" into "install a
-// backdoor for the whole machine".
+// The group named in the drop-in is who can open the helper's socket, and ask a
+// root process to build a tunnel. The account named beside it narrows that to
+// one (see api.AccountVar), but not in a drop-in edited to serve the group:
+// pointing it at a shared administrative group would quietly hand that to every
+// account in it.
 var adminGroups = map[string]bool{
 	"root": true, "wheel": true, "sudo": true, "admin": true, "adm": true, "staff": true,
 }
@@ -46,7 +46,7 @@ func install(uninstall bool) error {
 		return doUninstall()
 	}
 
-	group, username, err := targetGroup()
+	who, err := targetAccount()
 	if err != nil {
 		return err
 	}
@@ -57,22 +57,16 @@ func install(uninstall bool) error {
 	if err := os.MkdirAll(dropInDir, 0o755); err != nil {
 		return fmt.Errorf("create %s: %w", dropInDir, err)
 	}
-	// Only the site-specific line lives here. The unit itself belongs to the
-	// package, so an upgrade replaces it without touching this decision.
-	dropIn := fmt.Sprintf(`# Written by vair-helper-install for %s.
-# The group here decides who may talk to the helper's socket, and therefore who
-# may ask a root process to build a tunnel. Change it only if you know what that
-# means.
-[Service]
-Group=%s
-`, username, group)
-	if err := os.WriteFile(dropInFile, []byte(dropIn), 0o644); err != nil {
+	if err := os.WriteFile(dropInFile, []byte(who.dropIn()), 0o644); err != nil {
 		return fmt.Errorf("write %s: %w", dropInFile, err)
 	}
 
+	// Restarted, not only started: a service already running — an older
+	// version's, or another account's — keeps the settings it started with.
 	for _, args := range [][]string{
 		{"daemon-reload"},
-		{"enable", "--now", unitName},
+		{"enable", unitName},
+		{"restart", unitName},
 	} {
 		out, err := exec.Command("systemctl", args...).CombinedOutput()
 		if err != nil {
@@ -86,17 +80,74 @@ Group=%s
 	if err := waitForSocket(10 * time.Second); err != nil {
 		return err
 	}
-	fmt.Printf("Vair helper installed and running (group %s).\n", group)
+	fmt.Printf("Vair helper installed and running (group %s).\n", who.group)
 	return nil
 }
 
-// targetGroup resolves the account this install is for and its primary group.
+// account is whom the service is installed for.
+type account struct{ name, uid, group string }
+
+const dropInHeader = "# Written by vair-helper-install for "
+
+// dropIn is the unit's one site-specific file. The unit itself belongs to the
+// package, so an upgrade replaces it without touching this decision.
+func (a account) dropIn() string {
+	return fmt.Sprintf(dropInHeader+`%s.
+# These two decide who may ask a root process to build a tunnel: the group may
+# open the helper's socket, and of its members only this account is served, and
+# root. To serve the whole group, remove the Environment line. Change them only
+# if you know what that means.
+[Service]
+Group=%s
+Environment=%s=%s
+`, a.name, a.group, api.AccountVar, a.uid)
+}
+
+// updateDropIn adds the account to a drop-in written before it was there. One
+// changed by hand — another group than the account's own — is left as it is.
+func updateDropIn() error {
+	b, err := os.ReadFile(dropInFile)
+	if os.IsNotExist(err) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	out, ok := withAccount(string(b), func(name string) (account, error) {
+		u, err := user.Lookup(name)
+		if err != nil {
+			return account{}, err
+		}
+		return accountOf(u)
+	})
+	if !ok {
+		return nil
+	}
+	return os.WriteFile(dropInFile, []byte(out), 0o644)
+}
+
+// withAccount is the drop-in old with its account named, and whether there is
+// anything to change. lookup finds the account the first line names.
+func withAccount(old string, lookup func(name string) (account, error)) (string, bool) {
+	first, _, _ := strings.Cut(old, "\n")
+	name, ours := strings.CutPrefix(first, dropInHeader)
+	if !ours || strings.Contains(old, api.AccountVar) {
+		return "", false
+	}
+	a, err := lookup(strings.TrimSuffix(name, "."))
+	if err != nil || !slices.Contains(strings.Split(old, "\n"), "Group="+a.group) {
+		return "", false
+	}
+	return a.dropIn(), true
+}
+
+// targetAccount resolves the account this install is for and its primary group.
 //
 // PKEXEC_UID is set by pkexec to the uid of whoever authorised the action, and
 // it is the only trustworthy answer here: the process itself is root, so
 // getuid() says nothing, and an argument would let a caller nominate any group
 // it liked.
-func targetGroup() (group, username string, err error) {
+func targetAccount() (account, error) {
 	raw := os.Getenv("PKEXEC_UID")
 	if raw == "" {
 		// Running under sudo rather than pkexec — accept SUDO_UID, since the
@@ -104,30 +155,35 @@ func targetGroup() (group, username string, err error) {
 		raw = os.Getenv("SUDO_UID")
 	}
 	if raw == "" {
-		return "", "", errors.New("cannot tell which account to install for: neither PKEXEC_UID nor SUDO_UID is set")
+		return account{}, errors.New("cannot tell which account to install for: neither PKEXEC_UID nor SUDO_UID is set")
 	}
 	uid, err := strconv.Atoi(raw)
 	if err != nil {
-		return "", "", fmt.Errorf("invalid uid %q", raw)
+		return account{}, fmt.Errorf("invalid uid %q", raw)
 	}
 	if uid < minUID {
-		return "", "", fmt.Errorf("uid %d is a system account; the helper is meant for a login user", uid)
+		return account{}, fmt.Errorf("uid %d is a system account; the helper is meant for a login user", uid)
 	}
 	u, err := user.LookupId(raw)
 	if err != nil {
-		return "", "", fmt.Errorf("no such user %s: %w", raw, err)
+		return account{}, fmt.Errorf("no such user %s: %w", raw, err)
 	}
+	return accountOf(u)
+}
+
+// accountOf refuses an account whose primary group is an administrators' one.
+func accountOf(u *user.User) (account, error) {
 	g, err := user.LookupGroupId(u.Gid)
 	if err != nil {
-		return "", "", fmt.Errorf("cannot resolve group %s: %w", u.Gid, err)
+		return account{}, fmt.Errorf("cannot resolve group %s: %w", u.Gid, err)
 	}
 	if adminGroups[g.Name] {
-		return "", "", fmt.Errorf(
+		return account{}, fmt.Errorf(
 			"%s's primary group is %q, which is shared with other administrators — "+
 				"give the account a personal primary group before installing the helper",
 			u.Username, g.Name)
 	}
-	return g.Name, u.Username, nil
+	return account{name: u.Username, uid: u.Uid, group: g.Name}, nil
 }
 
 func waitForSocket(d time.Duration) error {

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { ConfigService } from '../bindings/vair/internal/services'
-import type { ConfigForm } from '../bindings/vair/core'
+import type { ConfigForm } from '../bindings/vair/internal/link'
 import { t10 } from './i18n'
 import { Hint } from './hints'
 import type { HintOpt } from './hints'
@@ -10,6 +10,7 @@ import Group from './setgroup'
 import Toggle from './Toggle'
 import ConfirmDiscard from './confirm'
 import { formErrText } from './reasons'
+import { callError } from './callerr'
 
 type Mode = 'add' | 'edit' | 'view'
 
@@ -112,14 +113,19 @@ export default function ConfigModal({
 
   // Live share-link preview + validation (debounced).
   useEffect(() => {
+    let gone = false
     const h = setTimeout(() => {
       ConfigService.BuildConfigURL((form as ConfigForm)).then((res) => {
+        if (gone) return // the form has changed since
         setPreview(res.url || '')
         setSummary(res.summary || '')
         setErr(res.error || '')
       })
     }, 200)
-    return () => clearTimeout(h)
+    return () => {
+      gone = true
+      clearTimeout(h)
+    }
   }, [form])
 
   const set = (k: string, v: any) => setForm((f) => ({ ...f, [k]: v }))
@@ -129,10 +135,14 @@ export default function ConfigModal({
   const submit = async () => {
     setBusy(true)
     let e = ''
-    if (mode === 'add') e = await ConfigService.AddConfig(tabId, (form as ConfigForm))
-    // raw: the configuration the form was opened on, so a refresh of the tab's
-    // source while it was open cannot send the edit to another row.
-    else if (mode === 'edit' && idx != null) e = await ConfigService.UpdateConfig(tabId, idx, raw || '', (form as ConfigForm))
+    try {
+      if (mode === 'add') e = await ConfigService.AddConfig(tabId, (form as ConfigForm))
+      // raw: the configuration the form was opened on, so a refresh of the tab's
+      // source while it was open cannot send the edit to another row.
+      else if (mode === 'edit' && idx != null) e = await ConfigService.UpdateConfig(tabId, idx, raw || '', (form as ConfigForm))
+    } catch (err) {
+      e = callError(err) || 'error' // not saved: the form stays, with its button
+    }
     setBusy(false)
     if (e) { setErr(e); return }
     notify(tt(mode === 'add' ? 'Config added' : 'Config updated'))
@@ -333,6 +343,13 @@ export default function ConfigModal({
             {row('SNI', txt('sni', 'example.com'))}
             {row('ALPN', txt('alpn', 'h3'))}
             {row('Allow insecure', tog('allow_insecure'))}
+            {p === 'hysteria2' && (
+              <>
+                {row('Certificate SHA-256', txt('pin_sha256'))}
+                {hint('Certificate SHA-256 (pinSHA256= in links): the connection is accepted only from a server that presents exactly this certificate, whether Allow insecure is on or off. Such a configuration runs on xray. 64 hexadecimal characters.')}
+                {row('ECH', txt('ech', 'base64'))}
+              </>
+            )}
           </Group>
         )}
 
@@ -342,10 +359,9 @@ export default function ConfigModal({
             {row('Upload (Mbps)', txt('up_mbps', '50'))}
             {row('Download (Mbps)', txt('down_mbps', '200'))}
             {row('Port hopping', txt('port_hopping', '443-450'))}
-            {row('Certificate pin', txt('pin_sha256'))}
             </Group>
             <Group title={tt('Obfuscation')}>
-            {row('Obfs type', sel('obfs_type', ['', 'salamander']))}
+            {row('Obfs type', sel('obfs_type', ['', 'salamander', 'gecko']))}
             {form.obfs_type && row('Obfs password', txt('obfs_password'))}
             </Group>
           </>

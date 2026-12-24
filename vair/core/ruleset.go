@@ -1,6 +1,8 @@
 package core
 
 import (
+	"bytes"
+	"errors"
 	"fmt"
 	"hash/fnv"
 	"io"
@@ -10,6 +12,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"vair/internal/osutil"
 )
 
 // ── Local rule-sets with best-effort upstream refresh ─────────────────────────
@@ -87,7 +90,10 @@ const (
 
 var (
 	ruRefreshMu sync.Mutex
-	ruLastTry   = map[string]time.Time{} // per-file last download attempt
+	// ruLastTry is when each list was last asked for, by its file and, for the
+	// attempts through a tunnel, tunnelled: a server that is blocked here is
+	// likely not blocked there, and one attempt is no reason to skip the other.
+	ruLastTry = map[string]time.Time{}
 )
 
 // ruRuleSetLocalPath returns the on-disk path of a rule-set file. It resolves
@@ -102,6 +108,12 @@ func customBlocklistPathFor(url string) string {
 	h.Write([]byte(strings.TrimSpace(url)))
 	return filepath.Join(ruleSetRoot(), fmt.Sprintf("blocklist-%08x.txt", h.Sum32()))
 }
+
+// noRuleSetRoot: until the shell has named a folder (SetBinDir or SetRuleSetDir)
+// ruleSetRoot is empty, and a path built from it is relative — the list would be
+// downloaded into whatever the working directory is. The refreshers do nothing
+// then. The tests run in that state, so they neither go to the network for the
+// lists nor leave them in the source tree.
 
 // refreshBlockedRuleSets best-effort updates the RU-blocked sets.
 func refreshBlockedRuleSets() { refreshRuleSets(ruBlockedRuleSetDefs) }
@@ -118,78 +130,121 @@ var cnBlockedListDefs = []ruRuleSetDef{
 // refreshCnBlockedList best-effort updates the blocked-in-China domain list.
 func refreshCnBlockedList() { refreshRuleSets(cnBlockedListDefs) }
 
-// refreshRuleSets refreshes the given files from upstream. Bounded + throttled:
-// skips files that are still fresh, retries a given file at most every
-// ruRefreshThrottle, and times out each download before falling back to the
-// existing local copy. Safe to call on every connect — usually returns at once.
-func refreshRuleSets(defs []ruRuleSetDef) {
-	ruRefreshMu.Lock()
-	defer ruRefreshMu.Unlock()
+// refreshRoutingLists brings the lists the routing mode is built from up to
+// date, as far as it can be done, before a configuration reads them. engine is
+// the one the configuration is for: the countries' rule sets are sing-box's.
+//
+// Called before a session's snapshot is handed to a builder (newSession). The
+// refresh used to sit beside the code that
+// needed each list, and in sing-box's "only blocked" mode that was after the
+// rules had been written: the first connection with a new "through VPN" list
+// went without it — its sites went out directly, while their names were
+// looked up through the tunnel — and the second one had it.
+func refreshRoutingLists(engine, mode string, countries, urls []string) {
+	switch mode {
+	case "only_blocked":
+		refreshBlockedRuleSets()
+	case "only_blocked_cn":
+		refreshCnBlockedList()
+	case "only_selected":
+	case "bypass_countries":
+		if engine == "singbox" {
+			refreshCountryRuleSets(countries)
+		}
+	default:
+		return // everything through the VPN: no lists
+	}
+	refreshCustomBlocklists(urls)
+}
 
-	client := ownHTTPClient(ruDownloadTimeout)
+// tunnelled marks the attempts through a tunnel in ruLastTry.
+const tunnelled = "through the tunnel: "
+
+// refreshRuleSets refreshes the given files from upstream (refreshList).
+func refreshRuleSets(defs []ruRuleSetDef) {
+	if ruleSetRoot() == "" {
+		return // no folder for the lists yet: see noRuleSetRoot
+	}
 	for _, rs := range defs {
-		path := ruRuleSetLocalPath(rs.file)
-		info, err := os.Stat(path)
-		if err == nil && time.Since(info.ModTime()) <= ruRuleSetMaxAge {
-			continue // fresh enough
-		}
-		if err == nil && !ownTrafficTunnelled() {
-			// A copy is here: this connection uses it, and the refresh waits
-			// for the tunnel rather than going out from the real address.
-			deferRuleSet(rs)
-			continue
-		}
-		if last, ok := ruLastTry[rs.file]; ok && time.Since(last) < ruRefreshThrottle {
-			continue // attempted recently — don't re-stall on a blocked host
-		}
-		ruLastTry[rs.file] = time.Now()
-		data, err := download(client, rs.url)
-		if err != nil || len(data) == 0 {
-			vlog("warning", "rule-set %s: refresh failed (%v) — using local copy", rs.file, err)
-			continue
-		}
-		if err := atomicWrite(path, data); err != nil {
-			continue
-		}
-		vlog("info", "rule-set %s: updated from upstream (%d bytes)", rs.file, len(data))
+		refreshList(ruRuleSetLocalPath(rs.file), rs.url)
 	}
 }
 
-// refreshCustomBlocklists fetches each "through VPN (URL)" source into its own
-// per-URL file under binDir, with the same throttle/fallback as every other
-// list. A failed fetch keeps the last good copy for that URL.
+// refreshCustomBlocklists refreshes each "through VPN (URL)" list, kept in a
+// file of its own.
 func refreshCustomBlocklists(urls []string) {
-	ruRefreshMu.Lock()
-	defer ruRefreshMu.Unlock()
-	client := ownHTTPClient(ruDownloadTimeout)
+	if ruleSetRoot() == "" {
+		return // see noRuleSetRoot
+	}
 	for _, url := range urls {
-		url = strings.TrimSpace(url)
-		if url == "" {
-			continue
-		}
-		path := customBlocklistPathFor(url)
-		info, err := os.Stat(path)
-		if err == nil && time.Since(info.ModTime()) <= ruRuleSetMaxAge {
-			continue
-		}
-		if err == nil && !ownTrafficTunnelled() {
-			deferBlocklist(url) // see refreshRuleSets
-			continue
-		}
-		key := "custom:" + url
-		if last, ok := ruLastTry[key]; ok && time.Since(last) < ruRefreshThrottle {
-			continue
-		}
-		ruLastTry[key] = time.Now()
-		data, err := download(client, url)
-		if err != nil || len(data) == 0 {
-			vlog("warning", "custom blocklist %s: fetch failed (%v) — using last copy", url, err)
-			continue
-		}
-		if err := atomicWrite(path, data); err == nil {
-			vlog("info", "custom blocklist: updated from %s (%d bytes)", url, len(data))
+		if url = strings.TrimSpace(url); url != "" {
+			refreshList(customBlocklistPathFor(url), url)
 		}
 	}
+}
+
+// refreshList brings the copy of a list up to date, unless it is fresh, or was
+// asked for less than ruRefreshThrottle ago. What cannot be had now, or should
+// not be asked for from the real address, is asked for once there is a tunnel
+// (afterSessionUp). The copy there is stays until a good one replaces it. Safe
+// to call on every connect — usually returns at once.
+func refreshList(path, url string) {
+	ruRefreshMu.Lock()
+	defer ruRefreshMu.Unlock()
+	info, err := os.Stat(path)
+	if err == nil && time.Since(info.ModTime()) <= ruRuleSetMaxAge {
+		return
+	}
+	throughVPN := ownTrafficTunnelled()
+	if err == nil && !throughVPN {
+		// A copy is here: this connection uses it.
+		deferList(path, url)
+		return
+	}
+	try := filepath.Base(path)
+	if throughVPN {
+		try = tunnelled + try
+	}
+	if last, ok := ruLastTry[try]; ok && time.Since(last) < ruRefreshThrottle {
+		// Attempted recently — don't re-stall on a blocked host.
+		if !throughVPN {
+			deferList(path, url)
+		}
+		return
+	}
+	ruLastTry[try] = time.Now()
+	name := filepath.Base(path) + " (" + sourceForLog(url) + ")"
+	data, err := download(ownHTTPClient(ruDownloadTimeout), url)
+	if err == nil {
+		err = checkList(path, data)
+	}
+	if err == nil {
+		err = osutil.WriteFileDurable(path, data, 0o644)
+	}
+	if err != nil {
+		vlog("warning", "list %s: not updated: %s", name, fetchErrText(err))
+		if !throughVPN {
+			deferList(path, url)
+		}
+		return
+	}
+	vlog("info", "list %s: updated (%d bytes)", name, len(data))
+}
+
+// checkList refuses what is not a list, whatever the server called it: the page
+// a Wi-Fi network shows before it lets anyone in came with a 200, took the
+// place of a good list, and the sites in it stopped going through the VPN.
+func checkList(path string, data []byte) error {
+	start := bytes.TrimSpace(bytes.TrimPrefix(data[:min(len(data), 512)], []byte("\ufeff")))
+	switch {
+	case len(start) == 0:
+		return errors.New("the answer is empty")
+	case start[0] == '<':
+		return errors.New("the answer is a web page")
+	case filepath.Ext(path) == ".srs" && !bytes.HasPrefix(data, []byte("SRS")):
+		return errors.New("the answer is not a rule set")
+	}
+	return nil
 }
 
 func download(client *http.Client, url string) ([]byte, error) {
@@ -201,17 +256,9 @@ func download(client *http.Client, url string) ([]byte, error) {
 	if resp.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("http %d", resp.StatusCode)
 	}
-	return io.ReadAll(io.LimitReader(resp.Body, ruDownloadMaxBytes))
-}
-
-func atomicWrite(path string, data []byte) error {
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, data, 0644); err != nil {
-		return err
+	data, err := io.ReadAll(io.LimitReader(resp.Body, ruDownloadMaxBytes+1))
+	if err == nil && len(data) > ruDownloadMaxBytes {
+		err = fmt.Errorf("larger than %d MB", ruDownloadMaxBytes>>20)
 	}
-	if err := os.Rename(tmp, path); err != nil {
-		os.Remove(tmp) //nolint:errcheck
-		return err
-	}
-	return nil
+	return data, err
 }

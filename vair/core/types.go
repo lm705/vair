@@ -1,17 +1,19 @@
 package core
 
 import (
-	"context"
 	"encoding/json"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
-	"sort"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
+
+	"vair/internal/dpi"
+	"vair/internal/osutil"
+
+	"vair/internal/killswitch"
 )
 
 // ─────────────────────────── types ───────────────────────────────
@@ -28,8 +30,9 @@ const (
 	StatusSkipped      Status = "skipped"
 )
 
-type ConfigEntry struct {
-	mu          sync.Mutex
+// EntryData is what a row of a tab holds: the server's link, the columns made
+// of it and the results of its tests.
+type EntryData struct {
 	Index       int     `json:"index"`
 	Raw         string  `json:"raw"`
 	Name        string  `json:"name"`
@@ -55,12 +58,29 @@ type ConfigEntry struct {
 	ExitCity    string `json:"exit_city,omitempty"`
 	ExitISP     string `json:"exit_isp,omitempty"`
 	ExitErr     string `json:"exit_err,omitempty"`
+	// Src is the tab's source the configuration came from (srcKey), 0 for one
+	// that came from none or before sources were noted.
+	Src int64 `json:"-"`
 }
 
-func (e *ConfigEntry) snap() ConfigEntry {
+// ConfigEntry is a row in its tab. A test writes to it while the table, AUTO and
+// the database read it, so it is read through snap. What names the row (Raw,
+// Name, Index) changes with state.mu held as well: under that, it is read as is.
+type ConfigEntry struct {
+	mu sync.Mutex
+	EntryData
+	// The tests that write the results now (rowTest): one of the ping and the
+	// speed, one of the exit IP.
+	delayTest, exitTest *rowTest
+}
+
+func entryOf(d EntryData) *ConfigEntry { return &ConfigEntry{EntryData: d} }
+
+// snap is the row as it is now.
+func (e *ConfigEntry) snap() EntryData {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	return *e
+	return e.EntryData
 }
 
 // ─────────────────────────── connection types ────────────────────
@@ -81,14 +101,17 @@ const (
 )
 
 type ConnState struct {
-	Status     ConnStatus `json:"status"`
-	Mode       ConnMode   `json:"mode"`
-	EntryIndex int        `json:"entry_index"`
-	EntryName  string     `json:"entry_name"`
-	ConnTab    string     `json:"conn_tab"`
-	ConnRaw    string     `json:"conn_raw,omitempty"` // raw vless:// URL for matching after reload
-	HTTPPort   int        `json:"http_port,omitempty"`
-	SOCKSPort  int        `json:"socks_port,omitempty"`
+	Status    ConnStatus `json:"status"`
+	Mode      ConnMode   `json:"mode"`
+	EntryName string     `json:"entry_name"`
+	ConnTab   string     `json:"conn_tab"`
+	ConnRaw   string     `json:"conn_raw,omitempty"` // the link it was made from
+	// ConnKey and ChainKeys are ConnRaw and ChainRaws as the rows' own keys
+	// (Row.Key): how the window finds the connected row, in any tab. Derived.
+	ConnKey   string   `json:"conn_key,omitempty"`
+	ChainKeys []string `json:"chain_keys,omitempty"`
+	HTTPPort  int      `json:"http_port,omitempty"`
+	SOCKSPort int      `json:"socks_port,omitempty"`
 	// SrcFetchPort is the engine's dedicated source-fetch inbound (proxy mode):
 	// subscription refreshes connect here and are pinned to the proxy outbound,
 	// so they always go through the tunnel regardless of the routing mode.
@@ -98,7 +121,7 @@ type ConnState struct {
 	// SystemProxy reports whether the OS proxy setting currently points at this
 	// connection. It is derived, not stored: the UI must not label a session
 	// "system proxy" when the user turned that off, or when this desktop has no
-	// backend to drive and setSystemProxy failed with a warning nobody reads.
+	// backend to drive and sysproxy.Set failed with a warning nobody reads.
 	SystemProxy bool      `json:"system_proxy"`
 	StartedAt   time.Time `json:"started_at"`
 	ErrMsg      string    `json:"error,omitempty"`
@@ -130,6 +153,9 @@ type ConnState struct {
 	// says so instead of "connected" until the answer is in: a dead server read
 	// as connected, with an uptime, for up to twenty seconds.
 	Checking bool `json:"checking,omitempty"`
+	// Session tells this session from every other: what works for one in the
+	// background asks whether it is still the one that is up (sessionStillOurs).
+	Session uint64 `json:"-"`
 	// AllRouted is whether this session sends everything through the tunnel:
 	// "all traffic through VPN", with no own rules and no programs kept out.
 	// The bar said "all traffic routed" in every routing mode.
@@ -140,7 +166,7 @@ type ConnState struct {
 	// DPIStale is set when the DPI bypass has been turned on or off, or its
 	// sites changed, since this session's routes were written: those sites are
 	// routed around the VPN at connect, so the change waits for a reconnect —
-	// in every mode, a full tunnel included (singboxRoutingRulesFor).
+	// in every mode, a full tunnel included (enginecfg singboxroute.go).
 	DPIStale bool `json:"dpi_stale,omitempty"`
 }
 
@@ -156,28 +182,8 @@ type connManager struct {
 	actionMu sync.Mutex
 	mu       sync.Mutex
 	state    ConnState
-	cmd      *exec.Cmd // main process (xray for proxy, sing-box for TUN)
-	// tunRemote is set instead of cmd when the TUN engine runs inside the
-	// privileged helper rather than as our own child — the Linux path, where
-	// the app is deliberately unprivileged. Exactly one of the two is non-nil
-	// for a TUN session, and teardown checks this first.
-	tunRemote tunStopper
-	xrayCmd   *exec.Cmd // secondary xray process (hybrid TUN mode only)
-	// hopHTTPPort is that xray's own HTTP inbound in a hybrid TUN session, 0
-	// otherwise. Nothing routes through it; the tunnel check uses it to ask the
-	// server directly when the tunnel itself carries nothing (serverAnswersAround).
-	hopHTTPPort int
-	cancel      context.CancelFunc
-	xrayCancel  context.CancelFunc
-	tmpCfg      string
-	xrayTmpCfg  string
-	// Per-session traffic counter. Allocated fresh on every connect so
-	// the byte tallies don't bleed across sessions. nil while idle.
-	counter *trafficCounter
-	// Cancels the byte-counting forwarders (1 in TUN mode, 2 in proxy
-	// mode for the HTTP + SOCKS inbounds). Set during connect, called
-	// during disconnect to close the listeners.
-	fwdCancel context.CancelFunc
+	// What the session that is up runs on; empty while there is none.
+	sessionParts
 	// The settings this session was actually built with, taken when the engine
 	// was started. Nearly every setting applies from the NEXT connection, so
 	// the dialog answers what will happen and this answers what is happening.
@@ -186,7 +192,7 @@ type connManager struct {
 }
 
 func newConnManager() *connManager {
-	return &connManager{state: ConnState{Status: ConnIdle, EntryIndex: -1}}
+	return &connManager{state: ConnState{Status: ConnIdle}}
 }
 
 func (cm *connManager) snap() ConnState {
@@ -196,19 +202,24 @@ func (cm *connManager) snap() ConnState {
 	if s.Status == ConnConnected && !s.StartedAt.IsZero() {
 		s.UptimeSec = int64(time.Since(s.StartedAt).Seconds())
 	}
+	if s.ConnRaw != "" {
+		s.ConnKey = nodeKey(s.ConnRaw)
+	}
+	for _, raw := range s.ChainRaws {
+		s.ChainKeys = append(s.ChainKeys, nodeKey(raw))
+	}
 	// Filled here rather than at connect time so it stays true after the live
 	// toggle in settings flips it either way (ReapplySystemProxy).
 	s.SystemProxy = s.Status == ConnConnected && s.Mode == ModeProxy && SystemProxyActive()
 	// Derived for the same reason: a marker on disk, read cheaply, rather than
 	// a flag that could be left behind by the run that set it.
-	s.Blocked = blockStanding()
-	// The facts of the session that is up. While another is connecting they are
-	// the last session's.
-	if cm.startedWith != nil && s.Status != ConnConnecting {
+	s.Blocked = killswitch.Standing()
+	// The facts of the session that is up.
+	if cm.startedWith != nil {
 		s.AllRouted = cm.startedWith.AllTunnelled
 		s.RoutingMode = cm.startedWith.RoutingMode
 		s.DPIStale = s.Status == ConnConnected &&
-			cm.startedWith.DPISig != dpiRoutedSig()
+			cm.startedWith.DPISig != dpi.RoutedSig()
 	}
 	return s
 }
@@ -321,72 +332,6 @@ func (t *Tab) gitHubReady() bool {
 		t.GitHubFile != "" && t.GitHubPAT != ""
 }
 
-type persistedTab struct {
-	ID              string    `json:"id"`
-	Name            string    `json:"name"`
-	SourceURL       string    `json:"source_url,omitempty"`
-	SourceURLs      []string  `json:"source_urls,omitempty"`
-	SourceDisabled  []string  `json:"source_disabled,omitempty"`
-	SourceFiles     []TabFile `json:"source_files,omitempty"`
-	RefreshMin      int       `json:"refresh_min,omitempty"`
-	ExcludeFilter   []string  `json:"exclude_filter,omitempty"`
-	ExcludeDisabled bool      `json:"exclude_disabled,omitempty"`
-	RefreshDisabled bool      `json:"refresh_disabled,omitempty"`
-	// Two fields cover the migration: old builds wrote `dedup: true` for
-	// what's now `dedup_mode: "hide"`. loadTabs picks DedupMode if set,
-	// otherwise upgrades the legacy bool.
-	Dedup           bool      `json:"dedup,omitempty"`
-	DedupMode       string    `json:"dedup_mode,omitempty"`
-	AutoRefreshTest string    `json:"auto_refresh_test,omitempty"`
-	Subs            []subMeta `json:"subs,omitempty"`
-	Sub             *subMeta  `json:"sub,omitempty"` // legacy single-sub form; migrated on load
-	Configs         []string  `json:"configs,omitempty"`
-	// GitHub private-repo import (see Tab).
-	GitHubEnabled bool   `json:"github_enabled,omitempty"`
-	GitHubOwner   string `json:"github_owner,omitempty"`
-	GitHubRepo    string `json:"github_repo,omitempty"`
-	GitHubFile    string `json:"github_file,omitempty"`
-	GitHubPAT     string `json:"github_pat,omitempty"`
-	// SourceLoaded (see Tab). Absent in files written before it existed: a tab
-	// with sources is then taken to hold what they loaded.
-	SourceLoaded *bool `json:"source_loaded,omitempty"`
-}
-type persistedData struct {
-	Tabs []persistedTab `json:"tabs"`
-	// Deleting lists tabs deleted whose rows are still being removed from the
-	// database. A start that finds one removes the rows; it used to take them
-	// for a tab whose settings had been lost and bring them back as
-	// "Recovered N" — configurations the user had deleted.
-	Deleting []string `json:"deleting,omitempty"`
-}
-
-// pendingTabDeletes is that list in memory.
-var pendingTabDeletes = struct {
-	sync.Mutex
-	ids map[string]bool
-}{ids: map[string]bool{}}
-
-func markTabDeleting(id string, on bool) {
-	pendingTabDeletes.Lock()
-	if on {
-		pendingTabDeletes.ids[id] = true
-	} else {
-		delete(pendingTabDeletes.ids, id)
-	}
-	pendingTabDeletes.Unlock()
-}
-
-func tabsBeingDeleted() []string {
-	pendingTabDeletes.Lock()
-	defer pendingTabDeletes.Unlock()
-	out := make([]string, 0, len(pendingTabDeletes.ids))
-	for id := range pendingTabDeletes.ids {
-		out = append(out, id)
-	}
-	sort.Strings(out)
-	return out
-}
-
 // strInSlice reports whether s is present in list (exact match).
 func strInSlice(s string, list []string) bool {
 	for _, v := range list {
@@ -395,18 +340,6 @@ func strInSlice(s string, list []string) bool {
 		}
 	}
 	return false
-}
-
-// subsOf returns a persisted tab's subscription metadata, migrating the legacy
-// single `sub` field to the new `subs` list when an old tabs.json is loaded.
-func (pt persistedTab) subsOf() []subMeta {
-	if len(pt.Subs) > 0 {
-		return pt.Subs
-	}
-	if pt.Sub != nil {
-		return []subMeta{*pt.Sub}
-	}
-	return nil
 }
 
 // ─────────────────────────── SSE / state ─────────────────────────
@@ -428,55 +361,63 @@ type SSEEvent struct {
 
 type AppState struct {
 	mu sync.RWMutex
-	// In-memory working copy of all configs: reads (window/sort/filter,
-	// index handlers, tests, AUTO) are served from here for speed; SQLite is the
-	// durable backing store (loaded into memory at startup, written through on
-	// changes). The UI still windows, so WebView2 stays light. tabEntries is keyed
-	// by tab_id and ordered by entry Index; entries is the active tab's slice.
-	tabEntries    map[string][]*ConfigEntry
-	entries       []*ConfigEntry
-	tabs          []Tab
-	cancelledTabs map[string]bool // tabs pending cancellation
-	fetching      map[string]bool // tab_id -> a reload/fetch is in flight
-	activeTab     string
-	xrayBin       string
-	singboxBin    string
-	pingRunning   int32
-	speedRunning  int32
-	exitRunning   int32
-	conn          *connManager
+	// The configurations, by tab, ordered by their index: every read is served
+	// from here. configs.db is the copy on disk, loaded at a start and written on
+	// changes.
+	//
+	// A configuration's name, link and index are changed with mu held for writing
+	// and its own mutex: a reader holds either.
+	tabEntries map[string][]*ConfigEntry
+	tabs       []Tab
+	fetching   map[string]bool      // tab_id -> its rows are being loaded: the spinner
+	fetches    map[string]*fetchRun // tab_id -> the fetch of its sources under way
+	activeTab  string
+	xrayBin    string
+	singboxBin string
+	conn       *connManager
 }
 
 var state = &AppState{
-	conn:          newConnManager(),
-	tabEntries:    make(map[string][]*ConfigEntry),
-	cancelledTabs: make(map[string]bool),
-	fetching:      make(map[string]bool),
-	activeTab:     "main",
-	tabs:          []Tab{{ID: "main", Name: "Sources", IsMain: true, Closable: false}},
+	conn:       newConnManager(),
+	tabEntries: make(map[string][]*ConfigEntry),
+	fetching:   make(map[string]bool),
+	fetches:    make(map[string]*fetchRun),
+	activeTab:  "main",
+	tabs:       []Tab{{ID: "main", Name: "Sources", IsMain: true, Closable: false}},
 }
 
-// ─────────────────────────── tab persistence ────────────────────
+// tabLocked is the tab with an ID, nil when there is none. Caller holds
+// state.mu, for writing if it changes the tab.
+func tabLocked(id string) *Tab {
+	for i := range state.tabs {
+		if state.tabs[i].ID == id {
+			return &state.tabs[i]
+		}
+	}
+	return nil
+}
 
-// Path helpers (tabsDir/dataDirPath/runtimeDirPath/dataPath/runtimePath/
-// fileExists) now live in paths.go — pointed at the vair2 data dir for 2.0.
+// ─────────────────────────── the data folder ────────────────────
+
+// Path helpers (osutil.AppDir/osutil.DataDir/osutil.RuntimeDir/osutil.DataPath/osutil.RuntimePath/
+// osutil.FileExists) now live in paths.go — pointed at the vair2 data dir for 2.0.
 
 // migrateDataLayout moves files from the legacy flat %LOCALAPPDATA%\vair layout
 // into data/ and runtime/ subfolders, once. Called at startup BEFORE anything
 // opens them. Safe on upgrade: each move only happens if the source exists and
 // the destination doesn't (rename = atomic on the same volume); a failure leaves
-// the file in place and dataPath()'s fallback still finds it.
+// the file in place and osutil.DataPath()'s fallback still finds it.
 func migrateDataLayout() {
-	root := tabsDir()
-	dataDirPath()    // ensure dirs exist
-	runtimeDirPath() //
+	root := osutil.AppDir()
+	osutil.DataDir()    // ensure dirs exist
+	osutil.RuntimeDir() //
 	move := func(name, sub string) {
 		old := filepath.Join(root, name)
-		if !fileExists(old) {
+		if !osutil.FileExists(old) {
 			return
 		}
 		dst := filepath.Join(root, sub, name)
-		if fileExists(dst) {
+		if osutil.FileExists(dst) {
 			return // already migrated; leave the stray legacy file alone
 		}
 		if err := os.Rename(old, dst); err != nil {
@@ -486,153 +427,11 @@ func migrateDataLayout() {
 	for _, n := range []string{"configs.db", "tabs.json", "settings.json"} {
 		move(n, "data")
 	}
-	for _, n := range []string{"proxy.active", "last-singbox.log",
-		"last-singbox-proxy.json", "last-singbox-hybrid.json", "last-singbox-tun.json", "last-xray-hybrid.json"} {
-		move(n, "runtime")
-	}
+	move("proxy.active", "runtime")
 }
 
-func tabsFilePath() string {
-	return dataPath("tabs.json")
-}
-
-func saveTabs() {
-	state.mu.RLock()
-	var pd persistedData
-	for _, t := range state.tabs {
-		pt := persistedTab{
-			ID: t.ID, Name: t.Name,
-			SourceURLs: t.SourceURLs, SourceDisabled: t.SourceDisabled,
-			SourceFiles: t.SourceFiles, RefreshMin: t.RefreshMin,
-			ExcludeFilter: t.ExcludeFilter, ExcludeDisabled: t.ExcludeDisabled,
-			RefreshDisabled: t.RefreshDisabled, DedupMode: t.DedupMode,
-			AutoRefreshTest: t.AutoRefreshTest, Subs: t.Subs,
-			GitHubEnabled: t.GitHubEnabled, GitHubOwner: t.GitHubOwner,
-			GitHubRepo: t.GitHubRepo, GitHubFile: t.GitHubFile, GitHubPAT: t.GitHubPAT,
-		}
-		loaded := t.SourceLoaded
-		pt.SourceLoaded = &loaded
-		if len(t.SourceURLs) == 1 {
-			pt.SourceURL = t.SourceURLs[0]
-		}
-		// Configs are NOT written here anymore — they live in the SQLite store
-		// (configs.db), which is the persistence. tabs.json holds only metadata.
-		// (Export still snapshots configs from the store; see buildSettingsExport.)
-		pd.Tabs = append(pd.Tabs, pt)
-	}
-	state.mu.RUnlock()
-	pd.Deleting = tabsBeingDeleted()
-	dir := tabsDir()
-	os.MkdirAll(dir, 0755)
-	data, err := json.MarshalIndent(pd, "", "  ")
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "⚠ saveTabs: %v\n", err)
-		return
-	}
-	// Atomic write: a kill mid-write must never leave a truncated tabs.json (that
-	// would drop the user's tabs on the next load). Write a temp file, fsync, then
-	// rename over the target — the rename is atomic on the same filesystem.
-	tmp := tabsFilePath() + ".tmp"
-	if f, err := os.OpenFile(tmp, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600); err == nil {
-		_, werr := f.Write(data)
-		f.Sync()
-		f.Close()
-		if werr == nil {
-			if err := os.Rename(tmp, tabsFilePath()); err != nil {
-				fmt.Fprintf(os.Stderr, "⚠ saveTabs rename: %v\n", err)
-			}
-			return
-		}
-	}
-	// Fallback (rename unsupported / temp failed): best-effort direct write.
-	// 0600 for the same reason as settings.json: tab settings carry source
-	// URLs and a GitHub token.
-	if err := os.WriteFile(tabsFilePath(), data, 0o600); err != nil {
-		fmt.Fprintf(os.Stderr, "⚠ saveTabs write: %v\n", err)
-	}
-	os.Chmod(tabsFilePath(), 0o600) //nolint:errcheck — an older version's copy
-}
-
-// loadTabs reads tabs.json into state.tabs. Returns false when the file exists
-// but couldn't be parsed — the caller MUST NOT then re-save (that would clobber
-// the user's tabs with the default [main]). A missing file returns true (a
-// fresh install; saving the default is correct).
-func loadTabs() (ok bool) {
-	data, err := os.ReadFile(tabsFilePath())
-	if err != nil {
-		return true // no file yet → first run; default [main] is fine to persist
-	}
-	var pd persistedData
-	defer func() {
-		for _, id := range pd.Deleting {
-			markTabDeleting(id, true)
-		}
-	}()
-	if err := json.Unmarshal(trimBOM(data), &pd); err != nil {
-		fmt.Fprintf(os.Stderr, "⚠ loadTabs (keeping file, not overwriting): %v\n", err)
-		return false
-	}
-	state.mu.Lock()
-	defer state.mu.Unlock()
-	for _, pt := range pd.Tabs {
-		// Main tab: update settings only (ExcludeFilter, RefreshMin)
-		if pt.ID == "main" {
-			for i, t := range state.tabs {
-				if t.ID == "main" {
-					state.tabs[i].ExcludeFilter = pt.ExcludeFilter
-					state.tabs[i].RefreshMin = pt.RefreshMin
-					state.tabs[i].ExcludeDisabled = pt.ExcludeDisabled
-					state.tabs[i].RefreshDisabled = pt.RefreshDisabled
-					state.tabs[i].AutoRefreshTest = pt.AutoRefreshTest
-					state.tabs[i].Subs = pt.subsOf()
-					break
-				}
-			}
-			continue
-		}
-		urls := pt.SourceURLs
-		if len(urls) == 0 && pt.SourceURL != "" {
-			urls = []string{pt.SourceURL}
-		}
-		// Upgrade pre-3-state dev builds: `dedup: true` → DedupMode "hide".
-		// The new explicit DedupMode wins if present.
-		mode := pt.DedupMode
-		if mode == "" && pt.Dedup {
-			mode = "hide"
-		}
-		tab := Tab{
-			ID: pt.ID, Name: pt.Name, IsMain: false, Closable: true,
-			SourceURLs: urls, SourceDisabled: pt.SourceDisabled, SourceFiles: pt.SourceFiles,
-			RefreshMin: pt.RefreshMin, ExcludeFilter: pt.ExcludeFilter,
-			ExcludeDisabled: pt.ExcludeDisabled, RefreshDisabled: pt.RefreshDisabled,
-			DedupMode:       mode,
-			AutoRefreshTest: pt.AutoRefreshTest, Subs: pt.subsOf(),
-			GitHubEnabled: pt.GitHubEnabled, GitHubOwner: pt.GitHubOwner,
-			GitHubRepo: pt.GitHubRepo, GitHubFile: pt.GitHubFile, GitHubPAT: pt.GitHubPAT,
-		}
-		if pt.SourceLoaded != nil {
-			tab.SourceLoaded = *pt.SourceLoaded
-		} else {
-			tab.SourceLoaded = len(urls) > 0 || len(pt.SourceFiles) > 0 || tab.gitHubReady()
-		}
-		state.tabs = append(state.tabs, tab)
-		// One-time migration: older tabs.json embedded the configs (pt.Configs).
-		// Seed the store from them ONLY if the store has none for this tab. Write
-		// straight to SQLite (NOT storeReplace — we already hold state.mu, and
-		// storeReplace would re-take it → deadlock); loadConfigsIntoMemory() loads
-		// it into memory right after loadTabs returns.
-		if len(pt.Configs) > 0 && store != nil {
-			if n, _ := store.tabCount(tab.ID); n == 0 {
-				store.replaceTabConfigs(tab.ID, parseConfigLines(strings.Join(pt.Configs, "\n")))
-			}
-		}
-	}
-	return true
-}
-
-func nextTabNumber() int {
-	state.mu.RLock()
-	defer state.mu.RUnlock()
+// nextTabNumberLocked is the first number no tab has. Caller holds state.mu.
+func nextTabNumberLocked() int {
 	used := make(map[int]bool)
 	for _, t := range state.tabs {
 		// Support both old "custom-N" and new "tab-N-timestamp" formats
@@ -671,8 +470,3 @@ func (s *AppState) broadcast(ev SSEEvent) {
 	}
 	Events.Emit(ev.Type, ev)
 }
-
-// The privilege probe used to live here as checkAdmin(), opening
-// \\.\PHYSICALDRIVE0 from a file compiled on every platform — so on Linux it
-// always answered false and TUN mode was unreachable even as root. It is now
-// isPrivileged() in core/caps_{windows,linux}.go, one implementation per OS.

@@ -14,7 +14,7 @@
 // zapret.json, zapret.json.sig, bundle.tar.gz>, dpi=<preset>[,svc=<id>]…
 // [,net=<id>]…[,dom=<host>]…[,game][,vpn=<strategy>,t=<ip>:<port>[:<sni>]…]
 // [,quic=<strategy>,q=<IPv4>:<port>[:<hop range>]…][,wg=<strategy>,w=<IPv4>:<port>…],
-// dpistop, wait=<seconds>. A dpi= with no svc, net or dom runs the VPN
+// dpistop, lookup=<DNS server>,<name>[,plain], wait=<seconds>. A dpi= with no svc, net or dom runs the VPN
 // servers' bypass alone. The connection is the
 // engine's owner: it stops when the probe exits.
 package main
@@ -117,6 +117,10 @@ func run(steps []string) error {
 			req = &api.Request{Op: api.OpStop}
 		case "status":
 			req = &api.Request{Op: api.OpDPIStatus}
+		case "lookup":
+			server, host, _ := strings.Cut(arg, ",")
+			host, plain := strings.CutSuffix(host, ",plain")
+			req = &api.Request{Op: api.OpLookup, ServerIPs: []string{server}, Name: host, PlainDNS: plain}
 		case "manifest":
 			req = &api.Request{Op: api.OpDPIManifest}
 		case "bundle":

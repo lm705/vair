@@ -5,6 +5,10 @@ import (
 	"strings"
 	"sync/atomic"
 	"time"
+
+	"vair/internal/link"
+
+	"vair/internal/killswitch"
 )
 
 // Bringing a connection back after the program was closed.
@@ -96,8 +100,8 @@ func restoreLastSession() {
 		// otherwise be in. Said out loud either way — on the connection bar and
 		// in a notification — because a restore that silently does nothing
 		// reads as the setting not working.
-		held := killSwitchHeld()
-		setConnError(state.conn, &ConfigEntry{Name: lost}, restoreLostMessage(len(chain) > 1, held))
+		held := killswitch.Held()
+		setConnError(state.conn, entryOf(EntryData{Name: lost}), "", restoreLostMessage(len(chain) > 1, held))
 		if held {
 			desktopNotify("Vair", notifyRestoreFailed())
 		} else {
@@ -141,7 +145,7 @@ func restoreTargets(raw string, chain []string) (entries []*ConfigEntry, tabID, 
 // rawLabel is a configuration's name from its link, for a message about a
 // configuration that is no longer in any tab.
 func rawLabel(raw string) string {
-	if n, err := parseNode(raw); err == nil && n.Name != "" {
+	if n, err := link.ParseNode(raw); err == nil && n.Name != "" {
 		return n.Name
 	}
 	return "the last configuration"
@@ -154,10 +158,7 @@ func restoreLostMessage(chain, held bool) string {
 	if chain {
 		what = "not restored: a configuration of the chain is no longer in any tab"
 	}
-	if held {
-		return what + " — traffic stays blocked (kill-switch); disconnect to release it"
-	}
-	return what
+	return what + heldNote(held)
 }
 
 // restoreBudget is how long a start keeps trying to bring the last session
@@ -184,7 +185,7 @@ func restoreLoop(entries []*ConfigEntry, tabID string, mode ConnMode, gen int64)
 	if mode == ModeTUN && tunPreconditionError() != "" {
 		restoreOnce(entries, tabID, mode, gen)
 		vlog("error", "the connection could not be restored: TUN mode needs administrator rights, and this copy of Vair was started without them")
-		if killSwitchHeld() {
+		if killswitch.Held() {
 			desktopNotify("Vair", notifyRestoreFailed())
 		} else {
 			desktopNotify("Vair", notifyRestoreNotConnected())
@@ -229,7 +230,7 @@ func restoreLoop(entries []*ConfigEntry, tabID string, mode ConnMode, gen int64)
 	// the machine is without a network, which is the point — the alternative
 	// is a machine on the open network with its real address. Both halves are
 	// said out loud; the reason itself is on the connection bar.
-	if killSwitchHeld() {
+	if killswitch.Held() {
 		vlog("error", "the connection could not be restored — the traffic block stays; release it from the connection bar, or connect something else")
 		desktopNotify("Vair", notifyRestoreFailed())
 		return
@@ -248,15 +249,12 @@ func restoreOnce(entries []*ConfigEntry, tabID string, mode ConnMode, gen int64)
 	if userConnGen.Load() != gen {
 		return true
 	}
-	switch {
-	case len(entries) > 1:
-		startChainOnTab(entries, tabID, mode)
-	case mode == ModeTUN:
-		startTUNConnectionOnTab(entries[0], tabID)
-	default:
-		startProxyConnectionOnTab(entries[0], tabID)
+	p, why := planConnection(entries, tabID, mode)
+	if why != "" {
+		refused(entries[0], tabID, why)
+		return false
 	}
-	return cm.snap().Status == ConnConnected
+	return p.connect(gen)
 }
 
 // restoreStillWanted re-reads what restoreWanted read: a disconnect clears the
@@ -267,19 +265,17 @@ func restoreStillWanted() bool {
 	return appSettings.ReconnectOnStart && appSettings.LastSessionActive && !appSettings.AutoConnect
 }
 
-// userConnGen moves with every connect and disconnect the user asks for, so a
-// restore still trying can tell that it has been overtaken.
+// userConnGen moves with every connect and disconnect the user asks for
+// (noteUserConnAction), so an attempt under way, a restore still trying and an
+// AUTO sweep can tell that they have been overtaken.
 var userConnGen atomic.Int64
-
-// noteUserConnAction is called by every user-initiated connect and disconnect.
-func noteUserConnAction() { userConnGen.Add(1) }
 
 // networkLooksUp reports whether the machine has a network to connect over:
 // an interface that is up, is not loopback or one of Vair's own tunnels, and
 // has an address that is not link-local. Read from the system's interface
 // table; nothing is sent. Virtual adapters (Hyper-V, VirtualBox) count as a
 // network here — the retries cover what this cannot tell.
-func networkLooksUp() bool {
+var networkLooksUp = func() bool {
 	ifs, err := net.Interfaces()
 	if err != nil {
 		return true // cannot tell: attempt, as before
@@ -302,4 +298,46 @@ func networkLooksUp() bool {
 		}
 	}
 	return false
+}
+
+// reconnectLive makes the connection cs again, as the user would — the same
+// configurations, tab and mode — for the routes, which are written when it
+// starts. why is for the log.
+func reconnectLive(cs ConnState, why string) {
+	raws := cs.ChainRaws
+	if len(raws) == 0 {
+		raws = []string{cs.ConnRaw}
+	}
+	var entries []*ConfigEntry
+	tab := cs.ConnTab
+	for _, raw := range raws {
+		e, in, ok := memEntryByRaw(tab, raw)
+		if !ok {
+			vlog("info", "%s — reconnect to apply it", why)
+			return
+		}
+		entries, tab = append(entries, e), in
+	}
+	// A user's connect or disconnect in progress goes first; this one waits for
+	// it, and gives up if the session it was for is gone by then.
+	cm := state.conn
+	deadline := time.Now().Add(30 * time.Second)
+	for !cm.actionMu.TryLock() {
+		if time.Now().After(deadline) {
+			return
+		}
+		time.Sleep(250 * time.Millisecond)
+	}
+	defer cm.actionMu.Unlock()
+	gen := userConnGen.Load()
+	if !sessionStillOurs(cm, cs.Session) {
+		return
+	}
+	p, no := planConnection(entries, tab, cs.Mode)
+	if no != "" {
+		vlog("warning", "%s — reconnect to apply it (%s)", why, no)
+		return
+	}
+	vlog("info", "%s — reconnecting to rebuild the routes", why)
+	p.connect(gen)
 }

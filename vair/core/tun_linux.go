@@ -10,7 +10,7 @@ import "time"
 // so there is no PowerShell equivalent to write.
 //
 // The one case that could leave an interface behind is a sing-box still running
-// after the GUI died — and that is killTree's job (see process_linux.go), not
+// after the GUI died — and that is osutil.KillTree's job (see process_linux.go), not
 // this function's.
 func removeTUNAdapter() {}
 

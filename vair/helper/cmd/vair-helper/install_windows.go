@@ -65,15 +65,17 @@ func installService(app string) error {
 		// Already registered — an upgrade, or a repair. Point it at this exe:
 		// the setup program may have installed somewhere else this time.
 		cfg, err := s.Config()
-		if err == nil {
-			before = previousInstall(cfg.BinaryPathName, p)
-			cfg.BinaryPathName = `"` + exe + `"`
-			cfg.StartType = mgr.StartAutomatic
-			cfg.Dependencies = []string{"BFE"}
-			if err := s.UpdateConfig(cfg); err != nil {
-				s.Close()
-				return fmt.Errorf("update the service: %w", err)
-			}
+		if err != nil {
+			s.Close()
+			return fmt.Errorf("read the service's settings: %w", err)
+		}
+		before = previousInstall(cfg.BinaryPathName, p)
+		cfg.BinaryPathName = `"` + exe + `"`
+		cfg.StartType = mgr.StartAutomatic
+		cfg.Dependencies = []string{"BFE"}
+		if err := s.UpdateConfig(cfg); err != nil {
+			s.Close()
+			return fmt.Errorf("update the service: %w", err)
 		}
 		fmt.Println("service: already registered, updated")
 	} else {
@@ -252,6 +254,11 @@ func uninstallService() error {
 		fmt.Println("service: did not stop:", err)
 	}
 
+	if down, err := wfp.TakeStanding(); err != nil {
+		fmt.Println("kill switch: a session's block could not be looked for:", err)
+	} else if down != nil {
+		down()
+	}
 	blockErr := wfp.RemovePersistent()
 	if blockErr == nil {
 		if present, known := wfp.PersistentPresent(); known && present {

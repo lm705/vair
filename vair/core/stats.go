@@ -2,12 +2,15 @@ package core
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net"
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"vair/internal/osutil"
 )
 
 // ─────────────────────────── traffic counters ────────────────────
@@ -38,6 +41,10 @@ type trafficCounter struct {
 	Up   atomic.Int64
 	Down atomic.Int64
 
+	// fold is held while bytes move from here into the lifetime total: the
+	// ticker and a disconnect did it at the same moment, and the total got them
+	// twice.
+	fold              sync.Mutex
 	LastPersistedUp   atomic.Int64
 	LastPersistedDown atomic.Int64
 
@@ -66,11 +73,19 @@ const serverReplyMin = 512
 // it to the lifetime total. Called every tick while statistics are off, so
 // switching them back on does not bring the off period into the total.
 func skipUncounted(c *trafficCounter) {
+	c.fold.Lock()
+	defer c.fold.Unlock()
 	up, down := c.Up.Load(), c.Down.Load()
 	c.SkippedUp.Add(up - c.LastPersistedUp.Load())
 	c.SkippedDown.Add(down - c.LastPersistedDown.Load())
 	c.LastPersistedUp.Store(up)
 	c.LastPersistedDown.Store(down)
+}
+
+// counted is the session's traffic as statistics saw it: without what crossed
+// while they were off.
+func (c *trafficCounter) counted() (up, down int64) {
+	return c.Up.Load() - c.SkippedUp.Load(), c.Down.Load() - c.SkippedDown.Load()
 }
 
 // statsTick is one second of the stats ticker, apart from the broadcast: it
@@ -163,20 +178,25 @@ func startCountingForwarder(ctx context.Context, bindHost string, listenPort, ta
 		<-ctx.Done()
 		ln.Close()
 	}()
-	go func() {
-		for {
-			conn, err := ln.Accept()
-			if err != nil {
-				// Listener closed (normal during shutdown) or transient.
-				// Returning ends the accept loop; ctx.Done() above is the
-				// reliable signal that we're winding down.
+	go serveCounted(ctx, ln, targetPort, counter, label)
+	return port, nil
+}
+
+// serveCounted relays what ln accepts until ctx ends.
+func serveCounted(ctx context.Context, ln net.Listener, targetPort int, counter *trafficCounter, label string) {
+	for {
+		conn, err := ln.Accept()
+		if err != nil {
+			// Only the listener's own end is one. A connection reset before
+			// it was accepted, a moment without free descriptors: with the
+			// loop ended by those, the port took connections nobody served.
+			if errors.Is(err, net.ErrClosed) || !pause(ctx, 50*time.Millisecond) {
 				return
 			}
-			go relayCountedConn(conn, targetPort, counter, label)
+			continue
 		}
-	}()
-	_ = label // reserved for future per-direction logging
-	return port, nil
+		go relayCountedConn(conn, targetPort, counter, label)
+	}
 }
 
 // relayCountedConn shuttles bytes between a client and xray, counting
@@ -278,7 +298,7 @@ func openRelayRow(dest string, client net.Conn, opened time.Time, label string, 
 		live = adoptEngineRow(dest)
 		via = "proxy"
 	} else {
-		process = processForLocalPort(client.RemoteAddr().String(), opened)
+		process = osutil.ProcessForLocalPort(client.RemoteAddr().String(), opened)
 	}
 	if live == nil {
 		live = connBegin(dest, process, via, "", true)
@@ -301,4 +321,103 @@ func nameRelayRow(e *connEntry, name string) {
 		return
 	}
 	e.Dest = net.JoinHostPort(name, port)
+}
+
+// statsSnapshot returns a JSON-friendly view of current traffic
+// counters. session_* fields are zero when the counter is nil (idle).
+// total_* always reflects the value the lifetime total would take if
+// we persisted right now — i.e. the value on disk plus whatever the
+// live counter has accumulated since the last 30-second checkpoint.
+// Without this fold-in, the displayed total would only tick once
+// every 30 s (and on disconnect), confusing users who watch it.
+func statsSnapshot(counter *trafficCounter) map[string]interface{} {
+	if counter != nil {
+		counter.fold.Lock()
+		defer counter.fold.Unlock()
+	}
+	settingsMu.RLock()
+	totalUp := appSettings.StatsTotalUp
+	totalDown := appSettings.StatsTotalDown
+	enabled := !appSettings.StatsDisabled
+	settingsMu.RUnlock()
+	var sessUp, sessDown int64
+	if counter != nil {
+		sessUp, sessDown = counter.counted()
+		// Fold in the not-yet-persisted portion of this session so the
+		// displayed total grows in lockstep with session bytes. The
+		// next persist run will move these bytes into appSettings and
+		// bump LastPersisted — at which point the same display value
+		// comes from the disk side and the delta drops to zero, so the
+		// total never jumps.
+		totalUp += counter.Up.Load() - counter.LastPersistedUp.Load()
+		totalDown += counter.Down.Load() - counter.LastPersistedDown.Load()
+	}
+	return map[string]interface{}{
+		"session_up":   sessUp,
+		"session_down": sessDown,
+		"total_up":     totalUp,
+		"total_down":   totalDown,
+		"enabled":      enabled,
+	}
+}
+
+// startStatsTicker broadcasts the current traffic counters once per
+// second while the session is alive. It also folds session deltas into
+// the lifetime total every 30 seconds so a crash never loses more than
+// half a minute of data. Final fold-in happens in stopConnectionLocked.
+func startStatsTicker(cm *connManager, session uint64) {
+	go func() {
+		t := time.NewTicker(1 * time.Second)
+		defer t.Stop()
+		var ticksSincePersist int
+		wasOn := statsEnabled()
+		for range t.C {
+			cm.mu.Lock()
+			ok := cm.state.Status == ConnConnected && cm.state.Session == session
+			counter := cm.counter
+			cm.mu.Unlock()
+			if !ok || counter == nil {
+				return
+			}
+			if !statsTick(counter, statsEnabled(), &wasOn, &ticksSincePersist) {
+				continue
+			}
+			// Lossy — stats_update fires every second (or faster) and the
+			// next pulse fully supersedes this one's byte tallies. Worst
+			// case under buffer pressure the on-screen counter pauses for
+			// one tick; never matters because the next tick replaces it.
+			state.broadcast(SSEEvent{Type: "stats_update", Payload: statsSnapshot(counter), Lossy: true})
+		}
+	}()
+}
+
+// persistCounterDelta folds the unpersisted portion of the session
+// counter into the lifetime total and updates the LastPersisted markers
+// so the same bytes aren't counted again. Safe to call from anywhere;
+// no-op when there's nothing new.
+func persistCounterDelta(counter *trafficCounter) {
+	counter.fold.Lock()
+	up, down := counter.Up.Load(), counter.Down.Load()
+	newUp, newDown := up-counter.LastPersistedUp.Load(), down-counter.LastPersistedDown.Load()
+	if newUp > 0 || newDown > 0 {
+		settingsMu.Lock()
+		appSettings.StatsTotalUp += newUp
+		appSettings.StatsTotalDown += newDown
+		settingsMu.Unlock()
+		counter.LastPersistedUp.Store(up)
+		counter.LastPersistedDown.Store(down)
+	}
+	counter.fold.Unlock()
+	if newUp > 0 || newDown > 0 {
+		saveSettings()
+	}
+}
+
+// statsEnabled reports whether traffic statistics collection is on.
+// We store the negation (StatsDisabled) so the JSON zero-value/omitted
+// case means "enabled", matching the default-on UI.
+func statsEnabled() bool {
+	settingsMu.RLock()
+	defer settingsMu.RUnlock()
+	return !appSettings.StatsDisabled
 }

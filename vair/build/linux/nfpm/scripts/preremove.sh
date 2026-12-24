@@ -30,5 +30,9 @@ esac
 if command -v systemctl >/dev/null 2>&1; then
   systemctl disable --now vair-helper.service >/dev/null 2>&1 || true
 fi
+# A kill-switch left by a helper that was killed and not yet started again.
+if command -v nft >/dev/null 2>&1; then
+  nft delete table inet vair-killswitch >/dev/null 2>&1 || true
+fi
 
 exit 0

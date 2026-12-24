@@ -3,7 +3,7 @@
 package shell
 
 // "Scan QR from screen" — the GDI capture, ported verbatim from the 1.10
-// qr_windows.go. Decoding lives in core; the from-FILE half is platform-neutral
+// qr_windows.go. Decoding lives in internal/link; the from-FILE half is platform-neutral
 // and lives in qrscan.go.
 
 import (
@@ -13,7 +13,7 @@ import (
 	"time"
 	"unsafe"
 
-	"vair/core"
+	"vair/internal/link"
 )
 
 var (
@@ -131,17 +131,21 @@ func captureVirtualScreen() (image.Image, error) {
 // whatever shows the code, and a code under it was not found. The window steps
 // aside for the capture and comes back.
 func ScanQRFromScreen() (string, error) {
-	if w := mainWindow; w != nil && w.IsVisible() {
-		w.Hide()
-		time.Sleep(350 * time.Millisecond) // the desktop repaints what was under it
-		defer func() {
-			w.Show()
-			RaiseWindow(w)
-		}()
-	}
-	img, err := captureVirtualScreen()
+	img, err := screenWithoutVair()
 	if err != nil {
 		return "", err
 	}
-	return core.DecodeQRImage(img)
+	return link.DecodeQRImage(img)
+}
+
+// screenWithoutVair is a picture of the desktop under Vair's window. The window
+// is back before anyone looks for a code in the picture: on a large desktop
+// that takes a while, and the window was gone for all of it.
+func screenWithoutVair() (image.Image, error) {
+	if w := mainWindow; w != nil && w.IsVisible() {
+		w.Hide()
+		time.Sleep(350 * time.Millisecond) // the desktop repaints what was under it
+		defer RaiseWindow(w)
+	}
+	return captureVirtualScreen()
 }

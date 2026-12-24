@@ -2,9 +2,10 @@
 //
 // Used where closing a dialog throws away what was typed into it: the form for
 // a configuration (a click beside it closed it, and every field went with it)
-// and the editor of the service check's list. Nested above the dialog it
-// guards; Escape and a click beside it keep the dialog, the answer the user
-// did not have to think about.
+// and the editor of the service check's list; and in Settings, before a step
+// that loses something or restarts Vair. Nested above the dialog it guards;
+// Escape and a click beside it change nothing, the answer the user did not have
+// to think about.
 import { useEffect } from 'react'
 
 export default function ConfirmDiscard({

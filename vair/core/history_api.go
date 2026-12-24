@@ -3,6 +3,9 @@ package core
 import (
 	"math"
 	"time"
+
+	"vair/internal/history"
+	"vair/internal/link"
 )
 
 // The measurement history of one configuration, in full.
@@ -116,19 +119,19 @@ func historyOf(entry *ConfigEntry) *HistoryDTO {
 	es := entry.snap()
 	d := &HistoryDTO{
 		Name:            es.Name,
-		Host:            hostPort(es.Host, es.Port),
+		Host:            link.HostPort(es.Host, es.Port),
 		Percent:         -1,
-		MinSamples:      statsMinSamples,
-		RecentMax:       statsRecentMax,
-		SpeedRecentMax:  speedRecentMax,
-		NewestWeightPct: int(math.Round(statsAlpha * 100)),
-		EffectiveWindow: int(math.Round(1 / statsAlpha)),
-		KeptDays:        int(statsMaxAge / (24 * time.Hour)),
-		SpeedHours:      int(speedMaxAge / time.Hour),
+		MinSamples:      history.MinSamples,
+		RecentMax:       history.RecentMax,
+		SpeedRecentMax:  history.SpeedRecentMax,
+		NewestWeightPct: int(math.Round(history.Alpha * 100)),
+		EffectiveWindow: int(math.Round(1 / history.Alpha)),
+		KeptDays:        int(history.MaxAge / (24 * time.Hour)),
+		SpeedHours:      int(history.SpeedMaxAge / time.Hour),
 		LastCheckAgeSec: -1,
 		SpeedAgeSec:     -1,
 	}
-	s, has := statsFor(hashBody(es.Raw))
+	s, has := history.For(link.DedupHash(es.Raw))
 	if !has || s.Samples == 0 {
 		return d
 	}
@@ -146,7 +149,7 @@ func historyOf(entry *ConfigEntry) *HistoryDTO {
 		d.LastCheckAgeSec = int64(time.Since(s.Updated).Seconds())
 	}
 	if d.Trusted {
-		d.DelayScore = s.PingAvg + jitterWeight*s.Jitter() + (1-s.OK)*unreliablePenaltyMs
+		d.DelayScore = s.DelayScore()
 	}
 	if len(s.SpeedRecent) > 0 {
 		d.SpeedRecent = make([]float64, len(s.SpeedRecent))

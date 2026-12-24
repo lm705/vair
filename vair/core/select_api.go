@@ -86,76 +86,50 @@ func DeleteFailed(tabID string) int {
 	if tabID == "" || tabID == "main" {
 		return 0
 	}
-	all := loadTabEntries(tabID)
-	allIdx := entryIndices(all)
-	var kept []*ConfigEntry
-	for _, e := range all {
-		if !testFailed(e) {
-			kept = append(kept, e)
+	gone := map[*ConfigEntry]bool{}
+	for _, e := range loadTabEntries(tabID) {
+		if testFailed(e) {
+			gone[e] = true
 		}
 	}
-	if len(kept) == len(all) {
-		return 0
+	n := removeRows(tabID, gone)
+	if n > 0 {
+		loadedSignal(tabID)
 	}
-	for i, e := range kept {
-		e.Index = i
-	}
-	storeReplace(tabID, kept) // re-indexed; SQLite is the source of truth
-	rememberDelete(tabID, all, kept, allIdx, entryIndices(kept))
-	loadedSignal(tabID)
-	saveTabs()
-	return len(all) - len(kept)
+	return n
 }
 
 // ConnectChain connects the given entries of the ACTIVE tab as a chain, in the
 // order given: idxs[0] is the entry hop, idxs[last] is the exit. The caller
-// sends them in the order the user picked them. Returns "" on success or a human-readable
-// rejection ("a chain needs at least 2 configs", mixed-engine reason, …).
+// sends them in the order the user picked them. Returns why it did not, "" when
+// it did.
 //
 // raws are the same configurations, index for index: a refresh of the tab's
 // source numbers the rows again, and a chain built from the numbers alone was
 // built from whatever rows had taken the selected ones' places. One that is
 // gone altogether refuses the chain rather than shortening it.
 func ConnectChain(idxs []int, raws []string, mode string) string {
-	var entries []*ConfigEntry
-	var nodes []*Node
 	tab := activeTabID()
 	rows := resolveRows(tab, idxs, raws)
 	if len(rows) != len(idxs) {
 		return "chain: a selected config is no longer in the tab"
 	}
+	if len(rows) < 2 {
+		return "a chain needs at least 2 configs"
+	}
+	var entries []*ConfigEntry
 	for _, i := range rows {
 		e, ok := memEntry(tab, i)
 		if !ok {
 			return "bad idx"
 		}
-		n, perr := parseNode(e.Raw)
-		if perr != nil {
-			return "chain: unparseable config in selection"
-		}
 		entries = append(entries, e)
-		nodes = append(nodes, n)
 	}
-	if len(entries) < 2 {
-		return "a chain needs at least 2 configs"
+	p, why := planConnection(entries, tab, connMode(mode))
+	if why != "" {
+		return why
 	}
-	// Validate engine compatibility up-front so the UI gets a clean rejection
-	// before we tear down any existing connection.
-	if _, reason := splitChain(nodes); reason != "" {
-		return reason
-	}
-	// User explicitly connected → arm auto-keepalive but mark user-owned so the
-	// supervisor's pool-honor switch won't move it.
-	noteUserConnAction()
-	autoWant.Store(true)
-	autoManaged.Store(false)
-	autoLiveRtt.Store(0)
-	autoProbeNow.Store(true)
-	connMode := ModeProxy
-	if mode == "tun" {
-		connMode = ModeTUN
-	}
-	go startChain(entries, connMode)
+	p.connectByUser()
 	return ""
 }
 
@@ -182,6 +156,6 @@ func ReorderTabs(ids []string) {
 	}
 	state.tabs = newTabs
 	state.mu.Unlock()
-	state.broadcast(SSEEvent{Type: "tabs_update", Payload: state.tabs})
+	broadcastTabs()
 	saveTabs()
 }

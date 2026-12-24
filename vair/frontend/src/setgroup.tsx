@@ -15,6 +15,7 @@
 import { Children, isValidElement } from 'react'
 import type { ReactNode } from 'react'
 import { Hint, useHintMarks } from './hints'
+import { pressable } from './press'
 
 // DepPanel is a group of settings waiting on a switch, drawn as Settings draws
 // one (its Dependent): a note at its head that names the switch, and the
@@ -39,6 +40,25 @@ export function DepPanel({ off, note, children }: { off: boolean; note: string; 
 export function needsOnNote(tt: (en: string) => string, lang: string, name: string): string {
   const n = name.charAt(0).toUpperCase() + name.slice(1)
   return tt('Settings in this group work only with this on:') + ' ' + (lang === 'ru' ? '«' + n + '»' : '“' + n + '”')
+}
+
+// Fold is the heading that shows and hides what is under it. tip is what a
+// pointer over it says, after is drawn past the title (the values inside, while
+// it is folded).
+export function Fold({ title, open, onToggle, tip, after }: {
+  title: string
+  open: boolean
+  onToggle: (open: boolean) => void
+  tip?: string
+  after?: ReactNode
+}) {
+  return (
+    <div className={'auto-collapse-head' + (open ? '' : ' collapsed')} title={tip} aria-expanded={open} {...pressable(() => onToggle(!open))}>
+      <span className="auto-collapse-arrow">▾</span>
+      <span>{title}</span>
+      {after}
+    </div>
+  )
 }
 
 export default function Group({

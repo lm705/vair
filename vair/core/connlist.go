@@ -8,6 +8,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"vair/internal/enginecfg"
 )
 
 // The live list of connections.
@@ -207,7 +209,7 @@ func adoptEngineRow(dest string) *connEntry {
 }
 
 // isFakeIPDest reports whether a destination is one of FakeIP's stand-ins
-// (engine.go: inet4_range, ipv6FakeRange).
+// (engine.go: inet4_range, enginecfg.IPv6FakeRange).
 func isFakeIPDest(dest string) bool {
 	host, _, err := net.SplitHostPort(dest)
 	if err != nil {
@@ -222,7 +224,7 @@ func isFakeIPDest(dest string) bool {
 
 var (
 	fakeIPv4 = netip.MustParsePrefix("198.18.0.0/15")
-	fakeIPv6 = netip.MustParsePrefix(ipv6FakeRange)
+	fakeIPv6 = netip.MustParsePrefix(enginecfg.IPv6FakeRange)
 )
 
 // mergeIntoRelayRow joins an engine row whose real destination has just become
@@ -453,10 +455,9 @@ func expireTunConns(maxAge time.Duration) {
 // began.
 //
 // In memory, capped, never written down, and cleared by the button next to it
-// or by closing the program. Tracking still begins only when the panel is first
-// opened — nothing is collected before someone asks to see it — but it no
-// longer stops when the panel closes, because a total with holes in it is worse
-// than no total.
+// or by closing the program. Nothing is collected before someone turns recording
+// on in the panel, and closing the panel does not stop it: a total with holes in
+// it is worse than no total.
 
 // connTotalsMax bounds the table. A busy day is a few hundred pairs; the cap is
 // there so a machine that talks to thousands of hosts cannot grow it without

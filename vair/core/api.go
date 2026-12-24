@@ -3,7 +3,13 @@ package core
 import (
 	"fmt"
 	"os"
-	"time"
+	"slices"
+
+	"vair/internal/dpi"
+	"vair/internal/history"
+	"vair/internal/link"
+
+	"vair/internal/sysproxy"
 )
 
 // PreloadSettings loads just settings.json (fast) so the shell can size the
@@ -20,8 +26,12 @@ func PreloadSettings() {
 // May run AFTER the window is shown — it announces the loaded state at the end
 // so an already-mounted frontend picks it up.
 func Init() {
-	clearStaleProxy() // crash recovery: drop a system proxy left set by a dirty exit
+	// Crash recovery: a system proxy left set by a dirty exit.
+	if _, err := sysproxy.ClearStale(); err != nil {
+		vlog("error", "system proxy: the setting from before Vair could not be put back: %v", err)
+	}
 	migrateDataLayout()
+	removeLeftoverConfigs()
 	// The same idea one step further: a firewall block left standing by a crash
 	// means a machine with no way out, and the marker on disk is the only thing
 	// that knows how to undo it. After the data layout is settled, since that is
@@ -43,33 +53,22 @@ func Init() {
 	// nothing is driving. After the block is settled, so the machine is never
 	// unblocked and routed at the same time.
 	sweepGhostTunnelAtStart()
-	if s, err := openConfigStore(); err == nil {
-		store = s
-		go s.resultFlusher()
-	}
-	tabsOK := loadTabs()
-	// RECOVER, don't sweep: the DB may hold config rows for tab IDs that are
-	// missing from tabs.json (its metadata got lost — e.g. a truncated write, or
-	// an old build that clobbered it). Deleting those orphan rows (as an earlier
-	// build did) destroyed the user's pasted tabs. Instead, rebuild a tab entry
-	// for each orphan so its configs reappear. Only when tabs.json
-	// parsed cleanly (tabsOK) — a parse failure already left the default [main],
-	// and we must not re-save over the (still-readable) file.
-	if store != nil && tabsOK {
+	rows := readConfigStore()
+	loadTabs()
+	// Rows of tabs that the list does not have — it could not be read, or an
+	// older build lost them — come back as tabs of their own rather than being
+	// swept: the user's own configurations exist nowhere else.
+	if store != nil {
 		recoverOrphanTabs()
 	}
-	loadConfigsIntoMemory()
-	if tabsOK {
-		saveTabs()
-	}
+	loadConfigsIntoMemory(rows)
+	saveTabs()
 	loadSettings()
 	// Announce to a frontend that may already be mounted (async startup).
-	state.mu.RLock()
-	tabsSnap := append([]Tab(nil), state.tabs...)
-	state.mu.RUnlock()
-	state.broadcast(SSEEvent{Type: "tabs_update", Payload: tabsSnap})
+	broadcastTabs()
 	state.broadcast(SSEEvent{Type: "active_tab", Payload: activeTabID()})
 	loadedSignal(activeTabID())
+	dpi.ExpectAtLaunch() // before the connection below, which waits for it
 	// Last, with the tabs and configurations in memory: the connection that was
 	// up when the program closed.
 	restoreLastSession()
@@ -82,11 +81,11 @@ func recoverOrphanTabs() {
 	// First the tabs deleted last time whose rows were not yet removed when the
 	// program closed: removed now, not brought back.
 	for _, id := range tabsBeingDeleted() {
-		if store.deleteTabRows(id) == nil {
+		if store.DeleteTab(id) == nil {
 			markTabDeleting(id, false)
 		}
 	}
-	dbIDs, err := store.distinctTabIDs()
+	dbIDs, err := store.TabIDs()
 	if err != nil {
 		return
 	}
@@ -121,7 +120,8 @@ func recoverOrphanTabs() {
 // the Ф0 ConfigService so the existing virtual table renders it unchanged).
 type Row struct {
 	Index     int     `json:"index"`
-	Raw       string  `json:"raw"` // full config URL (copy / connected-row match / "last" badge)
+	Raw       string  `json:"raw"` // full config URL
+	Key       string  `json:"key"` // which server it is (nodeKey): the connected row, the "last" badge
 	Name      string  `json:"name"`
 	Host      string  `json:"host"`
 	Port      int     `json:"port"`
@@ -147,7 +147,7 @@ type Row struct {
 	Fav         bool   `json:"fav"` // floated to the top + starred
 	// Stab is the measurement history behind this config — the share of checks
 	// it answered and the last delays — or nil while nothing has been recorded.
-	Stab *StabilityDTO `json:"stab,omitempty"`
+	Stab *history.Stability `json:"stab,omitempty"`
 }
 
 // UITheme exposes the colour scheme ("light" or "" / "dark") to the shell — the
@@ -207,22 +207,22 @@ func Window(tabID, sort, filter string, proto []string, offset, limit int) ([]Ro
 	settingsMu.RUnlock()
 	favSet := make(map[string]struct{}, len(favs))
 	for _, f := range favs {
-		favSet[nodeBody(f)] = struct{}{}
+		favSet[link.NodeBody(f)] = struct{}{}
 	}
 	q := windowQuery{sort: sort, filter: filter, proto: proto, dedupHide: tabDedupHide(tabID), exclude: tabExcludeFilter(tabID), offset: offset, limit: limit, favorites: favs}
 	entries, total, _ := memWindow(tabID, q, favs, false)
 	rows := make([]Row, len(entries))
 	for i, e := range entries {
-		_, fav := favSet[nodeBody(e.Raw)]
+		_, fav := favSet[link.NodeBody(e.Raw)]
 		rows[i] = Row{
-			Index: e.Index, Raw: e.Raw, Name: e.Name, Host: e.Host, Port: e.Port,
-			Net: shownNetwork(e.Network), Sec: e.Security, Proto: e.Protocol,
+			Index: e.Index, Raw: e.Raw, Key: nodeKey(e.Raw), Name: e.Name, Host: e.Host, Port: e.Port,
+			Net: link.ShownNetwork(e.Network), Sec: e.Security, Proto: e.Protocol,
 			Ping: int(e.Delay), Speed: e.SpeedMBps, SpeedLive: e.SpeedLive,
 			PingSt: string(e.PingStatus), SpeedSt: string(e.SpeedStatus),
 			PingErr: e.PingErr, SpeedErr: e.SpeedErr, Fav: fav,
 			ExitSt: string(e.ExitStatus), ExitIP: e.ExitIP, ExitCC: e.ExitCC, ExitCountry: e.ExitCountry,
 			ExitCity: e.ExitCity, ExitISP: e.ExitISP, ExitErr: e.ExitErr,
-			Stab: stabilityFor(hashBody(e.Raw)),
+			Stab: history.StabilityFor(link.DedupHash(e.Raw)),
 		}
 	}
 	return rows, total
@@ -273,26 +273,28 @@ func Stats(tabID, filter string, proto []string) StatsDTO {
 
 // ToggleFavorite stars/unstars row idx (keyed by node body so it survives rename
 // and works across tabs), persists, and re-sorts. Returns the new favorite state.
-func ToggleFavorite(idx int) bool {
-	e, ok := memEntry(TableTab(), idx)
+func ToggleFavorite(idx int, raw string) bool {
+	e, ok := entryFor(TableTab(), idx, raw)
 	if !ok {
 		return false
 	}
-	body := nodeBody(e.Raw)
+	body := link.NodeBody(e.Raw)
 	settingsMu.Lock()
 	favs := appSettings.Favorites
 	found := -1
 	for i, f := range favs {
-		if nodeBody(f) == body {
+		if link.NodeBody(f) == body {
 			found = i
 			break
 		}
 	}
 	nowFav := found < 0
+	// A new list each time: the old one is in every copy of the settings handed
+	// out so far, and those are read without the lock.
 	if nowFav {
-		appSettings.Favorites = append(favs, body)
+		appSettings.Favorites = append(slices.Clone(favs), body)
 	} else {
-		appSettings.Favorites = append(favs[:found], favs[found+1:]...)
+		appSettings.Favorites = slices.Delete(slices.Clone(favs), found, found+1)
 	}
 	settingsMu.Unlock()
 	saveSettings()
@@ -303,29 +305,40 @@ func ToggleFavorite(idx int) bool {
 // EnsureUserTab returns the id of the first non-main tab, creating one if none
 // exists (configs can't be pasted into the main/Sources tab).
 func EnsureUserTab() string {
-	state.mu.RLock()
+	state.mu.Lock()
 	for _, t := range state.tabs {
 		if !t.IsMain {
-			id := t.ID
-			state.mu.RUnlock()
-			return id
+			state.mu.Unlock()
+			return t.ID
+		}
+	}
+	id := newTabLocked().ID
+	state.mu.Unlock()
+	broadcastTabs()
+	saveTabs()
+	return id
+}
+
+// PasteTarget is the tab a paste into tabID goes to, made the active one: tabID
+// itself, or a tab of the user's when it is Sources, which takes none, or a tab
+// that is gone.
+func PasteTarget(tabID string) string {
+	own := false
+	state.mu.RLock()
+	for _, t := range state.tabs {
+		if t.ID == tabID && !t.IsMain {
+			own = true
+			break
 		}
 	}
 	state.mu.RUnlock()
-
-	n := nextTabNumber()
-	tab := Tab{
-		ID:       fmt.Sprintf("tab-%d-%d", n, time.Now().UnixMilli()),
-		Name:     fmt.Sprintf("Tab %d", n),
-		IsMain:   false,
-		Closable: true,
+	if !own {
+		tabID = EnsureUserTab()
 	}
-	state.mu.Lock()
-	state.tabs = append(state.tabs, tab)
-	state.mu.Unlock()
-	state.broadcast(SSEEvent{Type: "tabs_update", Payload: state.tabs})
-	saveTabs()
-	return tab.ID
+	if ActiveTab() != tabID {
+		SwitchTab(tabID)
+	}
+	return tabID
 }
 
 // ── Paste (chunk-streamed) ─────────────────────────────────────────────────
@@ -333,8 +346,7 @@ func EnsureUserTab() string {
 // a single binding call at 64MB). BeginPaste pins the TARGET TAB up front (so
 // switching tabs mid-paste can't reroute later chunks), shows the spinner and
 // keeps the tab marked fetching; PasteChunk parses + appends IN MEMORY only;
-// EndPaste persists the whole tab with ONE SQLite write (the 1.10 pattern —
-// per-chunk storeReplace was O(n²) and very slow).
+// EndPaste persists the whole tab with one write: a write per chunk was O(n²).
 
 // BeginPaste marks tabID as loading for the duration of a (possibly
 // multi-chunk) paste.
@@ -347,23 +359,54 @@ func BeginPaste(tabID string) {
 
 // PasteChunk parses one chunk and appends the entries to the tab in memory.
 // Returns how many configs the chunk contained.
-func PasteChunk(tabID, raw string) int {
-	newEntries := parseConfigLines(raw)
-	if len(newEntries) == 0 {
+func PasteChunk(tabID, raw string) int { return addRows(tabID, parseConfigLines(raw)) }
+
+// PasteContents is what a text holds, before anything of it is added.
+type PasteContents struct {
+	Configs int `json:"configs"`
+	// Names are the first few, each with its protocol.
+	Names []PastedName `json:"names,omitempty"`
+}
+
+// PastedName is one of them.
+type PastedName struct {
+	Name     string `json:"name"`
+	Protocol string `json:"protocol"`
+}
+
+// pasteNamesShown is how many configurations of a text are named.
+const pasteNamesShown = 5
+
+// ReadPaste says what PasteChunk would add from a text: the window asks before
+// it takes what a vair:// link brought, and has to show all of it. It read the
+// text by itself, and a list in base64 came out as no configurations at all.
+func ReadPaste(raw string) PasteContents {
+	entries := parseConfigLines(raw)
+	c := PasteContents{Configs: len(entries)}
+	for _, e := range entries[:min(len(entries), pasteNamesShown)] {
+		c.Names = append(c.Names, PastedName{Name: e.Name, Protocol: e.Protocol})
+	}
+	return c
+}
+
+// addRows puts configurations at the end of a tab, in memory only, and returns
+// how many went in: none when the tab is gone.
+func addRows(tabID string, entries []*ConfigEntry) int {
+	if len(entries) == 0 {
 		return 0
 	}
 	state.mu.Lock()
+	defer memInvalidate(tabID)
+	defer state.mu.Unlock()
+	if tabLocked(tabID) == nil {
+		return 0
+	}
 	base := nextEntryIndexLocked(tabID)
-	for i, e := range newEntries {
+	for i, e := range entries {
 		e.Index = base + i
 	}
-	state.tabEntries[tabID] = append(state.tabEntries[tabID], newEntries...)
-	if state.activeTab == tabID {
-		state.entries = state.tabEntries[tabID]
-	}
-	state.mu.Unlock()
-	memInvalidate(tabID)
-	return len(newEntries)
+	state.tabEntries[tabID] = append(state.tabEntries[tabID], entries...)
+	return len(entries)
 }
 
 // EndPaste finishes a paste. The configs are already in memory (PasteChunk),
@@ -375,8 +418,7 @@ func EndPaste(tabID string) {
 	delete(state.fetching, tabID)
 	state.mu.Unlock()
 	loadedSignal(tabID) // UI shows the pasted configs now (served from memory)
-	dbPersist(tabID, loadTabEntries(tabID))
-	saveTabs()
+	dbPersist(tabID)
 }
 
 // Paste ingests raw config lines into a tab in one shot (small pastes, tests).
@@ -399,15 +441,15 @@ func Paste(tabID, raw string) int {
 // The entry is embedded, so the JSON is the entry's own fields plus this one and
 // the frontend's patch is unchanged apart from reading it.
 type entryEvent struct {
-	ConfigEntry
-	Stab *StabilityDTO `json:"stab,omitempty"`
+	EntryData
+	Stab *history.Stability `json:"stab,omitempty"`
 }
 
 // entryPayload wraps a snapshot for broadcasting. Every entry_update goes
 // through it, so anything else computed rather than stored has one place to be
 // added.
-func entryPayload(e ConfigEntry) entryEvent {
+func entryPayload(e EntryData) entryEvent {
 	// The row a result updates shows its transport the way the table does.
-	e.Network = shownNetwork(e.Network)
-	return entryEvent{ConfigEntry: e, Stab: stabilityFor(hashBody(e.Raw))}
+	e.Network = link.ShownNetwork(e.Network)
+	return entryEvent{EntryData: e, Stab: history.StabilityFor(link.DedupHash(e.Raw))}
 }

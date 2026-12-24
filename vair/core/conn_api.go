@@ -11,45 +11,47 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+	"vair/internal/dpi"
 )
 
 // Connect starts a connection to entry idx of the displayed table tab using the
-// given mode ("proxy" — default — or "tun"). Returns false if idx is invalid.
-// Mirrors the 1.10 handleConnect (arms auto-keepalive, marks the link user-owned).
-func Connect(idx int, mode string) bool {
+// given mode ("proxy" — default — or "tun"); raw is the configuration the table
+// showed there (see resolveRows). Returns why it did not, when the connection
+// bar cannot say it (see refused), "" otherwise.
+func Connect(idx int, raw, mode string) string {
 	// Align the active tab with the displayed table tab so the connection's
 	// connTab is correct (the v3 stop-gap until the real tab bar lands).
 	tab := TableTab()
 	state.mu.Lock()
 	state.activeTab = tab
-	state.entries = state.tabEntries[tab]
 	state.mu.Unlock()
 
-	entry, ok := memEntry(tab, idx)
+	entry, ok := entryFor(tab, idx, raw)
 	if !ok {
-		return false
+		return configGone
 	}
-	noteUserConnAction()
-	autoWant.Store(true)
-	autoManaged.Store(false)
-	autoLiveRtt.Store(0)
-	autoProbeNow.Store(true)
-	if mode == "tun" {
-		go startTUNConnection(entry)
-	} else {
-		go startProxyConnection(entry)
+	p, why := planConnection([]*ConfigEntry{entry}, tab, connMode(mode))
+	if why != "" {
+		return refused(entry, tab, why)
 	}
-	return true
+	p.connectByUser()
+	return ""
+}
+
+// connMode is the mode as the window spells it.
+func connMode(mode string) ConnMode {
+	if mode == string(ModeTUN) {
+		return ModeTUN
+	}
+	return ModeProxy
 }
 
 // Disconnect tears down the current connection. Mirrors the 1.10 handleDisconnect
 // (disarms auto, marks the panel paused, then stops in the background).
 func Disconnect() {
-	noteUserConnAction()
+	gen := noteUserConnAction()
 	autoWant.Store(false)
-	autoManaged.Store(false)
 	autoLiveRtt.Store(0)
-	noteSessionEndReason("disconnected by hand")
 	broadcastAuto("paused", "", "", "manual")
 	cm := state.conn
 	cm.mu.Lock()
@@ -60,7 +62,14 @@ func Disconnect() {
 	cm.mu.Unlock()
 	state.broadcast(SSEEvent{Type: "conn_update", Payload: s})
 	go func() {
-		stopConnection()
+		// All of it in one turn: a connection made right after this must not
+		// find its mark cleared, or its block lifted, by the end of the last.
+		cm.actionMu.Lock()
+		defer cm.actionMu.Unlock()
+		if userConnGen.Load() != gen {
+			return // and one asked for already ends the last itself
+		}
+		endConnection("disconnected by hand")
 		// The user said they are done, so nothing is restored on the next start
 		// either.
 		markSessionActive(false)
@@ -78,20 +87,33 @@ func Disconnect() {
 // the configuration instead: a separate engine dialling the server, and only
 // the first server of a chain, so a chain that carried nothing showed a time.
 func PingLive() int64 {
-	if state.conn.snap().Status != ConnConnected {
+	cs := state.conn.snap()
+	if cs.Status != ConnConnected {
 		return -1
 	}
-	alive, rtt := probeLiveTunnel(state.conn)
-	if !alive || rtt <= 0 {
+	alive, rtt, _ := probeLiveTunnel(context.Background(), state.conn)
+	if !alive || rtt <= 0 || !sessionStillOurs(state.conn, cs.Session) {
 		return -1
 	}
-	autoLiveRtt.Store(rtt.Milliseconds())
-	return rtt.Milliseconds()
+	noteLiveRTT(cs, rtt)
+	return max(rtt.Milliseconds(), 1)
 }
 
 // ConnSnapshot returns the current connection state for the UI.
 func ConnSnapshot() ConnState {
 	return state.conn.snap()
+}
+
+// LastConnectedKey is the key of the row the "last" badge goes to (Row.Key):
+// the configuration that last carried traffic. Empty before the first one.
+func LastConnectedKey() string {
+	settingsMu.RLock()
+	raw := appSettings.LastConnectedRaw
+	settingsMu.RUnlock()
+	if raw == "" {
+		return ""
+	}
+	return nodeKey(raw)
 }
 
 // Shutdown tears down any active connection (clearing the system proxy /
@@ -132,6 +154,15 @@ var unattendedExit atomic.Bool
 func ShutdownUnattended() {
 	unattendedExit.Store(true)
 	sessionEnding.Store(true)
+	shutdownWithin(unattendedShutdownBudget)
+}
+
+// shutdownForRestart is Shutdown for a copy that is about to take this one's
+// place — an update, or Vair started again as administrator — and waits for
+// this process to end.
+func shutdownForRestart() { shutdownWithin(10 * time.Second) }
+
+func shutdownWithin(budget time.Duration) {
 	done := make(chan struct{})
 	go func() {
 		Shutdown()
@@ -139,8 +170,8 @@ func ShutdownUnattended() {
 	}()
 	select {
 	case <-done:
-	case <-time.After(unattendedShutdownBudget):
-		vlog("warning", "exit: the teardown is still running after %s — the rest is left to the next start", unattendedShutdownBudget)
+	case <-time.After(budget):
+		vlog("warning", "exit: the teardown is still running after %s — the rest is left to the next start", budget)
 	}
 }
 
@@ -179,11 +210,11 @@ func shutdown() {
 	// calls, and when Windows is ending the session it gives a program a few
 	// seconds before it stops waiting: what must not outlive the program goes
 	// first. stopConnection would do it too — after killing the engines.
-	unsetSystemProxy()
-	stopConnection()
+	dropSystemProxy()
+	stopConnection("Vair was closed")
 	// Dropping the DPI connection tells the helper to stop winws2. A single
 	// pipe close, so it is safe even on the bounded unattended exit.
-	closeDPIClient()
+	dpi.CloseClient()
 	KillOrphanedXray()
 	// The test results and measurement history waiting for the next flush (it
 	// runs every 0.4 s): written now rather than lost with the process.
@@ -193,7 +224,7 @@ func shutdown() {
 	// Flush + close the optional log file. Without this the last few seconds of
 	// the session die in the bufio buffer on every clean exit — exactly the
 	// lines someone who turned file logging on wants to read afterwards.
-	SetFileLogging(false)
+	logs.StopFile()
 }
 
 // ExitInfo is the result of CheckExit — the public IP/geo as seen from the far

@@ -1,7 +1,7 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { SettingsService } from '../bindings/vair/internal/services'
 
-// The JSON rules (core rules_json.go): an array of xray routing rules, edited
+// The JSON rules (internal/enginecfg rules_json.go): an array of xray routing rules, edited
 // as text and saved when the field is left. What the program makes of it is
 // shown as it is typed — how many rules it takes, what is wrong with the text,
 // and which rules it leaves out and why — read by the core the way a
@@ -21,7 +21,14 @@ export default function RulesJSON({
 }) {
   const [text, setText] = useState(value || '')
   const [check, setCheck] = useState<{ rules: number; error?: string; warnings?: string[] } | null>(null)
-  useEffect(() => setText(value || ''), [value])
+  // Changed elsewhere, by the web interface: taken unless this copy is being
+  // edited.
+  const was = useRef(value || '')
+  useEffect(() => {
+    const before = was.current
+    was.current = value || ''
+    setText((t) => (t === before ? value || '' : t))
+  }, [value])
   // Braces, not an arrow returning the call: whatever an effect returns is
   // taken for its cleanup and called later.
   useEffect(() => {
@@ -34,10 +41,16 @@ export default function RulesJSON({
     [],
   )
   useEffect(() => {
+    let gone = false
     const h = setTimeout(() => {
-      SettingsService.CheckRulesJSON(text).then((c: any) => setCheck(c || null))
+      SettingsService.CheckRulesJSON(text).then((c: any) => {
+        if (!gone) setCheck(c || null)
+      })
     }, 250)
-    return () => clearTimeout(h)
+    return () => {
+      gone = true
+      clearTimeout(h)
+    }
   }, [text])
   return (
     <div className="modal-row" style={{ display: 'block' }}>

@@ -144,7 +144,8 @@ export default function Inspector({
           <CloseX className="insp-x" onClick={onClose} title={tt('Close')} />
         </div>
       </div>
-      <div className="insp-body" role="tabpanel" aria-labelledby={'insp-tab-' + tab}>
+      {/* Keyed by the tab: each one opens at its top, not where the last was left. */}
+      <div key={tab} className="insp-body" role="tabpanel" aria-labelledby={'insp-tab-' + tab}>
         <HintLang lang={plang}>
         {tab === 'session' && <SessionModal embedded lang={plang} onClose={onClose} />}
         {tab === 'auto' && stg && (

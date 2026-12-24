@@ -3,17 +3,8 @@ package core
 import (
 	"bytes"
 	"encoding/json"
-	"errors"
-	"net"
-	"net/url"
-	"os"
-	"sort"
-	"strconv"
 	"strings"
 	"sync"
-	"sync/atomic"
-	"time"
-	"unicode"
 )
 
 // trimBOM drops a leading UTF-8 byte-order mark.
@@ -26,8 +17,6 @@ import (
 // defaults. Three bytes off the front is the entire fix; the mark carries no
 // information for a file whose encoding is already fixed at UTF-8.
 func trimBOM(b []byte) []byte { return bytes.TrimPrefix(b, []byte{0xEF, 0xBB, 0xBF}) }
-
-// ─────────────────────────── settings ──────────────────────────────
 
 // UnlockServiceDef is one saved service-check entry. It is the settings shape of
 // core.unlockService, kept separate so the on-disk format does not move every
@@ -389,6 +378,9 @@ type AppSettings struct {
 	// DNS server overrides. Empty falls back to the built-in default
 	// for the slot (see dnsServerOr* helpers).
 	BootstrapDNS string `json:"bootstrap_dns,omitempty"`
+	// BootstrapDoHSeen is a bootstrap server of the user's own that has answered
+	// DNS over HTTPS: it is not asked in plain DNS again (bootstrapdoh.go).
+	BootstrapDoHSeen string `json:"bootstrap_doh_seen,omitempty"`
 	// BootstrapStrict forbids the fallback to the system resolver when the
 	// bootstrap server does not answer: the connection fails instead, and the
 	// VPN server's name never reaches the provider's resolver.
@@ -457,7 +449,7 @@ type AppSettings struct {
 	// AutoMaxLatencyMs is the live-probe round-trip budget in milliseconds.
 	// When AutoSwitch is on and the live link stays reachable but slower than
 	// this for AutoFailThreshold checks in a row, the app fails over to the
-	// fastest candidate. Default 500. 0 = disabled (only a dead link triggers
+	// fastest candidate. Default 300. 0 = disabled (only a dead link triggers
 	// failover). No omitempty: a non-zero default must let an explicit 0 (the
 	// user disabling the speed check) survive a restart.
 	AutoMaxLatencyMs int `json:"auto_max_latency_ms"`
@@ -515,24 +507,23 @@ type AppSettings struct {
 
 	// MuxEnabled packs the programs' connections into a few connections to the
 	// server (xray's Mux.Cool) for the configurations that can take it — see
-	// mux.go. MuxConcurrency is how many share one; 0 → 8.
+	// enginecfg mux.go. MuxConcurrency is how many share one; 0 → 8.
 	MuxEnabled     bool `json:"mux_enabled,omitempty"`
 	MuxConcurrency int  `json:"mux_concurrency,omitempty"`
 
 	// RuleOrder is the order the custom rule lists are checked in: "block",
-	// "direct", "proxy" in any order (rule_order.go). Empty → that order.
+	// "direct", "proxy" in any order (enginecfg rule_order.go). Empty → that order.
 	RuleOrder []string `json:"rule_order,omitempty"`
 
 	// RulesJSONEnabled puts the JSON rules (RulesJSON: an array of xray-style
-	// routing rules) in place of the three custom lists — rules_json.go.
+	// routing rules) in place of the three custom lists — enginecfg rules_json.go.
 	RulesJSONEnabled bool   `json:"rules_json_enabled,omitempty"`
 	RulesJSON        string `json:"rules_json,omitempty"`
 
 	// ── DPI bypass: the zapret engine (3.0.0) ───────────────────────────
-	// DPIEnabled is the "dpi" switch in the main
-	// window: it runs winws2 under the helper to bypass DPI for the sites in
-	// DPIServices and DPIDomains, with or without a VPN. OFF by default.
-	DPIEnabled bool `json:"dpi_enabled,omitempty"`
+	// Whether it is on is not here: that is the engine running (internal/dpi), and
+	// the engine ends with the program.
+	//
 	// DPIStartWithApp turns the bypass on at every launch, without a server.
 	// OFF by default.
 	DPIStartWithApp bool `json:"dpi_start_with_app,omitempty"`
@@ -562,22 +553,22 @@ type AppSettings struct {
 	DPIGameFilter *bool `json:"dpi_game_filter,omitempty"`
 	// DPIFallback checks, while a VPN is connected, whether the sites' bypass
 	// still opens the chosen sets, and sends a set it no longer opens through
-	// the VPN until it opens again (dpi_fallback.go). OFF by default.
+	// the VPN until it opens again (fallback.go there). OFF by default.
 	DPIFallback bool `json:"dpi_fallback,omitempty"`
 	// DPIDNS is how the bypass sites' names are resolved while they go around
 	// the tunnel (or the proxy, with the proxy kill-switch): "" — DoH to Quad9
 	// (9.9.9.9), the default; "quad9", "cloudflare", "google", "adguard" — DoH
 	// to that resolver by address; "direct" — Direct DNS, as every other name
 	// that goes around the tunnel; or the user's own DoH address or https URL
-	// (see dpiDoHEndpoint). DoH, because a plain UDP answer for a site the
+	// (see BypassDoH). DoH, because a plain UDP answer for a site the
 	// provider blocks is the easiest thing for the provider to forge.
 	DPIDNS string `json:"dpi_dns,omitempty"`
 	// DPIVPN turns on the bypass for the VPN servers' own handshake: the engine
 	// acts on the TLS handshake the VPN engine sends to its server — for the
 	// connection and for the PING and SPEED tests — with the strategy
 	// DPIVPNStrategy names in the bundle's "vpn" list ("" = the first). OFF by
-	// default. Runs in the same engine as the sites' bypass, under the same
-	// switch (DPIEnabled); see dpi_vpn.go.
+	// default. Runs in the same engine as the sites' bypass; see
+	// vpn.go there.
 	DPIVPN         bool   `json:"dpi_vpn,omitempty"`
 	DPIVPNStrategy string `json:"dpi_vpn_strategy,omitempty"`
 	// DPIVPNQUIC and DPIVPNWireGuard name the strategies for the VPN servers
@@ -590,7 +581,7 @@ type AppSettings struct {
 	// DPISitesOff turns the sites' half of the bypass off, leaving the engine
 	// to the VPN servers' (DPIVPN). The two are switched apart in the DPI panel;
 	// the dpi control in the main window turns the bypass off and back on with
-	// whichever of them were on (SetDPIPart). False — the sites — by default,
+	// whichever of them were on (dpi.SetPart). False — the sites — by default,
 	// which is what the bypass was before it had two halves.
 	DPISitesOff bool `json:"dpi_sites_off,omitempty"`
 	// DPIPickSets and DPIPickSites are what the preset picker checks: the sets
@@ -619,299 +610,6 @@ type AppSettings struct {
 	LogToFile bool `json:"log_to_file,omitempty"`
 }
 
-const (
-	defaultPingConcurrency  = 10
-	defaultSpeedConcurrency = 5
-	// The check IP services limit how often one address may ask, and every
-	// check through the same server asks from the same address.
-	defaultExitConcurrency = 5
-	// Each test runs an engine process of its own (about 18 MB): a high value
-	// costs processor and memory, and the description says so. The ceilings
-	// are the user's to choose within these bounds.
-	maxPingConcurrency  = 200
-	maxSpeedConcurrency = 100
-	maxExitConcurrency  = 50
-)
-
-// currentPingConcurrency returns the user's chosen ping concurrency, clamped
-// to [1, maxPingConcurrency]. Used by runPingAll instead of a const so the
-// setting is honored without a restart.
-// currentProxyPorts returns the local HTTP/SOCKS proxy listen ports, falling back
-// to the built-in defaults for unset/invalid values. The two are forced distinct
-// and never collide with the web-UI port; on a conflict the offending one reverts
-// to its default. Read on every connect, so a change applies on the next one.
-func currentProxyPorts() (httpPort, socksPort int) {
-	settingsMu.RLock()
-	hp, sp := appSettings.HttpPort, appSettings.SocksPort
-	settingsMu.RUnlock()
-	// Not the remote-access port either: that listener is up from the start,
-	// and a proxy on the same port could not bind.
-	remote := RemotePortSetting()
-	valid := func(p int) bool { return p >= 1 && p <= 65535 && p != webPort && p != remote }
-	if (hp != 0 && !valid(hp)) || (sp != 0 && !valid(sp)) || (hp != 0 && hp == sp) {
-		vlog("warning", "proxy ports %d/%d cannot be used (out of range, equal, or taken by remote access) — using %d/%d", hp, sp, connHTTPPort, connSOCKSPort)
-	}
-	if !valid(hp) {
-		hp = connHTTPPort
-	}
-	if !valid(sp) {
-		sp = connSOCKSPort
-	}
-	if hp == sp { // can't share one port
-		hp, sp = connHTTPPort, connSOCKSPort
-	}
-	return hp, sp
-}
-
-// proxyBindHost is the address the HTTP/SOCKS proxy listeners bind to, from the
-// ProxyBind setting (with the legacy ProxyAllowLAN bool migrated in). An unset
-// value or an unparseable custom address falls back to 127.0.0.1 (local only).
-// Read on every connect, so a change applies on the next one.
-func proxyBindHost() string {
-	settingsMu.RLock()
-	b := strings.TrimSpace(appSettings.ProxyBind)
-	lan := appSettings.ProxyAllowLAN
-	settingsMu.RUnlock()
-	if b == "" {
-		if lan { // migrate old "allow LAN" toggle
-			return "0.0.0.0"
-		}
-		return "127.0.0.1"
-	}
-	if net.ParseIP(b) == nil { // custom address must be a valid IP
-		return "127.0.0.1"
-	}
-	return b
-}
-
-func currentPingConcurrency() int {
-	settingsMu.RLock()
-	n := appSettings.PingConcurrency
-	settingsMu.RUnlock()
-	if n <= 0 {
-		return defaultPingConcurrency
-	}
-	if n > maxPingConcurrency {
-		return maxPingConcurrency
-	}
-	return n
-}
-
-// currentExitConcurrency is how many exit IP checks IP ALL runs at once,
-// clamped to [1, maxExitConcurrency].
-func currentExitConcurrency() int {
-	settingsMu.RLock()
-	n := appSettings.ExitConcurrency
-	settingsMu.RUnlock()
-	if n <= 0 {
-		return defaultExitConcurrency
-	}
-	if n > maxExitConcurrency {
-		return maxExitConcurrency
-	}
-	return n
-}
-
-// currentSpeedConcurrency mirrors currentPingConcurrency for speed tests.
-// The default is lower (5) because each speed test holds a full data
-// transfer for several seconds — running 200 in parallel saturates anything.
-func currentSpeedConcurrency() int {
-	settingsMu.RLock()
-	n := appSettings.SpeedConcurrency
-	settingsMu.RUnlock()
-	if n <= 0 {
-		return defaultSpeedConcurrency
-	}
-	if n > maxSpeedConcurrency {
-		return maxSpeedConcurrency
-	}
-	return n
-}
-
-// currentPingURL returns the URL used by the ping test. Falls back to the
-// built-in default if the user hasn't picked one. Read at every call so
-// changes apply without a restart.
-func currentPingURL() string {
-	settingsMu.RLock()
-	u := strings.TrimSpace(appSettings.PingTestURL)
-	settingsMu.RUnlock()
-	if u == "" {
-		return pingTestURLDefault
-	}
-	return u
-}
-
-// validTestURL accepts what the tests can request: an http or https address
-// with a host. Anything else failed every configuration it was used for — a
-// missing scheme marked a whole tab "failed", where "Delete failed" would have
-// removed working configurations — or, when it did not parse at all, stopped
-// the program in the middle of PING ALL.
-func validTestURL(s string) bool {
-	s = strings.TrimSpace(s)
-	if s == "" || strings.ContainsAny(s, " \t\r\n") {
-		return false
-	}
-	u, err := url.Parse(s)
-	if err != nil || u.Host == "" || u.Hostname() == "" {
-		return false
-	}
-	return u.Scheme == "http" || u.Scheme == "https"
-}
-
-// sanitizeTestURLs keeps a settings save from storing a test address that
-// cannot be requested: such a value is not saved and the one before it stays.
-// Blank means the default; the fallback also takes its "__none" switch.
-func sanitizeTestURLs(s *AppSettings, cur AppSettings) {
-	fix := func(v *string, old string) {
-		t := strings.TrimSpace(*v)
-		switch {
-		case t == "", t == "__none" && v == &s.SpeedTestURLFallback:
-			*v = t
-		case validTestURL(t):
-			*v = t
-		default:
-			*v = old
-		}
-	}
-	fix(&s.PingTestURL, cur.PingTestURL)
-	fix(&s.SpeedTestURL, cur.SpeedTestURL)
-	fix(&s.SpeedTestURLFallback, cur.SpeedTestURLFallback)
-	fix(&s.CheckIPURL, cur.CheckIPURL)
-	fix(&s.TunnelCheckURL, cur.TunnelCheckURL)
-}
-
-// currentSpeedURL returns the URL used by the speed test.
-func currentSpeedURL() string {
-	settingsMu.RLock()
-	u := strings.TrimSpace(appSettings.SpeedTestURL)
-	settingsMu.RUnlock()
-	if u == "" {
-		return speedTestURLDefault
-	}
-	return u
-}
-
-// speedFallbackDefaultURL is the fallback speed-test endpoint used when the
-// user hasn't changed the setting (CacheFly). The fallback is on by default —
-// it kicks in only when the primary URL returns HTTP 429.
-const speedFallbackDefaultURL = "http://cachefly.cachefly.net/100mb.test"
-
-// currentSpeedFallbackURL returns the fallback speed-test URL. The stored
-// value distinguishes three cases: "__none" → fallback explicitly disabled
-// (returns ""), "" / unset → the CacheFly default (on by default), anything
-// else → that custom/preset URL.
-func currentSpeedFallbackURL() string {
-	settingsMu.RLock()
-	u := strings.TrimSpace(appSettings.SpeedTestURLFallback)
-	settingsMu.RUnlock()
-	switch u {
-	case "__none":
-		return ""
-	case "":
-		return speedFallbackDefaultURL
-	}
-	return u
-}
-
-// speedFallbackOn reports whether an HTTP status from the primary speed URL
-// sends the test to the fallback, by the SpeedFallbackOn list.
-func speedFallbackOn(status int) bool {
-	if status <= 0 {
-		return false
-	}
-	settingsMu.RLock()
-	spec := appSettings.SpeedFallbackOn
-	settingsMu.RUnlock()
-	match, ok := parseStatusSet(spec)
-	if !ok {
-		return status == 429
-	}
-	return match(status)
-}
-
-// parseStatusSet reads a list of HTTP statuses: codes ("429"), ranges
-// ("500-599") and classes ("5xx"), separated by commas, semicolons or spaces.
-// Tokens that are none of these are skipped; ok is false when nothing usable
-// is left, and the caller falls back to its default.
-func parseStatusSet(spec string) (match func(int) bool, ok bool) {
-	type span struct{ lo, hi int }
-	var spans []span
-	for _, tok := range strings.FieldsFunc(spec, func(r rune) bool {
-		return r == ',' || r == ';' || unicode.IsSpace(r)
-	}) {
-		tok = strings.ToLower(strings.TrimSpace(tok))
-		switch {
-		case len(tok) == 3 && tok[1:] == "xx" && tok[0] >= '1' && tok[0] <= '5':
-			base := int(tok[0]-'0') * 100
-			spans = append(spans, span{base, base + 99})
-		case strings.Contains(tok, "-"):
-			a, b, _ := strings.Cut(tok, "-")
-			lo, e1 := strconv.Atoi(a)
-			hi, e2 := strconv.Atoi(b)
-			if e1 == nil && e2 == nil && lo >= 100 && hi <= 599 && lo <= hi {
-				spans = append(spans, span{lo, hi})
-			}
-		default:
-			if n, err := strconv.Atoi(tok); err == nil && n >= 100 && n <= 599 {
-				spans = append(spans, span{n, n})
-			}
-		}
-	}
-	if len(spans) == 0 {
-		return nil, false
-	}
-	return func(code int) bool {
-		for _, s := range spans {
-			if code >= s.lo && code <= s.hi {
-				return true
-			}
-		}
-		return false
-	}, true
-}
-
-// xrayLogLevel / singboxLogLevel return the log verbosity for generated
-// configs. Default is quiet (warning/warn); the "Verbose logs" setting bumps
-// both to info so the Logs panel shows per-connection detail. Read under
-// settingsMu like the other appSettings accessors.
-func xrayLogLevel() string {
-	settingsMu.RLock()
-	v := appSettings.VerboseLogs
-	settingsMu.RUnlock()
-	if v {
-		return "info"
-	}
-	return "warning"
-}
-
-func singboxLogLevel() string {
-	settingsMu.RLock()
-	v, stats := appSettings.VerboseLogs, appSettings.RuleStats
-	settingsMu.RUnlock()
-	// Rule statistics need debug: "router: match[3] domain_suffix=… => route(…)"
-	// is the only line where sing-box names the rule it matched, and it is not
-	// printed at info.
-	if stats {
-		return "debug"
-	}
-	if v {
-		return "info"
-	}
-	return "warn"
-}
-
-// xrayLogConfig builds the xray "log" stanza. We deliberately KEEP the access
-// log on in quiet (non-verbose) mode: its one-line-per-connection entries
-// ("accepted host:port [in -> out]") are a useful summary of what's routed
-// where (proxy vs direct), without the info-level transport spam. quiet =
-// warnings/errors + access; verbose (loglevel "info") adds the per-connection
-// internals ("creating connection", "taking detour", "sniffed domain", …).
-// The rate-limit gate keeps even a busy TUN session bounded, and the
-// server-IP route carve-out prevents the old connection-storm flood.
-func xrayLogConfig() map[string]interface{} {
-	return map[string]interface{}{"loglevel": xrayLogLevel()}
-}
-
 // recordLastConnected remembers the raw of the most recently connected
 // config so the UI can tag exactly one row with a "last" badge. Persisted
 // (saveSettings) so the badge survives a restart; a no-op when the raw is
@@ -937,111 +635,6 @@ func recordLastConnected(raw string, chain []string, mode ConnMode) {
 	saveSettings()
 }
 
-// Sane bounds for the two test-duration knobs. The lower bounds protect
-// the tests from being so short they always fail (one round-trip needs at
-// least a few hundred ms over a real proxy chain). The upper bounds keep
-// "ping all" / "speed all" from blocking forever on dead servers.
-const (
-	minPingTimeoutMs    = 200
-	maxPingTimeoutMs    = 10000
-	minSpeedDurationSec = 1
-	maxSpeedDurationSec = 60
-	// Warm-up can legitimately take longer than a ping round (it includes the
-	// full TCP + TLS/Reality handshake), so its upper bound is higher.
-	minWarmupTimeoutMs = 200
-	maxWarmupTimeoutMs = 20000
-)
-
-// currentPingTimeout returns the per-round ping timeout. Zero / unset /
-// out-of-range falls back to the compile-time pingTimeout default. Same
-// value is used for the warm-up ping inside speed tests, so changing it
-// affects both ping-only and ping→speed flows.
-func currentPingTimeout() time.Duration {
-	settingsMu.RLock()
-	ms := appSettings.PingTimeoutMs
-	settingsMu.RUnlock()
-	if ms < minPingTimeoutMs || ms > maxPingTimeoutMs {
-		return pingTimeout
-	}
-	return time.Duration(ms) * time.Millisecond
-}
-
-// currentWarmupTimeout returns the warm-up request timeout — the un-measured
-// priming request that establishes the tunnel before the timed ping rounds.
-// Zero / unset / out-of-range falls back to the compile-time warmupTimeout
-// default (4 s). Raising this is the fix for "slow to connect but works"
-// configs: a server with a long handshake is alive, and a tight warm-up here
-// marks it "timeout".
-func currentWarmupTimeout() time.Duration {
-	settingsMu.RLock()
-	ms := appSettings.WarmupTimeoutMs
-	settingsMu.RUnlock()
-	if ms < minWarmupTimeoutMs || ms > maxWarmupTimeoutMs {
-		return warmupTimeout
-	}
-	return time.Duration(ms) * time.Millisecond
-}
-
-// currentSpeedDuration returns the speed-test download window. Zero / unset
-// / out-of-range falls back to the compile-time speedDuration default.
-func currentSpeedDuration() time.Duration {
-	settingsMu.RLock()
-	s := appSettings.SpeedDurationSec
-	settingsMu.RUnlock()
-	if s < minSpeedDurationSec || s > maxSpeedDurationSec {
-		return speedDuration
-	}
-	return time.Duration(s) * time.Second
-}
-
-// currentMTU returns the TUN-adapter MTU. Out-of-range or unset → 9000
-// (the historical default the codebase shipped with). 576 is the smallest
-// MTU IPv4 hosts must support; above 9000 isn't useful for any LAN we'll see.
-func currentMTU() int {
-	settingsMu.RLock()
-	m := appSettings.TUNMTU
-	settingsMu.RUnlock()
-	return effectiveMTU(m, ipv6Mode())
-}
-
-// effectiveMTU is the MTU the tunnel is given for a setting and an IPv6 mode.
-//
-// IPv6 needs 1280 on the link. With an IPv6 address on the tunnel — the
-// default, "blocked" included — Windows refuses a smaller MTU and the tunnel
-// does not start at all ("set ipv6 options: The parameter is incorrect"),
-// which read like a broken engine rather than a setting.
-func effectiveMTU(m int, v6mode string) int {
-	if m < 576 || m > 9000 {
-		return 9000
-	}
-	if m < 1280 && v6mode != ipv6Direct {
-		return 1280
-	}
-	return m
-}
-
-// tunStack returns the TCP/IP stack for the tunnel inbound, defaulting to the
-// one every platform behaves the same on. Anything unrecognised (an old file, a
-// hand-edited settings.json) falls back to that default rather than handing the
-// engine a word it will refuse to start on.
-func tunStack() string {
-	settingsMu.RLock()
-	v := appSettings.TUNStack
-	settingsMu.RUnlock()
-	switch v {
-	case "system", "mixed":
-		return v
-	}
-	return "gvisor"
-}
-
-// RemoteConfig returns whether LAN remote control is enabled and its token.
-func RemoteConfig() (enabled bool, token string) {
-	settingsMu.RLock()
-	defer settingsMu.RUnlock()
-	return appSettings.RemoteEnabled, appSettings.RemoteToken
-}
-
 // broadcastSettings tells every window that the settings changed.
 //
 // There is more than one window: the detached AUTO panel is a second copy of
@@ -1052,484 +645,27 @@ func broadcastSettings(s AppSettings) {
 	state.broadcast(SSEEvent{Type: "settings_update", Payload: s})
 }
 
-// EnsureRemoteToken returns the remote-access token, generating and persisting a
-// fresh random one the first time (so enabling remote access always has a
-// secret to gate on). Idempotent.
-func EnsureRemoteToken() string {
-	settingsMu.Lock()
-	if appSettings.RemoteToken == "" {
-		appSettings.RemoteToken = randomHex(16)
-	}
-	tok := appSettings.RemoteToken
-	settingsMu.Unlock()
-	saveSettings()
-	return tok
-}
-
-// RemotePortSetting returns the user-configured remote port (0 = use default).
-func RemotePortSetting() int {
-	settingsMu.RLock()
-	defer settingsMu.RUnlock()
-	if p := appSettings.RemotePort; p > 0 && p < 65536 {
-		return p
-	}
-	return 0
-}
-
-// RegenerateRemoteToken replaces the remote-access token with a fresh random
-// one (invalidating every existing link/QR/cookie) and returns it.
-func RegenerateRemoteToken() string {
-	settingsMu.Lock()
-	appSettings.RemoteToken = randomHex(16)
-	tok := appSettings.RemoteToken
-	settingsMu.Unlock()
-	saveSettings()
-	return tok
-}
-
-// statsEnabled reports whether traffic statistics collection is on.
-// We store the negation (StatsDisabled) so the JSON zero-value/omitted
-// case means "enabled", matching the default-on UI.
-func statsEnabled() bool {
-	settingsMu.RLock()
-	defer settingsMu.RUnlock()
-	return !appSettings.StatsDisabled
-}
-
-// ── DNS leak protection accessors ─────────────────────────────────
-//
-// Built-in defaults chosen for Russia 2026:
-//
-//	bootstrap = 9.9.9.9 (Quad9). Plain UDP/IP, used to resolve the VPN
-//	  server hostname on startup before any tunnel exists. Quad9 is
-//	  non-profit, Swiss, and historically unblocked in RU. Cloudflare
-//	  was thrown off the list because of the 2025 throttling.
-//
-//	direct = 77.88.8.8 (Yandex). Used only for bypass traffic (RU
-//	  sites, custom direct domains). Yandex always works inside RU
-//	  and privacy doesn't matter for direct traffic — those queries
-//	  would otherwise go to the user's ISP anyway.
-//
-//	remote = https://1.1.1.1/dns-query (Cloudflare DoH over IP).
-//	  Used for VPN-tunnelled traffic, so RU-level throttling is
-//	  irrelevant — the request goes through the proxy. We use the
-//	  IP-only DoH URL to avoid the meta-DNS chicken-and-egg of
-//	  "resolve dns.cloudflare.com first".
-const (
-	defaultBootstrapDNS = "9.9.9.9"
-	defaultDirectDNS    = "77.88.8.8"
-	defaultRemoteDNS    = "https://1.1.1.1/dns-query"
-)
-
-func dnsLeakProtectionEnabled() bool {
-	settingsMu.RLock()
-	defer settingsMu.RUnlock()
-	return appSettings.DNSLeakProtection
-}
-
-func tunShareProxyEnabled() bool {
-	settingsMu.RLock()
-	defer settingsMu.RUnlock()
-	return appSettings.TunShareProxy
-}
-
-func noSystemProxyEnabled() bool {
-	settingsMu.RLock()
-	defer settingsMu.RUnlock()
-	return appSettings.NoSystemProxy
-}
-
-// persistentKillSwitchEnabled reports whether the firewall-level block is
-// wanted. Meaningless without the kill-switch itself, so it follows it.
-// proxyKillSwitchEnabled reports whether proxy mode should be fenced in.
-func proxyKillSwitchEnabled() bool {
-	settingsMu.RLock()
-	defer settingsMu.RUnlock()
-	return appSettings.ProxyKillSwitch
-}
-
-func persistentKillSwitchEnabled() bool {
-	settingsMu.RLock()
-	defer settingsMu.RUnlock()
-	return appSettings.KillSwitchPersistent && appSettings.KillSwitch && appSettings.DNSLeakProtection
-}
-
-// The switch tolerance, with the defaults the numbers used to be hard-coded to.
-func autoSwitchToleranceMs() int64 {
-	settingsMu.RLock()
-	defer settingsMu.RUnlock()
-	if v := appSettings.AutoSwitchToleranceMs; v != nil && *v >= 0 {
-		return int64(*v)
-	}
-	return 20
-}
-
-func autoSwitchSpeedFactor() float64 {
-	settingsMu.RLock()
-	defer settingsMu.RUnlock()
-	if v := appSettings.AutoSwitchSpeedPct; v != nil && *v >= 0 {
-		return 1 + float64(*v)/100
-	}
-	return 1.15
-}
-
-func autoMinDwell() time.Duration {
-	settingsMu.RLock()
-	defer settingsMu.RUnlock()
-	if v := appSettings.AutoMinDwellSec; v != nil && *v >= 0 {
-		return time.Duration(*v) * time.Second
-	}
-	return 60 * time.Second
-}
-
-// sanitizeAutoSettings keeps the AUTO numbers inside the ranges the panel
-// shows. The panel's own limits were only on the arrows: a typed 1000 was saved
-// as a 1000-second health check against a stated maximum of 600.
-func sanitizeAutoSettings(s *AppSettings) {
-	clamp := func(v, lo, hi int) int {
-		if v < lo {
-			return lo
-		}
-		if v > hi {
-			return hi
-		}
-		return v
-	}
-	if s.AutoHealthSec != 0 {
-		s.AutoHealthSec = clamp(s.AutoHealthSec, 5, 600)
-	}
-	if s.AutoFailThreshold != 0 {
-		s.AutoFailThreshold = clamp(s.AutoFailThreshold, 1, 10)
-	}
-	s.AutoMaxLatencyMs = clamp(s.AutoMaxLatencyMs, 0, 10000)
-	for _, p := range []struct {
-		v      **int
-		lo, hi int
-	}{{&s.AutoSwitchToleranceMs, 0, 5000}, {&s.AutoSwitchSpeedPct, 0, 500}, {&s.AutoMinDwellSec, 0, 3600}} {
-		if *p.v != nil {
-			n := clamp(**p.v, p.lo, p.hi)
-			*p.v = &n
-		}
-	}
-}
-
-func killSwitchEnabled() bool {
-	settingsMu.RLock()
-	defer settingsMu.RUnlock()
-	// A block of all traffic that lets DNS leak is not a kill-switch: it
-	// needs DNSLeakProtection. The UI greys this out in that case but we
-	// also defend in code.
-	return appSettings.DNSLeakProtection && appSettings.KillSwitch
-}
-
-func allowLANTraffic() bool {
-	settingsMu.RLock()
-	defer settingsMu.RUnlock()
-	return !appSettings.BlockLAN
-}
-
-// routingMode returns the effective traffic policy: "bypass_ru", "only_blocked"
-// or "proxy_all". When RoutingMode is unset (old settings file / fresh install)
-// it's derived from the legacy RuSitesDirect toggle so behaviour is preserved.
-func routingMode() string {
-	settingsMu.RLock()
-	m := appSettings.RoutingMode
-	ruDirect := appSettings.RuSitesDirect
-	settingsMu.RUnlock()
-	switch m {
-	case "only_blocked", "only_blocked_cn", "only_selected", "proxy_all":
-		return m
-	case "bypass_ru", "bypass_countries":
-		// "bypass_ru" is the pre-2.1 name — same mode with the country set
-		// hard-wired to Russia (see bypassCountries).
-		return "bypass_countries"
-	}
-	if ruDirect {
-		return "bypass_countries"
-	}
-	return "proxy_all"
-}
-
-// bypassCountryOrder is the canonical order countries appear in generated
-// configs (deterministic output) and in the Settings UI.
-var bypassCountryOrder = []string{"ru", "cn", "ir", "kz"}
-
-// bypassCountries returns the effective country set for the bypass-countries
-// routing mode: the stored list filtered to known codes in canonical order. The
-// legacy "bypass_ru" mode (and the pre-mode RuSitesDirect bool) map to Russia,
-// so upgraders keep their exact behaviour. An empty list is legitimate —
-// nothing goes direct (behaves like proxy_all) until a country is picked.
-func bypassCountries() []string {
-	settingsMu.RLock()
-	mode := appSettings.RoutingMode
-	ruDirect := appSettings.RuSitesDirect
-	list := append([]string(nil), appSettings.BypassCountries...)
-	settingsMu.RUnlock()
-	if mode == "bypass_ru" || (mode == "" && ruDirect) {
-		return []string{"ru"}
-	}
-	set := map[string]bool{}
-	for _, c := range list {
-		set[strings.ToLower(strings.TrimSpace(c))] = true
-	}
-	var out []string
-	for _, cc := range bypassCountryOrder {
-		if set[cc] {
-			out = append(out, cc)
+// trimList is a list without its blank lines and the spaces around the rest.
+func trimList(in []string) []string {
+	out := make([]string, 0, len(in))
+	for _, d := range in {
+		if d = strings.TrimSpace(d); d != "" {
+			out = append(out, d)
 		}
 	}
 	return out
-}
-
-// effectiveProxyDomains returns the manual "through VPN" domain list, or nil when
-// the list is toggled off. Mirror of the DirectDomains handling.
-//
-// With the JSON rules on (rules_json.go), the list is not applied; what is
-// returned then is the through-VPN names of the JSON rules that match by
-// domain alone, for the DNS rules to resolve as their traffic goes.
-func effectiveProxyDomains() []string {
-	if on, rules := currentJSONRules(); on {
-		_, proxy := jsonRulesDNSLists(rules)
-		return proxy
-	}
-	settingsMu.RLock()
-	defer settingsMu.RUnlock()
-	if appSettings.ProxyDomainsDisabled {
-		return nil
-	}
-	return trimList(appSettings.ProxyDomains)
-}
-
-// effectiveDirectDomains returns the manual "without VPN" rule list, or nil when
-// the list is toggled off — with the JSON rules on, their without-VPN names
-// (see effectiveProxyDomains).
-func effectiveDirectDomains() []string {
-	if on, rules := currentJSONRules(); on {
-		direct, _ := jsonRulesDNSLists(rules)
-		return direct
-	}
-	settingsMu.RLock()
-	defer settingsMu.RUnlock()
-	if appSettings.DirectDomainsDisabled {
-		return nil
-	}
-	return trimList(appSettings.DirectDomains)
-}
-
-// rulesJSONOn reports whether the JSON rules stand in for the lists, without
-// reading them.
-func rulesJSONOn() bool {
-	settingsMu.RLock()
-	defer settingsMu.RUnlock()
-	return appSettings.RulesJSONEnabled
-}
-
-// effectiveDPIDomains are the sites the DPI bypass works on while it is running
-// — the user's own and those of the chosen sets — else nil. They go direct
-// (around the VPN) so the engine can act on them, and resolve through Direct DNS
-// rather than FakeIP for the same reason. What decides is the engine actually
-// being up (see dpiRoutedDomains), not the stored switch: that one outlives the
-// program, and the engine does not.
-func effectiveDPIDomains() []string { return dpiRoutedDomains() }
-
-// dpiStartWithApp reports whether the bypass should come up at launch.
-func dpiStartWithApp() bool {
-	settingsMu.RLock()
-	defer settingsMu.RUnlock()
-	return appSettings.DPIStartWithApp
-}
-
-// dpiSelection is what a dpi_start needs from the settings: the preset and the
-// sites to bypass. The slices are copied so a caller cannot race a settings
-// write through them.
-func dpiSelection() (preset string, services, domains []string, game bool) {
-	settingsMu.RLock()
-	defer settingsMu.RUnlock()
-	// Preserve the nil/empty distinction a plain append would flatten: nil stays
-	// nil (never chosen → the caller substitutes the bundle defaults), an empty
-	// list stays a non-nil empty slice (chosen to be empty → left as is).
-	if appSettings.DPIServices != nil {
-		services = append([]string{}, appSettings.DPIServices...)
-	}
-	domains = append([]string(nil), appSettings.DPIDomains...)
-	return appSettings.DPIPreset, services, domains, appSettings.DPIGameFilter == nil || *appSettings.DPIGameFilter
-}
-
-// validTLSFingerprints are the uTLS fingerprints xray accepts. Kept as a set so
-// a stale/garbage setting can't be injected into the generated config.
-var validTLSFingerprints = map[string]bool{
-	"chrome": true, "firefox": true, "safari": true, "ios": true, "android": true,
-	"edge": true, "360": true, "qq": true, "random": true, "randomized": true,
-}
-
-// currentTLSFingerprint returns the configured uTLS fingerprint, defaulting to
-// "chrome" when unset or invalid.
-func currentTLSFingerprint() string {
-	settingsMu.RLock()
-	fp := strings.TrimSpace(appSettings.TLSFingerprint)
-	settingsMu.RUnlock()
-	if !validTLSFingerprints[fp] {
-		return "chrome"
-	}
-	return fp
-}
-
-// blocklistURL returns the trimmed custom blocklist URL ("" = none).
-// blocklistURLs returns the effective "through VPN (URL)" source list: nil when
-// toggled off; otherwise the trimmed BlocklistURLs, falling back to the legacy
-// single BlocklistURL while the user hasn't migrated it.
-func blocklistURLs() []string {
-	settingsMu.RLock()
-	defer settingsMu.RUnlock()
-	if appSettings.BlocklistURLsDisabled {
-		return nil
-	}
-	out := trimList(appSettings.BlocklistURLs)
-	if len(out) == 0 {
-		if u := strings.TrimSpace(appSettings.BlocklistURL); u != "" {
-			out = []string{u}
-		}
-	}
-	return out
-}
-
-// proxySocksCreds returns the username/password the user-facing SOCKS5 proxy
-// (proxy mode) should require. Returns ("","") when SOCKS auth is off — the
-// listener then accepts connections without credentials. When on, it uses the
-// user's custom credentials, falling back to the per-launch random ones if unset.
-func proxySocksCreds() (user, pass string) {
-	settingsMu.RLock()
-	on := appSettings.SocksAuth
-	u := strings.TrimSpace(appSettings.SocksUser)
-	p := strings.TrimSpace(appSettings.SocksPass)
-	settingsMu.RUnlock()
-	if !on {
-		return "", ""
-	}
-	if u == "" {
-		u = proxyAuthUser
-	}
-	if p == "" {
-		p = proxyAuthPass
-	}
-	return u, p
-}
-
-// proxyHttpCreds returns the username/password the user-facing HTTP proxy should
-// require, mirroring proxySocksCreds. Returns ("","") when HTTP auth is off — the
-// listener then accepts connections without credentials (the historical default).
-// When on, it uses the user's credentials, falling back to the per-launch random
-// ones if a field was left blank. Applies to both the proxy-mode HTTP listener
-// and the TUN "share proxy over LAN" HTTP inbound.
-func proxyHttpCreds() (user, pass string) {
-	settingsMu.RLock()
-	on := appSettings.HttpAuth
-	u := strings.TrimSpace(appSettings.HttpUser)
-	p := strings.TrimSpace(appSettings.HttpPass)
-	settingsMu.RUnlock()
-	if !on {
-		return "", ""
-	}
-	if u == "" {
-		u = proxyAuthUser
-	}
-	if p == "" {
-		p = proxyAuthPass
-	}
-	return u, p
-}
-
-func fakeIPEnabled() bool {
-	settingsMu.RLock()
-	defer settingsMu.RUnlock()
-	// FakeIP is meaningful only when leak protection is on. When off,
-	// sing-box doesn't run its own DNS module at all.
-	return appSettings.DNSLeakProtection && !appSettings.FakeIPDisabled
-}
-
-func currentBootstrapDNS() string {
-	settingsMu.RLock()
-	v := strings.TrimSpace(appSettings.BootstrapDNS)
-	settingsMu.RUnlock()
-	if v == "" {
-		return defaultBootstrapDNS
-	}
-	return v
-}
-func currentDirectDNS() string {
-	settingsMu.RLock()
-	v := strings.TrimSpace(appSettings.DirectDNS)
-	settingsMu.RUnlock()
-	if v == "" {
-		return defaultDirectDNS
-	}
-	return v
-}
-func currentRemoteDNS() string {
-	settingsMu.RLock()
-	v := strings.TrimSpace(appSettings.RemoteDNS)
-	settingsMu.RUnlock()
-	if v == "" {
-		return defaultRemoteDNS
-	}
-	return v
-}
-
-// staticHostsSnapshot returns a defensive copy of the user-defined
-// hosts map. Empty when none are set. The map is small (rarely more
-// than a few entries) so the copy is cheap.
-func staticHostsSnapshot() map[string]string {
-	settingsMu.RLock()
-	defer settingsMu.RUnlock()
-	if len(appSettings.StaticHosts) == 0 {
-		return nil
-	}
-	out := make(map[string]string, len(appSettings.StaticHosts))
-	var bad []string
-	for k, v := range appSettings.StaticHosts {
-		k = strings.TrimSpace(strings.ToLower(k))
-		v = strings.TrimSpace(v)
-		if k == "" || v == "" {
-			continue
-		}
-		// An address that is not one is left out. It used to go into the
-		// engine's DNS module as it was, and one such line stopped every TUN
-		// connection with an error about dns.servers[5].predefined.
-		if net.ParseIP(v) == nil {
-			bad = append(bad, k+" "+v)
-			continue
-		}
-		out[k] = v
-	}
-	if len(bad) > 0 {
-		sort.Strings(bad)
-		warnBadStaticHosts(strings.Join(bad, ", "))
-	}
-	return out
-}
-
-// warnBadStaticHosts names the lines left out, once for each set of them —
-// the snapshot is taken several times for one connection.
-var lastBadStaticHosts atomic.Value
-
-func warnBadStaticHosts(lines string) {
-	if prev, _ := lastBadStaticHosts.Load().(string); prev == lines {
-		return
-	}
-	lastBadStaticHosts.Store(lines)
-	vlog("warning", "static hosts left out — the address is not an IP address: %s", lines)
 }
 
 // Defaults: DNS leak protection ON, FakeIP OFF (FakeIPDisabled=true) — picked
 // for safer out-of-the-box TUN behaviour (DNS through the tunnel, real DoH
 // rather than FakeIP for app compatibility).
-var appSettings = AppSettings{SourcesEnabled: true, DNSLeakProtection: true, KillSwitch: true, FakeIPDisabled: true, AutoHealthSec: 15, AutoFailThreshold: 2, AutoSwitch: true, AutoPingRefresh: true, AutoMaxLatencyMs: 300, DeepLinkEnabled: true, HideHints: true}
+func defaultSettings() AppSettings {
+	return AppSettings{SourcesEnabled: true, DNSLeakProtection: true, KillSwitch: true, FakeIPDisabled: true, AutoHealthSec: 15, AutoFailThreshold: 2, AutoSwitch: true, AutoPingRefresh: true, AutoMaxLatencyMs: 300, DeepLinkEnabled: true, HideHints: true}
+}
+
+var appSettings = defaultSettings()
 
 var settingsMu sync.RWMutex
-
-func settingsFilePath() string {
-	return dataPath("settings.json")
-}
 
 // settingsRev is the current revision of the settings file. A new default
 // reaches only the files that do not mention the setting; a change that has to
@@ -1582,63 +718,29 @@ func migrateSettings(s *AppSettings) bool {
 }
 
 func loadSettings() {
-	path := settingsFilePath()
-	// A few tries before giving up on the file. The one reader that can meet
-	// it half-replaced is a start that overlaps the previous copy still
-	// shutting down and saving on its way out; a moment later it is whole.
-	var lastErr error
-	for attempt := 0; attempt < 3; attempt++ {
-		data, err := os.ReadFile(path)
-		if os.IsNotExist(err) {
-			// First start: the defaults are the settings, and already the
-			// current revision — there is nothing older to bring up to date.
-			settingsMu.Lock()
-			appSettings.SettingsRev = settingsRev
-			settingsMu.Unlock()
-			return
+	found := settingsFile.load(func(data []byte) error {
+		s, err := decodeSettings(data)
+		if err != nil {
+			return err
 		}
-		if err == nil {
-			s, derr := decodeSettings(data)
-			if derr == nil {
-				migrated := migrateSettings(&s)
-				settingsMu.Lock()
-				appSettings = s
-				settingsMu.Unlock()
-				// The backup is the file as it was read; the migrated
-				// settings are written over the file itself.
-				keepSettingsBackup(data)
-				if migrated {
-					saveSettings()
-				}
-				return
-			}
-			lastErr = derr
-		} else {
-			lastErr = err
-		}
-		time.Sleep(150 * time.Millisecond)
+		settingsMu.Lock()
+		appSettings = s
+		settingsMu.Unlock()
+		return nil
+	})
+	settingsMu.Lock()
+	migrated := false
+	if found == stateRead || found == stateFromBackup {
+		migrated = migrateSettings(&appSettings)
+	} else {
+		// The defaults are the settings, and already the current revision:
+		// there is nothing older to bring up to date.
+		appSettings.SettingsRev = settingsRev
 	}
-
-	// The file is there and cannot be read. Said out loud, because the failure
-	// is otherwise invisible: every setting at its default, the dialog showing
-	// those defaults as if they were the user's, and the next save writing them
-	// over the file. The copy taken at the last start that read cleanly is the
-	// way back; the unreadable file is set aside rather than overwritten, so
-	// nothing is lost even when there is no copy.
-	if bak, err := os.ReadFile(path + ".bak"); err == nil {
-		if s, derr := decodeSettings(bak); derr == nil {
-			setAsideBrokenSettings(path)
-			migrateSettings(&s)
-			settingsMu.Lock()
-			appSettings = s
-			settingsMu.Unlock()
-			saveSettings()
-			vlog("warning", "settings.json could not be read (%v) — restored from settings.json.bak, the copy taken at the last start that read it; the unreadable file is kept as settings.json.broken", lastErr)
-			return
-		}
+	settingsMu.Unlock()
+	if migrated || found == stateFromBackup {
+		saveSettings()
 	}
-	setAsideBrokenSettings(path)
-	vlog("error", "settings.json could not be read (%v) and there is no usable backup — running on defaults; the unreadable file is kept as settings.json.broken", lastErr)
 }
 
 // decodeSettings reads a settings file over a COPY of the current settings and
@@ -1646,327 +748,19 @@ func loadSettings() {
 // as it goes, so decoding straight into appSettings left a file that failed
 // halfway applied halfway: some of the user's values, some defaults.
 func decodeSettings(data []byte) (AppSettings, error) {
-	data = trimBOM(data)
-	if len(bytes.TrimSpace(data)) == 0 {
-		return AppSettings{}, errEmptySettings
-	}
 	settingsMu.RLock()
 	s := appSettings
 	settingsMu.RUnlock()
-	if err := json.Unmarshal(data, &s); err != nil {
+	if err := json.Unmarshal(trimBOM(data), &s); err != nil {
 		return AppSettings{}, err
 	}
 	return s, nil
 }
 
-var errEmptySettings = errors.New("the file is empty")
-
-// keepSettingsBackup keeps settings.json.bak equal to the last file that was
-// read cleanly at a start. Written only when it differs, so an ordinary start
-// costs one read and no write.
-func keepSettingsBackup(data []byte) {
-	bak := settingsFilePath() + ".bak"
-	if old, err := os.ReadFile(bak); err == nil && bytes.Equal(old, data) {
-		return
-	}
-	if err := writeFileDurable(bak, data, 0o600); err != nil {
-		vlog("warning", "settings.json.bak could not be written: %v", err)
-	}
-}
-
-// setAsideBrokenSettings moves an unreadable settings.json out of the way so
-// the next save cannot overwrite it. One copy is kept; a later failure
-// replaces it.
-func setAsideBrokenSettings(path string) {
-	if _, err := os.Stat(path); err != nil {
-		return
-	}
-	os.Remove(path + ".broken")     //nolint:errcheck
-	os.Rename(path, path+".broken") //nolint:errcheck
-}
-
-// settingsSaveMu puts saves in a line. Each one takes a snapshot and writes
-// it; two at once could finish in the other order and leave the OLDER
-// snapshot on disk. In line, the last save writes the latest state.
-var settingsSaveMu sync.Mutex
-
 func saveSettings() {
-	settingsSaveMu.Lock()
-	defer settingsSaveMu.Unlock()
-	settingsMu.RLock()
-	data, _ := json.MarshalIndent(appSettings, "", "  ")
-	settingsMu.RUnlock()
-	os.MkdirAll(tabsDir(), 0o755) //nolint:errcheck
-	// 0600: this file carries the web-interface token and the local proxy
-	// passwords. The Chmod is for the copy an older version already wrote —
-	// the rename keeps the new file's mode, but a failed save leaves the old.
-	if err := writeFileDurable(settingsFilePath(), data, 0o600); err != nil {
-		vlog("error", "settings.json could not be saved: %v", err)
-	}
-	os.Chmod(settingsFilePath(), 0o600) //nolint:errcheck
-}
-
-// currentCheckIPURL is the address the "check IP" button asks, and
-// checkIPHost the hostname inside it.
-//
-// The hostname matters beyond the request: in the bypass routing modes that
-// send most traffic direct, this one host is forced through the tunnel, or the
-// button would cheerfully report the address the VPN is not using. Change the
-// service and that rule has to follow it, which is why the host is derived from
-// the URL rather than written down twice.
-func currentCheckIPURL() string {
-	settingsMu.RLock()
-	u := strings.TrimSpace(appSettings.CheckIPURL)
-	settingsMu.RUnlock()
-	if u == "" {
-		return checkIPURLDefault
-	}
-	return u
-}
-
-func checkIPHost() string {
-	u := currentCheckIPURL()
-	if i := strings.Index(u, "://"); i >= 0 {
-		u = u[i+3:]
-	}
-	if i := strings.IndexAny(u, "/?#"); i >= 0 {
-		u = u[:i]
-	}
-	if h, _, err := net.SplitHostPort(u); err == nil {
-		u = h
-	}
-	if u == "" {
-		return checkExitHost
-	}
-	return u
-}
-
-// Ranking modes for AUTO. Strings rather than an enum: they go through JSON to
-// the settings file and back, and a number there would be unreadable and
-// unstable the first time the order changed.
-const (
-	rankByDelay        = "delay"
-	rankBySpeedLast    = "speed"
-	rankByPingHistory  = "history"
-	rankBySpeedHistory = "speed_history"
-)
-
-// autoRankMode returns the ranking mode, deriving it from the pre-2.6 pair when
-// it has not been set.
-//
-// Both switches on becomes "speed", because that is what the program actually
-// did: speed decided and history only separated equal speeds. Migrating it to
-// "history" would silently change which server AUTO picks for everyone who had
-// both on, which is precisely the kind of surprise an update must not deliver.
-func autoRankMode() string {
-	settingsMu.RLock()
-	m := strings.TrimSpace(appSettings.AutoRankMode)
-	bySpeed, stable := appSettings.AutoRankBySpeed, appSettings.AutoRankStable
-	settingsMu.RUnlock()
-	switch m {
-	case rankByDelay, rankBySpeedLast, rankByPingHistory, rankBySpeedHistory:
-		return m
-	}
-	switch {
-	case bySpeed:
-		return rankBySpeedLast
-	case stable:
-		return rankByPingHistory
-	}
-	return rankByDelay
-}
-
-// rankModeUsesSpeed reports whether the active ranking mode needs a speed
-// measurement — the answer to "should this background sweep run the speed test
-// as well as the ping".
-func rankModeUsesSpeed() bool {
-	m := autoRankMode()
-	return m == rankBySpeedLast || m == rankBySpeedHistory
-}
-
-// syncAutoRankLegacy keeps the two old booleans agreeing with the mode, so a
-// downgrade to a build that only knows them lands on the nearest equivalent
-// rather than on the default.
-func syncAutoRankLegacy(s *AppSettings) {
-	switch strings.TrimSpace(s.AutoRankMode) {
-	case rankBySpeedLast, rankBySpeedHistory:
-		s.AutoRankBySpeed, s.AutoRankStable = true, false
-	case rankByPingHistory:
-		s.AutoRankBySpeed, s.AutoRankStable = false, true
-	case rankByDelay:
-		s.AutoRankBySpeed, s.AutoRankStable = false, false
-	}
-}
-
-// The three answers to "what about IPv6", and what each one means in the
-// engine's configuration:
-//
-//	ipv6Blocked  the tunnel claims ::/0 and refuses it, DNS answers A only.
-//	             Nothing v6 leaves the machine. Refusing rather than dropping
-//	             is deliberate: a browser races v4 and v6 (happy eyeballs) and
-//	             falls back at once on a refusal, after a timeout on silence.
-//	ipv6Tunnel   the tunnel carries ::/0, DNS prefers A but AAAA is allowed.
-//	             Works as far as the server does — see the check after connect.
-//	ipv6Direct   the tunnel takes IPv4 only and v6 goes out the physical
-//	             interface, with the machine's real address on it. What the
-//	             program did before this setting existed.
-const (
-	ipv6Blocked = "blocked"
-	ipv6Tunnel  = "tunnel"
-	ipv6Direct  = "direct"
-)
-
-// ipv6TunAddress is the tunnel's own v6 address. Unique-local (fc00::/7), so
-// it cannot collide with anything routable, and a /126 for the same reason the
-// v4 side uses a /30: the interface needs an address, not a network.
-// tunAddress4 is the tunnel interface's own address, and tunSubnet4 the /30 it
-// lives in. The peer address in that /30 — 172.19.0.2 — belongs to nobody: it
-// exists because an interface needs a subnet, and no program answers on it.
-//
-// Which matters because Windows hands it to applications as the gateway. A
-// program looking for its router (NAT-PMP on 5351, and anything else that asks
-// the gateway a question) then sends packets that come back through the tunnel
-// they were sent into, forever. See the reject rule in singboxRoutingRules.
-const (
-	tunAddress4    = "172.19.0.1/30"
-	ipv6TunAddress = "fdfe:dcba:9876::1/126"
-)
-
-// tunSelfAddresses lists the addresses inside the tunnel's own prefixes that
-// anything can actually be sent to: the interface itself and the peer address
-// the platform derives from it (address + 1) and hands out as the gateway.
-//
-// Each on its own, never the prefix they sit in. The prefix would be shorter to
-// write and wrong to use: on Linux sing-tun registers that same peer address
-// with systemd-resolved as the resolver for "~.", so refusing the whole /30
-// refuses every name lookup on the machine along with the loop.
-func tunSelfAddresses() []string {
-	out := make([]string, 0, 4)
-	for _, prefix := range []string{tunAddress4, ipv6TunAddress} {
-		ip, _, err := net.ParseCIDR(prefix)
-		if err != nil {
-			continue
-		}
-		bits := "/32"
-		if ip.To4() == nil {
-			bits = "/128"
-		}
-		out = append(out, ip.String()+bits)
-		if peer := nextIP(ip); peer != nil {
-			out = append(out, peer.String()+bits)
-		}
-	}
-	return out
-}
-
-// nextIP returns the address one above ip, or nil if it wrapped.
-func nextIP(ip net.IP) net.IP {
-	out := make(net.IP, len(ip))
-	copy(out, ip)
-	for i := len(out) - 1; i >= 0; i-- {
-		out[i]++
-		if out[i] != 0 {
-			return out
-		}
-	}
-	return nil
-}
-
-// ipv6FakeRange is the FakeIP pool for AAAA answers, from the same unique-local
-// space. Only used when v6 is in the tunnel: a fake address the tunnel does not
-// route is an address nothing can connect to.
-const ipv6FakeRange = "fc00::/18"
-
-func ipv6Mode() string {
-	settingsMu.RLock()
-	defer settingsMu.RUnlock()
-	switch appSettings.IPv6Mode {
-	case ipv6Tunnel, ipv6Direct:
-		return appSettings.IPv6Mode
-	default:
-		return ipv6Blocked
-	}
-}
-
-// ipv6InTunnel reports whether the TUN interface should take an IPv6 address
-// and the routes that come with it. True for both blocked and tunnel: blocking
-// is done by holding the route and refusing, not by leaving it to the physical
-// interface.
-func ipv6InTunnel() bool { return ipv6Mode() != ipv6Direct }
-
-// dnsAddressStrategy is what the DNS block answers with. ipv4_only is not used
-// for the bootstrap server — the address of a v6-only VPN server has to be
-// resolvable whatever this setting says, or the tunnel cannot be built at all.
-func dnsAddressStrategy() string {
-	if ipv6Mode() == ipv6Tunnel {
-		return "prefer_ipv4"
-	}
-	return "ipv4_only"
-}
-
-// xrayDirectDomainStrategy is how xray resolves the destinations it sends out
-// directly. In proxy mode this is the only half of the IPv6 choice that has
-// anywhere to apply: there is no tunnel to hold a route, and traffic that
-// ignores the system proxy was never ours to route. UseIPv4 asks for A records
-// only; UseIP takes whatever the resolver gives.
-func xrayDirectDomainStrategy() string {
-	if ipv6Mode() == ipv6Blocked {
-		return "UseIPv4"
-	}
-	return "UseIP"
-}
-
-// currentDPIDNS is DPIDNS, with anything unknown read as the default.
-// currentDPIDNS is the stored choice for the bypass sites' names: "" (the
-// default, Quad9), a preset's name (quad9, cloudflare, google, adguard),
-// "direct", or the user's own address or URL — read by dpiDoHEndpoint.
-func currentDPIDNS() string {
-	settingsMu.RLock()
-	defer settingsMu.RUnlock()
-	return strings.TrimSpace(appSettings.DPIDNS)
-}
-
-// dpiSubnetSelection is the chosen IP sets, copied.
-func dpiSubnetSelection() []string {
-	settingsMu.RLock()
-	defer settingsMu.RUnlock()
-	return append([]string(nil), appSettings.DPISubnets...)
-}
-
-// dpiSitesSelected is the sites' half of the bypass as chosen: on unless it
-// was turned off.
-func dpiSitesSelected() bool {
-	settingsMu.RLock()
-	defer settingsMu.RUnlock()
-	return !appSettings.DPISitesOff
-}
-
-// dpiPickSelection is what the preset picker checks, as stored: nil for "as
-// the bypass".
-func dpiPickSelection() (sets, sites []string) {
-	settingsMu.RLock()
-	defer settingsMu.RUnlock()
-	if appSettings.DPIPickSets != nil {
-		sets = append([]string{}, appSettings.DPIPickSets...)
-	}
-	if appSettings.DPIPickSites != nil {
-		sites = append([]string{}, appSettings.DPIPickSites...)
-	}
-	return sets, sites
-}
-
-// dpiVPNSelection is the VPN servers' bypass as chosen: on, and the strategy
-// for the TLS servers.
-func dpiVPNSelection() (on bool, strategy string) {
-	settingsMu.RLock()
-	defer settingsMu.RUnlock()
-	return appSettings.DPIVPN, appSettings.DPIVPNStrategy
-}
-
-// dpiVPNUDPSelection is the strategies chosen for the UDP servers, "" for a
-// kind left off.
-func dpiVPNUDPSelection() (quic, wireguard string) {
-	settingsMu.RLock()
-	defer settingsMu.RUnlock()
-	return appSettings.DPIVPNQUIC, appSettings.DPIVPNWireGuard
+	settingsFile.save(func() ([]byte, error) {
+		settingsMu.RLock()
+		defer settingsMu.RUnlock()
+		return json.MarshalIndent(appSettings, "", "  ")
+	})
 }

@@ -1,6 +1,9 @@
 package core
 
-import "strings"
+import (
+	"strings"
+	"vair/internal/link"
+)
 
 // excludeColumns is the canonical set of columns the exclude-filter UI can
 // target. Anything else in the column position of a "col:val" rule is
@@ -63,7 +66,7 @@ func shouldSkip(name, kind, host, network, security string, rules []string) bool
 	lowName := strings.ToLower(name)
 	lowType := strings.ToLower(displayProtocol(kind, security))
 	lowHost := strings.ToLower(host)
-	lowNet := shownNetwork(network)
+	lowNet := link.ShownNetwork(network)
 	lowSec := strings.ToLower(security)
 	for _, r := range rules {
 		col, val := parseExcludeRule(r)

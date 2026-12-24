@@ -1,6 +1,9 @@
 package services
 
-import "vair/core"
+import (
+	"vair/core"
+	"vair/internal/link"
+)
 
 // ConfigService backs the config table — the REAL windowed store (core): rows are
 // parsed by the engine, windowed from SQLite/memstore, sorted/filtered server-side.
@@ -38,7 +41,7 @@ func (c *ConfigService) Reload(tabId string) {
 
 // BuildConfigURL serialises the add/edit form to a share-link URL (live preview
 // + validation). Errors come back in-band via ConfigURLResult.Error.
-func (c *ConfigService) BuildConfigURL(form core.ConfigForm) core.ConfigURLResult {
+func (c *ConfigService) BuildConfigURL(form link.ConfigForm) core.ConfigURLResult {
 	return core.BuildConfigURL(form)
 }
 
@@ -49,14 +52,14 @@ func (c *ConfigService) ConfigToForm(raw string) core.ConfigFormResult {
 
 // AddConfig appends a manually-built config to a user tab. Returns "" on success
 // or an error string.
-func (c *ConfigService) AddConfig(tabId string, form core.ConfigForm) string {
+func (c *ConfigService) AddConfig(tabId string, form link.ConfigForm) string {
 	return core.AddManualConfig(tabId, form)
 }
 
 // UpdateConfig replaces config idx in a user tab from the edited form; raw is
 // the configuration the form was opened on. Returns "" on success or an error
 // string.
-func (c *ConfigService) UpdateConfig(tabId string, idx int, raw string, form core.ConfigForm) string {
+func (c *ConfigService) UpdateConfig(tabId string, idx int, raw string, form link.ConfigForm) string {
 	return core.UpdateConfig(tabId, idx, raw, form)
 }
 
@@ -84,9 +87,10 @@ func (c *ConfigService) DeleteFailed(tabId string) int {
 	return core.DeleteFailed(tabId)
 }
 
-// ToggleFavorite stars/unstars a config; returns the new state.
-func (c *ConfigService) ToggleFavorite(idx int) bool {
-	return core.ToggleFavorite(idx)
+// ToggleFavorite stars/unstars a config; returns the new state. raw is the
+// configuration the table showed at idx.
+func (c *ConfigService) ToggleFavorite(idx int, raw string) bool {
+	return core.ToggleFavorite(idx, raw)
 }
 
 // Favorites is every starred configuration, whether or not a tab still holds
@@ -95,9 +99,10 @@ func (c *ConfigService) ToggleFavorite(idx int) bool {
 func (c *ConfigService) Favorites() []core.FavoriteDTO { return core.Favorites() }
 
 // RemoveFavorites unstars the given node bodies; returns how many went.
-func (c *ConfigService) RestoreFavorites(bodies []string) int { return core.RestoreFavorites(bodies) }
-
 func (c *ConfigService) RemoveFavorites(bodies []string) int { return core.RemoveFavorites(bodies) }
+
+// RestoreFavorites stars them again (Undo); returns how many came back.
+func (c *ConfigService) RestoreFavorites(bodies []string) int { return core.RestoreFavorites(bodies) }
 
 // RenameEntry renames config idx in the active tab; returns false if not allowed.
 // raw is the configuration the table showed at idx.
@@ -131,16 +136,15 @@ func (c *ConfigService) IndicesOf(tabId string, raws []string) []int {
 	return core.IndicesOf(tabId, raws)
 }
 
-// BeginPaste resolves the paste target ONCE (configs can't go into the main
-// "Sources" tab — ensure/switch to a user tab first), marks it loading, and
-// returns its id. Subsequent PasteChunk/EndPaste calls carry this id, so
-// switching tabs mid-paste can't reroute the data.
-func (c *ConfigService) BeginPaste() string {
-	tab := core.ActiveTab()
-	if tab == "main" {
-		tab = core.EnsureUserTab()
-		core.SwitchTab(tab)
-	}
+// ReadPaste says what a text holds, before anything of it is added.
+func (c *ConfigService) ReadPaste(raw string) core.PasteContents { return core.ReadPaste(raw) }
+
+// BeginPaste resolves the paste target ONCE from the tab the window shows
+// (core.PasteTarget), marks it loading, and returns its id. Subsequent
+// PasteChunk/EndPaste calls carry this id, so switching tabs mid-paste can't
+// reroute the data.
+func (c *ConfigService) BeginPaste(tabId string) string {
+	tab := core.PasteTarget(tabId)
 	core.BeginPaste(tab)
 	return tab
 }

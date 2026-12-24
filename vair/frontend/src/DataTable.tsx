@@ -128,6 +128,8 @@ export default function DataTable<T>({
     measure()
     const ro = new ResizeObserver(measure)
     ro.observe(el)
+    const th = el.querySelector('thead') // grows with the font size
+    if (th) ro.observe(th)
     return () => ro.disconnect()
   }, [])
   // The drag in flight: which pair of columns, where it started, and the two
@@ -162,14 +164,14 @@ export default function DataTable<T>({
     }
   }, [tableId])
 
+  const sortBy = (next: { col: string; desc: boolean } | null) => {
+    saveJSON(SORT_KEY, { ...loadJSON<Record<string, unknown>>(SORT_KEY, {}), [tableId]: next })
+    setSort(next)
+  }
   const cycle = (id: string) => {
     const first = !!cols.find((c) => c.id === id)?.descFirst
-    setSort((s) => {
-      const next = !s || s.col !== id ? { col: id, desc: first } : s.desc === first ? { col: id, desc: !first } : null
-      const all = loadJSON<Record<string, unknown>>(SORT_KEY, {})
-      saveJSON(SORT_KEY, { ...all, [tableId]: next })
-      return next
-    })
+    if (!sort || sort.col !== id) sortBy({ col: id, desc: first })
+    else sortBy(sort.desc === first ? { col: id, desc: !first } : null)
   }
 
   const sorted = useMemo(() => {
@@ -227,7 +229,7 @@ export default function DataTable<T>({
                   onClick={() => cycle(c.id)}
                   onContextMenu={(e) => {
                     e.preventDefault()
-                    setSort(null)
+                    sortBy(null)
                   }}
                 >
                   <span className="th-label">{c.label}</span>

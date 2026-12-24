@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/netip"
 	"strings"
+	"sync"
 
 	"vair/helper/api"
 	"vair/helper/wfp"
@@ -33,6 +34,10 @@ type Win struct {
 	// there is this bypass, any other is another tool's
 	// (winsys.FindConflictingBypass).
 	BinDir string
+	// Turn is what the caller holds around every start, stop, new bundle and
+	// new set of servers. An engine that gives up waits for it before it clears
+	// up, so that it never clears up after the run that replaced it.
+	Turn sync.Locker
 }
 
 // setBypass tells the kill-switch's blocks what the engine captures
@@ -146,6 +151,11 @@ func (w *Win) Start(req *api.Request, logf func(api.LogLine), onGiveUp func()) e
 		return err
 	}
 	giveUp := func() {
+		w.Turn.Lock()
+		defer w.Turn.Unlock()
+		if w.Engine.Status().Running {
+			return // started again meanwhile
+		}
 		closeBypass()
 		w.TS.Restore()
 		if onGiveUp != nil {

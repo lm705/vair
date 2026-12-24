@@ -36,6 +36,7 @@ export default function UnlockModal({
   lang,
   tabId,
   selected,
+  raws,
   total,
   sort,
   filter,
@@ -45,6 +46,7 @@ export default function UnlockModal({
   lang: string
   tabId: string
   selected: number[] // the rows selected in the table, if any
+  raws: string[] // and their configurations
   total: number // how many the tab is showing
   // The view the main table is in. "Whole tab" means what is on screen — a tab
   // exclude filter, a search or a protocol pill all narrow it, and a check that
@@ -84,19 +86,22 @@ export default function UnlockModal({
 
   const loadServices = () => Unlock.Services().then((s: any) => setServices(s || []))
 
+  const pull = () =>
+    Unlock.State().then((p: any) => {
+      setRows(p?.rows || [])
+      setRunning(!!p?.running)
+      setDone(p?.done || 0)
+      setCount(p?.total || 0)
+    })
   useEffect(() => {
     loadServices()
-    const pull = () =>
-      Unlock.State().then((p: any) => {
-        setRows(p?.rows || [])
-        setRunning(!!p?.running)
-        setDone(p?.done || 0)
-        setCount(p?.total || 0)
-      })
-    pull()
-    const id = setInterval(pull, 700)
-    return () => clearInterval(id)
   }, [])
+  // Often while a check runs; otherwise only for one started in another window.
+  useEffect(() => {
+    pull()
+    const id = setInterval(pull, running ? 700 : 3000)
+    return () => clearInterval(id)
+  }, [running])
 
   const toggle = (id: string) => {
     setPicked((p) => {
@@ -112,8 +117,11 @@ export default function UnlockModal({
 
   const start = () => {
     setErr('')
-    const idxs = scope === 'selected' ? selected : []
-    Unlock.Start(tabId, sort, filter, proto, idxs, picked).then((e: string) => e && setErr(e))
+    const chosen = scope === 'selected'
+    Unlock.Start(tabId, sort, filter, proto, chosen ? selected : [], chosen ? raws : [], picked).then((e: string) => {
+      if (e) setErr(e)
+      pull()
+    })
   }
 
   // Saving the edited list and reading it back: the backend drops entries with
@@ -168,7 +176,7 @@ export default function UnlockModal({
       sort: (r) => r.name.toLowerCase(),
       cell: (r) => r.name,
       title: (r) => r.name,
-      cls: (r) => 'dest' + (r.done ? '' : ' busy'),
+      cls: (r) => 'dest' + (running && !r.done ? ' busy' : ''),
     },
     ...shown.map((s) => ({
       id: s.id,
@@ -257,7 +265,11 @@ export default function UnlockModal({
               </button>
             </>
           ) : (
-            <button className="btn primary" onClick={start} disabled={shown.length === 0}>
+            <button
+              className="btn primary"
+              onClick={start}
+              disabled={shown.length === 0 || (scope === 'selected' && selected.length === 0)}
+            >
               {tt('check')}
             </button>
           )}
@@ -428,7 +440,7 @@ function ServiceEditor({
             className="modal-input"
             rows={1}
             value={s.blockedText}
-            placeholder={tt('(only 403)')}
+            placeholder={tt('(any 4xx refusal)')}
             onChange={(e) => set(i, { blockedText: e.target.value })}
           />
           <button className="url-rm" title={tt('Remove')} onClick={() => remove(i)}>
@@ -438,7 +450,7 @@ function ServiceEditor({
       ))}
       <Hint
         en={
-          'A service is asked once per configuration. Anything that answers 403, or whose answer contains one of the refusal markers, counts as refused; with an "open if" marker set, only an answer containing it counts as open.'
+          'A service is asked once per configuration. An answer with one of the refusal markers, in its text or in the address it leads to, counts as refused, and so does an HTTP error of the 4xx group (403, 404, 451). With an "open if" marker set, only an answer containing it counts as open. No conclusion is drawn from "too many requests" (429), a server error (5xx) or a robot check: the table shows them as no answer.'
         }
       />
       <div className="unlock-ed-btns">

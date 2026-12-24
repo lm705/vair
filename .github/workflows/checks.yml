@@ -1,0 +1,118 @@
+# The checks every commit on dev and every pull request must pass: the same
+# ones CONTRIBUTING.md asks a contributor to run. Nothing here builds a
+# release or touches a signing key.
+name: Checks
+
+on:
+  push:
+    branches: [dev]
+  pull_request:
+    branches: [dev, main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: checks-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  go-windows:
+    name: Go tests (Windows)
+    runs-on: windows-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: vair
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: vair/go.mod
+          cache-dependency-path: vair/go.sum
+      # The build does not touch go.mod and go.sum, so they have to be complete.
+      - run: go mod tidy -diff
+      # Tests that need the engines skip themselves: vair/bin is not in git.
+      - run: go test ./core/ ./internal/... ./helper/... ./scripts/...
+      - run: go vet ./core/ ./internal/... ./helper/...
+
+  go-linux:
+    name: Go tests, vet and format (Linux)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: vair
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: vair/go.mod
+          cache-dependency-path: vair/go.sum
+      # The whole module needs cgo and WebKitGTK on Linux; the core and the
+      # helper do not.
+      # The packages left out are the window, which needs cgo and GTK here.
+      - run: go build ./core/ $(go list ./internal/... | grep -vE '/(remote|services|shell)$') ./helper/...
+      - run: go vet ./core/ $(go list ./internal/... | grep -vE '/(remote|services|shell)$') ./helper/...
+      - run: go test ./core/ $(go list ./internal/... | grep -vE '/(remote|services|shell)$') ./helper/...
+      - name: gofmt
+        run: |
+          unformatted=$(gofmt -l .)
+          if [ -n "$unformatted" ]; then
+            echo "not gofmt-formatted:"
+            echo "$unformatted"
+            exit 1
+          fi
+
+  frontend:
+    name: Frontend types and translations
+    # Windows: the bindings come out as the release build makes them (their
+    # comments differ per platform).
+    runs-on: windows-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: vair
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: vair/go.mod
+          cache-dependency-path: vair/go.sum
+      # The bindings are not in git: wails3 generates them from the services,
+      # with the version go.mod pins.
+      - name: Generate the bindings
+        run: |
+          # Retried: a dropped connection to the module proxy or the checksum
+          # database should not fail the run.
+          v=$(go list -m -f '{{.Version}}' github.com/wailsapp/wails/v3)
+          for i in 1 2 3; do
+            go install "github.com/wailsapp/wails/v3/cmd/wails3@$v" && break
+            [ "$i" = 3 ] && exit 1
+            sleep 20
+          done
+          wails3 generate bindings -clean=true -ts -i
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: vair/frontend/package-lock.json
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.x"
+      - run: npm ci --ignore-scripts
+        working-directory: vair/frontend
+      - run: npx tsc --noEmit
+        working-directory: vair/frontend
+      - run: npm test
+        working-directory: vair/frontend
+      # Every visible string has its Russian translation in i18n.ts.
+      - run: python scripts/i18n/check.py

@@ -5,6 +5,10 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"vair/internal/enginecfg"
+
+	"vair/internal/osutil"
 )
 
 // Can this machine reach the IPv6 internet on its own?
@@ -57,7 +61,7 @@ func hostHasGlobalIPv6() bool {
 
 // ourTunV6 is the address the tunnel takes, without its prefix length — the one
 // global-looking IPv6 address on this machine that proves nothing.
-var ourTunV6 = strings.SplitN(ipv6TunAddress, "/", 2)[0]
+var ourTunV6 = strings.SplitN(enginecfg.IPv6TunAddress, "/", 2)[0]
 
 func scanForGlobalIPv6() bool {
 	ifaces, err := net.Interfaces()
@@ -95,15 +99,15 @@ func scanForGlobalIPv6() bool {
 }
 
 // tunTakesIPv6 reports whether the tunnel interface is given an IPv6 address:
-// the IPv6 choice wants one (blocked or tunnel, see ipv6InTunnel), and the
+// the IPv6 choice (mode) wants one (blocked or tunnel, see ipv6InTunnel), and the
 // system can take one.
 //
 // A system with IPv6 turned off cannot. Windows refuses the address, sing-box
 // stops with "configure tun interface: set ipv6 address: Element not found",
 // and the tunnel never comes up. Leaving the address out loses nothing there:
 // with IPv6 off on every interface there is no IPv6 to carry or to hold back.
-func tunTakesIPv6() bool {
-	if !ipv6InTunnel() {
+func tunTakesIPv6(mode string) bool {
+	if mode == enginecfg.IPv6Direct {
 		return false
 	}
 	if hostIPv6Off() {
@@ -113,7 +117,7 @@ func tunTakesIPv6() bool {
 	return true
 }
 
-// hostIPv6Off: the system has IPv6 turned off (systemIPv6Off, per platform),
+// hostIPv6Off: the system has IPv6 turned off (osutil.SystemIPv6Off, per platform),
 // and no interface shows otherwise — none but loopback and our own tunnels has
 // an IPv6 address, not even the link-local one that every interface running
 // IPv6 gives itself. Both, because the setting can be ahead of the system: on
@@ -121,7 +125,7 @@ func tunTakesIPv6() bool {
 // still run IPv6, which a tunnel with no IPv6 route would let around it.
 //
 // A variable so that tests can answer for the machine.
-var hostIPv6Off = func() bool { return systemIPv6Off() && !anyInterfaceIPv6() }
+var hostIPv6Off = func() bool { return osutil.SystemIPv6Off() && !anyInterfaceIPv6() }
 
 // anyInterfaceIPv6 reports whether an interface that is up, other than
 // loopback and our own tunnels (left over from a crash, too), has an IPv6

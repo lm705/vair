@@ -2,9 +2,14 @@ package core
 
 import (
 	"fmt"
-	"os/exec"
-	"path/filepath"
 	"strings"
+
+	"vair/internal/dpi"
+	"vair/internal/link"
+
+	"vair/internal/enginecfg"
+
+	"vair/internal/killswitch"
 )
 
 // What this session is actually made of.
@@ -50,8 +55,16 @@ type sessionFacts struct {
 	// AllTunnelled: everything through the VPN, nothing kept out by own rules
 	// or by the programs list. What the bar's "all traffic routed" claims.
 	AllTunnelled bool
+	// Shared: built for a computer that shares its connection (sharing.go).
+	Shared bool
 	// ProxyKS is the proxy-mode kill-switch, shown for a proxy session.
 	ProxyKS bool
+	// EngineResolves: the names of what a proxy session sends out directly are
+	// asked of the Direct DNS by its engine, not of the system
+	// (enginecfg.Session).
+	EngineResolves bool
+	// SiteNames is who looks up the sites behind the proxy (siteNames).
+	SiteNames string
 	// DPISig and DPISites: the sites the DPI bypass had routed around the VPN
 	// when this session's routes were written (a signature of the list, and its
 	// length). Empty and zero when the bypass was off. The routes are fixed at
@@ -75,6 +88,27 @@ func listOnlyMode(mode string) bool {
 // itself rather than one of the list-only modes.
 func fakeIPUsed(f *sessionFacts) bool {
 	return f.FakeIP && f.LeakProtect && !listOnlyMode(f.RoutingMode)
+}
+
+// Who looks up the names of the sites that go through the proxy.
+const (
+	namesByServer    = "" // what any other server does
+	namesByRemoteDNS = "Remote DNS"
+	namesByXray      = "a DNS server behind the VPN"
+)
+
+// siteNames is one of these for a session whose last server is exit. The name
+// goes to that server with the request, but not to a WireGuard server, which is
+// sent packets: there the engine asks first, through the VPN. xray does so of a
+// server of its own choice.
+func siteNames(exit *link.Node) string {
+	switch {
+	case enginecfg.ResolvesSites(exit):
+		return namesByRemoteDNS
+	case exit.JSON != nil && exit.JSON.Engine == "xray" && exit.JSON.Protocol == "wireguard":
+		return namesByXray
+	}
+	return namesByServer
 }
 
 // captureSessionFacts reads the settings that decide how a tunnel behaves. Call
@@ -117,13 +151,8 @@ func captureSessionFacts(engine string) *sessionFacts {
 		appSettings.ProxyDomains, appSettings.ProxyDomainsDisabled, appSettings.BlockDomains, appSettings.BlockDomainsDisabled,
 		appSettings.BypassCountries, appSettings.BlocklistURLs, appSettings.BlocklistURLsDisabled)
 	f.AppsSig = fmt.Sprintf("%q %v", appSettings.DirectApps, appSettings.DirectAppsDisabled)
-	// The value the engines get, not the text in the field (see
-	// currentTLSFingerprint, which takes the lock this already holds).
-	f.Fingerprint = strings.TrimSpace(appSettings.TLSFingerprint)
-	if !validTLSFingerprints[f.Fingerprint] {
-		f.Fingerprint = "chrome"
-	}
-	f.DPISig, f.DPISites = dpiRoutedSig(), len(dpiRoutedDomains())
+	f.Fingerprint = appSettings.fingerprint() // the value the engines get, not the text in the field
+	f.DPISig, f.DPISites = dpi.RoutedSig(), len(dpi.RoutedSites())
 	// The bypass's sites leave around the VPN in every mode, so with any of them
 	// routed it is not "all traffic".
 	f.AllTunnelled = f.RoutingMode == "proxy_all" &&
@@ -131,6 +160,7 @@ func captureSessionFacts(engine string) *sessionFacts {
 		(appSettings.DirectAppsDisabled || len(appSettings.DirectApps) == 0) &&
 		f.DPISites == 0
 	f.ProxyKS = appSettings.ProxyKillSwitch
+	f.EngineResolves = proxyBlockStopsSystemDNS && f.ProxyKS
 	f.CheckURL = checkURLOr(appSettings.TunnelCheckURL)
 	return f
 }
@@ -145,7 +175,7 @@ func certRow(cs ConnState) (SessionFactRow, bool) {
 	rank := map[string]int{"not checked (allowInsecure)": 0, "checked against the name in the link": 1, "checked": 2, "pinned (SHA-256)": 3, "REALITY key": 3}
 	worst, seen := "", map[string]bool{}
 	for _, r := range raws {
-		n, err := parseNode(r)
+		n, err := link.ParseNode(r)
 		if err != nil {
 			continue
 		}
@@ -253,16 +283,16 @@ func SessionInfo() SessionInfoDTO {
 	// is what the session used — for the tunnelled names with leak protection
 	// off outside the list-only modes, for the direct ones when chosen.
 	direct := func(f *sessionFacts) string {
-		if strings.EqualFold(strings.TrimSpace(f.DNSDirect), directDNSSystem) {
+		if strings.EqualFold(strings.TrimSpace(f.DNSDirect), enginecfg.DirectDNSSystem) {
 			return "system resolver"
 		}
-		return dns(f.DNSDirect, defaultDirectDNS)
+		return dns(f.DNSDirect, enginecfg.DefaultDirectDNS)
 	}
 	tunnelled := func(f *sessionFacts) string {
 		if !f.LeakProtect && !listOnlyMode(f.RoutingMode) {
 			return "system resolver, outside the tunnel"
 		}
-		return dns(f.DNSRemote, defaultRemoteDNS)
+		return dns(f.DNSRemote, enginecfg.DefaultRemoteDNS)
 	}
 
 	out := SessionInfoDTO{Connected: live}
@@ -313,8 +343,12 @@ func SessionInfo() SessionInfoDTO {
 	}
 	add("Connection", conn...)
 
+	routing := SessionFactRow{Label: "Mode", Value: f.RoutingMode, Now: cmp(f.RoutingMode, now.RoutingMode)}
+	if f.Shared {
+		routing.Note = sharedNote
+	}
 	add("Routing",
-		SessionFactRow{Label: "Mode", Value: f.RoutingMode, Now: cmp(f.RoutingMode, now.RoutingMode)},
+		routing,
 		// The whole lists are compared, not the first count: the row used to
 		// notice only the without-VPN list growing or shrinking.
 		listRow("Own rules (without VPN / through / blocked)", ruleCounts(f), ruleCounts(now), f.RulesSig, now.RulesSig),
@@ -372,18 +406,30 @@ func SessionInfo() SessionInfoDTO {
 			blockRow(),
 			leakRowIfLive(live),
 		)
-		// In proxy mode a site's name goes to the proxy with the request and the
-		// VPN server looks it up; the engine resolves only what its rules send
-		// directly, with the system resolver — its configuration has no DNS of
-		// its own. The rows used to name the TUN resolvers.
+		// In proxy mode a site's name goes to the proxy with the request, and who
+		// looks it up depends on the server (siteNames). What the rules send
+		// directly the engine looks up: with the system resolver, or, under the
+		// kill-switch's block, with the Direct DNS.
+		through := SessionFactRow{Label: "Sites through the proxy", Value: "the VPN server"}
+		switch f.SiteNames {
+		case namesByRemoteDNS:
+			remote := func(f *sessionFacts) string { return dns(f.DNSRemote, enginecfg.DefaultRemoteDNS) }
+			through.Value, through.Now = remote(f), cmp(remote(f), remote(now))
+		case namesByXray:
+			through.Value = namesByXray
+		}
+		outside := SessionFactRow{Label: "Sites outside the proxy", Value: "system resolver"}
+		if f.EngineResolves {
+			outside.Value, outside.Now = direct(f), cmp(direct(f), direct(now))
+		}
 		add("DNS",
 			bootstrap,
-			SessionFactRow{Label: "Sites through the proxy", Value: "the VPN server"},
-			SessionFactRow{Label: "Sites outside the proxy", Value: "system resolver"},
+			through,
+			outside,
 		)
 	}
 
-	add("DPI bypass", sitesBypassRow(), vpnBypassRow())
+	add("DPI bypass", dpiRows()...)
 
 	xray, singbox := engineBins()
 	engines := []SessionFactRow{}
@@ -440,21 +486,6 @@ func itoa(n int) string {
 	return string(b[i:])
 }
 
-// engineName names the binary a session was started with, for the panel.
-func engineName(cmd *exec.Cmd) string {
-	if cmd == nil {
-		return ""
-	}
-	base := strings.ToLower(filepath.Base(cmd.Path))
-	switch {
-	case strings.Contains(base, "sing"):
-		return "sing-box"
-	case strings.Contains(base, "xray"):
-		return "xray"
-	}
-	return base
-}
-
 // blockRow reports the firewall block as it stands right now.
 //
 // The row above it carries the SETTING, under the name it has in Settings —
@@ -463,10 +494,10 @@ func engineName(cmd *exec.Cmd) string {
 // the state, so it is named as a state.
 func blockRow() SessionFactRow {
 	const label = "Firewall block right now"
-	if !blockStanding() {
+	if !killswitch.Standing() {
 		// The tunnel's own block, when it is the only one: everything is
 		// stopped except what goes through the tunnel.
-		if tunnelBlockHeld() {
+		if killswitch.SessionHeld() {
 			state.conn.mu.Lock()
 			mode := state.conn.state.Mode
 			state.conn.mu.Unlock()

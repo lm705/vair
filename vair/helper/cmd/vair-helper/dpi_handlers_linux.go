@@ -131,6 +131,11 @@ func (srv *server) startDPI(s *session, req *api.Request) error {
 		return err
 	}
 	onGiveUp := func() {
+		srv.turns.dpi.Lock()
+		defer srv.turns.dpi.Unlock()
+		if srv.dpi.Status().Running {
+			return // started again meanwhile
+		}
 		srv.tcpts.Restore()
 		srv.mu.Lock()
 		srv.dpiOwner = nil

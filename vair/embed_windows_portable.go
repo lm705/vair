@@ -26,8 +26,9 @@ var (
 	embeddedSingbox []byte
 	// The DPI engine (winws2) and its runtime: cygwin1.dll (the Cygwin build's C
 	// runtime) and WinDivert (the userspace DLL plus its driver .sys), all four
-	// loaded from the same bin\ directory. From zapret2 v1.0.9; see .gitignore
-	// for the SHA-256s. The helper runs winws2 from here, as it runs sing-box.
+	// loaded from the same bin\ directory. From the zapret2 release that
+	// scripts/download-engines.ps1 pins. The helper runs winws2 from here, as it
+	// runs sing-box.
 	//go:embed bin/winws2.exe
 	embeddedWinws2 []byte
 	//go:embed bin/cygwin1.dll

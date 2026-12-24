@@ -400,3 +400,10 @@ export function applyAppearance(base: Base, a?: Appearance | null) {
     }
   }
 }
+
+// setFontVar writes one of the two text-size variables. The tab buttons carry
+// `transition:all`, so their text size arrives 150ms after the others — that is
+// the transition doing its job, not a missed repaint.
+export function setFontVar(name: string, px: number) {
+  document.documentElement.style.setProperty(name, px + 'px')
+}

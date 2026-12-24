@@ -84,7 +84,8 @@ func GhostSweep(engines []string) {
 // RunSweep runs one of those scripts and waits for it. Plain commands, built
 // from names we generate.
 func RunSweep(script string) {
-	cmd := exec.Command("powershell.exe", PSArgs(script)...)
+	cmd := exec.Command(PowerShell(), PSArgs(script)...)
+	cmd.Env = PSEnv()
 	Hide(cmd)
 	cmd.Run() //nolint:errcheck
 }
@@ -168,7 +169,7 @@ func StopEngines(paths []string) {
 			left = 0
 		}
 		windows.WaitForSingleObject(h, uint32(left/time.Millisecond)) //nolint:errcheck
-		windows.CloseHandle(h)                                         //nolint:errcheck
+		windows.CloseHandle(h)                                        //nolint:errcheck
 	}
 }
 

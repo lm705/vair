@@ -15,18 +15,16 @@ import type { HintOpt } from './hints'
 import { IS_REMOTE } from './remote'
 import Select from './Select'
 import HistoryModal from './HistoryModal'
+import { fmtLogTime, isImp, joinLog } from './logline'
 import { endReasonText } from './reasons'
 import CloseX from './closex'
-import Group from './setgroup'
+import Group, { Fold } from './setgroup'
 import { copyText } from './clipboard'
 import { checkExit, exitChecking } from './exitcheck'
 import type { ExitView } from './exitcheck'
-
-function fmtLogTime(ms: number): string {
-  const d = new Date(ms)
-  const p = (n: number) => (n < 10 ? '0' + n : '' + n)
-  return p(d.getHours()) + ':' + p(d.getMinutes()) + ':' + p(d.getSeconds())
-}
+import { fmtDur } from './format'
+import { pressable } from './press'
+import Toggle from './Toggle'
 
 // A session's start: the day only when it was not today, because most of the
 // log is today and repeating the date on every line hides the time.
@@ -39,26 +37,6 @@ function fmtSessTime(unixSec: number): string {
     d.getDate() === now.getDate() && d.getMonth() === now.getMonth() && d.getFullYear() === now.getFullYear()
   return sameDay ? hm : p(d.getDate()) + '.' + p(d.getMonth() + 1) + ' ' + hm
 }
-
-// How long it held, in the largest unit that still says something.
-function fmtDur(sec: number): string {
-  if (sec < 60) return sec + 's'
-  if (sec < 3600) return Math.floor(sec / 60) + 'm ' + (sec % 60) + 's'
-  const h = Math.floor(sec / 3600)
-  return h + 'h ' + Math.floor((sec % 3600) / 60) + 'm'
-}
-
-function Toggle({ on, onChange }: { on: boolean; onChange: (v: boolean) => void }) {
-  return (
-    <label className="toggle">
-      <input type="checkbox" checked={on} onChange={(e) => onChange(e.target.checked)} />
-      <span className="toggle-track" />
-      <span className="toggle-thumb" />
-    </label>
-  )
-}
-
-
 
 // NumField is a number setting that shows what is saved. The fields were
 // uncontrolled: a typed 0 stayed on screen while the default was saved, a value
@@ -157,7 +135,7 @@ function AutoTabRefresh({ tab, lang }: { tab: any; lang: string }) {
   )
   const on = !off && min > 0
   return (
-    <div className="modal-row">
+    <div className={'modal-row' + (on ? '' : ' row-off')}>
       <span className="modal-row-label">{tab.name || tab.id}</span>
       <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
         <input
@@ -235,6 +213,12 @@ export default function AutoModal({
   const [cands, setCands] = useState<any[]>([])
   // Why "Switch now" did nothing, when it did nothing.
   const [switchNote, setSwitchNote] = useState('')
+  const noteTimer = useRef(0)
+  const noteSwitch = (note: string) => {
+    window.clearTimeout(noteTimer.current) // the one before it, not this one
+    setSwitchNote(note)
+    if (note) noteTimer.current = window.setTimeout(() => setSwitchNote(''), 6000)
+  }
   // The last check IP, for the connection it was made on: a new server or a
   // disconnect makes it stale, so it goes.
   const connected = conn?.status === 'connected' && !conn?.checking
@@ -346,11 +330,14 @@ export default function AutoModal({
   useEffect(() => {
     logsOpenRef.current = logsOpen
     if (logsOpen) {
-      LogService.Get().then((ls) => setLogLines(ls ?? []))
+      // Lines that come while the answer is on its way go after it.
+      setLogLines([])
+      setImpLines([])
+      LogService.Get().then((ls) => setLogLines((come) => joinLog(ls ?? [], come, 2000)))
       // The important lines live in their own, much smaller ring on the backend
       // too: the main buffer is capped, so an engine flood can push a warning
       // out of it within seconds while this one still has it minutes later.
-      LogService.GetImportant().then((ls) => setImpLines(ls ?? []))
+      LogService.GetImportant().then((ls) => setImpLines((come) => joinLog(ls ?? [], come, 2000)))
     }
   }, [logsOpen])
   useEffect(() => {
@@ -358,9 +345,8 @@ export default function AutoModal({
       if (!logsOpenRef.current) return
       const batch = e?.data?.payload
       if (!Array.isArray(batch)) return
-      setLogLines((prev) => [...prev, ...batch].slice(-2000))
-      const imp = batch.filter((l: any) => l.lvl !== 'info' || l.src === 'vair' || l.src === 'test')
-      if (imp.length) setImpLines((prev) => [...prev, ...imp].slice(-2000))
+      setLogLines((prev) => joinLog(prev, batch, 2000))
+      setImpLines((prev) => joinLog(prev, batch.filter(isImp), 2000))
     })
     return () => {
       if (typeof off === 'function') off()
@@ -405,6 +391,7 @@ export default function AutoModal({
     if (r === 'manual switch') return tt('manual switch')
     if (r === 'tabs changed') return tt('no longer among the candidates')
     if (r === 'auto-connect') return tt('auto-connected')
+    if (r === 'reconnected') return tt('reconnected: the server had stopped answering')
     return r
   }
   let cls = ''
@@ -429,6 +416,9 @@ export default function AutoModal({
     } else if (st === 'all_down') {
       cls = 'down'
       txt = tt('All candidates are down')
+    } else if (st === 'no_network') {
+      cls = 'warn'
+      txt = tt('No network connection — waiting for it')
     } else if (st === 'needs_admin') {
       cls = 'down'
       txt = tt('Not connecting: TUN mode needs administrator rights')
@@ -528,7 +518,7 @@ export default function AutoModal({
             <Toggle on={auto} onChange={setAutoEnabled} />
           </div>
           {hint('Automatic choice of a server, and keeping the connection up.', [
-            whenOn('Vair connects when it starts or when this is switched on — to the best configuration by the ranking mode, or to the one used last time when “Connect first to” says so. Before the first connection the candidates are tested; the status above shows how far that has got. If the connection stops passing traffic, Vair switches to another working configuration.'),
+            whenOn('Vair connects when it starts or when this is switched on — to the best configuration by the ranking mode, or to the one used last time when “Connect first to” says so. Before the first connection the candidates are tested; the status below shows how far that has got. If the connection stops passing traffic, Vair switches to another working configuration.'),
             whenOff('Vair does not connect or switch servers by itself. Turning it off leaves the current connection as it is.', true),
           ])}
         </Group>
@@ -579,7 +569,7 @@ export default function AutoModal({
                 // A config AUTO is still skipping after a failure, and how long
                 // for: without it the top of this list could be one the
                 // supervisor would not touch for another twenty minutes.
-                const paused = (c as any).cooldown_sec > 0 ? fmtDur((c as any).cooldown_sec) : ''
+                const paused = (c as any).cooldown_sec > 0 ? fmtDur((c as any).cooldown_sec, tt) : ''
                 return (
                   <div
                     key={c.raw || i}
@@ -591,7 +581,11 @@ export default function AutoModal({
                         ? tt('Skipped after a failure — auto-connect will try it again in') + ' ' + paused
                         : tt('Click to connect to this config')
                     }
-                    onClick={() => AutoService.ConnectCand(c.raw, '')}
+                    {...pressable(() =>
+                      AutoService.ConnectCand(c.raw, '').then((why) =>
+                        noteSwitch(why && tt('Not connected') + ': ' + endReasonText(why, tt)),
+                      ),
+                    )}
                   >
                     <span className="ac-rank">{i + 1}</span>
                     <span className="ac-name">
@@ -631,38 +625,37 @@ export default function AutoModal({
               })
             )}
           </div>
-          <button
-            className="btn ghost auto-switch-now"
-            onClick={() =>
-              AutoService.SwitchNow().then((why: string) => {
-                setSwitchNote(why ? tt(why) : '')
-                if (why) window.setTimeout(() => setSwitchNote(''), 6000)
-              })
-            }
-          >
-            {tt('Switch now')}
-          </button>
-          <button
-            className="btn ghost auto-switch-now"
-            title={tt('Re-fetch the sources of the candidate tabs')}
-            onClick={() => AutoService.ReloadPool()}
-          >
-            {tt('Reload')}
-          </button>
-          {/* The connection bar's check IP, here as well: after a switch this
-              is where you are, and the panel may be the only window open. */}
-          <button
-            className="btn ghost auto-switch-now"
-            disabled={!connected || exit?.cls === 'testing'}
-            title={
-              connected
-                ? tt('Check the public exit IP and country as seen from the other end of the tunnel')
-                : tt('Connect first: the address is checked through the connection.')
-            }
-            onClick={doCheckExit}
-          >
-            {tt('Check IP')}
-          </button>
+          <div className="auto-btns">
+            <button
+              className="btn ghost"
+              onClick={() =>
+                AutoService.SwitchNow().then((why: string) => noteSwitch(why && tt(why)))
+              }
+            >
+              {tt('Switch now')}
+            </button>
+            <button
+              className="btn ghost"
+              title={tt('Re-fetch the sources of the candidate tabs')}
+              onClick={() => AutoService.ReloadPool()}
+            >
+              {tt('Reload')}
+            </button>
+            {/* The connection bar's check IP, here as well: after a switch this
+                is where you are, and the panel may be the only window open. */}
+            <button
+              className="btn ghost"
+              disabled={!connected || exit?.cls === 'testing'}
+              title={
+                connected
+                  ? tt('Check the public exit IP and country as seen from the other end of the tunnel')
+                  : tt('Connect first: the address is checked through the connection.')
+              }
+              onClick={doCheckExit}
+            >
+              {tt('Check IP')}
+            </button>
+          </div>
           {switchNote && <div className="msg-note" style={{ marginTop: 6 }}>{switchNote}</div>}
           {exit && (
             <div className={'auto-exit ' + exit.cls} title={exit.title} onClick={doCheckExit}>
@@ -672,14 +665,7 @@ export default function AutoModal({
         </Group>
 
         {/* Collapsible SETTINGS (expanded by default) */}
-        <div
-          className={'auto-collapse-head' + (settingsOpen ? '' : ' collapsed')}
-          title={tt('Show / hide settings')}
-          onClick={() => setSettingsOpen((v) => !v)}
-        >
-          <span className="auto-collapse-arrow">▾</span>
-          <span>{tt('Settings')}</span>
-        </div>
+        <Fold title={tt('Settings')} tip={tt('Show / hide settings')} open={settingsOpen} onToggle={setSettingsOpen} />
         <div className={'auto-collapse-body' + (settingsOpen ? '' : ' collapsed')}>
           <Group>
             <div className="modal-row" style={{ display: 'block' }}>
@@ -702,21 +688,23 @@ export default function AutoModal({
               opt('Sources', '', true),
             ])}
             {/* Each candidate tab's auto-refresh: the same setting as in the
-                tab's own settings, kept in step with it. */}
+                tab's own settings, kept in step with it. The description comes
+                before the tabs: its mark goes to the row above it, and that is
+                the setting, not the last of its tabs. */}
             {tabs.some((tb) => tabOn(tb.id)) && (
               <>
                 <div className="modal-row" style={{ display: 'block' }}>
                   <span className="modal-row-label stack">{tt('Auto-refresh of candidate tabs (minutes)')}</span>
                 </div>
+                {hint('How often each candidate tab reloads its list. This is the same setting as Auto-refresh in the tab\'s own settings: a change here shows there, and the other way round.', [
+                  whenOn('the tab reloads its list on the interval; what AUTO does next is set by "Re-test candidates after refresh".', true),
+                  whenOff('the tab changes only on RELOAD.'),
+                ])}
                 {tabs
                   .filter((tb) => tabOn(tb.id))
                   .map((tb) => (
                     <AutoTabRefresh key={tb.id} tab={tb} lang={lang} />
                   ))}
-                {hint('How often each candidate tab reloads its list. This is the same setting as Auto-refresh in the tab\'s own settings: a change here shows there, and the other way round.', [
-                  whenOn('the tab reloads its list on the interval; what AUTO does next is set by "Re-test candidates after refresh".', true),
-                  whenOff('the tab changes only on RELOAD.'),
-                ])}
               </>
             )}
             <div className="modal-row">
@@ -863,14 +851,7 @@ export default function AutoModal({
         {/* Collapsible CONNECTION LOG — what was connected, for how long, and
             what ended it. Collapsed by default; it answers a question that is
             only asked afterwards. */}
-        <div
-          className={'auto-collapse-head' + (sessOpen ? '' : ' collapsed')}
-          title={tt('Show / hide the connection log')}
-          onClick={() => setSessOpen((v) => !v)}
-        >
-          <span className="auto-collapse-arrow">▾</span>
-          <span>{tt('Connection log')}</span>
-        </div>
+        <Fold title={tt('Connection log')} tip={tt('Show / hide the connection log')} open={sessOpen} onToggle={setSessOpen} />
         <div className={'auto-collapse-body' + (sessOpen ? '' : ' collapsed')}>
           <Hint
             style={{ marginBottom: 6 }}
@@ -887,7 +868,7 @@ export default function AutoModal({
                     {s.name || '—'}
                   </span>
                   <span className="sess-mode">{s.mode === 'tun' ? 'TUN' : 'proxy'}</span>
-                  <span className="sess-dur">{fmtDur(s.seconds)}</span>
+                  <span className="sess-dur">{fmtDur(s.seconds, tt)}</span>
                   <span className="sess-why" title={endReasonText(s.reason, tt)}>
                     {endReasonText(s.reason, tt)}
                   </span>
@@ -908,14 +889,7 @@ export default function AutoModal({
         {/* Collapsible LOGS (collapsed by default). The filters name the
             engines and the levels as the log lines print them, so they stay
             English; the buttons are the dialog's and translate. */}
-        <div
-          className={'auto-collapse-head' + (logsOpen ? '' : ' collapsed')}
-          title={tt('Show / hide logs')}
-          onClick={() => setLogsOpen((v) => !v)}
-        >
-          <span className="auto-collapse-arrow">▾</span>
-          <span>{tt('Logs')}</span>
-        </div>
+        <Fold title={tt('Logs')} tip={tt('Show / hide logs')} open={logsOpen} onToggle={setLogsOpen} />
         <div className={'auto-collapse-body' + (logsOpen ? '' : ' collapsed')}>
           <div className="auto-log-head">
             <Select className="log-sel" value={logSrc} onChange={(e) => setLogSrc(e.target.value)}>
@@ -943,6 +917,7 @@ export default function AutoModal({
                 onClick={() => {
                   LogService.Clear()
                   setLogLines([])
+                  setImpLines([])
                 }}
               >
                 {tt('clear')}
@@ -950,8 +925,8 @@ export default function AutoModal({
             </div>
           </div>
           <div className="log-view" id="auto-log-view" ref={logViewRef}>
-            {logBase().filter(logPass).map((l, i) => (
-              <span key={i} className={'log-line lvl-' + (l.lvl || 'raw')}>
+            {logBase().filter(logPass).map((l) => (
+              <span key={l.n} className={'log-line lvl-' + (l.lvl || 'raw')}>
                 <span className="lt">{fmtLogTime(l.t)}</span>
                 <span className={'ls src-' + (l.src || '')}>{l.src === 'singbox' ? 'sing-box' : l.src}</span>
                 {l.msg}

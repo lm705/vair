@@ -86,6 +86,12 @@ type server struct {
 	eng engine
 	sys system
 
+	// turns is taken before mu, by whoever starts, stops or blocks.
+	turns turns
+	// run counts the starts, under the tunnel's turn: the news of an engine
+	// that died is about its own run and no later one.
+	run int
+
 	mu       sync.Mutex
 	owner    *session // the connection whose tunnel runs; nil when none
 	iface    string   // the running tunnel's adapter
@@ -103,7 +109,7 @@ type server struct {
 	blockOf   *session    // the connection it belongs to; nil while handed over
 	blockKept *time.Timer // the hand-over's deadline
 
-	persist persisted // the persistent block's record
+	persist persisted // the persistent block's record, under the tunnel's turn
 
 	// unsafeDir is why the engines are not run: someone other than the
 	// administrators can change them or their folder. "" when they are safe.
@@ -127,9 +133,10 @@ func newServer(p paths, eng engine, sys system) *server {
 
 // startup clears what a service that never got to stop left behind: an engine
 // still running from this installation, the adapters, the engine's inbound
-// rule. The persistent block is left exactly as it is — that is the point of
-// it.
+// rule. Its session block is kept for the next session (adoptBlock), and the
+// persistent block is left exactly as it is — that is the point of it.
 func (srv *server) startup() {
+	srv.adoptBlock()
 	srv.sys.ghostSweep([]string{srv.p.engine, srv.p.winws2})
 	go srv.removeHiddenAdapters()
 	srv.sys.removeEngineRule(srv.p.engine)
@@ -143,6 +150,24 @@ func (srv *server) startup() {
 			savePersisted(srv.p.statePath, srv.persist)
 		}
 	}
+}
+
+// adoptBlock takes over the session block of a service that died with a session
+// up. It stands on for the grace a block kept by a teardown has: the program
+// comes back within it, or the block comes down.
+func (srv *server) adoptBlock() {
+	down, err := srv.sys.leftSessionBlock()
+	if err != nil {
+		log.Printf("looking for a block left standing: %v", err)
+	}
+	if down == nil {
+		return
+	}
+	srv.mu.Lock()
+	srv.block = down
+	srv.mu.Unlock()
+	srv.keepBlock()
+	log.Printf("the service ended with a session block up: it stands for %s more", handoverGrace)
 }
 
 // removeHiddenAdapters clears the records of the adapters killed engines left
@@ -173,6 +198,7 @@ func (srv *server) adapterInUse(name string) bool {
 // shutdown is the service stopping, or Windows going down: the tunnel and the
 // session block go; the persistent block stays.
 func (srv *server) shutdown() {
+	srv.turns.close(closeWait)
 	srv.stopTunnel()
 	srv.dropBlock()
 	srv.stopDPIEngine()
@@ -183,37 +209,8 @@ func (srv *server) serve(nc net.Conn, who client) {
 	log.Printf("client connected (%s)", who)
 	defer func() {
 		nc.Close()
-		srv.mu.Lock()
-		owned := srv.owner == s
-		blockMine := srv.blockOf == s
-		srv.mu.Unlock()
-		if owned {
-			// THE teardown rule: a tunnel goes with the connection that owns it.
-			// An app that crashed or was killed does not get to leave one behind.
-			log.Printf("owner disconnected (%s): tearing the tunnel down", who)
-			srv.stopTunnel()
-		}
-		if owned || blockMine {
-			// The block is handed over rather than dropped: an app that crashed
-			// comes back within the grace, and until then nothing leaves outside
-			// the tunnel it was protecting.
-			srv.keepBlock()
-		}
-		srv.mu.Lock()
-		running := srv.owner != nil
-		dpiMine := srv.dpiOwner == s
-		srv.mu.Unlock()
-		if !running {
-			for name := range s.ruleSets {
-				os.Remove(filepath.Join(srv.p.ruleSetDir, name)) //nolint:errcheck
-			}
-		}
-		if dpiMine {
-			// The DPI engine goes with the connection that started it, as the
-			// tunnel does; a crashed app does not leave winws2 running.
-			log.Printf("DPI owner disconnected (%s): stopping the DPI engine", who)
-			srv.stopDPIEngine()
-		}
+		srv.leaveTunnel(s)
+		srv.leaveDPI(s)
 		log.Printf("client gone (%s)", who)
 	}()
 
@@ -237,11 +234,62 @@ func (srv *server) serve(nc net.Conn, who client) {
 	}
 }
 
+// leaveTunnel is what the end of a connection does to the tunnel and the block
+// that were its own.
+func (srv *server) leaveTunnel(s *session) {
+	srv.turns.tunnel.Lock()
+	defer srv.turns.tunnel.Unlock()
+	srv.mu.Lock()
+	owned := srv.owner == s
+	blockMine := srv.blockOf == s
+	srv.mu.Unlock()
+	if owned {
+		// THE teardown rule: a tunnel goes with the connection that owns it.
+		// An app that crashed or was killed does not get to leave one behind.
+		log.Printf("owner disconnected (%s): tearing the tunnel down", s.who)
+		srv.stopTunnel()
+	}
+	if owned || blockMine {
+		// The block is handed over rather than dropped: an app that crashed
+		// comes back within the grace, and until then nothing leaves outside
+		// the tunnel it was protecting.
+		srv.keepBlock()
+	}
+	srv.mu.Lock()
+	running := srv.owner != nil
+	srv.mu.Unlock()
+	if !running {
+		for name := range s.ruleSets {
+			os.Remove(filepath.Join(srv.p.ruleSetDir, name)) //nolint:errcheck
+		}
+	}
+}
+
+// leaveDPI stops the DPI engine with the connection that started it, as the
+// tunnel goes with its own; a crashed app does not leave winws2 running.
+func (srv *server) leaveDPI(s *session) {
+	srv.turns.dpi.Lock()
+	defer srv.turns.dpi.Unlock()
+	srv.mu.Lock()
+	mine := srv.dpiOwner == s
+	srv.mu.Unlock()
+	if mine {
+		log.Printf("DPI owner disconnected (%s): stopping the DPI engine", s.who)
+		srv.stopDPIEngine()
+	}
+}
+
 func (srv *server) handle(s *session, req *api.Request) {
 	fail := func(err error) { s.write(&api.Response{ID: req.ID, Error: err.Error()}) }
 	if err := api.RefuseOp(req.Op, s.protocol); err != nil {
 		fail(err)
 		return
+	}
+	// Held over the answer too: what a change leads to — an engine that dies at
+	// once — is told after it.
+	if turn := srv.turns.of(req.Op); turn != nil {
+		turn.Lock()
+		defer turn.Unlock()
 	}
 	switch req.Op {
 	case api.OpHello:
@@ -317,7 +365,7 @@ func (srv *server) handle(s *session, req *api.Request) {
 		s.write(&api.Response{ID: req.ID, OK: true, Block: srv.blockState(false)})
 
 	case api.OpFirewall:
-		if err := srv.firewall(req); err != nil {
+		if err := srv.firewall(s, req); err != nil {
 			fail(err)
 			return
 		}
@@ -426,7 +474,9 @@ func (srv *server) startTUN(s *session, req *api.Request) error {
 		return errors.New(srv.unsafeDir)
 	}
 	opt := validate.Options{Windows: true, AllowedPathPrefixes: []string{srv.p.ruleSetDir}}
-	if err := validate.Config(req.Config, opt); err != nil {
+	// cfg from here on, never req.Config: only cfg is what was checked.
+	cfg, err := validate.Config(req.Config, opt)
+	if err != nil {
 		log.Printf("rejected config from %s: %v", s.who, err)
 		return fmt.Errorf("config rejected: %w", err)
 	}
@@ -447,11 +497,9 @@ func (srv *server) startTUN(s *session, req *api.Request) error {
 	// The same owner asking again is a switch: the old engine goes, its block
 	// stands until the new one replaces it — two blocks for a moment is traffic
 	// stopped, a gap between them is not.
-	if srv.eng.running() {
-		srv.stopTunnel()
-	}
+	srv.stopTunnel()
 
-	iface, stack := ifaceFromConfig(req.Config), stackFromConfig(req.Config)
+	iface, stack := ifaceFromConfig(cfg), stackFromConfig(cfg)
 	// Named under adapterMu: a hidden adapter's removal either finished
 	// before this or sees the name taken (the name is the device's GUID too,
 	// so a removal now would take the record this start brings back).
@@ -476,6 +524,8 @@ func (srv *server) startTUN(s *session, req *api.Request) error {
 	// Windows authorises a flow it has already let through again when the
 	// filters change, so a connection opened before is held from its next
 	// packet on.
+	srv.run++
+	run := srv.run
 	hadBlock := srv.hasBlock()
 	startBlock := false
 	if req.KillSwitch {
@@ -498,22 +548,7 @@ func (srv *server) startTUN(s *session, req *api.Request) error {
 			srv.dropBlock()
 		}
 	}
-	err := srv.eng.start(req.Config, iface, s.logf, func() {
-		// The engine died without being asked to. Tell the owner in a form it
-		// can act on, and hand the block over: a reconnect within the grace
-		// keeps traffic in, none lets it go.
-		s.write(&api.Response{Status: &api.Status{Running: false}})
-		srv.mu.Lock()
-		owned := srv.owner == s
-		if owned {
-			srv.owner, srv.iface, srv.stack = nil, "", ""
-		}
-		srv.mu.Unlock()
-		if owned {
-			srv.afterEngine(stack)
-			srv.keepBlock()
-		}
-	})
+	err = srv.eng.start(cfg, iface, s.logf, func() { srv.engineDied(s, run) })
 	if err != nil {
 		// A block standing for this start stays for its grace: AUTO goes from
 		// candidate to candidate, and a failed one must not let traffic out
@@ -550,19 +585,51 @@ func (srv *server) startTUN(s *session, req *api.Request) error {
 		srv.dropBlock()
 	}
 
+	// The rule and the block take seconds, and the engine may not have lasted
+	// them. Answered as a start that failed, not as a tunnel.
+	if !srv.eng.running() {
+		srv.stopTunnel()
+		if hadBlock {
+			srv.keepBlock()
+		} else {
+			srv.dropBlock()
+		}
+		return errors.New("sing-box stopped right after it started")
+	}
+
 	lease := leaseDuration(req.LeaseSec)
 	s.renew(lease)
 	go srv.watchLease(s, lease)
 	return nil
 }
 
-// stopTunnel ends the engine and clears up after it.
+// engineDied is the engine of s's start number run ending without being asked
+// to. The owner is told in a form it can act on, and the block handed over: a
+// reconnect within the grace keeps traffic in, none lets it go. In its turn, and
+// only when that tunnel is still the one there is: a stop or a start that came
+// first has cleared up after the engine already.
+func (srv *server) engineDied(s *session, run int) {
+	srv.turns.tunnel.Lock()
+	defer srv.turns.tunnel.Unlock()
+	srv.mu.Lock()
+	current := srv.owner == s && srv.run == run
+	srv.mu.Unlock()
+	if !current {
+		return
+	}
+	s.write(&api.Response{Status: &api.Status{Running: false}})
+	srv.stopTunnel()
+	srv.keepBlock()
+}
+
+// stopTunnel ends the engine and clears up after it — after one that has ended
+// by itself as well, when nobody has yet.
 func (srv *server) stopTunnel() {
 	srv.mu.Lock()
-	stack := srv.stack
+	had, stack := srv.owner != nil, srv.stack
 	srv.owner, srv.iface, srv.stack = nil, "", ""
 	srv.mu.Unlock()
-	if !srv.eng.running() {
+	if !had && !srv.eng.running() {
 		return
 	}
 	srv.eng.stop()
@@ -731,6 +798,9 @@ func (srv *server) keepBlock() {
 	}
 	var t *time.Timer
 	t = time.AfterFunc(handoverGrace, func() {
+		// A start under way takes the block over or keeps it on; let it.
+		srv.turns.tunnel.Lock()
+		defer srv.turns.tunnel.Unlock()
 		srv.mu.Lock()
 		var c func()
 		if srv.blockKept == t {
@@ -807,7 +877,10 @@ func (srv *server) persistentBlock(s *session, req *api.Request) error {
 
 // firewall opens or closes the rules for the web interface and the LAN-shared
 // proxy. The client says ports; the rules name this installation's programs.
-func (srv *server) firewall(req *api.Request) error {
+func (srv *server) firewall(s *session, req *api.Request) error {
+	if ok, holder := srv.mayDrive(s); !ok {
+		return fmt.Errorf("the tunnel belongs to %s's session", holder)
+	}
 	for _, p := range []int{req.RemotePort, req.LANHTTPPort, req.LANSocksPort} {
 		if p != 0 && (p < 1024 || p > 65535) {
 			return fmt.Errorf("port %d is outside 1024–65535", p)
@@ -860,18 +933,36 @@ func (srv *server) watchLease(s *session, lease time.Duration) {
 			log.Printf("the machine was away for %s (%s): the lease waits for the app's next ping", gap.Round(time.Second), s.who)
 			continue
 		}
-		if s.leaseLeft() <= 0 {
-			log.Printf("lease expired (%s): tearing the tunnel down", s.who)
-			// Tear down BEFORE telling anyone: the client that let its lease
-			// lapse is quite likely the one that stopped reading.
-			srv.stopTunnel()
-			srv.keepBlock()
-			s.write(&api.Response{Log: &api.LogLine{Src: "helper", Lvl: "warn",
-				Text: "lease expired — the app stopped pinging, tunnel closed"}})
-			s.write(&api.Response{Status: &api.Status{Running: false}})
+		if s.leaseLeft() <= 0 && srv.leaseLapsed(s) {
 			return
 		}
 	}
+}
+
+// leaseLapsed tears down the tunnel of a session whose lease has run out, and
+// says whether there is nothing left to watch. The lease and the owner are read
+// again in the turn: a ping or a stop may have come while it was waited for.
+func (srv *server) leaseLapsed(s *session) bool {
+	srv.turns.tunnel.Lock()
+	defer srv.turns.tunnel.Unlock()
+	srv.mu.Lock()
+	owned := srv.owner == s
+	srv.mu.Unlock()
+	if !owned {
+		return true
+	}
+	if s.leaseLeft() > 0 {
+		return false
+	}
+	log.Printf("lease expired (%s): tearing the tunnel down", s.who)
+	// Tear down BEFORE telling anyone: the client that let its lease lapse is
+	// quite likely the one that stopped reading.
+	srv.stopTunnel()
+	srv.keepBlock()
+	s.write(&api.Response{Log: &api.LogLine{Src: "helper", Lvl: "warn",
+		Text: "lease expired — the app stopped pinging, tunnel closed"}})
+	s.write(&api.Response{Status: &api.Status{Running: false}})
+	return true
 }
 
 // stackFromConfig is the tun inbound's stack. sing-box's default is not

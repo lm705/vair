@@ -9,6 +9,7 @@ package core
 // the content, exactly like the paste path does.
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -25,7 +26,8 @@ const maxImportFileSize = 64 << 20 // 64 MiB
 // through tab settings), and a file that is just a list of links contributes
 // those links to the tab's URL sources. Everything is registered first and
 // fetched ONCE, so the spinner stays up until the whole import is loaded.
-// Emits a "dropped" event with a short summary so the UI can toast the result.
+// Emits a "dropped" event with what came of it, as numbers: the interface says
+// it in its own language.
 func ImportFiles(paths []string) {
 	if len(paths) == 0 {
 		return
@@ -38,7 +40,7 @@ func ImportFiles(paths []string) {
 	if tabID == "" || tabID == "main" {
 		vlog("warn", "drop: not available on the SOURCES tab")
 		state.broadcast(SSEEvent{Type: "dropped", Payload: map[string]any{
-			"message": "not available on the SOURCES tab",
+			"refused": true,
 		}, Tab: tabID})
 		return
 	}
@@ -51,7 +53,7 @@ func ImportFiles(paths []string) {
 		body, err := readImportFile(p)
 		if err != nil {
 			skipped++
-			vlog("warn", "drop: %s: %v", p, err)
+			vlog("warn", "drop: %s: %s", filepath.Base(p), withoutPath(err))
 			continue
 		}
 		if links := bareLinkLines(body); len(links) > 0 {
@@ -62,20 +64,18 @@ func ImportFiles(paths []string) {
 	}
 
 	if len(urls) == 0 && len(files) == 0 {
-		msg := dropSummary(0, 0, 0, skipped)
-		vlog("info", "drop: %s", msg)
-		state.broadcast(SSEEvent{Type: "dropped", Payload: map[string]any{"message": msg}, Tab: tabID})
+		reportDrop(tabID, 0, 0, 0, skipped)
 		return
 	}
 
 	// Keep the tab marked as loading across the whole import: register every
-	// source, then fetch once (fetchTabURLs owns the flag for its own run).
+	// source, then fetch once (fetchTab owns the flag for its own run).
 	state.mu.Lock()
 	state.fetching[tabID] = true
 	state.mu.Unlock()
 	state.broadcast(SSEEvent{Type: "loading", Payload: nil, Tab: tabID})
 
-	addedURLs, addedFiles, allURLs, allFiles, ok := addTabSourcesNoFetch(tabID, urls, files)
+	addedURLs, addedFiles, ok := addTabSourcesNoFetch(tabID, urls, files)
 	if !ok {
 		state.mu.Lock()
 		delete(state.fetching, tabID)
@@ -83,12 +83,18 @@ func ImportFiles(paths []string) {
 		loadedSignal(tabID)
 		return
 	}
-	fetchTabURLs(tabID, allURLs, allFiles) // synchronous: spinner clears when done
+	fetchTab(tabID, fetchAsked) // synchronous: spinner clears when done
 
-	msg := dropSummary(addedFiles, addedURLs, len(urls), skipped)
-	vlog("info", "drop: %s", msg)
+	reportDrop(tabID, addedFiles, addedURLs, len(urls), skipped)
+}
+
+// reportDrop logs what a drop brought and tells the interface: files and
+// sources added, links seen in the files (some may have been sources already),
+// files that could not be read.
+func reportDrop(tabID string, files, sources, seen, skipped int) {
+	vlog("info", "drop: %s", dropSummary(files, sources, seen, skipped))
 	state.broadcast(SSEEvent{Type: "dropped", Payload: map[string]any{
-		"files": addedFiles, "sources": addedURLs, "message": msg,
+		"files": files, "sources": sources, "seen": seen, "skipped": skipped,
 	}, Tab: tabID})
 }
 
@@ -140,7 +146,7 @@ func bareLinkLines(body string) []string {
 	return urls
 }
 
-// dropSummary phrases the result for the toast (English; the UI translates).
+// dropSummary phrases the result for the log.
 func dropSummary(filesAdded, sourcesAdded, sourcesSeen, skipped int) string {
 	var parts []string
 	if filesAdded > 0 {
@@ -156,4 +162,14 @@ func dropSummary(filesAdded, sourcesAdded, sourcesSeen, skipped int) string {
 		return "nothing to import"
 	}
 	return strings.Join(parts, ", ")
+}
+
+// withoutPath is a file error without the file's path: the text is shown and
+// logged, and both end up in reports. The path has the user's name in it.
+func withoutPath(err error) string {
+	var pe *os.PathError
+	if errors.As(err, &pe) && pe.Err != nil {
+		return pe.Err.Error()
+	}
+	return err.Error()
 }

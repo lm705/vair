@@ -1,6 +1,7 @@
 package core
 
 import (
+	"errors"
 	"net/http"
 	"sync"
 	"sync/atomic"
@@ -36,7 +37,27 @@ func ownHTTPClient(timeout time.Duration) *http.Client {
 	if pu := ownProxyURL(state.conn.snap()); pu != nil {
 		tr.Proxy = http.ProxyURL(pu)
 	}
-	return &http.Client{Timeout: timeout, Transport: tr}
+	return &http.Client{Timeout: timeout, Transport: tr, CheckRedirect: ownRedirect}
+}
+
+// errPlainRedirect is shown under the source, in the interface language (see
+// srcErrText in reasons.ts).
+var errPlainRedirect = errors.New("the server redirects to an address without encryption (http)")
+
+// ownRedirect follows a redirect of one of those downloads as a browser would,
+// with two differences. From https to http it does not: whoever is on the way
+// would read the list and could answer with servers of their own. And the next
+// server is not told the address it was reached from — in a subscription that
+// is the access key, and Go puts it whole into Referer.
+func ownRedirect(req *http.Request, via []*http.Request) error {
+	if len(via) >= 10 {
+		return errors.New("stopped after 10 redirects")
+	}
+	if via[len(via)-1].URL.Scheme == "https" && req.URL.Scheme != "https" {
+		return errPlainRedirect
+	}
+	req.Header.Del("Referer")
+	return nil
 }
 
 // ownTrafficTunnelled reports whether a request of this program's would ride a
@@ -46,9 +67,8 @@ func ownTrafficTunnelled() bool {
 }
 
 var (
-	deferredMu         sync.Mutex
-	deferredRuleSets   = map[string]ruRuleSetDef{}
-	deferredBlocklists = map[string]bool{}
+	deferredMu    sync.Mutex
+	deferredLists = map[string]string{} // file -> address, see refreshList
 	// sourcesDeferred is set when the SOURCES list was not refreshed at start
 	// because it already had configurations; the first session refreshes it.
 	sourcesDeferred atomic.Bool
@@ -57,15 +77,9 @@ var (
 	autoUpdate     atomic.Value // UpdateInfo, once the automatic check has run
 )
 
-func deferRuleSet(rs ruRuleSetDef) {
+func deferList(path, url string) {
 	deferredMu.Lock()
-	deferredRuleSets[rs.file] = rs
-	deferredMu.Unlock()
-}
-
-func deferBlocklist(u string) {
-	deferredMu.Lock()
-	deferredBlocklists[u] = true
+	deferredLists[path] = url
 	deferredMu.Unlock()
 }
 
@@ -77,22 +91,11 @@ func deferBlocklist(u string) {
 var afterSessionUp = func() {
 	go func() {
 		deferredMu.Lock()
-		var defs []ruRuleSetDef
-		for _, rs := range deferredRuleSets {
-			defs = append(defs, rs)
-		}
-		var urls []string
-		for u := range deferredBlocklists {
-			urls = append(urls, u)
-		}
-		deferredRuleSets = map[string]ruRuleSetDef{}
-		deferredBlocklists = map[string]bool{}
+		lists := deferredLists
+		deferredLists = map[string]string{}
 		deferredMu.Unlock()
-		if len(defs) > 0 {
-			refreshRuleSets(defs)
-		}
-		if len(urls) > 0 {
-			refreshCustomBlocklists(urls)
+		for path, url := range lists {
+			refreshList(path, url)
 		}
 		if sourcesDeferred.CompareAndSwap(true, false) {
 			refreshSourcesDeferred()

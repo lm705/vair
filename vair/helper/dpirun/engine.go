@@ -7,16 +7,64 @@
 package dpirun
 
 import (
+	"bufio"
+	"io"
+	"regexp"
 	"strings"
 	"time"
 
 	"vair/helper/api"
 )
 
-// StartupWait is how long the engine gets to fail before a start is called
-// good — long enough for a bad preset or a driver/queue problem to surface,
-// short enough that the app is not left waiting.
+// StartupWait is how long an engine that does not say it is ready gets to fail
+// before its start is called good — long enough for a bad preset or a
+// driver/queue problem to surface.
 const StartupWait = 4 * time.Second
+
+// readyWait is what is left of that once the engine has said that packets come
+// to it: only its scripts are loaded after that, and a bad one ends it at once.
+// Every start waited the whole of StartupWait, and there is one for each
+// connection to another VPN server and for each strategy the picker tries.
+const readyWait = 700 * time.Millisecond
+
+// readyLine is what winws2 and nfqws2 print when they start to receive packets.
+var readyLine = regexp.MustCompile(`capture is started|setting copy_packet mode`)
+
+// Ready reads what an engine prints on its standard output, to the end, and
+// closes the channel at the line that says it is ready. Nothing else there is
+// kept: what goes wrong is on the error output.
+func Ready(r io.Reader) (ready <-chan struct{}, wait func()) {
+	said, ended := make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(ended)
+		sc := bufio.NewScanner(r)
+		for sc.Scan() {
+			if readyLine.MatchString(sc.Text()) {
+				close(said)
+				break
+			}
+		}
+		io.Copy(io.Discard, r) //nolint:errcheck // or the engine stops on a full pipe
+	}()
+	return said, func() { <-ended }
+}
+
+// Settled waits until a start can be called good. False: the engine ended first.
+func Settled(exited, ready <-chan struct{}) bool {
+	select {
+	case <-exited:
+		return false
+	case <-time.After(StartupWait):
+		return true
+	case <-ready:
+	}
+	select {
+	case <-exited:
+		return false
+	case <-time.After(readyWait):
+		return true
+	}
+}
 
 // RestartBackoff are the waits before each restart after an unexpected exit;
 // after the last, the runner gives up and reports rather than spinning.

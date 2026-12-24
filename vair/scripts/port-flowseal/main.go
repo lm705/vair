@@ -2,7 +2,7 @@
 // (zapret1 .bat files) into zapret2 presets for Vair's DPI bundle, with the
 // fake payload files they use and the license they come under.
 //
-// Usage, from dev/ (the Flowseal checkout is data: it is read, never run):
+// Usage, from vair/ (the Flowseal checkout is data: it is read, never run):
 //
 //	go run ./scripts/port-flowseal -src <flowseal checkout> -rev <commit>
 //
@@ -53,10 +53,12 @@ func run(src, out, rev string) error {
 	if err != nil {
 		return err
 	}
+	if len(bats) == 0 {
+		return fmt.Errorf("%s has no general*.bat: it is not a Flowseal checkout", src)
+	}
 	type made struct {
-		meta  batMeta
-		port  *Port
-		bytes []byte
+		meta batMeta
+		port *Port
 	}
 	var all []made
 	var skipped []string
@@ -81,28 +83,26 @@ func run(src, out, rev string) error {
 		if err := zapret.CheckBlobRefs([]byte(p.Text)); err != nil {
 			return fmt.Errorf("%s: %w", meta.id, err)
 		}
-		all = append(all, made{meta, p, []byte(p.Text)})
+		all = append(all, made{meta, p})
 	}
 	sort.Slice(all, func(i, j int) bool { return all[i].meta.less(all[j].meta) })
 
-	presetDir := filepath.Join(out, "presets", "flowseal")
-	binDir := filepath.Join(out, "bin", "flowseal")
-	for _, d := range []string{presetDir, binDir} {
-		if err := os.RemoveAll(d); err != nil {
-			return err
-		}
-		if err := os.MkdirAll(d, 0o755); err != nil {
-			return err
-		}
+	if len(all) == 0 {
+		return fmt.Errorf("none of the %d strategies could be ported: %s", len(bats), strings.Join(skipped, "; "))
 	}
+
+	o := bundlespec.NewOutput(out, "presets/flowseal", "bin/flowseal")
 	used := map[string]bool{}
 	var entries []zapret.Preset
 	for _, m := range all {
-		if err := os.WriteFile(filepath.Join(presetDir, m.meta.file), m.bytes, 0o644); err != nil {
+		if err := o.Add("presets/flowseal/"+m.meta.file, []byte(m.port.Text)); err != nil {
 			return err
 		}
 		for _, f := range m.port.Files {
 			used[f] = true
+			if err := o.Add("bin/flowseal/"+f, data[f]); err != nil {
+				return err
+			}
 		}
 		entries = append(entries, zapret.Preset{
 			ID:    m.meta.id,
@@ -111,11 +111,6 @@ func run(src, out, rev string) error {
 			Group: "flowseal",
 		})
 	}
-	for f := range used {
-		if err := os.WriteFile(filepath.Join(binDir, f), data[f], 0o644); err != nil {
-			return err
-		}
-	}
 	lic, err := os.ReadFile(filepath.Join(src, "LICENSE.txt"))
 	if err != nil {
 		return err
@@ -123,13 +118,7 @@ func run(src, out, rev string) error {
 	if !bytes.Contains(lic, []byte("MIT License")) {
 		return fmt.Errorf("LICENSE.txt is no longer the MIT license; check the terms before porting")
 	}
-	// LF, as git stores everything under bundle/src: a CRLF copy would be
-	// hashed into the manifest as it is here and as LF after a fresh checkout.
-	lic = bytes.ReplaceAll(lic, []byte("\r\n"), []byte("\n"))
-	if err := os.MkdirAll(filepath.Join(out, "licenses"), 0o755); err != nil {
-		return err
-	}
-	if err := os.WriteFile(filepath.Join(out, "licenses", "flowseal.txt"), lic, 0o644); err != nil {
+	if err := o.Add("licenses/flowseal.txt", bundlespec.Text(lic)); err != nil {
 		return err
 	}
 	// Flowseal's full IP list (its ipset-all.txt is a placeholder until the user
@@ -139,7 +128,7 @@ func run(src, out, rev string) error {
 	if err != nil {
 		return err
 	}
-	if err := os.WriteFile(filepath.Join(out, "lists", "flowseal-ipset.txt"), []byte(strings.Join(nets, "\n")+"\n"), 0o644); err != nil {
+	if err := o.Add("lists/flowseal-ipset.txt", []byte(strings.Join(nets, "\n")+"\n")); err != nil {
 		return err
 	}
 	excl, err := os.ReadFile(filepath.Join(src, "lists", "list-exclude.txt"))
@@ -147,7 +136,7 @@ func run(src, out, rev string) error {
 		return err
 	}
 	exDomains := zapret.ParseHostlist(excl)
-	if err := os.WriteFile(filepath.Join(out, "lists", "flowseal-exclude.txt"), []byte(strings.Join(exDomains, "\n")+"\n"), 0o644); err != nil {
+	if err := o.Add("lists/flowseal-exclude.txt", []byte(strings.Join(exDomains, "\n")+"\n")); err != nil {
 		return err
 	}
 	ipset := zapret.DomSet{
@@ -157,7 +146,16 @@ func run(src, out, rev string) error {
 	}
 	fmt.Printf("IP list: %d networks; exclusions: %d sites\n", len(nets), len(exDomains))
 
-	if err := updateSpec(filepath.Join(out, "bundle.json"), entries, "licenses/flowseal.txt", []zapret.DomSet{ipset}); err != nil {
+	spec, err := bundlespec.Read(filepath.Join(out, "bundle.json"))
+	if err != nil {
+		return err
+	}
+	// What this tool wrote before is replaced; the other presets, the services and
+	// the VPN strategies stay as they are.
+	spec.Presets = bundlespec.ReplacePresets(spec.Presets, "fs-", entries)
+	spec.Subnets = bundlespec.ReplaceSets(spec.Subnets, "fs-", []zapret.DomSet{ipset})
+	spec.AddFile("licenses/flowseal.txt")
+	if err := o.Write(spec); err != nil {
 		return err
 	}
 
@@ -188,13 +186,10 @@ func loadBlobs(dir string) (*Blobs, map[string][]byte, error) {
 	b := &Blobs{Kind: map[string]string{}}
 	data := map[string][]byte{}
 	for _, f := range files {
-		d, err := os.ReadFile(f)
+		base := filepath.Base(f)
+		d, err := bundlespec.ReadFake(dir, base)
 		if err != nil {
 			return nil, nil, err
-		}
-		base := filepath.Base(f)
-		if len(d) == 0 || len(d) > 4096 {
-			return nil, nil, fmt.Errorf("%s: %d bytes is not a fake payload", base, len(d))
 		}
 		b.Kind[base] = blobKind(d)
 		data[base] = d
@@ -268,35 +263,6 @@ func (a batMeta) less(b batMeta) bool {
 		return a.n < b.n
 	}
 	return a.id < b.id
-}
-
-// updateSpec puts the ported presets into bundle.json: the entries this tool
-// wrote before (ids starting "fs-") are replaced, everything else is kept as it
-// was — the other presets, the services, the VPN strategies — and the license
-// is listed among the files.
-func updateSpec(path string, ported []zapret.Preset, license string, subnets []zapret.DomSet) error {
-	s, err := bundlespec.Read(path)
-	if err != nil {
-		return err
-	}
-	var keep []zapret.Preset
-	for _, p := range s.Presets {
-		if !strings.HasPrefix(p.ID, "fs-") {
-			keep = append(keep, p)
-		}
-	}
-	s.Presets = append(keep, ported...)
-	var kept []zapret.DomSet
-	for _, d := range s.Subnets {
-		if !strings.HasPrefix(d.ID, "fs-") {
-			kept = append(kept, d)
-		}
-	}
-	s.Subnets = append(kept, subnets...)
-	if !bundlespec.Contains(s.Files, license) {
-		s.Files = append(s.Files, license)
-	}
-	return bundlespec.Write(path, s)
 }
 
 // readIPList reads Flowseal's IP list: one network (a.b.c.d/n, or an address)

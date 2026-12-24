@@ -6,22 +6,12 @@ import (
 	"strings"
 
 	"golang.org/x/sys/windows/registry"
-)
 
-// isPrivileged reports whether we can do the things TUN mode needs — create the
-// adapter, rewrite the routing table, install the WFP filter.
-//
-// Opening \\.\PHYSICALDRIVE0 is the cheap standard probe: it needs
-// administrator, it touches nothing, and it needs no extra imports. A proper
-// token check would be more precise and no more useful.
-func isPrivileged() bool {
-	f, err := os.Open(`\\.\PHYSICALDRIVE0`)
-	if err != nil {
-		return false
-	}
-	f.Close()
-	return true
-}
+	"vair/internal/dpi"
+	"vair/internal/osutil"
+
+	"vair/internal/tunclient"
+)
 
 // platformCaps — everything Vair does on Windows, it does. This is the baseline
 // the Linux side is measured against.
@@ -137,18 +127,20 @@ func tunUnavailableReason() string { return "unsupported" }
 // comes with the service, so for one without it the answer is the service, not
 // administrator rights.
 func tunNotReadyReason() string {
-	if serviceMode() {
-		code, _ := helperProblem()
+	if tunclient.Installed() {
+		code, _ := tunclient.Problem()
 		return code
 	}
 	if installedBySetupHere() {
 		return "no_service"
 	}
-	if !isPrivileged() {
+	if !osutil.Privileged() {
 		return "not_admin"
 	}
 	return ""
 }
+
+func init() { dpi.Installed = installedBySetupHere }
 
 // installedBySetupHere: this copy was put here by the setup program.
 func installedBySetupHere() bool {
@@ -160,4 +152,30 @@ func installedBySetupHere() bool {
 		exe = p
 	}
 	return installedBySetup(filepath.Dir(exe))
+}
+
+// copyKind is how this copy came to be here, in a word for a report.
+func copyKind() string {
+	if installedBySetupHere() {
+		return "installed"
+	}
+	return "portable"
+}
+
+// helperServiceState is the service as the settings show it: "running" or
+// "stopped" when it is registered; "missing" when this copy was installed by
+// the setup program, which installs the service, and it is not there — a
+// repair puts it back; "absent" for a portable copy on a machine without one,
+// which then works as administrator instead.
+func helperServiceState() string {
+	if !tunclient.Installed() {
+		if installedBySetupHere() {
+			return "missing"
+		}
+		return "absent"
+	}
+	if pid, _ := tunclient.PID(); pid != 0 {
+		return "running"
+	}
+	return "stopped"
 }

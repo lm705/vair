@@ -2,6 +2,7 @@ package core
 
 import (
 	"fmt"
+	"slices"
 	"time"
 )
 
@@ -70,15 +71,18 @@ func Tabs() []TabDTO {
 	return out
 }
 
-// SwitchTab makes id the active tab (what the table displays + tests/connects act on).
-// SwitchTab makes id the active tab. Returns whether a reload/fetch is in
+// SwitchTab makes id the active tab: the one the table shows, and tests and
+// connects act on. A tab that is gone is not switched to. Returns whether a reload/fetch is in
 // flight for it RIGHT NOW (read under the same lock — no stale-snapshot race),
 // so the UI can show/clear the spinner reliably; the tab-tagged "loading"
 // broadcast covers backend-initiated switches too (1.10 handleTabSwitch).
 func SwitchTab(id string) bool {
 	state.mu.Lock()
+	if tabLocked(id) == nil {
+		state.mu.Unlock()
+		return false
+	}
 	state.activeTab = id
-	state.entries = state.tabEntries[id]
 	inFlight := state.fetching[id]
 	state.mu.Unlock()
 	state.broadcast(SSEEvent{Type: "active_tab", Payload: id})
@@ -90,19 +94,29 @@ func SwitchTab(id string) bool {
 
 // CreateTab adds a new empty user tab and returns it.
 func CreateTab() TabDTO {
-	n := nextTabNumber()
+	state.mu.Lock()
+	tab := newTabLocked()
+	state.mu.Unlock()
+	broadcastTabs()
+	saveTabs()
+	return TabDTO{ID: tab.ID, Name: tab.Name, Closable: true}
+}
+
+// newTabLocked adds an empty tab of the user's. Its number is the first free
+// one, looked for and taken under the same lock: two tabs created at once got
+// the same one, and the same ID. Caller holds state.mu for writing.
+func newTabLocked() Tab {
+	n := nextTabNumberLocked()
 	tab := Tab{
 		ID:       fmt.Sprintf("tab-%d-%d", n, time.Now().UnixMilli()),
 		Name:     fmt.Sprintf("Tab %d", n),
 		Closable: true,
 	}
-	state.mu.Lock()
+	for tabLocked(tab.ID) != nil {
+		tab.ID += "-1"
+	}
 	state.tabs = append(state.tabs, tab)
-	delete(state.cancelledTabs, tab.ID)
-	state.mu.Unlock()
-	state.broadcast(SSEEvent{Type: "tabs_update", Payload: Tabs()})
-	saveTabs()
-	return TabDTO{ID: tab.ID, Name: tab.Name, Closable: true}
+	return tab
 }
 
 // DeleteTab removes a user tab (never main) + its configs. Mirrors 1.10 handleTabDelete.
@@ -110,23 +124,23 @@ func DeleteTab(id string) {
 	if id == "main" {
 		return
 	}
+	stopTests(overTab(id))
 	state.mu.Lock()
-	state.cancelledTabs[id] = true
 	var removed Tab
 	pos := -1
 	for i, t := range state.tabs {
 		if t.ID == id {
 			removed, pos = t, i
-			state.tabs = append(state.tabs[:i], state.tabs[i+1:]...)
+			state.tabs = slices.Delete(slices.Clone(state.tabs), i, i+1)
 			break
 		}
 	}
+	dropFetchLocked(id)
 	entries := state.tabEntries[id]
 	wasActive := state.activeTab == id
 	delete(state.tabEntries, id)
 	if wasActive {
 		state.activeTab = "main"
-		state.entries = state.tabEntries["main"]
 	}
 	state.mu.Unlock()
 	// Written down as "being deleted" with the tab list, until its rows are gone
@@ -141,7 +155,7 @@ func DeleteTab(id string) {
 		removeDeletedTabRows(id)
 	}
 	memInvalidate(id)
-	state.broadcast(SSEEvent{Type: "tabs_update", Payload: Tabs()})
+	broadcastTabs()
 	state.broadcast(SSEEvent{Type: "active_tab", Payload: ActiveTab()})
 	loadedSignal("main")
 	saveTabs()
@@ -161,7 +175,7 @@ func RenameTab(id, name string) {
 		}
 	}
 	state.mu.Unlock()
-	state.broadcast(SSEEvent{Type: "tabs_update", Payload: Tabs()})
+	broadcastTabs()
 	saveTabs()
 }
 

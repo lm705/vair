@@ -48,24 +48,11 @@ func RuleExists(name string) (exists, known bool) {
 }
 
 func ruleExists(name string) (exists, known bool) {
-	if err := ole.CoInitializeEx(0, ole.COINIT_MULTITHREADED); err != nil {
-		var oe *ole.OleError
-		if !errors.As(err, &oe) || oe.Code() != sFalse {
-			return false, false
-		}
-	}
-	defer ole.CoUninitialize()
-
-	unk, err := oleutil.CreateObject("HNetCfg.FwPolicy2")
+	policy, done, err := openFirewall()
 	if err != nil {
 		return false, false
 	}
-	defer unk.Release()
-	policy, err := unk.QueryInterface(ole.IID_IDispatch)
-	if err != nil {
-		return false, false
-	}
-	defer policy.Release()
+	defer done()
 	rulesV, err := oleutil.GetProperty(policy, "Rules")
 	if err != nil {
 		return false, false

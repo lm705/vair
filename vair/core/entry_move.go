@@ -2,7 +2,6 @@ package core
 
 import (
 	"sync"
-	"sync/atomic"
 	"time"
 )
 
@@ -25,21 +24,11 @@ const (
 // tab with a source of its own can be reordered, and a refresh of that source
 // rebuilds the list in the source's order, as it always has.
 //
-// Not during a PING ALL / SPEED ALL of the tab. A tab's order on disk is its
-// indices (the tab is loaded ORDER BY idx, and memEntry finds a row by its
-// position), so a move renumbers the tab — and a bulk run tests copies loaded
-// from the store and hands each result back under the index the copy was
-// loaded with, which after a move is another row's. Everything else that tests
-// — AUTO's sweep, the re-test after a refresh, a single row's ping — works on
-// the tab's own entries and reads the index when it writes, so it follows the
-// move. Refusing those too meant that with AUTO on a tab could not be
-// reordered for as long as its candidates were being tested.
+// A tab's order on disk is its indices (the tab is loaded ORDER BY idx, and
+// memEntry finds a row by its position), so a move renumbers the tab. Tests
+// hold the configurations themselves, and a move is no obstacle to them.
 func MoveEntries(tabID string, indices []int, target int, after bool) []int {
 	if tabID == "" || tabID == "main" || len(indices) == 0 {
-		return nil
-	}
-	if bulkTestOnTab(tabID) {
-		vlog("info", "move: PING ALL / SPEED ALL is running on this tab — try again when it finishes")
 		return nil
 	}
 	moving := make(map[int]bool, len(indices))
@@ -103,57 +92,21 @@ func MoveEntries(tabID string, indices []int, target int, after bool) []int {
 		return nil
 	}
 	// Renumber to the new order: index = position, as a freshly loaded tab has.
-	remap := make(map[int]int, len(out))
-	for i, e := range out {
-		e.mu.Lock()
-		if e.Index != i {
-			remap[e.Index] = i
-			e.Index = i
-		}
-		e.mu.Unlock()
-	}
+	number(out)
 	state.tabEntries[tabID] = out
-	if state.activeTab == tabID {
-		state.entries = out
-	}
 	state.mu.Unlock()
 	memInvalidate(tabID)
-
-	// The connection names its row by index too.
-	cm := state.conn
-	cm.mu.Lock()
-	connMoved := false
-	if cm.state.ConnTab == tabID {
-		if ni, ok := remap[cm.state.EntryIndex]; ok {
-			cm.state.EntryIndex = ni
-			connMoved = true
-		}
-	}
-	cm.mu.Unlock()
 
 	// The table reads from memory, so it is told now — not after the disk.
 	// Written after, the signal waited on the store, which a running sweep keeps
 	// busy with its results, and the table went on showing the old order.
 	loadedSignal(tabID)
-	if connMoved {
-		state.broadcast(SSEEvent{Type: "conn_update", Payload: cm.snap()})
-	}
 	saveTabOrder(tabID)
 	res := make([]int, len(moved))
 	for i := range moved {
 		res[i] = pos + i
 	}
 	return res
-}
-
-// bulkTestOnTab reports a PING ALL / SPEED ALL run on the tab (see MoveEntries).
-func bulkTestOnTab(tabID string) bool {
-	if atomic.LoadInt32(&state.pingRunning) == 0 && atomic.LoadInt32(&state.speedRunning) == 0 {
-		return false
-	}
-	testMu.Lock()
-	defer testMu.Unlock()
-	return testingTab == tabID
 }
 
 // The order is written to disk off the caller's path. The store is shared with
@@ -181,18 +134,9 @@ func saveTabOrder(tabID string) {
 	orderSave.Unlock()
 	go func() {
 		for {
-			state.mu.RLock()
-			out := append([]*ConfigEntry(nil), state.tabEntries[tabID]...)
-			state.mu.RUnlock()
 			start := time.Now()
-			// Results still queued under the old indices go in first; the
-			// whole tab is then written from memory, which already holds them
-			// in the right rows, so whatever the flush put in the wrong place
-			// is replaced.
-			store.flushResults()
-			if err := store.rewriteTabAtomic(tabID, out); err != nil {
-				vlog("error", "move: could not save the new order: %v", err)
-			} else if d := time.Since(start); d > time.Second {
+			dbPersist(tabID)
+			if d := time.Since(start); d > time.Second {
 				vlog("info", "move: the new order took %s to save", d.Round(time.Millisecond))
 			}
 			orderSave.Lock()

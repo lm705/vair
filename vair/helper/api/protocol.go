@@ -210,6 +210,15 @@ const (
 	// Filtering Platform's providers, sublayers and callouts; Linux: the
 	// nftables tables and chains). Read-only.
 	OpDiagnostics Op = "diagnostics"
+
+	// OpLookup (Linux) asks a DNS server for the addresses of a VPN server while
+	// a kill-switch block stands with no tunnel under it: between two servers the
+	// block lets out the helper and nothing else, the app included, and without
+	// the next server's address there is no next tunnel. Name is the name,
+	// ServerIPs the one DNS server, asked over HTTPS unless PlainDNS is set.
+	// Refused with a tunnel up — the app's own question goes through it. An older
+	// helper does not know it; its block lets the app ask the router.
+	OpLookup Op = "lookup"
 )
 
 // Request is one line of JSON from the GUI.
@@ -260,6 +269,10 @@ type Request struct {
 	// takes it down itself when no tunnel has come within BlockHandoverSec, or
 	// when the connection that kept it goes away.
 	KeepBlock bool `json:"keep_block,omitempty"`
+
+	// PlainDNS, on lookup, asks over plain DNS on port 53 — for a server the app
+	// has found not to answer over HTTPS.
+	PlainDNS bool `json:"plain_dns,omitempty"`
 
 	// IPv6Around, on start_tun (protocol 5, Windows), leaves IPv6 outside the
 	// session block: the user sent IPv6 around the tunnel, and blocking it
@@ -356,6 +369,10 @@ const MaxVPNPortRanges = 16
 // tunnel's own packets never pass through the engine.
 const MaxVPNUDPServers = 16
 
+// AccountVar is the variable the Linux unit's drop-in names the account in: the
+// uid the service was installed for, and the only one it serves beside root.
+const AccountVar = "VAIR_HELPER_UID"
+
 // BlockHandoverSec is how long a kept block waits for the next tunnel — the
 // same grace the Windows block has (tunnelHandoverGrace in core).
 const BlockHandoverSec = 20
@@ -364,7 +381,7 @@ const BlockHandoverSec = 20
 const MaxServerIPs = 8
 
 // The tunnel interface's own prefixes — the app gives the TUN adapter an
-// address in each (core's tunAddress4 and ipv6TunAddress). A packet that
+// address in each (enginecfg's tunAddress4 and IPv6TunAddress). A packet that
 // carries one of their addresses is inside the tunnel: a program's connection
 // on its way into the engine's own network stack, or the engine's answer on its
 // way back. The DPI bypass must never change such a packet: the engine's stack
@@ -390,8 +407,8 @@ func TUNAddrs() []netip.Addr {
 	return out
 }
 
-// RuleSetDir is where staged rule-sets land. Inside DirPath, so it is covered by
-// the same root-owned 0750 directory the validator already trusts.
+// RuleSetDir is where staged rule-sets land. Inside DirPath, which root owns,
+// and the one part of it a configuration may name.
 const RuleSetDir = DirPath + "/rulesets"
 
 // RuleSetPath is the path a config should reference for a staged set.
@@ -440,7 +457,7 @@ type Response struct {
 	// client falls back to RuleSetPath.
 	Path string `json:"path,omitempty"`
 
-	// Block answers block_status, and comes with status on Windows.
+	// Block answers block_status, and comes with status.
 	Block *BlockState `json:"block,omitempty"`
 
 	// DPI answers dpi_status and dpi_start (protocol 6).
@@ -454,6 +471,11 @@ type Response struct {
 
 	// Diagnostics answers diagnostics.
 	Diagnostics *Diagnostics `json:"diagnostics,omitempty"`
+
+	// Addresses and NoSuchHost answer a lookup: the addresses found, or the
+	// server's word that the name has none.
+	Addresses  []string `json:"addresses,omitempty"`
+	NoSuchHost bool     `json:"no_such_host,omitempty"`
 }
 
 // Diagnostics is what the service adds to a diagnostics report. It names no
@@ -612,6 +634,10 @@ type BlockState struct {
 	// Legacy is a Windows Firewall block of the kind builds before 2.7.0 put
 	// up, with evidence that it was ours.
 	Legacy bool `json:"legacy,omitempty"`
+
+	// Lookups: while the block stands with no tunnel under it, the helper asks
+	// for a VPN server's address (OpLookup). An older helper leaves it out.
+	Lookups bool `json:"lookups,omitempty"`
 }
 
 // Status is what the helper is doing right now.

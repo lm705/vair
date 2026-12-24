@@ -164,18 +164,24 @@ func VerifyWith(pubB64 string, manifest []byte, sig string) (*Manifest, error) {
 		// mistake, not an attack, but it still cannot be used.
 		return nil, fmt.Errorf("%w: manifest is not valid JSON: %v", ErrUnverified, err)
 	}
-	if err := m.sanity(); err != nil {
+	if err := m.Check(); err != nil {
 		return nil, fmt.Errorf("%w: %v", ErrUnverified, err)
 	}
 	return &m, nil
 }
 
-// sanity rejects a manifest whose own fields are malformed — a bad id, a file
+// Check rejects a manifest whose own fields are malformed — a bad id, a file
 // path that escapes the bundle, a preset with no file. Checked here so the rest
-// of the package can take the manifest at its word.
-func (m *Manifest) sanity() error {
+// of the package can take the manifest at its word; the bundle builder runs the
+// same check before there is anything to sign.
+func (m *Manifest) Check() error {
 	if m.Version == "" {
 		return errors.New("manifest has no version")
+	}
+	if m.MinVair != "" {
+		if _, ok := dottedParts(m.MinVair); !ok {
+			return fmt.Errorf("min_vair %q is not a version", m.MinVair)
+		}
 	}
 	if m.Files == nil {
 		return errors.New("manifest lists no files")

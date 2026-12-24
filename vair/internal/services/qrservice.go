@@ -1,8 +1,10 @@
 package services
 
-import "vair/internal/shell"
-
-import "vair/core"
+import (
+	"vair/core"
+	"vair/internal/link"
+	"vair/internal/shell"
+)
 
 // QRService renders configs / arbitrary text as QR-code data URLs.
 type QRService struct{}
@@ -11,7 +13,7 @@ type QRService struct{}
 func (q *QRService) ForConfig(idx int) string { return core.QRForConfig(idx) }
 
 // ForText returns a QR data URL for arbitrary text (e.g. a subscription URL).
-func (q *QRService) ForText(text string) string { return core.QRDataURL(text) }
+func (q *QRService) ForText(text string) string { return link.QRDataURL(text) }
 
 // ScanResult carries a decoded QR payload or a human-readable error.
 // Text=="" with Error=="" means the user cancelled the picker.

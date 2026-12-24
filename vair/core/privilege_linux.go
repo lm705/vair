@@ -7,6 +7,8 @@ import (
 	"strings"
 
 	"vair/helper/api"
+
+	"vair/internal/tunclient"
 )
 
 // installerPath is what the package puts down for this. A constant, because it
@@ -31,7 +33,7 @@ func EnsurePrivilege() string {
 	// would leave the user pressing a button that does nothing about the only
 	// problem they have. Reinstalling is exactly the fix, and the installer is
 	// idempotent, so the same path serves both cases.
-	if ok, _ := helperReachable(); ok {
+	if ok, _ := tunclient.Reachable(); ok {
 		return ""
 	}
 	if _, err := os.Stat(installerPath); err != nil {
@@ -61,7 +63,7 @@ func EnsurePrivilege() string {
 		vlog("error", "helper install: %s", msg)
 		return msg
 	}
-	if !helperInstalled() {
+	if !tunclient.Installed() {
 		return fmt.Sprintf("the installer finished but %s never appeared — check: journalctl -u vair-helper", api.SocketPath)
 	}
 	vlog("info", "helper installed")

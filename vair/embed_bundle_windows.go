@@ -5,7 +5,7 @@ package main
 import (
 	_ "embed"
 
-	"vair/core"
+	"vair/internal/dpi"
 )
 
 // The DPI bundle that ships inside the Windows build (decision 9: zapret ships
@@ -28,5 +28,5 @@ var (
 )
 
 func init() {
-	core.SetEmbeddedDPIBundle(embeddedDPIManifest, embeddedDPISig, embeddedDPIArchive)
+	dpi.SetEmbeddedBundle(embeddedDPIManifest, embeddedDPISig, embeddedDPIArchive)
 }

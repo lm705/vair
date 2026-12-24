@@ -2,12 +2,16 @@
 
 [Русский](README.md) | [English](README_EN.md) | [فارسی](README_FA.md) | **中文**
 
-[![Download](https://img.shields.io/github/downloads/lm705/vair/total?label=Download&logo=github)](https://github.com/lm705/vair/releases)
 [![Release](https://img.shields.io/github/v/release/lm705/vair?label=Release)](https://github.com/lm705/vair/releases/latest)
-![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20Linux-blue)
-[![License](https://img.shields.io/github/license/lm705/vair)](LICENSE)
-[![Stars](https://img.shields.io/github/stars/lm705/vair?style=flat)](https://github.com/lm705/vair/stargazers)
+[![Downloads](https://img.shields.io/github/downloads/lm705/vair/total?label=Downloads&logo=github)](https://github.com/lm705/vair/releases)
+[![Latest version downloads](https://img.shields.io/github/downloads/lm705/vair/latest/total?label=Latest%20version)](https://github.com/lm705/vair/releases/latest)
+[![Stars](https://img.shields.io/github/stars/lm705/vair?style=flat&label=Stars)](https://github.com/lm705/vair)
+[![License](https://img.shields.io/github/license/lm705/vair?label=License)](LICENSE)
+![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20Linux-blue)<br>
 [![Telegram](https://img.shields.io/badge/Telegram-vair705-26A5E4?logo=telegram&logoColor=white)](https://t.me/vair705)
+[![Wiki](https://img.shields.io/badge/Wiki-in%20Russian-6E5494?logo=gitbook&logoColor=white)](https://github.com/lm705/vair/wiki)
+[![Codeberg](https://img.shields.io/badge/Mirror-Codeberg-2185D0?logo=codeberg&logoColor=white)](https://codeberg.org/lm705/vair)
+[![Tribute](https://img.shields.io/badge/Support-Tribute-EA4AAA?logo=githubsponsors&logoColor=white)](https://t.me/tribute/app?startapp=dXb6)
 
 > ⚠️ 本翻译由 AI 生成，可能不够准确，请以[俄语版本](README.md)为准。
 
@@ -21,7 +25,7 @@ Vair 会检测配置的延迟、速度和出口 IP。您可以连接其中任意
 
 > ℹ️ **请注意：** 该内置列表**仅在俄罗斯境内**收集和测试，因此在您所在的国家/地区可能无法使用。此时请添加您自己的订阅和配置——下述所有功能对它们同样适用。
 
-<a href="screenshots/main-window.png"><img src="screenshots/main-window.png" alt="Vair 主窗口：多种协议的配置与测试结果" width="900"></a>
+[<img src="screenshots/main-window.png" alt="Vair 主窗口：多种协议的配置与测试结果" width="900">](screenshots/main-window.png)
 
 <details>
 <summary><b>更多截图</b></summary>
@@ -30,11 +34,11 @@ Vair 会检测配置的延迟、速度和出口 IP。您可以连接其中任意
 
 **AUTO 面板：连接、候选列表与 IP 检查**
 
-<a href="screenshots/auto-panel.png"><img src="screenshots/auto-panel.png" alt="AUTO 面板：连接、候选列表与 IP 检查" width="450"></a>
+[<img src="screenshots/auto-panel.png" alt="AUTO 面板：连接、候选列表与 IP 检查" width="450">](screenshots/auto-panel.png)
 
 **DPI 面板：为所选网站绕过 DPI 与策略**
 
-<a href="screenshots/dpi-panel.png"><img src="screenshots/dpi-panel.png" alt="DPI 面板：网站绕过已开启，可选择网站与策略" width="360"></a>
+[<img src="screenshots/dpi-panel.png" alt="DPI 面板：网站绕过已开启，可选择网站与策略" width="360">](screenshots/dpi-panel.png)
 
 **AUTO 离开停止响应的服务器（示意图）**
 
@@ -42,15 +46,15 @@ Vair 会检测配置的延迟、速度和出口 IP。您可以连接其中任意
 
 **设置：Tunnel 部分与 kill-switch 说明**
 
-<a href="screenshots/settings.png"><img src="screenshots/settings.png" alt="设置中的 Tunnel 部分，已打开 kill-switch 说明" width="720"></a>
+[<img src="screenshots/settings.png" alt="设置中的 Tunnel 部分，已打开 kill-switch 说明" width="720">](screenshots/settings.png)
 
 **Connections 面板：哪些程序通过 Vair 连接到哪里**
 
-<a href="screenshots/connections.png"><img src="screenshots/connections.png" alt="Connections 面板：程序、目标地址与经过隧道的流量" width="900"></a>
+[<img src="screenshots/connections.png" alt="Connections 面板：程序、目标地址与经过隧道的流量" width="900">](screenshots/connections.png)
 
 **配置的测量历史**
 
-<a href="screenshots/history.png"><img src="screenshots/history.png" alt="测量历史：延迟、速度与最近的检查" width="520"></a>
+[<img src="screenshots/history.png" alt="测量历史：延迟、速度与最近的检查" width="520">](screenshots/history.png)
 
 </details>
 
@@ -62,7 +66,7 @@ Vair 会检测配置的延迟、速度和出口 IP。您可以连接其中任意
 
 ## 下载
 
-所有文件都在 [**Releases**](https://github.com/lm705/vair/releases/latest) 页面。
+所有文件都在 [**Releases**](https://github.com/lm705/vair/releases/latest) 页面。如果无法打开 GitHub，镜像站 [**Codeberg**](https://codeberg.org/lm705/vair/releases/latest) 上也有最新版本。
 
 | 文件 | 系统 | 说明 |
 |---|---|---|
@@ -80,7 +84,7 @@ sudo pacman -U ./vair-*-x86_64.pkg.tar.zst      # Arch
 
 **系统要求。** Windows：需要 WebView2 Runtime，Windows 11 已内置；若缺失，安装程序会自动安装。Linux：x86_64、GTK 4.10+ 和 WebKitGTK 6.0（Ubuntu 22.04 不支持）；绕过 DPI 需要 `nftables`，软件包会推荐安装。xray、sing-box 和绕过 DPI 的引擎（Windows 上为 winws2 加 WinDivert，Linux 上为 nfqws2）随程序一起提供。
 
-**文件校验。** Windows 版文件没有证书签名，因此首次运行时 Windows 可能会显示“Windows protected your PC”：点击“More info”→“Run anyway”。每个文件的 SHA-256 显示在发布页面上。程序内更新只有在更新列表的签名有效时才会下载文件，并且只有在 SHA-256 一致时才会安装。
+**文件校验。** Windows 版文件没有证书签名，因此首次运行时 Windows 可能会显示“Windows protected your PC”：点击“More info”→“Run anyway”。每个文件的 SHA-256 显示在 GitHub 的发布页面上。程序内更新只有在更新列表的签名有效时才会下载文件，并且只有在 SHA-256 一致时才会安装。
 
 更多内容见[安装与启动](https://github.com/lm705/vair/wiki/Установка-и-запуск) *(俄语)*。
 
@@ -137,6 +141,8 @@ sudo pacman -U ./vair-*-x86_64.pkg.tar.zst      # Arch
 
 一份可在俄罗斯境内正常使用的免费 VLESS 配置列表。
 
+最新文件：[vless_alive.txt](https://raw.githubusercontent.com/lm705/vair/main/vless_alive.txt)、[all_alive.txt](https://raw.githubusercontent.com/lm705/vair/main/all_alive.txt)。
+
 已预加载到程序的 **SOURCES** 标签页中。点击 **RELOAD** 按钮可获取该文件的最新版本。
 
 `all_alive.txt` 的区别在于，它包含所有协议的配置：VLESS、VMess、Trojan、Shadowsocks、Hysteria2 和 TUIC。
@@ -188,14 +194,16 @@ sudo pacman -U ./vair-*-x86_64.pkg.tar.zst      # Arch
 
 ## 支持
 
-[DALINK](https://dalink.to/lm705)（不使用 VPN 打开可显示卢布价格）
+- [**Tribute**](https://t.me/tribute/app?startapp=dXb6)（Telegram）
+- [**DALINK**](https://dalink.to/lm705)（不使用 VPN 打开可显示卢布价格）
 
 | 网络 | 地址 |
 |---|---|
-| ERC20 (USDT) | `0x37072eb42019a258a801df002e5c8d5542709165` |
+| ERC20 (USDT, ETH) | `0x37072eb42019a258a801df002e5c8d5542709165` |
 | TRC20 (USDT) | `TGz3wkGFL7PNjSoxpDnM5WgXEvod3qfz3k` |
 | SOL (USDT) | `F7pVS8N74ARDJYmiTqFeViRVHZhXJ8toJsxyrmWstfmi` |
-| TON (USDT) | `UQBxGaG0hBVKarg6TJVaqvCN0hOFAodQjnCZ9rdnUaWxcbDV` |
+| TON (USDT, TON) | `UQBxGaG0hBVKarg6TJVaqvCN0hOFAodQjnCZ9rdnUaWxcbDV` |
+| BTC | `18X54xGMxqNW7zfJikLm7yQMpKpP94uVJ2` |
 
 相关"支付"地址信息仅供参考。
 

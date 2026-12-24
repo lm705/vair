@@ -2,12 +2,16 @@
 
 **Русский** | [English](README_EN.md) | [فارسی](README_FA.md) | [中文](README_ZH.md)
 
-[![Download](https://img.shields.io/github/downloads/lm705/vair/total?label=Download&logo=github)](https://github.com/lm705/vair/releases)
 [![Release](https://img.shields.io/github/v/release/lm705/vair?label=Release)](https://github.com/lm705/vair/releases/latest)
-![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20Linux-blue)
-[![License](https://img.shields.io/github/license/lm705/vair)](LICENSE)
-[![Stars](https://img.shields.io/github/stars/lm705/vair?style=flat)](https://github.com/lm705/vair/stargazers)
+[![Downloads](https://img.shields.io/github/downloads/lm705/vair/total?label=Downloads&logo=github)](https://github.com/lm705/vair/releases)
+[![Latest version downloads](https://img.shields.io/github/downloads/lm705/vair/latest/total?label=Latest%20version)](https://github.com/lm705/vair/releases/latest)
+[![Stars](https://img.shields.io/github/stars/lm705/vair?style=flat&label=Stars)](https://github.com/lm705/vair)
+[![License](https://img.shields.io/github/license/lm705/vair?label=License)](LICENSE)
+![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20Linux-blue)<br>
 [![Telegram](https://img.shields.io/badge/Telegram-vair705-26A5E4?logo=telegram&logoColor=white)](https://t.me/vair705)
+[![Wiki](https://img.shields.io/badge/Wiki-Guide-6E5494?logo=gitbook&logoColor=white)](https://github.com/lm705/vair/wiki)
+[![Codeberg](https://img.shields.io/badge/Mirror-Codeberg-2185D0?logo=codeberg&logoColor=white)](https://codeberg.org/lm705/vair)
+[![Tribute](https://img.shields.io/badge/Support-Tribute-EA4AAA?logo=githubsponsors&logoColor=white)](https://t.me/tribute/app?startapp=dXb6)
 
 Vair — VPN-клиент для Windows и Linux со встроенным [zapret](https://github.com/bol-van/zapret2) для обхода DPI.
 
@@ -17,7 +21,7 @@ Vair проверяет задержку, скорость и выходной I
 
 Конфигурации добавляются из подписок, файлов и ссылок. Для начала во вкладке **SOURCES** есть готовый список бесплатных.
 
-<a href="screenshots/main-window.png"><img src="screenshots/main-window.png" alt="Главное окно Vair: конфигурации разных протоколов с результатами тестов" width="900"></a>
+[<img src="screenshots/main-window.png" alt="Главное окно Vair: конфигурации разных протоколов с результатами тестов" width="900">](screenshots/main-window.png)
 
 <details>
 <summary><b>Ещё скриншоты</b></summary>
@@ -26,11 +30,11 @@ Vair проверяет задержку, скорость и выходной I
 
 **Панель AUTO: подключение, кандидаты и проверка IP**
 
-<a href="screenshots/auto-panel.png"><img src="screenshots/auto-panel.png" alt="Панель AUTO: подключение, кандидаты и проверка IP" width="450"></a>
+[<img src="screenshots/auto-panel.png" alt="Панель AUTO: подключение, кандидаты и проверка IP" width="450">](screenshots/auto-panel.png)
 
 **Панель DPI: обход для выбранных сайтов и стратегия**
 
-<a href="screenshots/dpi-panel.png"><img src="screenshots/dpi-panel.png" alt="Панель DPI: обход для сайтов включён, выбор сайтов и стратегии" width="360"></a>
+[<img src="screenshots/dpi-panel.png" alt="Панель DPI: обход для сайтов включён, выбор сайтов и стратегии" width="360">](screenshots/dpi-panel.png)
 
 **AUTO уходит с сервера, который перестал отвечать (иллюстрация)**
 
@@ -38,15 +42,15 @@ Vair проверяет задержку, скорость и выходной I
 
 **Настройки: раздел Tunnel и описание kill-switch**
 
-<a href="screenshots/settings.png"><img src="screenshots/settings.png" alt="Настройки, раздел Tunnel, открыто описание kill-switch" width="720"></a>
+[<img src="screenshots/settings.png" alt="Настройки, раздел Tunnel, открыто описание kill-switch" width="720">](screenshots/settings.png)
 
 **Панель Connections: какие программы и куда ходят через Vair**
 
-<a href="screenshots/connections.png"><img src="screenshots/connections.png" alt="Панель Connections: программы, адреса и трафик через туннель" width="900"></a>
+[<img src="screenshots/connections.png" alt="Панель Connections: программы, адреса и трафик через туннель" width="900">](screenshots/connections.png)
 
 **История замеров конфигурации**
 
-<a href="screenshots/history.png"><img src="screenshots/history.png" alt="История замеров: задержка, скорость и последние проверки" width="520"></a>
+[<img src="screenshots/history.png" alt="История замеров: задержка, скорость и последние проверки" width="520">](screenshots/history.png)
 
 </details>
 
@@ -58,7 +62,7 @@ Vair проверяет задержку, скорость и выходной I
 
 ## Скачать
 
-Все файлы — на странице [**Releases**](https://github.com/lm705/vair/releases/latest).
+Все файлы — на странице [**Releases**](https://github.com/lm705/vair/releases/latest). Если GitHub не открывается, последний выпуск есть и на зеркале — [**Codeberg**](https://codeberg.org/lm705/vair/releases/latest).
 
 | Файл | Система | Что это |
 |---|---|---|
@@ -76,7 +80,7 @@ sudo pacman -U ./vair-*-x86_64.pkg.tar.zst      # Arch
 
 **Требования.** Windows — WebView2 Runtime: в Windows 11 он встроен, а если его нет, установщик поставит его сам. Linux — x86_64, GTK 4.10+ и WebKitGTK 6.0 (Ubuntu 22.04 не подойдёт); обходу DPI нужен `nftables`, пакет рекомендует его к установке. Движки xray, sing-box и обхода DPI (winws2 с WinDivert на Windows, nfqws2 на Linux) входят в комплект.
 
-**Проверка файлов.** Файлы для Windows не подписаны сертификатом, поэтому при первом запуске Windows может показать «Система Windows защитила ваш компьютер» (Windows protected your PC): нажмите «Подробнее» → «Выполнить в любом случае». SHA-256 каждого файла показан на странице релиза. Обновление изнутри программы скачивает файл, только если подпись списка обновлений верна, и ставит его, только если совпал SHA-256.
+**Проверка файлов.** Файлы для Windows не подписаны сертификатом, поэтому при первом запуске Windows может показать «Система Windows защитила ваш компьютер» (Windows protected your PC): нажмите «Подробнее» → «Выполнить в любом случае». SHA-256 каждого файла показан на странице релиза на GitHub. Обновление изнутри программы скачивает файл, только если подпись списка обновлений верна, и ставит его, только если совпал SHA-256.
 
 Подробнее — [Установка и запуск](https://github.com/lm705/vair/wiki/Установка-и-запуск).
 
@@ -133,6 +137,8 @@ sudo pacman -U ./vair-*-x86_64.pkg.tar.zst      # Arch
 
 Список бесплатных VLESS-конфигураций, работающих на территории России.
 
+Актуальные файлы: [vless_alive.txt](https://raw.githubusercontent.com/lm705/vair/main/vless_alive.txt), [all_alive.txt](https://raw.githubusercontent.com/lm705/vair/main/all_alive.txt).
+
 Предзагружен во вкладку **SOURCES** программы. Кнопка **RELOAD** подгружает свежую версию файла.
 
 `all_alive.txt` отличается тем, что в нём собраны конфигурации всех протоколов: VLESS, VMess, Trojan, Shadowsocks, Hysteria2 и TUIC.
@@ -184,14 +190,16 @@ sudo pacman -U ./vair-*-x86_64.pkg.tar.zst      # Arch
 
 ## Поддержка
 
-[DALINK](https://dalink.to/lm705) (для отображения валюты RUB заходите без VPN)
+- [**Tribute**](https://t.me/tribute/app?startapp=dXb6) — в Telegram
+- [**DALINK**](https://dalink.to/lm705) (для отображения валюты RUB заходите без VPN)
 
 | Сеть | Адрес |
 |---|---|
-| ERC20 (USDT) | `0x37072eb42019a258a801df002e5c8d5542709165` |
+| ERC20 (USDT, ETH) | `0x37072eb42019a258a801df002e5c8d5542709165` |
 | TRC20 (USDT) | `TGz3wkGFL7PNjSoxpDnM5WgXEvod3qfz3k` |
 | SOL (USDT) | `F7pVS8N74ARDJYmiTqFeViRVHZhXJ8toJsxyrmWstfmi` |
-| TON (USDT) | `UQBxGaG0hBVKarg6TJVaqvCN0hOFAodQjnCZ9rdnUaWxcbDV` |
+| TON (USDT, TON) | `UQBxGaG0hBVKarg6TJVaqvCN0hOFAodQjnCZ9rdnUaWxcbDV` |
+| BTC | `18X54xGMxqNW7zfJikLm7yQMpKpP94uVJ2` |
 
 Информация о "платежных" адресах размещена в ознакомительных целях.
 

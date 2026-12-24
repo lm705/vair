@@ -1,13 +1,14 @@
 // The diagnostics report: what goes in, a few words about the problem, and
 // where the file went. Nothing is sent from here — the user sends the file.
 // Opened from Settings → System → Logs, from the connection bar after a failed
-// connect, and in a test build from the inspector; see core/report.go for what
+// connect, and in a test build from the inspector; see internal/report for what
 // it holds.
 import { useEffect, useState } from 'react'
 import { t10 } from './i18n'
 import { callError } from './callerr'
 import CloseX from './closex'
 import Check from './Check'
+import { IS_REMOTE } from './remote'
 import { SettingsService } from '../bindings/vair/internal/services'
 
 export default function ReportModal({
@@ -72,9 +73,12 @@ export default function ReportModal({
                 : tt('Attach this file to an issue on GitHub or send it in Telegram. Vair sends nothing itself.')}
             </div>
             <div className="modal-btns">
-              <button className="btn ghost" onClick={() => SettingsService.OpenReportFolder()}>
-                {tt('Show the folder')}
-              </button>
+              {/* The folder opens on the computer: not from a web page. */}
+              {!IS_REMOTE && (
+                <button className="btn ghost" onClick={() => SettingsService.OpenReportFolder()}>
+                  {tt('Show the folder')}
+                </button>
+              )}
               <button className="btn primary" onClick={onClose}>
                 {tt('Done')}
               </button>
@@ -96,7 +100,7 @@ export default function ReportModal({
                 <li>{tt('from the Windows event log, the last 30 days: crashes and hangs of Vair\'s programs, failures of its service and drivers, antivirus detections of its files — and nothing else')}</li>
               </ul>
               <div>
-                {tt('Public IP addresses, the host names of the VPN servers, the names of sites, the part of addresses after the host and the names of other accounts on this computer are replaced with tokens in every file; only the names Vair itself uses (its updates and checks) and the public DNS services stay, and the test sites of the picker in its results. From the service\'s log, the lines about other accounts are left out. Not collected: hardware addresses, Wi-Fi network names, the computer\'s name, the rest of the running programs. You can open the file and check it before sending.')}
+                {tt('Public IP addresses, the host names of the VPN servers, the names of sites, the part of addresses after the host and the names of other accounts on this computer are replaced with tokens in every file; only the names Vair itself uses (its updates and checks) and the public DNS services stay, and the test sites of the picker in its results. From the service\'s log, the lines about other accounts are left out. Not collected: hardware addresses, Wi-Fi network names, the computer\'s name, the time zone, the rest of the running programs. The names of your configurations stay as you see them in the list. You can open the file and check it before sending.')}
               </div>
             </div>
             <Check checked={withLog} onChange={setWithLog} label={tt('Include the end of Vair\'s log and of its service\'s log')} />
@@ -108,7 +112,7 @@ export default function ReportModal({
               </div>
             )}
             <Check checked={checks} onChange={setChecks} label={tt('Check the network before saving')} />
-            {checks && <div className="set-note report-log-note">{tt('A few seconds: how fast the system\'s DNS answers, whether DNS and connections reach the public DNS services (1.1.1.1, 8.8.8.8, 77.88.8.8), how far a request to the tunnel check address gets by each path, and whether the clock is right. Only these addresses are contacted, with nothing of yours in the requests.')}</div>}
+            {checks && <div className="set-note report-log-note">{tt('A few seconds: how fast the system\'s DNS answers, whether DNS and connections reach the public DNS services (1.1.1.1, 8.8.8.8, 77.88.8.8), how far a request to the tunnel check address gets by each path, and whether the clock is right. Only these addresses are contacted, and the system\'s DNS is asked for github.com; nothing of yours is in the requests.')}</div>}
             {err && <div className="set-note" style={{ color: 'var(--red)' }}>{err}</div>}
             <div className="modal-btns">
               <button className="btn ghost" onClick={onClose}>

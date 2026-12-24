@@ -1,0 +1,90 @@
+//go:build windows
+
+package selfupdate
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"time"
+
+	"vair/helper/winsys"
+
+	"vair/internal/osutil"
+)
+
+// ReplaceAndRelaunch swaps the running exe for the freshly-downloaded newExe
+// and restarts. A running .exe can't overwrite itself, so a detached
+// PowerShell helper (winsys.StartPS) waits for THIS process
+// to exit, moves the exe aside as <exe>.old, puts the new one in its place and
+// launches it — preserving elevation when we were elevated. On success this
+// process exits, once stop has returned.
+//
+// The old exe used to be overwritten outright, so a new build that could not
+// start left nothing to go back to. Now the helper watches the new one for 15
+// seconds: if it ends with an error code in that time, the old exe goes back
+// and is started instead. A build that starts keeps <exe>.old for its first
+// minute (CleanupLeftovers).
+func ReplaceAndRelaunch(newExe string, stop func()) error {
+	exe, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	if err := winsys.StartPS(updateHelperScript(os.Getpid(), exe, newExe, osutil.Privileged())); err != nil {
+		return err
+	}
+	// End the way a quit does, then exit so the helper can replace the file and
+	// the new instance can start fresh. The pause lets the window draw "ready".
+	time.Sleep(200 * time.Millisecond)
+	stop()
+	os.Exit(0)
+	return nil
+}
+
+// updateHelperScript is the PowerShell that swaps the exe once process pid has
+// gone, and puts the old one back when the new one fails to start.
+func updateHelperScript(pid int, exe, newExe string, elevated bool) string {
+	dir := filepath.Dir(exe)
+	esc := winsys.PSQuote
+	verb := ""
+	if elevated {
+		verb = " -Verb RunAs"
+	}
+	// $pid is a reserved PowerShell automatic variable — use $vpid for our PID.
+	// $p.Handle is read straight after the start: Windows PowerShell reports no
+	// exit code for a Start-Process child whose handle was not opened while it
+	// ran.
+	return fmt.Sprintf(
+		"$vpid=%d; $exe='%s'; $new='%s'; $old=$exe+'.old'; $dir='%s'; "+
+			"for($i=0;$i -lt 100;$i++){ if(-not (Get-Process -Id $vpid -ErrorAction SilentlyContinue)){break}; Start-Sleep -Milliseconds 150 }; "+
+			"Start-Sleep -Milliseconds 300; "+
+			"$swapped=$false; "+
+			"for($i=0;$i -lt 30;$i++){ try{ Move-Item -Force -LiteralPath $exe -Destination $old -ErrorAction Stop; $swapped=$true; break }catch{ Start-Sleep -Milliseconds 200 } }; "+
+			"if($swapped){ try{ Move-Item -Force -LiteralPath $new -Destination $exe -ErrorAction Stop }catch{ Move-Item -Force -LiteralPath $old -Destination $exe; $swapped=$false } }; "+
+			"$p=Start-Process -FilePath $exe -WorkingDirectory $dir%s -PassThru; "+
+			"if($swapped -and $p){ $null=$p.Handle; "+
+			"if($p.WaitForExit(15000) -and $p.ExitCode -ne 0){ "+
+			"Start-Sleep -Milliseconds 500; "+
+			"try{ Move-Item -Force -LiteralPath $exe -Destination $new -ErrorAction Stop; Move-Item -Force -LiteralPath $old -Destination $exe -ErrorAction Stop; "+
+			"Start-Process -FilePath $exe -WorkingDirectory $dir%s }catch{} } }",
+		pid, esc(exe), esc(newExe), esc(dir), verb, verb)
+
+}
+
+// CleanupLeftovers removes a stray <exe>.new from a failed or aborted
+// update at once, and the previous build, <exe>.old, after the first minute:
+// until then the update helper may still need it to undo an update that does
+// not start (ReplaceAndRelaunch). Best-effort; called once at startup.
+func CleanupLeftovers() {
+	exe, err := os.Executable()
+	if err != nil {
+		return
+	}
+	os.Remove(exe + ".new")
+	if _, err := os.Stat(exe + ".old"); err == nil {
+		go func() {
+			time.Sleep(time.Minute)
+			os.Remove(exe + ".old")
+		}()
+	}
+}

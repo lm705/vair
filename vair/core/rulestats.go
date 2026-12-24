@@ -8,6 +8,9 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"vair/internal/enginecfg"
+	"vair/internal/logbuf"
 )
 
 // Rule-hit statistics.
@@ -125,7 +128,7 @@ func armRules(block, direct, proxy, apps []string, noApps bool) {
 		name    string
 		entries []string
 	}{{"block", block}, {"without VPN", direct}, {"through VPN", proxy}} {
-		if bad := invalidRules(l.entries); len(bad) > 0 {
+		if bad := enginecfg.InvalidRules(l.entries); len(bad) > 0 {
 			vlog("warning", "routing: %s rules left out — not a domain, address or valid expression: %s", l.name, strings.Join(bad, ", "))
 		}
 	}
@@ -224,8 +227,8 @@ func ruleEntryTracked(entry string) bool {
 	// A port, network or protocol condition: the engine's match line names the
 	// matcher but not in the shape the line was written, so it is not counted
 	// rather than shown as never matched.
-	m, err := parseRule(entry)
-	return err != nil || m.kind == ""
+	m, err := enginecfg.ParseRule(entry)
+	return err != nil || m.Kind == ""
 }
 
 // ─────────────────────── reading the engines' logs ───────────────────────
@@ -425,7 +428,7 @@ func noteEngineLine(src, line string) {
 	// connections panel was handed the coloured line, found no connection id on
 	// it and recorded nothing at all in TUN mode.
 	if src == "singbox" {
-		line = stripANSI(line)
+		line = logbuf.StripANSI(line)
 	}
 	// The live connections panel reads the same lines, and it may be open while
 	// the rule counters are off.
@@ -636,7 +639,7 @@ func entryMatchingProcess(list, proc string) string {
 }
 
 // isProcessMatcher reports whether a sing-box matcher name is one the apps list
-// generates. process_name is not generated any more (see processMatchRegex) but
+// generates. process_name is not generated any more (see enginecfg.ProcessMatchRegex) but
 // is still recognised: an engine session started before an upgrade keeps logging
 // the rules it was given.
 func isProcessMatcher(key string) bool {
@@ -659,20 +662,20 @@ func hostHasSuffix(host, suffix string) bool {
 }
 
 // lineMatcher says how one written line becomes a matcher, mirroring
-// classifyRules — the same reading, so a line is found by the same shape it was
+// enginecfg's classifyRules — the same reading, so a line is found by the same shape it was
 // generated into. Which list it came from settles the one thing the text cannot:
 // the apps list holds executable names, and "firefox" there is a process, not a
 // domain.
 func lineMatcher(list, entry string) (key, value string) {
 	e := strings.TrimSpace(entry)
 	if list == ruleListApps {
-		return "process_path_regex", processMatchRegex(e)
+		return "process_path_regex", enginecfg.ProcessMatchRegex(e)
 	}
-	m, err := parseRule(e)
+	m, err := enginecfg.ParseRule(e)
 	if err != nil {
 		return "", ""
 	}
-	return m.key, m.value
+	return m.Key, m.Value
 }
 
 // withPrefixLen makes a bare address into the /32 or /128 the engine prints.

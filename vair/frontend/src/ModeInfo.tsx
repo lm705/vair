@@ -12,15 +12,15 @@ type Lang = 'ru' | 'en'
 const INFO: Record<Lang, Record<Mode, string>> = {
   ru: {
     proxy:
-      'Самый лёгкий режим, без драйвера и прав администратора. Vair поднимает локальный прокси и прописывает его в системе — через VPN идут только программы, которые системный прокси слушают (браузеры и те, что на него настроены); остальные работают напрямую.',
+      'Vair запускает на этом компьютере локальный прокси и записывает его в системную настройку прокси, если это не выключено в настройках. Виртуальный сетевой адаптер не создаётся, права администратора не нужны.\n\nЧерез VPN идут программы, которые используют системный прокси, — браузеры и многие другие, а также те, где этот прокси указан вручную. Остальные программы в VPN не попадают: они работают напрямую или, если включён PROXY Kill-switch, не выходят в интернет.',
     tun:
-      'Весь трафик всех программ заходит в виртуальный сетевой адаптер, и sing-box внутри для каждого соединения решает: вести через VPN или напрямую — по режиму маршрутизации и вашим правилам.\n\nЛовит всё, даже программы со своим DNS или прямым IP.',
+      'Трафик программ идёт через виртуальный сетевой адаптер. Для каждого соединения sing-box решает, вести его через VPN или напрямую, — по режиму маршрутизации и вашим правилам.\n\nНастраивать программы не нужно: режим работает и для тех, что не используют системный прокси, обращаются к своему DNS-серверу или сразу к IP-адресу. Для создания адаптера нужны права администратора или служба Vair.',
   },
   en: {
     proxy:
-      'The lightest mode, with no driver and no administrator rights. Vair runs a local proxy and sets it as the system proxy — only programs that use the system proxy (browsers and apps set to it) go through the VPN; the rest run directly.',
+      'Vair runs a local proxy on this computer and writes it into the system proxy setting, unless that is switched off in Settings. No virtual network adapter is made, and no administrator rights are needed.\n\nThe programs that use the system proxy — browsers and many others — go through the VPN, and so do those where you set this proxy yourself. The rest do not: they connect directly or, with PROXY Kill-switch on, not at all.',
     tun:
-      'All traffic from every program enters a virtual network adapter, and sing-box inside decides per connection: through the VPN or direct — by the routing mode and your rules.\n\nIt catches everything, even programs with their own DNS or a hardcoded IP.',
+      'The traffic of programs goes through a virtual network adapter. sing-box decides for each connection whether it goes through the VPN or direct — by the routing mode and your rules.\n\nPrograms need no setting up: the mode works for those that do not use the system proxy, ask a DNS server of their own or connect to an IP address at once. Making the adapter takes administrator rights or the Vair service.',
   },
 }
 
@@ -62,7 +62,11 @@ export default function ModeInfo({ lang }: { lang: string }) {
 
   useEffect(() => {
     if (!open) return
-    const esc = (e: KeyboardEvent) => e.key === 'Escape' && setOpen(false)
+    const esc = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return
+      e.preventDefault() // see HintPopover
+      setOpen(false)
+    }
     window.addEventListener('keydown', esc)
     return () => window.removeEventListener('keydown', esc)
   }, [open])

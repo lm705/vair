@@ -1,0 +1,21 @@
+package killswitch
+
+// The tunnel's block on Linux is the helper's.
+
+func EngageTunnel(_ string, p Policy) { helperEngage(p) }
+func ReleaseSession()                 { helperRelease() }
+func SessionHeld() bool               { return helperHeld() || keptRecently() }
+
+// HandOver has nothing left to do here: the teardown already asked
+// the helper to keep the block (StopForHandover), and the helper runs the grace.
+func HandOver() {}
+
+// EngageStart has nothing to do here: the engine always runs in the
+// helper, which puts its block up before it (see the helper's startTUN).
+func EngageStart(Policy) func() { return func() {} }
+
+// The proxy kill-switch is Windows-only (persistent_other.go): there is no
+// session block to put up for it here.
+const ProxyBlockIsSessions = false
+
+func EngageProxy(Policy) (bool, error) { return false, nil }

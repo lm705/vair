@@ -3,62 +3,27 @@ version: '3'
 includes:
   common: ../Taskfile.yml
 
-vars:
-  # Signing configuration - edit these values for your project
-  # SIGN_CERTIFICATE: "path/to/certificate.pfx"
-  # SIGN_THUMBPRINT: "certificate-thumbprint"  # Alternative to SIGN_CERTIFICATE
-  # TIMESTAMP_SERVER: "http://timestamp.digicert.com"
-  #
-  # Password is stored securely in system keychain. Run: wails3 setup signing
-
-  # Docker image for cross-compilation with CGO (used when CGO_ENABLED=1 on non-Windows)
-  CROSS_IMAGE: wails-cross
-
 tasks:
   build:
-    summary: Builds the application for Windows
-    cmds:
-      # Auto-detect CGO: if CGO_ENABLED=1, use Docker; otherwise use native Go cross-compile
-      - task: '{{if and (ne OS "windows") (eq .CGO_ENABLED "1")}}build:docker{{else}}build:native{{end}}'
-        vars:
-          ARCH: '{{.ARCH}}'
-          DEV: '{{.DEV}}'
-          EXTRA_TAGS: '{{.EXTRA_TAGS}}'
-          OBFUSCATED: '{{.OBFUSCATED}}'
-          GARBLE_ARGS: '{{.GARBLE_ARGS}}'
-          OUTPUT: '{{.OUTPUT}}'
-    vars:
-      # Default to CGO_ENABLED=0 if not explicitly set
-      CGO_ENABLED: '{{.CGO_ENABLED | default "0"}}'
-
-  build:native:
-    summary: Builds the application using native Go cross-compilation
-    internal: true
+    summary: Builds the application for Windows (from any system, no cgo)
     deps:
-      - task: common:go:mod:tidy
       - task: common:build:frontend
         vars:
           BUILD_FLAGS:
             ref: .BUILD_FLAGS
-          OBFUSCATED:
-            ref: .OBFUSCATED
           DEV:
             ref: .DEV
       - task: common:generate:icons
-    preconditions:
-      - sh: '{{if eq .OBFUSCATED "true"}}command -v garble >/dev/null 2>&1{{else}}true{{end}}'
-        msg: "garble is required for obfuscated builds. Install it with: go install mvdan.cc/garble@v0.16.0 (requires Go 1.24+). See https://github.com/burrowers/garble/releases for version/toolchain compatibility."
     cmds:
+      # The icon and the version, for this build only: left behind by a build
+      # that failed, the file would go into the next one, whatever it is for.
+      - defer: { task: clean:syso }
       - task: generate:syso
         vars:
           ARCH: '{{.ARCH}}'
-      - '{{if eq .OBFUSCATED "true"}}garble {{.GARBLE_ARGS}} build{{else}}go build{{end}} {{.BUILD_FLAGS}} -o "{{.OUTPUT}}"'
-      - cmd: powershell Remove-item *.syso
-        platforms: [windows]
-      - cmd: rm -f *.syso
-        platforms: [linux, darwin]
+      - go build {{.BUILD_FLAGS}} -o "{{.OUTPUT}}"
     vars:
-      BUILD_FLAGS: '{{if eq .DEV "true"}}{{if or .EXTRA_TAGS (eq .OBFUSCATED "true")}}-tags {{if eq .OBFUSCATED "true"}}wails_obfuscated{{if .EXTRA_TAGS}},{{end}}{{end}}{{.EXTRA_TAGS}} {{end}}-buildvcs=false -gcflags=all="-l"{{else}}-tags production{{if eq .OBFUSCATED "true"}},wails_obfuscated{{end}}{{if .EXTRA_TAGS}},{{.EXTRA_TAGS}}{{end}} -trimpath -buildvcs=false -ldflags="-w -s -H windowsgui"{{end}}'
+      BUILD_FLAGS: '{{if eq .DEV "true"}}{{if .EXTRA_TAGS}}-tags {{.EXTRA_TAGS}} {{end}}-buildvcs=false -gcflags=all="-l"{{else}}-tags production{{if .EXTRA_TAGS}},{{.EXTRA_TAGS}}{{end}} -trimpath -buildvcs=false -ldflags="-w -s -H windowsgui"{{end}}'
       # Where the exe lands. The installer builds a second flavour of the same
       # program and must not overwrite the portable one, so this is a variable
       # rather than a constant — the same shape the Linux build already has.
@@ -66,45 +31,14 @@ tasks:
       OUTPUT: '{{.OUTPUT | default .DEFAULT_OUTPUT}}'
     env:
       GOOS: windows
-      CGO_ENABLED: '{{.CGO_ENABLED | default "0"}}'
+      CGO_ENABLED: 0
       GOARCH: '{{.ARCH | default ARCH}}'
-
-  build:docker:
-    summary: Cross-compiles for Windows using Docker with Zig (for CGO builds on non-Windows)
-    internal: true
-    deps:
-      - task: common:build:frontend
-        vars:
-          OBFUSCATED:
-            ref: .OBFUSCATED
-      - task: common:generate:icons
-    preconditions:
-      - sh: docker info > /dev/null 2>&1
-        msg: "Docker is required for CGO cross-compilation. Please install Docker."
-      - sh: docker image inspect {{.CROSS_IMAGE}} > /dev/null 2>&1
-        msg: |
-          Docker image '{{.CROSS_IMAGE}}' not found.
-          Build it first: wails3 task setup:docker
-    cmds:
-      - task: generate:syso
-        vars:
-          ARCH: '{{.ARCH}}'
-      - docker run --rm -v "{{.ROOT_DIR}}:/app" {{.DOCKER_MOUNTS}} -e APP_NAME="{{.APP_NAME}}" {{if .EXTRA_TAGS}}-e EXTRA_TAGS="{{.EXTRA_TAGS}}"{{end}} {{if eq .OBFUSCATED "true"}}-e OBFUSCATED=true{{end}} {{if .GARBLE_ARGS}}-e GARBLE_ARGS="{{.GARBLE_ARGS}}"{{end}} {{.CROSS_IMAGE}} windows {{.DOCKER_ARCH}}
-      - cmd: docker run --rm -v "{{.ROOT_DIR}}:/app" alpine chown -R $(id -u):$(id -g) /app/bin
-        platforms: [linux, darwin]
-      - rm -f *.syso
-    vars:
-      DOCKER_ARCH: '{{.ARCH | default "amd64"}}'
-      # Generate Docker volume mounts: Go module cache + go.mod replace directives
-      # Uses wails3 tool docker-mounts for cross-platform compatibility (Windows/Linux/macOS)
-      DOCKER_MOUNTS:
-        sh: 'wails3 tool docker-mounts'
 
   package:
     summary: Builds the Windows installer
-    # Not the stock Wails NSIS/MSIX targets (still below, unused): those install
-    # one exe, and Vair installs a program, its helper service and the engines
-    # beside them. The script is build/windows/installer/vair.iss.
+    # Not Wails' own NSIS and MSIX targets: those install one exe, and Vair
+    # installs a program, its helper service and the engines beside them. The
+    # script is build/windows/installer/vair.iss.
     cmds:
       - task: create:inno:installer
 
@@ -148,17 +82,17 @@ tasks:
     preconditions:
       # test -f, not -x: Task runs preconditions through its own shell, and on
       # Windows nothing has an execute bit for -x to find.
-      - sh: 'command -v ISCC >/dev/null 2>&1 || test -f "{{.ISCC_PATH}}"'
+      - sh: 'test -f "{{.ISCC_PATH}}"'
         msg: |
-          The Inno Setup compiler (ISCC.exe) was not found. Install Inno Setup 6 or
+          The Inno Setup compiler (ISCC.exe) was not found. Install Inno Setup 7 or
           newer, or point ISCC at it:
             wails3 task windows:package ISCC="C:/path/to/ISCC.exe"
-      - sh: 'test -f "{{.ROOT_DIR}}/bin/sing-box.exe" && test -f "{{.ROOT_DIR}}/bin/xray.exe"'
-        msg: "The engines are missing from bin/. Run download-engines.ps1 first."
+      - sh: 'for f in sing-box.exe xray.exe winws2.exe cygwin1.dll WinDivert.dll WinDivert64.sys; do test -f "{{.ROOT_DIR}}/bin/$f" || exit 1; done'
+        msg: "The engines are missing from bin/. Run scripts/download-engines.ps1 first."
     cmds:
-      # The WebView2 bootstrapper is fetched, not committed — the same rule the
-      # engines follow. It is Microsoft's, it changes on its own schedule, and a
-      # binary in the history is a binary in the history forever.
+      # The WebView2 bootstrapper is Microsoft's; wails3 carries it and writes it
+      # out here, so the one in the setup program is the one of the Wails version
+      # go.mod pins.
       - wails3 generate webview2bootstrapper -dir "{{.ROOT_DIR}}/build/windows/installer"
       # Only the version is passed in. The paths stay in the script, relative to
       # it: a Windows path on an ISCC command line loses its backslashes to the
@@ -166,9 +100,26 @@ tasks:
       # should have to know to build a release.
       - '"{{.ISCC_PATH}}" /DAppVersion={{.VERSION}} vair.iss'
     vars:
-      # A portable Inno Setup is the usual arrangement on a build machine that is
-      # not allowed to install one; override for any other location.
-      ISCC_PATH: '{{.ISCC | default "C:/Users/user/AppData/Local/Programs/InnoSetup7/ISCC.exe"}}'
+      # ISCC=<path> when given, else the folders Inno Setup 7 installs to (per
+      # user or for all users), else ISCC.exe on PATH. The folders go first: an
+      # Inno Setup 6 left on PATH cannot compile vair.iss. The precondition above
+      # names it when none of them has it.
+      ISCC_PATH:
+        sh: |
+          if [ -n "{{.ISCC}}" ]; then echo "{{.ISCC}}"; exit 0; fi
+          for p in "$LOCALAPPDATA/Programs/InnoSetup7/ISCC.exe" "$LOCALAPPDATA/Programs/Inno Setup 7/ISCC.exe" \
+              "C:/Program Files/Inno Setup 7/ISCC.exe" "$(command -v ISCC 2>/dev/null)"; do
+            if [ -n "$p" ] && [ -f "$p" ]; then echo "$p"; exit 0; fi
+          done
+          echo ISCC.exe
+
+  clean:syso:
+    internal: true
+    cmds:
+      - cmd: powershell -NoProfile -Command "Remove-Item *.syso"
+        platforms: [windows]
+      - cmd: rm -f *.syso
+        platforms: [linux, darwin]
 
   generate:syso:
     summary: Generates Windows `.syso` file
@@ -178,84 +129,6 @@ tasks:
     vars:
       ARCH: '{{.ARCH | default ARCH}}'
 
-  create:nsis:installer:
-    summary: Creates an NSIS installer
-    dir: build/windows/nsis
-    deps:
-      - task: build
-    preconditions:
-      - sh: '[ "{{.INSTALL_SCOPE}}" = "user" ] || [ "{{.INSTALL_SCOPE}}" = "machine" ]'
-        msg: "INSTALL_SCOPE must be 'user' or 'machine', got '{{.INSTALL_SCOPE}}'"
-    cmds:
-      # Create the Microsoft WebView2 bootstrapper if it doesn't exist
-      - wails3 generate webview2bootstrapper -dir "{{.ROOT_DIR}}/build/windows/nsis"
-      - |
-        {{if eq OS "windows"}}
-        makensis {{if eq .INSTALL_SCOPE "user"}}-DWAILS_INSTALL_SCOPE=user -DREQUEST_EXECUTION_LEVEL=user {{end}}-DARG_WAILS_{{.ARG_FLAG}}_BINARY="{{.ROOT_DIR}}\{{.BIN_DIR}}\{{.APP_NAME}}.exe" project.nsi
-        {{else}}
-        makensis {{if eq .INSTALL_SCOPE "user"}}-DWAILS_INSTALL_SCOPE=user -DREQUEST_EXECUTION_LEVEL=user {{end}}-DARG_WAILS_{{.ARG_FLAG}}_BINARY="{{.ROOT_DIR}}/{{.BIN_DIR}}/{{.APP_NAME}}.exe" project.nsi
-        {{end}}
-    vars:
-      ARCH: '{{.ARCH | default ARCH}}'
-      ARG_FLAG: '{{if eq .ARCH "amd64"}}AMD64{{else}}ARM64{{end}}'
-      INSTALL_SCOPE: '{{.INSTALL_SCOPE | default "machine"}}'
-
-  create:msix:package:
-    summary: Creates an MSIX package
-    deps:
-      - task: build
-    cmds:
-      - |-
-        wails3 tool msix \
-          --config "{{.ROOT_DIR}}/wails.json" \
-          --name "{{.APP_NAME}}" \
-          --executable "{{.ROOT_DIR}}/{{.BIN_DIR}}/{{.APP_NAME}}.exe" \
-          --arch "{{.ARCH}}" \
-          --out "{{.ROOT_DIR}}/{{.BIN_DIR}}/{{.APP_NAME}}-{{.ARCH}}.msix" \
-          {{if .CERT_PATH}}--cert "{{.CERT_PATH}}"{{end}} \
-          {{if .PUBLISHER}}--publisher "{{.PUBLISHER}}"{{end}} \
-          {{if .USE_MSIX_TOOL}}--use-msix-tool{{else}}--use-makeappx{{end}}
-    vars:
-      ARCH: '{{.ARCH | default ARCH}}'
-      CERT_PATH: '{{.CERT_PATH | default ""}}'
-      PUBLISHER: '{{.PUBLISHER | default ""}}'
-      USE_MSIX_TOOL: '{{.USE_MSIX_TOOL | default "false"}}'
-
-  install:msix:tools:
-    summary: Installs tools required for MSIX packaging
-    cmds:
-      - wails3 tool msix-install-tools
-
   run:
     cmds:
       - '{{.BIN_DIR}}/{{.APP_NAME}}.exe'
-
-  sign:
-    summary: Signs the Windows executable
-    desc: |
-      Signs the .exe with an Authenticode certificate.
-      Set SIGN_CERTIFICATE or SIGN_THUMBPRINT to override the certificate
-      configured globally via `wails3 setup` (~/.config/wails/defaults.yaml).
-      Password is retrieved from system keychain (run: wails3 setup signing)
-    deps:
-      - task: build
-    cmds:
-      # Certificate vars are optional: if unset, `wails3 tool sign` falls back to
-      # the certificate configured globally via `wails3 setup`.
-      - wails3 tool sign --input "{{.BIN_DIR}}/{{.APP_NAME}}.exe" {{if .SIGN_CERTIFICATE}}--certificate "{{.SIGN_CERTIFICATE}}"{{end}} {{if .SIGN_THUMBPRINT}}--thumbprint "{{.SIGN_THUMBPRINT}}"{{end}} {{if .TIMESTAMP_SERVER}}--timestamp "{{.TIMESTAMP_SERVER}}"{{end}}
-
-  sign:installer:
-    summary: Signs the NSIS installer
-    desc: |
-      Creates and signs the NSIS installer.
-      Set SIGN_CERTIFICATE or SIGN_THUMBPRINT to override the certificate
-      configured globally via `wails3 setup` (~/.config/wails/defaults.yaml).
-      Password is retrieved from system keychain (run: wails3 setup signing)
-    deps:
-      - task: create:nsis:installer
-        vars:
-          INSTALL_SCOPE: '{{.INSTALL_SCOPE | default "machine"}}'
-    vars:
-      INSTALL_SCOPE: '{{.INSTALL_SCOPE | default "machine"}}'
-    cmds:
-      - wails3 tool sign --input "build/windows/nsis/{{.APP_NAME}}-installer.exe" {{if .SIGN_CERTIFICATE}}--certificate "{{.SIGN_CERTIFICATE}}"{{end}} {{if .SIGN_THUMBPRINT}}--thumbprint "{{.SIGN_THUMBPRINT}}"{{end}} {{if .TIMESTAMP_SERVER}}--timestamp "{{.TIMESTAMP_SERVER}}"{{end}}

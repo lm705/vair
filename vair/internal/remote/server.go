@@ -2,20 +2,20 @@
 // shows, over HTTP on the local network, so a phone or another computer can
 // drive a running Vair.
 //
-// Access is a single secret key. Everything the desktop UI can call is callable
-// here, which is why the key is treated as a credential rather than a
-// convenience — see remoteAuth.
+// Access is a single secret key. Nearly everything the desktop UI can do can be
+// done here, which is why the key is treated as a credential rather than a
+// convenience — see server.ServeHTTP.
 package remote
 
 import (
 	"context"
+	"crypto/sha256"
 	"crypto/subtle"
-	"encoding/json"
+	"encoding/base64"
 	"fmt"
 	"io"
 	"io/fs"
 	"log"
-	"log/slog"
 	"net"
 	"net/http"
 	"os"
@@ -23,11 +23,11 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
-	"github.com/wailsapp/wails/v3/pkg/application"
-
 	"vair/core"
+	"vair/internal/osutil"
 	"vair/internal/shell"
 )
 
@@ -38,28 +38,75 @@ import (
 //
 // How the unchanged frontend works in a plain browser:
 //   - Config calls: the bundled @wailsio/runtime posts every Call.ByID to
-//     `<origin>/wails/runtime`. We hand that to a real Wails HTTPTransport +
-//     MessageProcessor, which dispatches to the SAME bound services (they resolve
-//     through the process-global binding registry), so no per-method wiring.
+//     `<origin>/wails/runtime`, and they reach the SAME bound services (calls.go).
 //   - Events: the webview normally pushes them via injected IPC, which a browser
 //     doesn't get. Instead we stream them as Server-Sent Events on /wails/events;
 //     a tiny client shim (main.tsx) feeds each one to window._wails
 //     .dispatchWailsEvent, which drives the existing Events.On listeners.
 //
-// Security: bound to all interfaces (so the phone can reach it) but gated by a
-// random per-install token — the first request must carry ?key=<token>, after
-// which an auth cookie carries it. No token, no access; disabled by default.
+// Security: bound to all interfaces (so the phone can reach it), it answers only
+// devices on the computer's local networks (near.go) and only with a random
+// per-install token — the first request must carry ?key=<token>, after which an
+// auth cookie carries it — and does for them what concerns Vair, not the
+// computer (calls.go). Disabled by default.
 
 var (
-	remoteMu     sync.Mutex
-	remoteServer *http.Server
-	remoteHub    = &sseHub{clients: map[chan []byte]struct{}{}}
+	// applyMu lets one change of the server through at a time. A new port and a
+	// new key, asked for from two windows, each stop what runs and start anew,
+	// and the firewall rule the first one removes is the one the second has just
+	// made. It is held across the firewall call, which can take seconds, so
+	// nothing that only asks for the state waits for it.
+	applyMu sync.Mutex
+
+	ruleMade bool // the firewall rule is there; guarded by applyMu
+
+	remoteMu     sync.Mutex // guards the two below
+	remoteServer *server
 	// listenErr is why the server is not running although it is switched on,
 	// "" otherwise. The settings screen shows it under the port: a server that
 	// could not start used to leave a link and a QR code there that led
 	// nowhere, with the reason only on stderr.
 	listenErr string
 )
+
+// server is one run of the web interface: on one port, with one key.
+type server struct {
+	http  *http.Server
+	ln    net.Listener
+	token string
+	hub   *sseHub
+	next  *http.ServeMux // what a request with the key gets
+	ended atomic.Bool    // told to stop: whoever is still connected gets nothing more
+}
+
+// closeWithin is how long requests already accepted may take to finish once
+// the server is told to stop. One of them can be the very request that asked
+// for the stop — a new key or another port, from the web page itself — and its
+// answer is what tells the page how to go on.
+const closeWithin = 10 * time.Second
+
+// close frees the port at once and ends the rest behind the caller's back.
+func (s *server) close() {
+	_ = s.ln.Close()
+	s.ended.Store(true)
+	// The event streams end only when told to: left open, they kept Shutdown
+	// waiting for its whole time.
+	s.hub.closeAll()
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), closeWithin)
+		defer cancel()
+		if s.http.Shutdown(ctx) != nil {
+			_ = s.http.Close()
+		}
+	}()
+}
+
+// current is the server that runs now, or nil.
+func current() *server {
+	remoteMu.Lock()
+	defer remoteMu.Unlock()
+	return remoteServer
+}
 
 // Status reports whether the server is accepting connections and, when it
 // was asked to and is not, why.
@@ -69,47 +116,40 @@ func Status() (listening bool, reason string) {
 	return remoteServer != nil, listenErr
 }
 
+// setServer records what runs now, or why nothing does.
+func setServer(s *server, why string) {
+	remoteMu.Lock()
+	remoteServer, listenErr = s, why
+	remoteMu.Unlock()
+	tellWindows()
+}
+
+// tellWindows has an open settings screen ask for the state and the key again.
+// Only the native windows hear it: a page that has just been cut off must not.
+func tellWindows() {
+	if app := shell.App(); app != nil {
+		app.Event.Emit("remote_update", nil)
+	}
+}
+
 const remoteCookie = "vair_remote"
 
-// startRemoteServer brings the LAN server up (idempotent). Called when the
-// setting is enabled and at startup if it was left on.
+// start brings the server up (idempotent). Called when the setting is enabled
+// and at startup if it was left on, with applyMu held.
 func start() {
-	remoteMu.Lock()
-	defer remoteMu.Unlock()
-	if remoteServer != nil {
+	if on, _ := Status(); on {
 		return
 	}
 	token := core.EnsureRemoteToken()
-
 	if uiAssets == nil {
 		log.Print("remote: no frontend to serve — SetAssets was never called")
 		return
 	}
-	fileServer := http.FileServer(http.FS(uiAssets))
-
-	// Reuse Wails' own call machinery: a MessageProcessor resolves Call.ByID
-	// against the process-global bindings; the HTTP transport decodes the
-	// /wails/runtime POST body and invokes it.
-	quiet := slog.New(slog.NewTextHandler(io.Discard, nil))
-	mp := application.NewMessageProcessor(quiet)
-	tr := application.NewHTTPTransport()
-	_ = tr.Start(context.Background(), mp)
-	runtimeMW := tr.Handler() // middleware: intercepts /wails/runtime, else next
-
-	mux := http.NewServeMux()
-	mux.HandleFunc("/wails/events", remoteHub.serve)
-	// Everything else: the runtime middleware (handles /wails/runtime) falling
-	// back to the static frontend.
-	mux.Handle("/", runtimeMW(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if isIndexRequest(r.URL.Path) {
-			serveRemoteIndex(w, r, uiAssets)
-			return
-		}
-		fileServer.ServeHTTP(w, r)
-	})))
-
 	port := Port()
-	shell.EnsureFirewallRule(port) // best-effort; harmless when the firewall is off
+	// Before listening, or Windows asks its own question about a program that
+	// listens. Best-effort; harmless when the firewall is off.
+	shell.EnsureFirewallRule(port)
+	ruleMade = true
 
 	// Listen on the IPv4 wildcard EXPLICITLY. &http.Server{Addr: ":port"} binds
 	// the IPv6 wildcard (`::`) in dual-stack mode; on Windows with several
@@ -119,26 +159,14 @@ func start() {
 	// IPv4 interface with no dual-stack ambiguity.
 	ln, err := net.Listen("tcp4", fmt.Sprintf("0.0.0.0:%d", port))
 	if err != nil {
-		listenErr = fmt.Sprintf("port %d is taken by another program", port)
+		setServer(nil, whyNotListening(port, err))
 		core.LogEvent("error", "web interface: cannot listen on port %d: %v", port, err)
-		shell.RemoveFirewallRule()
-		remoteServer = nil
+		removeRule()
 		return
 	}
-	listenErr = ""
-	remoteServer = &http.Server{Handler: remoteAuth(token, mux)}
-	srv := remoteServer
-	go func() {
-		if err := srv.Serve(ln); err != nil && err != http.ErrServerClosed {
-			core.LogEvent("error", "web interface: the server stopped: %v", err)
-			remoteMu.Lock()
-			if remoteServer == srv {
-				remoteServer = nil
-				listenErr = "the server stopped; the log says why"
-			}
-			remoteMu.Unlock()
-		}
-	}()
+	srv := newServer(ln, token, uiAssets)
+	setServer(srv, "")
+	go srv.serve()
 	// The key is deliberately NOT logged. It is a full-control credential —
 	// every binding is callable with it — and this line goes to stderr, which on
 	// a desktop session means the system journal. The complete link, with the
@@ -147,6 +175,47 @@ func start() {
 		log.Printf("remote: listening — http://%s:%d/ (key in Settings)", ips[0], port)
 	} else {
 		log.Printf("remote: listening on 0.0.0.0:%d (key in Settings)", port)
+	}
+}
+
+// newServer is the web interface for ln, answering to token.
+func newServer(ln net.Listener, token string, ui fs.FS) *server {
+	s := &server{ln: &nearListener{Listener: ln}, token: token, hub: newHub(), next: http.NewServeMux()}
+	s.http = &http.Server{
+		Handler: s,
+		// Before the key is known to be right a connection gets this long to ask
+		// for something: held open without limit, a few hundred of them were
+		// enough to keep the program busy.
+		ReadHeaderTimeout: 10 * time.Second,
+		IdleTimeout:       2 * time.Minute,
+		MaxHeaderBytes:    16 << 10,
+	}
+	fileServer := http.FileServer(http.FS(ui))
+	s.next.Handle("/wails/runtime", newCalls(&s.ended))
+	s.next.HandleFunc("/wails/events", s.hub.serve)
+	s.next.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		if isIndexRequest(r.URL.Path) {
+			serveRemoteIndex(w, r, ui)
+			return
+		}
+		fileServer.ServeHTTP(w, r)
+	})
+	return s
+}
+
+// serve answers requests until the server is closed.
+func (s *server) serve() {
+	err := s.http.Serve(s.ln)
+	remoteMu.Lock()
+	byItself := remoteServer == s // stop takes it out before closing it
+	if byItself {
+		remoteServer, listenErr = nil, "the server stopped; the log says why"
+	}
+	remoteMu.Unlock()
+	if byItself {
+		core.LogEvent("error", "web interface: the server stopped: %v", err)
+		s.close()
+		tellWindows()
 	}
 }
 
@@ -166,34 +235,37 @@ func Port() int {
 	return core.WebPort()
 }
 
+// whyNotListening is a refused port in the words the settings screen knows.
+func whyNotListening(port int, err error) string {
+	switch {
+	case osutil.PortTaken(err):
+		return fmt.Sprintf("port %d is taken by another program", port)
+	case osutil.BindRefusedBySystem(err):
+		return fmt.Sprintf("port %d is refused by the system", port)
+	}
+	return "the server did not start; the log says why"
+}
+
 // Restart applies a port/token change: the running server binds the
 // old port and its auth middleware holds the old token in a closure, so both
 // changes need a stop + fresh start (no-op parts are cheap/idempotent).
 func Restart() {
+	applyMu.Lock()
+	defer applyMu.Unlock()
 	stop()
-	ApplySetting()
-}
-
-// stopRemoteServer shuts the LAN server down (idempotent).
-func stop() {
-	remoteMu.Lock()
-	srv := remoteServer
-	remoteServer = nil
-	listenErr = ""
-	remoteMu.Unlock()
-	if srv == nil {
-		return
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-	defer cancel()
-	_ = srv.Shutdown(ctx)
-	remoteHub.closeAll()
-	shell.RemoveFirewallRule()
+	apply()
 }
 
 // ApplySetting starts or stops the server to match the current setting.
-// VAIR_REMOTE_FORCE=1 forces it on regardless (headless / testing).
 func ApplySetting() {
+	applyMu.Lock()
+	defer applyMu.Unlock()
+	apply()
+}
+
+// apply is ApplySetting with applyMu held.
+// VAIR_REMOTE_FORCE=1 forces the server on regardless (headless / testing).
+func apply() {
 	enabled, _ := core.RemoteConfig()
 	if os.Getenv("VAIR_REMOTE_FORCE") == "1" {
 		enabled = true
@@ -202,6 +274,26 @@ func ApplySetting() {
 		start()
 	} else {
 		stop()
+	}
+}
+
+// stop shuts the server down (idempotent), with applyMu held.
+func stop() {
+	remoteMu.Lock()
+	srv := remoteServer
+	remoteServer, listenErr = nil, ""
+	remoteMu.Unlock()
+	if srv != nil {
+		srv.close()
+	}
+	removeRule()
+}
+
+// removeRule takes back the firewall rule start made, with applyMu held.
+func removeRule() {
+	if ruleMade {
+		shell.RemoveFirewallRule()
+		ruleMade = false
 	}
 }
 
@@ -218,135 +310,76 @@ func sameSecret(a, b string) bool {
 	return subtle.ConstantTimeCompare([]byte(a), []byte(b)) == 1
 }
 
-// remoteAuth gates every request on the token: a valid ?key= (which then sets an
-// auth cookie so subsequent asset/API requests pass) or the cookie itself.
-func remoteAuth(token string, next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if token == "" {
-			http.Error(w, "remote access not configured", http.StatusServiceUnavailable)
-			return
-		}
-		// Constant time: the comparison is against a secret, and a byte-by-byte
-		// one answers a little faster the earlier it differs.
-		if key := r.URL.Query().Get("key"); sameSecret(key, token) {
-			http.SetCookie(w, &http.Cookie{
-				Name: remoteCookie, Value: token, Path: "/",
-				HttpOnly: true, SameSite: http.SameSiteLaxMode, MaxAge: 30 * 24 * 3600,
-			})
-			next.ServeHTTP(w, r)
-			return
-		}
-		if c, err := r.Cookie(remoteCookie); err == nil && sameSecret(c.Value, token) {
-			next.ServeHTTP(w, r)
-			return
-		}
+// pagePolicy is what the page may load and who may show it: everything from
+// this server, nothing from elsewhere, and in nobody's frame. The styles are
+// React's, the pictures the background and the QR codes.
+var pagePolicy = "default-src 'self'; script-src 'self' '" + scriptHash(remoteMarkerJS) + "'; " +
+	"style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; object-src 'none'; " +
+	"base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+
+func scriptHash(js string) string {
+	sum := sha256.Sum256([]byte(js))
+	return "sha256-" + base64.StdEncoding.EncodeToString(sum[:])
+}
+
+// ServeHTTP lets a request through with the key: in the link (?key=), which
+// gets an auth cookie, or in that cookie.
+func (s *server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	h := w.Header()
+	h.Set("Content-Security-Policy", pagePolicy)
+	h.Set("Referrer-Policy", "no-referrer")
+	h.Set("X-Content-Type-Options", "nosniff")
+	h.Set("X-Frame-Options", "DENY")
+
+	index := isIndexRequest(r.URL.Path)
+	key := ""
+	if index {
+		key = r.URL.Query().Get("key")
+	}
+	// Constant time: the comparison is against a secret, and a byte-by-byte
+	// one answers a little faster the earlier it differs.
+	ok := key != "" && sameSecret(key, s.token)
+	for _, c := range r.CookiesNamed(remoteCookie) {
+		ok = ok || sameSecret(c.Value, s.token)
+	}
+	if !ok || s.token == "" || s.ended.Load() {
+		refuse(w, index)
+		return
+	}
+	if index {
+		// Again with every opening: the 30 days count from the last one.
+		http.SetCookie(w, &http.Cookie{
+			Name: remoteCookie, Value: s.token, Path: "/",
+			HttpOnly: true, SameSite: http.SameSiteLaxMode, MaxAge: 30 * 24 * 3600,
+		})
+	}
+	if key != "" {
+		// The key does not stay in the address bar and the history, where it is
+		// read over a shoulder, synced to other devices and sent with a shared
+		// link.
+		h.Set("Cache-Control", "no-store")
+		http.Redirect(w, r, "/", http.StatusSeeOther)
+		return
+	}
+	s.next.ServeHTTP(w, r)
+}
+
+// refusal is what a browser without the key is shown.
+const refusal = `<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width">` +
+	`<title>Vair</title></head><body style="font:16px sans-serif;margin:2em;max-width:40em">` +
+	`<p>This link has no valid key. Open the link or the QR code from Vair on the computer: Settings → Remote access.</p>` +
+	`<p lang="ru">В ссылке нет действующего ключа. Откройте ссылку или QR-код из Vair на компьютере: Настройки → Удалённый доступ.</p>` +
+	`</body></html>`
+
+func refuse(w http.ResponseWriter, page bool) {
+	if !page {
 		http.Error(w, "forbidden", http.StatusForbidden)
-	})
-}
-
-// Emit fans a core event out to every connected SSE client, shaped like a
-// Wails event ({name,data}) so the browser shim can hand it straight to
-// window._wails.dispatchWailsEvent. No-op when nothing is connected.
-func Emit(event string, data any) {
-	if !remoteHub.hasClients() {
 		return
 	}
-	b, err := json.Marshal(struct {
-		Name string `json:"name"`
-		Data any    `json:"data"`
-	}{event, data})
-	if err != nil {
-		return
-	}
-	remoteHub.broadcast(b)
-}
-
-// ── SSE hub ────────────────────────────────────────────────────────────────
-
-type sseHub struct {
-	mu      sync.Mutex
-	clients map[chan []byte]struct{}
-}
-
-func (h *sseHub) hasClients() bool {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	return len(h.clients) > 0
-}
-
-func (h *sseHub) add() chan []byte {
-	ch := make(chan []byte, 64)
-	h.mu.Lock()
-	h.clients[ch] = struct{}{}
-	h.mu.Unlock()
-	return ch
-}
-
-func (h *sseHub) remove(ch chan []byte) {
-	h.mu.Lock()
-	if _, ok := h.clients[ch]; ok {
-		delete(h.clients, ch)
-		close(ch)
-	}
-	h.mu.Unlock()
-}
-
-func (h *sseHub) closeAll() {
-	h.mu.Lock()
-	for ch := range h.clients {
-		delete(h.clients, ch)
-		close(ch)
-	}
-	h.mu.Unlock()
-}
-
-func (h *sseHub) broadcast(b []byte) {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	for ch := range h.clients {
-		select {
-		case ch <- b:
-		default: // slow client — drop this event rather than block the emitter
-		}
-	}
-}
-
-func (h *sseHub) serve(w http.ResponseWriter, r *http.Request) {
-	flusher, ok := w.(http.Flusher)
-	if !ok {
-		http.Error(w, "streaming unsupported", http.StatusInternalServerError)
-		return
-	}
-	w.Header().Set("Content-Type", "text/event-stream")
-	w.Header().Set("Cache-Control", "no-cache")
-	w.Header().Set("Connection", "keep-alive")
-	w.Header().Set("X-Accel-Buffering", "no")
-	ch := h.add()
-	defer h.remove(ch)
-
-	// A retry hint + an initial comment so EventSource considers the stream open.
-	fmt.Fprint(w, "retry: 2000\n: connected\n\n")
-	flusher.Flush()
-
-	ping := time.NewTicker(25 * time.Second)
-	defer ping.Stop()
-	for {
-		select {
-		case b, ok := <-ch:
-			if !ok {
-				return
-			}
-			w.Write([]byte("data: "))
-			w.Write(b)
-			w.Write([]byte("\n\n"))
-			flusher.Flush()
-		case <-ping.C:
-			fmt.Fprint(w, ": ping\n\n")
-			flusher.Flush()
-		case <-r.Context().Done():
-			return
-		}
-	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(http.StatusForbidden)
+	_, _ = io.WriteString(w, refusal)
 }
 
 // LocalIPv4s returns the machine's non-loopback IPv4 addresses (for the
@@ -354,9 +387,12 @@ func (h *sseHub) serve(w http.ResponseWriter, r *http.Request) {
 // Radmin VPN (26.0.0.0/8), Hamachi (25/8), Tailscale (100.64/10) or other
 // virtual adapters otherwise gets one of those as [0] — an address the phone's
 // Wi-Fi can't reach. Link-local 169.254.* (APIPA) is dropped entirely.
+//
+// The tunnel's own address is left out: while the TUN mode is on it was offered
+// for the link like any other, and it leads nowhere from another device.
 func LocalIPv4s() []string {
 	var out []string
-	addrs, err := net.InterfaceAddrs()
+	ifcs, err := net.Interfaces()
 	if err != nil {
 		return out
 	}
@@ -372,22 +408,35 @@ func LocalIPv4s() []string {
 			return 3 // virtual/VPN adapters (26.x Radmin, 25.x Hamachi, 100.64+ CGNAT…)
 		}
 	}
-	for _, a := range addrs {
-		ipnet, ok := a.(*net.IPNet)
-		if !ok || ipnet.IP.IsLoopback() {
+	for _, ifc := range ifcs {
+		if ifc.Flags&net.FlagUp == 0 || isOwnTunnel(ifc.Name) {
 			continue
 		}
-		v4 := ipnet.IP.To4()
-		if v4 == nil || (v4[0] == 169 && v4[1] == 254) {
+		addrs, err := ifc.Addrs()
+		if err != nil {
 			continue
 		}
-		out = append(out, v4.String())
+		for _, a := range addrs {
+			ipnet, ok := a.(*net.IPNet)
+			if !ok || ipnet.IP.IsLoopback() {
+				continue
+			}
+			v4 := ipnet.IP.To4()
+			if v4 == nil || (v4[0] == 169 && v4[1] == 254) {
+				continue
+			}
+			out = append(out, v4.String())
+		}
 	}
 	sort.SliceStable(out, func(i, j int) bool {
 		return rank(net.ParseIP(out[i]).To4()) < rank(net.ParseIP(out[j]).To4())
 	})
 	return out
 }
+
+// isOwnTunnel says whether an adapter is Vair's: "vair-<number>" on Windows, a
+// fixed name on Linux.
+func isOwnTunnel(name string) bool { return strings.HasPrefix(strings.ToLower(name), "vair") }
 
 // ── remote-mode marker ────────────────────────────────────────────────────────
 //
@@ -401,7 +450,10 @@ func LocalIPv4s() []string {
 // The signal is now explicit and set by the only party that actually knows: the
 // remote server stamps the pages IT serves. Anything without the stamp is the
 // native window, on every platform.
-const remoteMarker = `<script>window.__VAIR_REMOTE__=true</script>`
+const (
+	remoteMarkerJS = `window.__VAIR_REMOTE__=true`
+	remoteMarker   = "<script>" + remoteMarkerJS + "</script>"
+)
 
 func isIndexRequest(p string) bool {
 	return p == "/" || p == "/index.html"

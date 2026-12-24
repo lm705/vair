@@ -4,6 +4,7 @@ package engines
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -12,6 +13,8 @@ import (
 
 	"vair/core"
 	"vair/helper/winsys"
+	"vair/internal/osutil"
+	"vair/internal/tunclient"
 )
 
 // Engine discovery on Windows. Two layouts, one search order, and the same
@@ -22,6 +25,9 @@ import (
 //     Vair cannot rewrite it. Preferred whenever it exists.
 //  2. <folder of the exe> — engines sitting beside the program: a zip anyone
 //     unpacked, and the dev tree, where bin\ holds Vair.exe and both engines.
+//     Neither for a portable build, which carries its own: what lies beside it
+//     — in Downloads, as a rule — is some other program's xray.exe, and an
+//     elevated Vair would run it as administrator.
 //  3. %LOCALAPPDATA%\vair\bin — writable, and where the portable build unpacks
 //     the copies it carries inside itself.
 //
@@ -36,16 +42,17 @@ import (
 // a package directory is the wrong place for a file that changes. They live in
 // %LOCALAPPDATA%\vair\rulesets and are seeded from whatever shipped.
 
-// installedBinDir is the shipped copy of the engines: bin\ beside the running
-// exe, or the exe's own folder. "" when neither holds an engine. Symlinks are
-// resolved first so a shortcut target does not send us to the wrong folder.
-func installedBinDir() string {
+// installedBinDir is the shipped copy of the engines: the service's, or bin\
+// beside the running exe, or the exe's own folder — the last two not for a build
+// that carries engines. "" when none holds an engine. Symlinks are resolved
+// first so a shortcut target does not send us to the wrong folder.
+func installedBinDir(carried bool) string {
 	// With the helper service: its own bin\ — the engines it runs and the
 	// ones its blocks let out are those, so the app runs the same files. A
 	// portable copy on a machine with an installed Vair uses them too.
 	// Then Program Files\Vair, where the setup program puts them whatever
 	// folder it put the program in — for a copy whose service is missing.
-	for _, dir := range []string{core.ServiceInstallDir(), core.DefaultServiceDir()} {
+	for _, dir := range []string{tunclient.InstallDir(), tunclient.DefaultDir()} {
 		if dir == "" {
 			continue
 		}
@@ -53,6 +60,9 @@ func installedBinDir() string {
 		if fileExists(filepath.Join(bin, "sing-box.exe")) && fileExists(filepath.Join(bin, "xray.exe")) {
 			return bin
 		}
+	}
+	if carried {
+		return ""
 	}
 	exe, err := os.Executable()
 	if err != nil {
@@ -105,14 +115,7 @@ func elevated() bool { return windows.GetCurrentProcessToken().IsElevated() }
 // writableBinDir is %LOCALAPPDATA%\vair\bin — the portable build's own copy of
 // the engines, and the fallback for a dev tree.
 func writableBinDir() (string, error) {
-	local := os.Getenv("LOCALAPPDATA")
-	if local == "" {
-		local = os.Getenv("APPDATA")
-	}
-	if local == "" {
-		return os.MkdirTemp("", "vair-")
-	}
-	dir := filepath.Join(local, "vair", "bin")
+	dir := filepath.Join(osutil.AppDir(), "bin")
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return "", fmt.Errorf("create bin dir: %w", err)
 	}
@@ -143,8 +146,10 @@ var installed string
 // state.singboxBin == "" → the TUN pill shows "sing-box not found". The paths
 // are valid the instant the directory exists; in the portable build the .exe
 // files land a moment later (Extract), well before the user could click connect.
-func RegisterPaths() {
-	dir := installedBinDir()
+//
+// carried says this build has the engines inside.
+func RegisterPaths(carried bool) {
+	dir := installedBinDir(carried)
 	if dir != "" {
 		installed = dir
 	} else {
@@ -161,7 +166,13 @@ func RegisterPaths() {
 	core.SetEngines(filepath.Join(dir, "xray.exe"), filepath.Join(dir, "sing-box.exe"))
 
 	if rs, err := ruleSetsDir(); err == nil {
-		seedRuleSets(rs)
+		// The profile's bin\ is where 2.5 and earlier kept them: a set refreshed
+		// last week moves across instead of reverting to the baseline.
+		var old []string
+		if d, err := writableBinDir(); err == nil {
+			old = append(old, d)
+		}
+		seedRuleSets(rs, []string{installed}, old)
 		sweepLegacyRuleSets(rs)
 		core.SetRuleSetDir(rs)
 	}
@@ -196,27 +207,27 @@ func Extract(files []File) error {
 	if err != nil {
 		return err
 	}
+	sweepUnfinished(bin)
+	// Every file is tried, whatever happened to the one before: an engine still
+	// held by a process of the last run left the databases out as well, and xray
+	// did not start without them. Written aside and put in place whole
+	// (osutil.WriteFileDurable), so that a connection started meanwhile, or a
+	// start cut off here, does not find half an engine.
+	var failed []error
 	for _, f := range files {
 		dst := filepath.Join(destDirFor(f, bin, rs), f.Name)
-		if f.KeepExisting {
-			// A rule-set baseline: written only when MISSING, so a runtime
-			// refresh is never clobbered by the copy that shipped with the
-			// release.
-			if _, statErr := os.Stat(dst); statErr == nil {
-				continue
-			}
-			os.WriteFile(dst, f.Data, os.FileMode(f.Perm)) //nolint:errcheck
+		// A rule-set baseline is written only when MISSING, so a runtime refresh
+		// is never clobbered by the copy that shipped with the release.
+		if f.KeepExisting && fileExists(dst) || !f.KeepExisting && !needsExtract(dst, f.Data) {
 			continue
 		}
-		if needsExtract(dst, f.Data) {
-			if err := os.WriteFile(dst, f.Data, os.FileMode(f.Perm)); err != nil {
-				return fmt.Errorf("extract %s: %w", f.Name, err)
-			}
+		if err := osutil.WriteFileDurable(dst, f.Data, os.FileMode(f.Perm)); err != nil {
+			failed = append(failed, fmt.Errorf("%s: %w", f.Name, err))
 		}
 	}
 	core.SetBinDir(bin)
 	core.SetEngines(filepath.Join(bin, "xray.exe"), filepath.Join(bin, "sing-box.exe"))
-	return nil
+	return errors.Join(failed...)
 }
 
 // destDirFor sorts one embedded file into the directory it belongs in: engines
@@ -229,52 +240,7 @@ func destDirFor(f File, bin, rulesets string) string {
 	return bin
 }
 
-// seedRuleSets copies the geo data and rule-sets that shipped with the program
-// into the writable directory, once, for files that aren't there yet.
-//
-// It has to happen before anything reads them: xray resolves geoip.dat and
-// geosite.dat through XRAY_LOCATION_ASSET, which core points here, and refuses
-// to start without them.
-//
-// Existing files are never overwritten — a refreshed copy is newer than the one
-// that shipped, and clobbering it at every launch would undo the refresh. That
-// is also what carries a 2.5-and-earlier profile forward: those releases kept
-// the rule-sets in bin\, so bin\ is one of the sources, and a set refreshed
-// last week moves across instead of reverting to the baseline.
-func seedRuleSets(dst string) {
-	for _, src := range ruleSetSourceDirs() {
-		if src == "" || src == dst {
-			continue
-		}
-		entries, err := os.ReadDir(src)
-		if err != nil {
-			continue
-		}
-		for _, e := range entries {
-			name := e.Name()
-			if e.IsDir() || !isRuleSetFile(name) || fileExists(filepath.Join(dst, name)) {
-				continue
-			}
-			if data, err := os.ReadFile(filepath.Join(src, name)); err == nil {
-				os.WriteFile(filepath.Join(dst, name), data, 0o644) //nolint:errcheck
-			}
-		}
-	}
-}
-
-// ruleSetSourceDirs are the places a shipped copy of the geo data can be, best
-// first: beside the installed engines, then the profile folder older releases
-// wrote to.
-func ruleSetSourceDirs() []string {
-	dirs := []string{installedBinDir()}
-	if d, err := writableBinDir(); err == nil {
-		dirs = append(dirs, d)
-	}
-	return dirs
-}
-
-// needsExtract reports whether dst is missing or differs from src (by size, then
-// the first 512 bytes — catches same-size updates).
+// needsExtract reports whether dst is missing or differs from src.
 func needsExtract(dst string, src []byte) bool {
 	info, err := os.Stat(dst)
 	if err != nil || info.Size() != int64(len(src)) {

@@ -1,15 +1,17 @@
 package services
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 
 	"vair/core"
+	"vair/internal/remote"
 	"vair/internal/shell"
 )
 
-// TabService backs the tab bar. Live changes also arrive via the "tabs_update"
-// and "active_tab" Wails events.
+// TabService backs the tab bar. The "tabs_update" and "active_tab" events say
+// that something changed; what it is now is asked for here.
 type TabService struct{}
 
 // List returns all tabs with their config counts.
@@ -53,7 +55,12 @@ func (t *TabService) AddSourceURL(id, url string) bool { return core.AddTabSourc
 
 // SetSettings applies the tab-settings modal state (live apply — re-fetches
 // sources when they changed, etc.; the 1.10 /api/tab/set-url).
-func (t *TabService) SetSettings(id string, req core.TabSettingsReq) {
+func (t *TabService) SetSettings(ctx context.Context, id string, req core.TabSettingsReq) {
+	if remote.FromWeb(ctx) {
+		// Files are chosen on the computer. A page may switch off or remove the
+		// ones the tab has, not name another path for the program to open.
+		req.Files = core.KnownTabFiles(id, req.Files)
+	}
 	core.SetTabSettings(id, req)
 }
 
@@ -68,10 +75,10 @@ func (t *TabService) SetRefresh(id string, min int, disabled bool, test string) 
 // files' metadata (name/path/size/mtime) for the tab-settings Files list.
 func (t *TabService) PickFiles() []core.TabFile {
 	dlg := shell.App().Dialog.OpenFile().
-		SetTitle("Vair — add config files").
+		SetTitle(shell.T("Vair — add config files", "Vair — файлы с конфигурациями")).
 		CanChooseFiles(true).
-		AddFilter("Config lists (*.txt)", "*.txt").
-		AddFilter("All files (*.*)", "*.*")
+		AddFilter(shell.T("Config lists", "Списки конфигураций")+" (*.txt)", "*.txt").
+		AddFilter(shell.T("All files", "Все файлы")+" (*.*)", "*.*")
 	paths, err := dlg.PromptForMultipleSelection()
 	if err != nil || len(paths) == 0 {
 		return nil

@@ -11,7 +11,9 @@ import (
 
 	"vair/core"
 	"vair/internal/engines"
+	"vair/internal/killswitch"
 	"vair/internal/remote"
+	"vair/internal/selfupdate"
 	"vair/internal/services"
 	"vair/internal/shell"
 )
@@ -49,7 +51,7 @@ func main() {
 	// there. Before the single-instance check, like
 	// the uninstaller's flag, because it is meant to run beside a running copy.
 	if shell.HasReleaseBlockFlag(os.Args) {
-		os.Exit(core.ReleaseBlockFromCommandLine())
+		os.Exit(killswitch.ReleaseFromCommandLine())
 	}
 	// And this one when the installer's "start with Windows" box was ticked: the
 	// program records its own setting rather than the installer writing the
@@ -66,6 +68,7 @@ func main() {
 	// "frontend/dist/index.html".
 	if dist, err := fs.Sub(assets, "frontend/dist"); err == nil {
 		remote.SetAssets(dist)
+		remote.SetMethods(services.WebMethods())
 	} else {
 		log.Printf("embedded frontend: %v", err)
 	}
@@ -79,7 +82,7 @@ func main() {
 
 	app := application.New(application.Options{
 		Name:        "Vair",
-		Description: "Vair 3.1.0",
+		Description: "Vair 3.1.3",
 		Services: []application.Service{
 			application.NewService(&services.ConfigService{}),
 			application.NewService(&services.TabService{}),
@@ -95,6 +98,7 @@ func main() {
 			application.NewService(&services.UnlockService{}),
 			application.NewService(&services.DPIService{}),
 		},
+		PanicHandler: shell.OnPanic,
 		Assets: application.AssetOptions{
 			Handler: application.AssetFileServerFS(assets),
 		},
@@ -127,6 +131,7 @@ func main() {
 				if msg == 0x0011 {
 					core.SessionEnding()
 				}
+				shell.OnWindowMessage(msg)
 				return 0, false
 			},
 			// The interface is a page served from inside the program and talks to
@@ -184,14 +189,14 @@ func main() {
 	// disk, the SOURCES network fetch, the background loops — is deferred to a
 	// goroutine so it never blocks the window from appearing.
 	core.PreloadSettings()
-	engines.RegisterPaths() // sing-box path known before the frontend asks
-	core.Init()             // SQLite store + tabs + configs into memory (data ready)
-	// Only the portable build carries engines to unpack.
-	core.SetPortableBuild(len(embeddedEngineFiles()) > 0)
+	portable := len(embeddedEngineFiles()) > 0 // only it carries engines to unpack
+	engines.RegisterPaths(portable)            // sing-box path known before the frontend asks
+	core.Init()                                // SQLite store + tabs + configs into memory (data ready)
+	core.SetPortableBuild(portable)
 	go func() {
-		core.CleanupUpdateLeftovers() // stray <exe>.new/.old from an aborted update
+		selfupdate.CleanupLeftovers() // stray <exe>.new/.old from an aborted update
 		if err := engines.Extract(embeddedEngineFiles()); err != nil {
-			log.Printf("engine extract: %v", err)
+			core.LogEvent("error", "engines: not all could be unpacked: %v", err)
 		}
 		core.StartBackground()     // supervisor + auto-refresh + SOURCES fetch
 		remote.ApplySetting()      // web interface, if it was left enabled
@@ -200,7 +205,14 @@ func main() {
 		// re-pointed at THIS exe, so an entry migrated from 1.10 (or a moved
 		// binary) launches the right one at logon; off, an entry that would
 		// start this program anyway is removed (see ReconcileAutostart).
-		_ = shell.ReconcileAutostart(core.GetSettings().AutostartEnabled)
+		off, err := shell.ReconcileAutostart(core.GetSettings().AutostartEnabled)
+		if err != nil {
+			core.LogEvent("warning", "autostart: %v", err)
+		}
+		if off {
+			core.LogEvent("info", "autostart: switched off in the system's own list of startup programs; the setting is off now too")
+			_, _, _ = core.ChangeSettings(map[string]any{"autostart_enabled": false})
+		}
 	}()
 
 	shell.SetApp(app)
@@ -283,6 +295,8 @@ func main() {
 	}
 
 	if err := app.Run(); err != nil {
+		core.LogEvent("error", "the window could not be started: %v", err)
+		core.ShutdownUnattended()
 		log.Fatal(err)
 	}
 }

@@ -5,14 +5,11 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
-)
 
-// isPrivileged reports whether this process can create a TUN device and rewrite
-// routes. Under the planned architecture the GUI deliberately runs unprivileged
-// and hands that work to a helper daemon, so this normally answers false — and
-// that is correct, not a defect. It stays because running the whole app as root
-// is a thing users do, and the answer should be truthful when they do.
-func isPrivileged() bool { return os.Geteuid() == 0 }
+	"vair/internal/sysproxy"
+
+	"vair/internal/tunclient"
+)
 
 // platformCaps is the Linux baseline. Several fields are false today because the
 // feature genuinely isn't implemented yet, not because Linux can't do it; each
@@ -49,17 +46,16 @@ func isPrivileged() bool { return os.Geteuid() == 0 }
 //     update could ever do to it. Applying one is a separate matter — today
 //     only "inplace" is implemented, and Linux is never that.
 func platformCaps() Capabilities {
-	b := sysProxy()
 	return Capabilities{
-		TUN:            helperInstalled(),
+		TUN:            tunclient.Installed(),
 		CustomTitlebar: true, // frameless windows map fine; see window_chrome_linux.go
 		// gtk_window_begin_move_drag has no double-click gesture, so the
 		// frontend supplies one.
 		NativeTitlebarGestures: false,
-		SplitTunnel:            helperInstalled(),
+		SplitTunnel:            tunclient.Installed(),
 		ProcessPicker:          true,
-		SystemProxy:            b.available(),
-		SystemProxyBackend:     b.name(),
+		SystemProxy:            sysproxy.Available(),
+		SystemProxyBackend:     sysproxy.Backend(),
 		// Writing ~/.config/autostart/<id>.desktop needs no privileges and every
 		// desktop we target reads it.
 		Autostart: true,
@@ -88,7 +84,7 @@ func platformCaps() Capabilities {
 		// run — the helper is up, nft is here to build the capture table, and the
 		// engine binary the package installs beside sing-box is in place. Until
 		// the package ships nfqws2 this stays false and the section stays hidden.
-		DPIBypass:  helperInstalled() && nftAvailable() && nfqws2Installed(),
+		DPIBypass:  tunclient.Installed() && nftAvailable() && nfqws2Installed(),
 		SelfUpdate: installKind(),
 	}
 }
@@ -130,6 +126,24 @@ func installKind() string {
 	return "none"
 }
 
+// copyKind is how this copy came to be here, in a word for a report.
+func copyKind() string {
+	switch k := installKind(); k {
+	case "none":
+		return "not a package: an archive or a build of one's own"
+	default:
+		return k
+	}
+}
+
+// helperServiceState: installed or not.
+func helperServiceState() string {
+	if tunclient.Installed() {
+		return "installed"
+	}
+	return "absent"
+}
+
 // tunUnavailableReason distinguishes "this platform has no TUN" from "the
 // helper that provides it is not installed" — the second is fixable by the
 // user, in one click, and telling them so is the entire point.
@@ -139,7 +153,7 @@ func tunUnavailableReason() string { return "no_helper" }
 // whether we can actually talk to it. Elevation is deliberately not part of the
 // answer — the app never becomes root.
 func tunNotReadyReason() string {
-	if ok, reason := helperReachable(); !ok {
+	if ok, reason := tunclient.Reachable(); !ok {
 		return reason
 	}
 	return ""

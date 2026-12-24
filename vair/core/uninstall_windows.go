@@ -2,7 +2,12 @@
 
 package core
 
-import "vair/helper/winsys"
+import (
+	"vair/helper/winsys"
+	"vair/internal/sysproxy"
+
+	"vair/internal/killswitch"
+)
 
 // Undoing Vair on the way out.
 //
@@ -32,8 +37,8 @@ func UninstallCleanup() []string {
 	// The filters, not only the marker: a block whose record was lost is still
 	// a machine with no network, and an uninstall that leaves it behind leaves
 	// no program to take it down.
-	if blockInstalled() {
-		if code := ReleaseBlockFromCommandLine(); code != 0 || blockInstalled() {
+	if killswitch.AnyInPlace() {
+		if code := killswitch.ReleaseFromCommandLine(); code != 0 || killswitch.AnyInPlace() {
 			out = append(out, "kill switch: COULD NOT RELEASE — the firewall is still blocking outbound traffic; run as administrator")
 		} else {
 			out = append(out, "kill switch: released")
@@ -42,8 +47,9 @@ func UninstallCleanup() []string {
 		out = append(out, "kill switch: not engaged")
 	}
 
-	if _, held := readProxyLock(); held {
-		clearStaleProxy()
+	if held, err := sysproxy.ClearStale(); err != nil {
+		out = append(out, "system proxy: COULD NOT RESTORE: "+err.Error())
+	} else if held {
 		out = append(out, "system proxy: restored")
 	} else {
 		out = append(out, "system proxy: not set by Vair")

@@ -1,0 +1,49 @@
+name: Ошибка / Bug
+description: Что-то работает не так / Something does not work as it should
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Не публикуйте ссылки на свои конфигурации и подписки: в них ключи доступа к серверу. Уязвимости — не сюда, а по [SECURITY.md](https://github.com/lm705/vair/blob/main/SECURITY.md).
+
+        Do not post links to your configurations or subscriptions: they contain the server's access keys. Vulnerabilities go through [SECURITY.md](https://github.com/lm705/vair/blob/main/SECURITY.md), not here.
+  - type: input
+    id: version
+    attributes:
+      label: Версия Vair / Vair version
+      description: Настройки → Система → Обновления / Settings → System → Updates
+      placeholder: "3.1.0"
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: Система / System
+      placeholder: "Windows 11 / Ubuntu 24.04"
+    validations:
+      required: true
+  - type: dropdown
+    id: mode
+    attributes:
+      label: Режим подключения / Connection mode
+      options:
+        - PROXY
+        - TUN
+        - Не связано с подключением / Not about connecting
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: Что произошло / What happened
+      description: Что вы делали, что ожидали и что получилось / What you did, what you expected and what happened
+    validations:
+      required: true
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Отчёт для диагностики / Diagnostics report
+      description: |
+        Настройки → Система → Сохранить диагностику… — перетащите zip-файл сюда. Адреса серверов, публичные IP и имена сайтов в нём заменены метками; откройте файл и проверьте его перед отправкой.
+        Settings → System → Save diagnostics… — drag the zip file here. Server addresses, public IPs and site names in it are replaced with labels; open the file and check it before you send it.

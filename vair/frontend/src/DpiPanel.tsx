@@ -1,11 +1,14 @@
 import { useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
-import Group, { DepPanel, needsOnNote } from './setgroup'
+import Group, { DepPanel, Fold, needsOnNote } from './setgroup'
 import Toggle from './Toggle'
 import Check from './Check'
 import Select from './Select'
 import { t10 } from './i18n'
 import { Hint, opt, whenOn, whenOff } from './hints'
+import { dohAddress, isIPAddress } from './dns'
+import { callError } from './callerr'
+import { SettingsService } from '../bindings/vair/internal/services'
 
 // The DPI bypass, in full and in one place (3.0.0 — it used to be split with a
 // section in Settings): the inspector's DPI tab, drawn in the blocks Settings
@@ -35,66 +38,69 @@ export function noteText(tt: (en: string) => string, note: string) {
 }
 
 // The stored values of "DNS for these sites" that are a choice in the list;
-// anything else is the user's own address (core dpiDoHEndpoint).
+// anything else is the user's own address (enginecfg BypassDoH).
 const DNS_PRESETS = ['', 'quad9', 'google', 'cloudflare', 'adguard', 'direct']
 
-// dohAddress: an own value the program can use — an IP address, or an https
-// URL whose host is one. The same rule as core dpiDoHEndpoint.
-function dohAddress(v: string): boolean {
-  const ip = (h: string) => /^(\d{1,3}\.){3}\d{1,3}$/.test(h) || /^[0-9a-f:]+$/i.test(h.replace(/^\[|\]$/g, '')) && h.includes(':')
-  if (ip(v)) return true
-  try {
-    const u = new URL(v)
-    return u.protocol === 'https:' && ip(u.hostname.replace(/^\[|\]$/g, ''))
-  } catch {
-    return false
-  }
-}
+// isSite: a site name among the entries a rule list takes, as the program reads
+// them (internal/dpi cleanHosts): no address, no port, no expression.
+const isSite = (v: string) => /^[^\s:/]+\.[^\s:/]+$/.test(v) && !isIPAddress(v)
 
 // HostChips edits a list of site names in place: typed or pasted (several at
-// once, split on spaces and commas), each shown with a × to take it out. The
-// names are kept lowercased and without a scheme or a path; the program reads
-// them again before the engine sees them.
+// once, split on spaces and commas), each shown with a × to take it out. What is
+// typed is read by the program — a pasted link comes down to its site — and what
+// is not a site stays in the field, named: the list used to show it as one of
+// its own while the bypass left it out.
 function HostChips({
   items,
   placeholder,
   onChange,
-  disabled,
+  tt,
 }: {
   items: string[]
   placeholder: string
   onChange: (next: string[]) => void
-  disabled?: boolean
+  tt: (en: string) => string
 }) {
   const [val, setVal] = useState('')
-  const host = (raw: string) =>
-    raw
-      .trim()
-      .toLowerCase()
-      .replace(/^[a-z][a-z0-9+.-]*:\/\//, '')
-      .replace(/[/?#].*$/, '')
-      .replace(/^\*\./, '')
-  const add = () => {
-    const next = [...items]
-    for (const part of val.split(/[\s,;]+/)) {
-      const h = host(part)
-      if (h && !next.includes(h)) next.push(h)
+  const [wrong, setWrong] = useState('')
+  // The list as it is when the answer comes back.
+  const cur = useRef(items)
+  cur.current = items
+  // Entries from before this check, or from an import.
+  const [bad, setBad] = useState<string[]>([])
+  useEffect(() => {
+    let gone = false
+    if (items.length === 0) setBad([])
+    else
+      SettingsService.CheckRules(items).then((cs) => {
+        if (!gone) setBad((cs || []).filter((c) => c.error || !isSite(c.value)).map((c) => c.entry))
+      })
+    return () => {
+      gone = true
     }
-    setVal('')
-    if (next.length !== items.length) onChange(next)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [items.join('\n')])
+  const add = () => {
+    const parts = val.split(/[\s,;]+/).filter(Boolean)
+    if (parts.length === 0) return
+    SettingsService.CheckRules(parts).then((cs) => {
+      const next = [...cur.current]
+      const left: string[] = []
+      for (const c of cs || []) {
+        if (c.error || !isSite(c.value)) left.push(c.entry)
+        else if (!next.includes(c.value)) next.push(c.value)
+      }
+      setVal(left.join(' '))
+      setWrong(left.join(', '))
+      if (next.length !== cur.current.length) onChange(next)
+    })
   }
   return (
     <div className="dpi-chips">
       {items.map((h) => (
-        <span className="dpi-chip" key={h}>
+        <span className={'dpi-chip' + (bad.includes(h) ? ' bad' : '')} key={h} title={bad.includes(h) ? tt('Not a site name — the bypass does not use it') : undefined}>
           {h}
-          <button
-            type="button"
-            className="dpi-chip-x"
-            disabled={disabled}
-            aria-label={'× ' + h}
-            onClick={() => onChange(items.filter((x) => x !== h))}
-          >
+          <button type="button" className="dpi-chip-x" aria-label={'× ' + h} onClick={() => onChange(items.filter((x) => x !== h))}>
             ×
           </button>
         </span>
@@ -102,9 +108,11 @@ function HostChips({
       <input
         className="dpi-chip-in"
         value={val}
-        disabled={disabled}
         placeholder={placeholder}
-        onChange={(e) => setVal(e.target.value)}
+        onChange={(e) => {
+          setVal(e.target.value)
+          setWrong('')
+        }}
         onKeyDown={(e) => {
           if (e.key === 'Enter' || e.key === ',') {
             e.preventDefault()
@@ -113,8 +121,13 @@ function HostChips({
             onChange(items.slice(0, -1))
           }
         }}
-        onBlur={() => val.trim() && add()}
+        onBlur={() => !wrong && add()}
       />
+      {wrong && (
+        <div className="chip-err" role="alert">
+          {tt('Not a site name') + ': ' + wrong}
+        </div>
+      )}
     </div>
   )
 }
@@ -250,9 +263,9 @@ const memo: { tab: DpiTab; filt: Record<string, string>; more: boolean; udp: Rec
   udp: {},
 }
 
-// The kinds of VPN server, each with its own strategies (3.1.0): TLS and
-// REALITY over TCP, QUIC (Hysteria, Hysteria2, TUIC) and WireGuard. The UDP
-// ones are off until turned on; their setting holds the strategy, "" for off.
+// The kinds of VPN server, each with its own strategies: TLS and REALITY over
+// TCP, QUIC and WireGuard. The UDP ones are off until turned on; their setting
+// holds the strategy, "" for off.
 type VpnKind = 'tls' | 'quic' | 'wireguard'
 const UDP_KINDS: { kind: VpnKind; key: string; title: string }[] = [
   { kind: 'quic', key: 'dpi_vpn_quic', title: 'QUIC' },
@@ -663,7 +676,7 @@ export default function DpiPanel({
             </span>
             <span className={'dpi-sw-st ' + sitesLine.cls}>{sitesLine.text}</span>
           </span>
-          <Toggle on={sitesShown} busy={sitesBusy} onChange={(v) => !locked && flip('sites', v)} />
+          <Toggle on={sitesShown} busy={sitesBusy} off={locked} onChange={(v) => flip('sites', v)} />
         </div>
         <Hint
           en="The familiar zapret: opens the chosen sites directly, without a VPN — the engine changes the first packets of their connections so that the provider's DPI does not recognise them. It works on its own or together with the bypass for the VPN servers."
@@ -676,7 +689,7 @@ export default function DpiPanel({
             </span>
             <span className={'dpi-sw-st ' + vpnLine.cls}>{vpnLine.text}</span>
           </span>
-          <Toggle on={vpnShown} busy={vpnBusy} onChange={(v) => !locked && !dpi?.vpn_none && flip('vpn', v)} />
+          <Toggle on={vpnShown} busy={vpnBusy} off={locked || !!dpi?.vpn_none} onChange={(v) => flip('vpn', v)} />
         </div>
         <Hint
           en="For when the provider blocks the connection to the VPN server itself. Changes the handshake with the VPN servers Vair connects to or tests, in every mode, TUN included: for configurations over TLS or REALITY always, for QUIC and WireGuard ones when the bypass is turned on for them on the «VPN servers» tab. Works on its own or together with the bypass for sites. While it is on, PING ALL and SPEED ALL test the servers through the bypass."
@@ -759,7 +772,7 @@ export default function DpiPanel({
             </div>
             <div className="modal-row dpi-stack">
               <span className="modal-row-label">{tt('Your own sites')}</span>
-              <HostChips items={ownSites} placeholder={tt('domain — press Enter')} onChange={(next) => apply({ dpi_domains: next })} />
+              <HostChips items={ownSites} placeholder={tt('domain — press Enter')} onChange={(next) => apply({ dpi_domains: next })} tt={tt} />
             </div>
             <Hint en="Domains of sites that are not in the sets. Subdomains are included: example.com is enough. Type or paste the domains and press Enter." />
           </Group>
@@ -815,6 +828,8 @@ export default function DpiPanel({
                   <div className="pick-line pick-sum">
                     {pick.cancelled ? (
                       <span className="dpi-dim">{tt('The check was cancelled; the result is partial.')}</span>
+                    ) : pick.error ? (
+                      <span className="dpi-dim">{tt('The result is partial.')}</span>
                     ) : blocked === 0 ? (
                       <span>{tt('Without the bypass every checked site opens here — there is nothing to choose between.')}</span>
                     ) : (pick.working || []).length > 0 ? (
@@ -915,7 +930,7 @@ export default function DpiPanel({
                         />
                       ))}
                       <div className="dpi-dim dpi-note">{tt('Sites to check — any, also ones the bypass is not used for:')}</div>
-                      <HostChips items={pickSites} placeholder={tt('domain — press Enter')} onChange={(next) => apply({ dpi_pick_sites: next })} />
+                      <HostChips items={pickSites} placeholder={tt('domain — press Enter')} onChange={(next) => apply({ dpi_pick_sites: next })} tt={tt} />
                       {!pickOwn && (
                         <button type="button" className="dpi-link" onClick={() => apply({ dpi_pick_sets: null, dpi_pick_sites: null })}>
                           {tt('the same as the bypass')}
@@ -924,6 +939,9 @@ export default function DpiPanel({
                     </div>
                   )}
                 </div>
+              )}
+              {!picking && pick?.error && (
+                <div className="dpi-pop-state warn">{tt('The check was stopped') + ': ' + tt(pick.error)}</div>
               )}
               {pickMsg && <div className="dpi-pop-state warn">{tt(pickMsg)}</div>}
             </div>
@@ -941,28 +959,28 @@ export default function DpiPanel({
               <Toggle on={!!stg?.dpi_fallback} onChange={(v) => apply({ dpi_fallback: v })} />
             </div>
             <Hint
-              en="While a VPN is connected, Vair checks every few minutes whether the bypass opens the chosen sets of sites. If a set does not open two checks in a row, its sites go through the VPN. Once the bypass opens them again two checks in a row, they go back to the bypass. Each such switch reconnects the VPN. With a chain, or with AUTO on, Vair does not reconnect by itself: the connection bar offers to reconnect."
+              en="While a VPN is connected, Vair checks every few minutes whether the bypass opens the chosen sets of sites. If a set does not open two checks in a row, its sites go through the VPN. Once the bypass opens them again two checks in a row, they go back to the bypass; after each repeated failure it takes more checks, up to sixteen. If the bypass itself stops working, all its sites go through the VPN. Each such switch reconnects the VPN. With a chain, or with AUTO on, Vair does not reconnect by itself: the connection bar offers to reconnect."
               opts={[whenOn('sets the bypass does not open go through the VPN.'), whenOff('the sets always go through the bypass, whether it opens them or not.', true)]}
             />
             {stg?.dpi_fallback && <div className={'dpi-pop-state dpi-note ' + fbLine.cls}>{fbLine.text}</div>}
           </Group>
 
           {/* The settings changed rarely, folded, with their values on the fold. */}
-          <div className={'auto-collapse-head' + (more ? '' : ' collapsed')} role="button" tabIndex={0} aria-expanded={more}
-            onClick={() => setMore(!more)}
-            onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), setMore(!more))}
-          >
-            <span className="auto-collapse-arrow">▾</span>
-            <span>{tt('More')}</span>
-            {!more && <span className="dpi-fold-val">{[dnsLabel, preset?.game ? tt('Game filter') + ': ' + (gameOn ? tt('on') : tt('off')) : ''].filter(Boolean).join(' · ')}</span>}
-          </div>
+          <Fold
+            title={tt('More')}
+            open={more}
+            onToggle={setMore}
+            after={
+              !more && <span className="dpi-fold-val">{[dnsLabel, preset?.game ? tt('Game filter') + ': ' + (gameOn ? tt('on') : tt('off')) : ''].filter(Boolean).join(' · ')}</span>
+            }
+          />
           {more && (
             <Group id="dpi-more">
               <div className="modal-row dpi-stack">
                 <span className="modal-row-label">{tt('DNS for these sites')}</span>
                 <Select
                   className="modal-input dpi-select"
-                  value={dnsCustom ? '__custom' : stg?.dpi_dns || ''}
+                  value={dnsCustom ? '__custom' : stg?.dpi_dns === 'quad9' ? '' : stg?.dpi_dns || ''}
                   onChange={(e) => {
                     if (e.target.value === '__custom') {
                       setDnsCustom(true)
@@ -987,7 +1005,14 @@ export default function DpiPanel({
                     defaultValue={DNS_PRESETS.includes(stg?.dpi_dns || '') ? '' : stg?.dpi_dns || ''}
                     onBlur={(e) => {
                       const v = e.target.value.trim()
-                      if (!v) return
+                      if (!v) {
+                        // Back to the list: to the default, or to what was
+                        // chosen there when no address of the user's was stored.
+                        setDnsCustom(false)
+                        setDnsErr('')
+                        if (!DNS_PRESETS.includes(stg?.dpi_dns || '')) apply({ dpi_dns: '' })
+                        return
+                      }
                       if (!dohAddress(v)) {
                         setDnsErr(tt('Enter an IP address or an https address with an IP'))
                         return
@@ -1078,11 +1103,11 @@ export default function DpiPanel({
                   <span className="modal-row-label" data-hint-name>
                     {tt(label)}
                   </span>
-                  <Toggle on={!!cur} onChange={(v) => !locked && items.length > 0 && setUdp(k, v)} />
+                  <Toggle on={!!cur} off={locked || items.length === 0} onChange={(v) => setUdp(k, v)} />
                 </div>
                 {quic ? (
                   <Hint
-                    en="For Hysteria, Hysteria2 and TUIC configurations: the engine changes the first packet of the connection to the server, its QUIC Initial; the data of the tunnel goes out unchanged. Hysteria2 with salamander obfuscation, and Hysteria with obfuscation or over anything but plain UDP, are left alone: their first packet is not a QUIC Initial. It works while the bypass for the VPN servers is on."
+                    en="For configurations over QUIC — Hysteria, Hysteria2, TUIC, XHTTP over HTTP/3: the engine changes the first packet of the connection to the server, its QUIC Initial; the data of the tunnel goes out unchanged. Hysteria2 with salamander obfuscation, and Hysteria with obfuscation or over anything but plain UDP, are left alone: their first packet is not a QUIC Initial. It works while the bypass for the VPN servers is on."
                     opts={[whenOn('the first packets of the QUIC servers are changed.'), whenOff('they go out unchanged.', true)]}
                   />
                 ) : (
@@ -1139,9 +1164,9 @@ export default function DpiPanel({
                     {!(vpnPicking && vpnPickKind === k) &&
                       !vHasResultOf(k) &&
                       (quic ? (
-                        <Hint en="Pings up to 30 Hysteria, Hysteria2 and TUIC configurations of the open tab, first without the bypass, then with each strategy in the list above, and shows how many servers answer. It takes several minutes; the current connection can stay up." />
+                        <Hint en="Pings up to 15 QUIC configurations of the open tab, first without the bypass, then with each strategy in the list above, and shows how many servers answer. It takes several minutes; the current connection can stay up." />
                       ) : (
-                        <Hint en="Pings up to 30 WireGuard configurations of the open tab, first without the bypass, then with each strategy in the list above, and shows how many servers answer. It takes several minutes; the current connection can stay up." />
+                        <Hint en="Pings up to 15 WireGuard configurations of the open tab, first without the bypass, then with each strategy in the list above, and shows how many servers answer. It takes several minutes; the current connection can stay up." />
                       ))}
                   </DepPanel>
                 )}
@@ -1171,7 +1196,7 @@ export default function DpiPanel({
                 className="dpi-link"
                 onClick={() => {
                   setUpdMsg(tt('Checking…'))
-                  onUpdate().then(setUpdMsg)
+                  onUpdate().then(setUpdMsg, (e) => setUpdMsg(callError(e)))
                 }}
               >
                 {tt('check for updates')}
