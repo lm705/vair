@@ -15,6 +15,9 @@ import (
 
 const (
 	autostartRunKey = `Software\Microsoft\Windows\CurrentVersion\Run`
+	// Where Windows keeps its own switch for each entry of that key: the one in
+	// Task Manager and in Settings → Apps → Startup.
+	autostartApprovedKey = `Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run`
 	// Same Run-key value name as the 1.10 release ("Vair") now that 2.0 replaces
 	// it: enabling 2.0 autostart updates the existing entry to the new exe path
 	// instead of leaving a stale 1.10 one behind.
@@ -23,8 +26,13 @@ const (
 )
 
 // ApplyAutostart writes/removes the HKCU Run-key entry that launches Vair at
-// logon (with --autostart so it comes up minimised to the tray). Ported from 1.10.
+// logon (with --autostart so it comes up minimised to the tray). Windows's own
+// switch for the entry goes with it: Vair's, turned on, means on.
 func ApplyAutostart(enabled bool) error {
+	if k, err := registry.OpenKey(registry.CURRENT_USER, autostartApprovedKey, registry.SET_VALUE); err == nil {
+		_ = k.DeleteValue(autostartValueName) // no value is an entry that starts
+		k.Close()
+	}
 	k, err := registry.OpenKey(registry.CURRENT_USER, autostartRunKey, registry.SET_VALUE)
 	if err != nil {
 		return err
@@ -56,11 +64,31 @@ func ApplyAutostart(enabled bool) error {
 // copy of Vair 2 or later, which keeps its settings in the same place and so
 // answers to this same switch. An entry under the name that starts Vair 1.x is
 // that program's, with a switch of its own.
-func ReconcileAutostart(enabled bool) error {
-	if enabled {
-		return ApplyAutostart(true)
+//
+// turnedOff: the user has switched the entry off in Windows, while Vair's switch
+// still said "on". The entry is gone and the setting is to follow.
+func ReconcileAutostart(enabled bool) (turnedOff bool, err error) {
+	if enabled && !startupSwitchedOff() {
+		return false, ApplyAutostart(true)
 	}
-	k, err := registry.OpenKey(registry.CURRENT_USER, autostartRunKey, registry.QUERY_VALUE|registry.SET_VALUE)
+	return enabled, removeAutostart()
+}
+
+// startupSwitchedOff reads Windows's switch: the first byte is odd for an entry
+// that does not start.
+func startupSwitchedOff() bool {
+	k, err := registry.OpenKey(registry.CURRENT_USER, autostartApprovedKey, registry.QUERY_VALUE)
+	if err != nil {
+		return false
+	}
+	defer k.Close()
+	v, _, err := k.GetBinaryValue(autostartValueName)
+	return err == nil && len(v) > 0 && v[0]&1 == 1
+}
+
+// removeAutostart removes the entry if it starts this program.
+func removeAutostart() error {
+	k, err := registry.OpenKey(registry.CURRENT_USER, autostartRunKey, registry.QUERY_VALUE)
 	if err != nil {
 		return err
 	}
@@ -72,7 +100,7 @@ func ReconcileAutostart(enabled bool) error {
 	if !startsThisProgram(runEntryExe(v)) {
 		return nil
 	}
-	return k.DeleteValue(autostartValueName)
+	return ApplyAutostart(false)
 }
 
 // runEntryExe is the program a Run entry starts: the quoted path, or the

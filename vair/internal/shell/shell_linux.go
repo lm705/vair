@@ -6,6 +6,9 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+
+	"vair/core"
+	"vair/internal/osutil"
 )
 
 // Autostart and the vair:// scheme, the XDG way. Windows keeps both in the
@@ -51,8 +54,75 @@ func autostartPath() string {
 }
 
 // ReconcileAutostart makes the autostart entry agree with the setting, at every
-// start: the entry is this program's own file, so it simply follows the switch.
-func ReconcileAutostart(enable bool) error { return ApplyAutostart(enable) }
+// start: the entry is this program's own file, so it follows the switch —
+// unless the user has switched the entry off in the desktop's own list of
+// startup programs. That was written over at the next start; now it holds
+// (turnedOff), and the setting is to follow it.
+func ReconcileAutostart(enable bool) (turnedOff bool, err error) {
+	if enable && startupSwitchedOff(autostartPath()) {
+		return true, ApplyAutostart(false)
+	}
+	return false, ApplyAutostart(enable)
+}
+
+// startupSwitchedOff reads the two ways a desktop switches an entry off: GNOME's
+// own key, and Hidden, which is the specification's (KDE, XFCE).
+func startupSwitchedOff(entry string) bool {
+	data, err := os.ReadFile(entry)
+	if err != nil {
+		return false
+	}
+	for _, line := range strings.Split(string(data), "\n") {
+		key, value, _ := strings.Cut(line, "=")
+		switch strings.TrimSpace(key) {
+		case "X-GNOME-Autostart-enabled":
+			if strings.EqualFold(strings.TrimSpace(value), "false") {
+				return true
+			}
+		case "Hidden":
+			if strings.EqualFold(strings.TrimSpace(value), "true") {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// ownCommand is this program as an Exec line names it. An AppImage is named by
+// its file: what runs is in a folder that goes with the process.
+func ownCommand() (string, error) {
+	exe := os.Getenv("APPIMAGE")
+	if exe == "" {
+		var err error
+		if exe, err = os.Executable(); err != nil {
+			return "", err
+		}
+	}
+	return execQuote(exe), nil
+}
+
+// execQuote writes a path as one argument of an Exec line: a folder with a space
+// in its name made two of it, and the entry started nothing. The rules are the
+// desktop entry specification's: quotes, a backslash before the characters that
+// mean something inside them — itself written twice, as in any value of the
+// file — and % doubled, which starts a field code.
+func execQuote(path string) string {
+	var b strings.Builder
+	b.WriteByte('"')
+	for _, r := range path {
+		switch r {
+		case '"', '`', '$':
+			b.WriteString(`\\`)
+		case '\\':
+			b.WriteString(`\\\`)
+		case '%':
+			b.WriteByte('%')
+		}
+		b.WriteRune(r)
+	}
+	b.WriteByte('"')
+	return b.String()
+}
 
 // ApplyAutostart writes or removes the autostart entry.
 //
@@ -71,7 +141,7 @@ func ApplyAutostart(enable bool) error {
 		}
 		return nil
 	}
-	exe, err := os.Executable()
+	exe, err := ownCommand()
 	if err != nil {
 		return err
 	}
@@ -158,7 +228,7 @@ func RegisterDeepLink(enable bool) error {
 }
 
 func writeUserDesktopEntry(path string) error {
-	exe, err := os.Executable()
+	exe, err := ownCommand()
 	if err != nil {
 		return err
 	}
@@ -207,7 +277,28 @@ func enableScheme() error {
 	if err := setMimeappsKey("Removed Associations", schemeKey, ""); err != nil {
 		return err
 	}
+	// Said already: this runs at every start, before the window is drawn.
+	if data, err := os.ReadFile(mimeappsPath()); err == nil &&
+		mimeappsKey(string(data), "Default Applications", schemeKey) == desktopFileName {
+		return nil
+	}
 	return exec.Command("xdg-mime", "default", desktopFileName, schemeKey).Run()
+}
+
+func mimeappsPath() string { return filepath.Join(xdgConfigHome(), "mimeapps.list") }
+
+// mimeappsKey is one key of one section of mimeapps.list.
+func mimeappsKey(text, section, key string) string {
+	in := false
+	for _, line := range strings.Split(text, "\n") {
+		t := strings.TrimSpace(line)
+		if strings.HasPrefix(t, "[") {
+			in = t == "["+section+"]"
+		} else if in && strings.HasPrefix(t, key+"=") {
+			return strings.TrimSuffix(t[len(key)+1:], ";")
+		}
+	}
+	return ""
 }
 
 const schemeKey = "x-scheme-handler/vair"
@@ -220,12 +311,19 @@ const schemeKey = "x-scheme-handler/vair"
 // reformatting round-trip through a parser that drops comments or reorders
 // sections would be a memorable way to lose them.
 func setMimeappsKey(section, key, value string) error {
-	path := filepath.Join(xdgConfigHome(), "mimeapps.list")
+	path := mimeappsPath()
+	if real, err := filepath.EvalSymlinks(path); err == nil {
+		path = real // a link to it, from a folder of dotfiles, stays a link
+	}
 	var lines []string
-	if data, err := os.ReadFile(path); err == nil {
+	data, err := os.ReadFile(path)
+	if err == nil {
 		lines = strings.Split(strings.TrimRight(string(data), "\n"), "\n")
 	} else if !os.IsNotExist(err) {
 		return err
+	}
+	if len(data) == 0 && value == "" {
+		return nil // nothing to delete from
 	}
 
 	var out []string
@@ -261,10 +359,14 @@ func setMimeappsKey(section, key, value string) error {
 		}
 		out = append(out, key+"="+value)
 	}
+	text := strings.Join(out, "\n") + "\n"
+	if text == string(data) {
+		return nil
+	}
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err
 	}
-	return os.WriteFile(path, []byte(strings.Join(out, "\n")+"\n"), 0o644)
+	return osutil.WriteFileDurable(path, []byte(text), 0o644)
 }
 
 // OpenPath shows a folder in the file manager, OpenURL hands a link to the
@@ -272,11 +374,8 @@ func setMimeappsKey(section, key, value string) error {
 // outbound link goes through here.
 //
 // xdg-open is the portable entry point on every desktop we target; it lives in
-// xdg-utils, which the package depends on. It backgrounds itself, so Start
-// without Wait leaks nothing.
-func OpenPath(path string) {
-	_ = exec.Command("xdg-open", path).Start()
-}
+// xdg-utils, which the package depends on.
+func OpenPath(path string) { open(path) }
 
 func OpenURL(url string) {
 	// Web addresses only (see webLink): xdg-open opens files and programs too.
@@ -284,7 +383,18 @@ func OpenURL(url string) {
 	if !ok {
 		return
 	}
-	_ = exec.Command("xdg-open", link).Start()
+	open(link)
+}
+
+func open(what string) {
+	cmd := exec.Command("xdg-open", what)
+	if err := cmd.Start(); err != nil {
+		core.LogEvent("warning", "open: %v", err)
+		return
+	}
+	// Collected when it ends: without this it stayed in the process list as
+	// <defunct> until Vair ended.
+	go cmd.Wait() //nolint:errcheck
 }
 
 // removeUserDesktopEntry deletes the fallback entry we may have written when no

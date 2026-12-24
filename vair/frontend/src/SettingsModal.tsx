@@ -2538,7 +2538,7 @@ export default function SettingsModal({
                   <span className="modal-row-label">{tt('Launch at system startup')}</span>
                   <Toggle on={!!stg.autostart_enabled} onChange={(v) => apply({ autostart_enabled: v })} />
                 </div>
-                {hint('Starts Vair when you log in, minimized to the tray.', [
+                {hint('Starts Vair when you log in, minimized to the tray. If the system’s own list of startup programs has it switched off, this switch goes off too the next time Vair starts.', [
                   whenOn('on Windows Vair starts with your ordinary rights. That is enough for TUN mode when the Vair helper service is installed, as the setup program does. A portable copy without the service needs administrator rights for TUN: a TUN connection that “Restore the connection on start” was to bring back does not come up then, and the connection bar says so.'),
                   whenOff('Vair starts only when you open it.', true),
                 ])}

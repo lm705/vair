@@ -205,7 +205,14 @@ func main() {
 		// re-pointed at THIS exe, so an entry migrated from 1.10 (or a moved
 		// binary) launches the right one at logon; off, an entry that would
 		// start this program anyway is removed (see ReconcileAutostart).
-		_ = shell.ReconcileAutostart(core.GetSettings().AutostartEnabled)
+		off, err := shell.ReconcileAutostart(core.GetSettings().AutostartEnabled)
+		if err != nil {
+			core.LogEvent("warning", "autostart: %v", err)
+		}
+		if off {
+			core.LogEvent("info", "autostart: switched off in the system's own list of startup programs; the setting is off now too")
+			_, _, _ = core.ChangeSettings(map[string]any{"autostart_enabled": false})
+		}
 	}()
 
 	shell.SetApp(app)
