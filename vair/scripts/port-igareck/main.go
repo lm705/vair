@@ -12,7 +12,7 @@
 // a bundle may not run Lua of its own. A strategy that needs anything else from
 // that Lua is not taken.
 //
-// Usage, from dev/ (the checkout is data: it is read, never run):
+// Usage, from vair/ (the checkout is data: it is read, never run):
 //
 //	go run ./scripts/port-igareck -src <checkout> -rev <commit>
 //
@@ -89,10 +89,7 @@ func run(src, out, rev string) error {
 	for _, r := range c.ProfileRows {
 		byNum[r.Number] = r
 	}
-	dir := filepath.Join(out, "vpn", "igareck")
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return err
-	}
+	o := bundlespec.NewOutput(out, "vpn/igareck")
 	var entries []zapret.Preset
 	var listed []string
 	for _, n := range picks {
@@ -119,16 +116,23 @@ func run(src, out, rev string) error {
 		}
 		id := fmt.Sprintf("ig-g%02d", n)
 		file := "vpn/igareck/" + id + ".txt"
-		if err := os.WriteFile(filepath.Join(out, filepath.FromSlash(file)), body, 0o644); err != nil {
+		if err := o.Add(file, body); err != nil {
 			return err
 		}
 		entries = append(entries, zapret.Preset{ID: id, Name: map[string]string{"en": en, "ru": ru}, File: file, Group: "igareck"})
 		listed = append(listed, fmt.Sprintf("  %-8s strategy %d, %s%s", id, n, r.Chain, changed(changes)))
 	}
-	if err := writeLicense(src, out, rev, c.CatalogueInfo.Version, listed); err != nil {
+	if err := addLicense(o, src, rev, c.CatalogueInfo.Version, listed); err != nil {
 		return err
 	}
-	return updateSpec(filepath.Join(out, "bundle.json"), entries)
+	spec, err := bundlespec.Read(filepath.Join(out, "bundle.json"))
+	if err != nil {
+		return err
+	}
+	spec.VPN = bundlespec.ReplacePresets(spec.VPN, "ig-", entries)
+	spec.AddFile("licenses/igareck.txt")
+	spec.AddFile("licenses/GPL-3.0.txt")
+	return o.Write(spec)
 }
 
 func changed(cs []string) string {
@@ -214,9 +218,9 @@ func names(r row, args []string) (en, ru string) {
 	return en, ru
 }
 
-// writeLicense writes the notice the strategies ship under and the GPL text
-// beside it.
-func writeLicense(src, out, rev, version string, listed []string) error {
+// addLicense adds the notice the strategies ship under and the GPL text beside
+// it.
+func addLicense(o *bundlespec.Output, src, rev, version string, listed []string) error {
 	gpl, err := os.ReadFile(filepath.Join(src, "LICENSE"))
 	if err != nil {
 		return err
@@ -236,31 +240,8 @@ func writeLicense(src, out, rev, version string, listed []string) error {
 		"Every strategy is one zapret2 profile of desync options. Vair applies it to\n" +
 		"the TLS handshake of the VPN servers it connects to and tests, not to every\n" +
 		"handshake of the machine as the original program does.\n"
-	if err := os.WriteFile(filepath.Join(out, "licenses", "igareck.txt"), []byte(notice), 0o644); err != nil {
+	if err := o.Add("licenses/igareck.txt", []byte(notice)); err != nil {
 		return err
 	}
-	return os.WriteFile(filepath.Join(out, "licenses", "GPL-3.0.txt"), gpl, 0o644)
-}
-
-// updateSpec puts the strategies into bundle.json's "vpn" list: the entries
-// this tool wrote before ("ig-") are replaced, the rest kept, and the notices
-// are listed among the files.
-func updateSpec(path string, ported []zapret.Preset) error {
-	s, err := bundlespec.Read(path)
-	if err != nil {
-		return err
-	}
-	var keep []zapret.Preset
-	for _, v := range s.VPN {
-		if !strings.HasPrefix(v.ID, "ig-") {
-			keep = append(keep, v)
-		}
-	}
-	s.VPN = append(keep, ported...)
-	for _, f := range []string{"licenses/igareck.txt", "licenses/GPL-3.0.txt"} {
-		if !bundlespec.Contains(s.Files, f) {
-			s.Files = append(s.Files, f)
-		}
-	}
-	return bundlespec.Write(path, s)
+	return o.Add("licenses/GPL-3.0.txt", bundlespec.Text(gpl))
 }

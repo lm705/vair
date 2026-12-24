@@ -371,6 +371,11 @@ func (b *Blobs) blobRef(v, builtin string) (string, error) {
 	if len(name) > 64 {
 		name = name[:64]
 	}
+	for other, taken := range b.Used {
+		if taken == name && other != base {
+			return "", fmt.Errorf("fake files %q and %q would share the name %s", other, base, name)
+		}
+	}
 	b.Used[base] = name
 	return name, nil
 }

@@ -101,7 +101,7 @@ func TestVerifyRejects(t *testing.T) {
 
 func TestVerifySanity(t *testing.T) {
 	// Each of these is a well-signed manifest that is nonetheless malformed; the
-	// signature passes, sanity must not.
+	// signature passes, Check must not.
 	cases := map[string]func(*Manifest){
 		"no version": func(m *Manifest) { m.Version = "" },
 		"no presets": func(m *Manifest) { m.Presets = nil },
@@ -123,7 +123,7 @@ func TestVerifySanity(t *testing.T) {
 			mutate(&m)
 			pub, raw, sig := signManifest(t, m)
 			if _, err := VerifyWith(pub, raw, sig); err == nil {
-				t.Fatal("accepted a manifest that should fail sanity")
+				t.Fatal("accepted a manifest that should fail Check")
 			}
 		})
 	}

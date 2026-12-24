@@ -1,22 +1,26 @@
 // Package bundlespec reads and writes bundle.json — the human-written half of
-// the DPI bundle — for the tools that port presets into it (port-flowseal,
-// port-igareck). It is strict on reading: a key it does not know would be lost
-// on writing, so it is an error. It writes the file the way it is written by
-// hand: one entry per line, compact JSON with a space after ':' and ','.
+// the DPI bundle — for the builder (build-bundle) and for the tools that port
+// presets into it (port-flowseal, port-igareck, port-zapretgui). It is strict on
+// reading: a key it does not know is a typo that would do nothing, and would be
+// lost on writing. It writes the file the way it is written by hand: one entry
+// per line, compact JSON with a space after ':' and ','.
 package bundlespec
 
 import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 
 	"vair/helper/zapret"
 )
 
-// Spec is bundle.json.
+// Spec is bundle.json: everything the manifest needs except the checksums, the
+// archive's hash and its URL, which the builder fills in.
 type Spec struct {
 	Version   string          `json:"version"`
 	MinVair   string          `json:"min_vair,omitempty"`
@@ -24,30 +28,27 @@ type Spec struct {
 	Presets   []zapret.Preset `json:"presets"`
 	Services  []zapret.DomSet `json:"services"`
 	Subnets   []zapret.DomSet `json:"subnets,omitempty"`
-	VPN       []zapret.Preset `json:"vpn,omitempty"`
-	Files     []string        `json:"files,omitempty"`
+	// VPN are the strategies for the VPN servers' own handshake.
+	VPN []zapret.Preset `json:"vpn,omitempty"`
+	// Files are extra bundle-relative paths to carry that no preset or set names
+	// — above all the Lua the service connects on every run (zapret.StandardLua).
+	Files []string `json:"files,omitempty"`
 }
 
-var known = []string{"version", "min_vair", "lua_compat", "presets", "services", "subnets", "vpn", "files"}
-
-// Read parses path, refusing a key this package would not write back.
+// Read parses path, refusing a key it does not know, at any depth.
 func Read(path string) (*Spec, error) {
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		return nil, err
 	}
-	var top map[string]json.RawMessage
-	if err := json.Unmarshal(raw, &top); err != nil {
-		return nil, fmt.Errorf("%s: %w", path, err)
-	}
-	for k := range top {
-		if !Contains(known, k) {
-			return nil, fmt.Errorf("%s has a key %q this tool does not know; it would be lost", path, k)
-		}
-	}
 	var s Spec
-	if err := json.Unmarshal(raw, &s); err != nil {
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&s); err != nil {
 		return nil, fmt.Errorf("%s: %w", path, err)
+	}
+	if _, err := dec.Token(); err != io.EOF {
+		return nil, fmt.Errorf("%s has something after its closing brace", path)
 	}
 	return &s, nil
 }
@@ -110,6 +111,38 @@ func Write(path string, s *Spec) error {
 	return os.WriteFile(path, []byte(b.String()), 0o644)
 }
 
+// ReplacePresets puts with in the place of the entries whose ids start with
+// prefix — the ones the same tool wrote before — or at the end when there are
+// none. ReplaceSets does the same for the sets.
+func ReplacePresets(list []zapret.Preset, prefix string, with []zapret.Preset) []zapret.Preset {
+	return replace(list, with, func(p zapret.Preset) bool { return strings.HasPrefix(p.ID, prefix) })
+}
+
+func ReplaceSets(list []zapret.DomSet, prefix string, with []zapret.DomSet) []zapret.DomSet {
+	return replace(list, with, func(s zapret.DomSet) bool { return strings.HasPrefix(s.ID, prefix) })
+}
+
+func replace[T any](list, with []T, old func(T) bool) []T {
+	at := slices.IndexFunc(list, old)
+	if at < 0 {
+		at = len(list)
+	}
+	out := append(slices.Clone(list[:at]), with...)
+	for _, e := range list[at:] {
+		if !old(e) {
+			out = append(out, e)
+		}
+	}
+	return out
+}
+
+// AddFile lists a file that no preset or set names, once.
+func (s *Spec) AddFile(rel string) {
+	if !slices.Contains(s.Files, rel) {
+		s.Files = append(s.Files, rel)
+	}
+}
+
 // Spaced is compact JSON with a space after ':' and ',' and inside braces, the
 // way bundle.json is written by hand.
 func Spaced(v any) string {
@@ -150,14 +183,4 @@ func Spaced(v any) string {
 		}
 	}
 	return out.String()
-}
-
-// Contains reports whether xs has x.
-func Contains(xs []string, x string) bool {
-	for _, y := range xs {
-		if y == x {
-			return true
-		}
-	}
-	return false
 }

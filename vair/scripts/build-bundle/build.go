@@ -16,7 +16,6 @@ import (
 	"compress/gzip"
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"fmt"
 	"net/netip"
 	"os"
@@ -27,26 +26,8 @@ import (
 
 	"vair/helper/api"
 	"vair/helper/zapret"
+	"vair/scripts/internal/bundlespec"
 )
-
-// spec is the human-written half of a bundle: everything the manifest needs
-// except the checksums, the archive hash and the archive URL, which the builder
-// fills in. Its shape mirrors the manifest so the fields map across one-to-one.
-type spec struct {
-	Version   string          `json:"version"`
-	MinVair   string          `json:"min_vair,omitempty"`
-	LuaCompat int             `json:"lua_compat"`
-	Presets   []zapret.Preset `json:"presets"`
-	Services  []zapret.DomSet `json:"services"`
-	Subnets   []zapret.DomSet `json:"subnets,omitempty"`
-	// VPN are the strategies for the VPN servers' own handshake.
-	VPN []zapret.Preset `json:"vpn,omitempty"`
-	// Files are extra bundle-relative paths to carry that no preset or set names
-	// — above all the Lua the service connects on every run (zapret.StandardLua).
-	// They go into the archive and the manifest's Files map, so the helper
-	// unpacks and verifies them like any other.
-	Files []string `json:"files,omitempty"`
-}
 
 // Build reads srcDir (a bundle.json and the files it names) and returns the
 // manifest and the gzip+tar archive. archiveURL, when set, is recorded in the
@@ -54,13 +35,9 @@ type spec struct {
 // embedded. The archive is deterministic: files in sorted order, fixed headers,
 // so the same source produces the same bytes (and so the same signature).
 func Build(srcDir, archiveURL string) (*zapret.Manifest, []byte, error) {
-	specRaw, err := os.ReadFile(filepath.Join(srcDir, "bundle.json"))
+	sp, err := bundlespec.Read(filepath.Join(srcDir, "bundle.json"))
 	if err != nil {
-		return nil, nil, fmt.Errorf("read bundle.json: %w", err)
-	}
-	var sp spec
-	if err := json.Unmarshal(specRaw, &sp); err != nil {
-		return nil, nil, fmt.Errorf("bundle.json: %w", err)
+		return nil, nil, err
 	}
 
 	// Read every file the spec names, de-duplicated, with its path validated the
@@ -134,12 +111,22 @@ func Build(srcDir, archiveURL string) (*zapret.Manifest, []byte, error) {
 				if err := add(f); err != nil {
 					return nil, nil, fmt.Errorf("preset %q: %w", p.ID, err)
 				}
+				check := checkHostList
 				if sec.Addr {
-					if err := checkIPList(byRel[f]); err != nil {
-						return nil, nil, fmt.Errorf("preset %q: IP list %s: %w", p.ID, f, err)
-					}
+					check = checkIPList
+				}
+				if err := check(byRel[f]); err != nil {
+					return nil, nil, fmt.Errorf("preset %q: %s: %w", p.ID, f, err)
 				}
 			}
+		}
+	}
+	// The engine reads an empty host list as no filter at all: the preset would
+	// work on every site.
+	for _, s := range sp.Services {
+		rel, _ := zapret.BundleRel(s.File)
+		if err := checkHostList(byRel[rel]); err != nil {
+			return nil, nil, fmt.Errorf("service %q (%s): %w", s.ID, rel, err)
 		}
 	}
 	// An IP set is read by the engine line by line as networks; anything else in
@@ -276,9 +263,13 @@ func Build(srcDir, archiveURL string) (*zapret.Manifest, []byte, error) {
 		Files:      filesMap,
 	}
 
-	// Prove the helper would accept these bytes: unpack the archive against the
-	// manifest into a throwaway directory. This runs the same per-file SHA and
-	// path checks the service runs, so a mismatch is caught here, not there.
+	// Prove the helper would accept these bytes: the manifest through its own
+	// gate, then the archive unpacked against it into a throwaway directory. This
+	// runs the same per-file SHA and path checks the service runs, so a mismatch
+	// is caught here, not there.
+	if err := m.Check(); err != nil {
+		return nil, nil, fmt.Errorf("self-check: %w", err)
+	}
 	tmp, err := os.MkdirTemp("", "bundle-check-")
 	if err != nil {
 		return nil, nil, err
@@ -296,7 +287,7 @@ func Build(srcDir, archiveURL string) (*zapret.Manifest, []byte, error) {
 // checkVPN gates the VPN strategies, each for its kind of server, and builds
 // each into both engines' command lines, with servers of every kind and the
 // first preset behind it.
-func checkVPN(sp spec, byRel map[string][]byte) error {
+func checkVPN(sp *bundlespec.Spec, byRel map[string][]byte) error {
 	if len(sp.VPN) == 0 {
 		return nil
 	}
@@ -375,24 +366,44 @@ func presetFiles(data []byte) []string {
 	return out
 }
 
-// checkIPList: every line a network or an address, comments and blank lines
-// aside.
+// checkIPList: every line a network or an address.
 func checkIPList(data []byte) error {
+	return checkList(data, "network", func(line string) bool {
+		if _, err := netip.ParsePrefix(line); err == nil {
+			return true
+		}
+		_, err := netip.ParseAddr(line)
+		return err == nil
+	})
+}
+
+// checkHostList: every line a bare host name, with "^" in front for that name
+// alone. "*.example.com" is refused: the engine has no wildcards, the line would
+// match nothing.
+func checkHostList(data []byte) error {
+	return checkList(data, "host name", func(line string) bool {
+		name := strings.TrimPrefix(line, "^")
+		clean, err := zapret.CleanDomain(name)
+		return err == nil && clean == strings.ToLower(name)
+	})
+}
+
+// checkList wants at least one line, and each to be what, comments and blank
+// lines aside.
+func checkList(data []byte, what string, ok func(string) bool) error {
 	n := 0
 	for i, line := range strings.Split(string(data), "\n") {
 		line = strings.TrimSpace(line)
 		if line == "" || strings.HasPrefix(line, "#") {
 			continue
 		}
-		if _, err := netip.ParsePrefix(line); err != nil {
-			if _, err := netip.ParseAddr(line); err != nil {
-				return fmt.Errorf("line %d: %q is not a network", i+1, line)
-			}
+		if !ok(line) {
+			return fmt.Errorf("line %d: %q is not a %s", i+1, line, what)
 		}
 		n++
 	}
 	if n == 0 {
-		return fmt.Errorf("it has no networks")
+		return fmt.Errorf("it has no %ss", what)
 	}
 	return nil
 }
