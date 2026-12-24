@@ -208,12 +208,17 @@ export default function TabModal({
       flushApply()
     }, 250)
   }
+  // Every edit is applied as it is made; closing applies the one still waiting
+  // and what was typed into a filter without Enter. With neither, nothing is
+  // written: what changed elsewhere meanwhile — in the web interface, in the
+  // AUTO panel — would go back to what this dialog opened with.
   const closeModal = () => {
-    if (applyTimer.current) {
+    const typed = Object.values(efInput).some((v) => v.trim())
+    if (applyTimer.current || (loadedRef.current && typed)) {
       window.clearTimeout(applyTimer.current)
       applyTimer.current = 0
+      flushApply()
     }
-    if (loadedRef.current) flushApply()
     onClose()
   }
 

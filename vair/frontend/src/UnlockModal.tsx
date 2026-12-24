@@ -86,19 +86,22 @@ export default function UnlockModal({
 
   const loadServices = () => Unlock.Services().then((s: any) => setServices(s || []))
 
+  const pull = () =>
+    Unlock.State().then((p: any) => {
+      setRows(p?.rows || [])
+      setRunning(!!p?.running)
+      setDone(p?.done || 0)
+      setCount(p?.total || 0)
+    })
   useEffect(() => {
     loadServices()
-    const pull = () =>
-      Unlock.State().then((p: any) => {
-        setRows(p?.rows || [])
-        setRunning(!!p?.running)
-        setDone(p?.done || 0)
-        setCount(p?.total || 0)
-      })
-    pull()
-    const id = setInterval(pull, 700)
-    return () => clearInterval(id)
   }, [])
+  // Often while a check runs; otherwise only for one started in another window.
+  useEffect(() => {
+    pull()
+    const id = setInterval(pull, running ? 700 : 3000)
+    return () => clearInterval(id)
+  }, [running])
 
   const toggle = (id: string) => {
     setPicked((p) => {
@@ -115,9 +118,10 @@ export default function UnlockModal({
   const start = () => {
     setErr('')
     const chosen = scope === 'selected'
-    Unlock.Start(tabId, sort, filter, proto, chosen ? selected : [], chosen ? raws : [], picked).then(
-      (e: string) => e && setErr(e),
-    )
+    Unlock.Start(tabId, sort, filter, proto, chosen ? selected : [], chosen ? raws : [], picked).then((e: string) => {
+      if (e) setErr(e)
+      pull()
+    })
   }
 
   // Saving the edited list and reading it back: the backend drops entries with

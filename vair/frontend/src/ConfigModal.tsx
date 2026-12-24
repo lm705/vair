@@ -10,6 +10,7 @@ import Group from './setgroup'
 import Toggle from './Toggle'
 import ConfirmDiscard from './confirm'
 import { formErrText } from './reasons'
+import { callError } from './callerr'
 
 type Mode = 'add' | 'edit' | 'view'
 
@@ -112,14 +113,19 @@ export default function ConfigModal({
 
   // Live share-link preview + validation (debounced).
   useEffect(() => {
+    let gone = false
     const h = setTimeout(() => {
       ConfigService.BuildConfigURL((form as ConfigForm)).then((res) => {
+        if (gone) return // the form has changed since
         setPreview(res.url || '')
         setSummary(res.summary || '')
         setErr(res.error || '')
       })
     }, 200)
-    return () => clearTimeout(h)
+    return () => {
+      gone = true
+      clearTimeout(h)
+    }
   }, [form])
 
   const set = (k: string, v: any) => setForm((f) => ({ ...f, [k]: v }))
@@ -129,10 +135,14 @@ export default function ConfigModal({
   const submit = async () => {
     setBusy(true)
     let e = ''
-    if (mode === 'add') e = await ConfigService.AddConfig(tabId, (form as ConfigForm))
-    // raw: the configuration the form was opened on, so a refresh of the tab's
-    // source while it was open cannot send the edit to another row.
-    else if (mode === 'edit' && idx != null) e = await ConfigService.UpdateConfig(tabId, idx, raw || '', (form as ConfigForm))
+    try {
+      if (mode === 'add') e = await ConfigService.AddConfig(tabId, (form as ConfigForm))
+      // raw: the configuration the form was opened on, so a refresh of the tab's
+      // source while it was open cannot send the edit to another row.
+      else if (mode === 'edit' && idx != null) e = await ConfigService.UpdateConfig(tabId, idx, raw || '', (form as ConfigForm))
+    } catch (err) {
+      e = callError(err) || 'error' // not saved: the form stays, with its button
+    }
     setBusy(false)
     if (e) { setErr(e); return }
     notify(tt(mode === 'add' ? 'Config added' : 'Config updated'))

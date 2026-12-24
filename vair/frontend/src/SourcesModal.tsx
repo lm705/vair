@@ -19,6 +19,7 @@ import {
 } from './tabshared'
 import CloseX from './closex'
 import { copyText } from './clipboard'
+import { useWailsEvent } from './app/useEvent'
 
 export default function SourcesModal({
   onClose,
@@ -62,6 +63,19 @@ export default function SourcesModal({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
+  // The subscription's state and the refresh, which the AUTO panel changes too,
+  // as they are now (see TabModal).
+  useWailsEvent('tabs_update', () => {
+    TabService.Detail('main').then((t: any) => {
+      if (t?.id !== 'main' || !loadedRef.current) return
+      setTab((prev: any) => (prev ? { ...prev, subs: t.subs } : prev))
+      if (applyTimer.current) return
+      setRefreshMin(t.refresh_min || 0)
+      setRefreshDisabled(!!t.refresh_disabled)
+      setRefreshTest(t.auto_refresh_test || '')
+    })
+  })
+
   const flushApply = () => {
     const s = stateRef.current
     if (!s) return
@@ -93,12 +107,17 @@ export default function SourcesModal({
       flushApply()
     }, 250)
   }
+  // Every edit is applied as it is made; closing applies the one still waiting
+  // and what was typed into a filter without Enter. With neither, nothing is
+  // written: what changed elsewhere meanwhile — in the web interface, in the
+  // AUTO panel — would go back to what this dialog opened with.
   const closeModal = () => {
-    if (applyTimer.current) {
+    const typed = Object.values(efInput).some((v) => v.trim())
+    if (applyTimer.current || (loadedRef.current && typed)) {
       window.clearTimeout(applyTimer.current)
       applyTimer.current = 0
+      flushApply()
     }
-    if (loadedRef.current) flushApply()
     onClose()
   }
 
@@ -148,8 +167,7 @@ export default function SourcesModal({
                     <button
                       className="url-qr"
                       onClick={() => {
-                        copyText(u)
-                        notify(tt('Copied'))
+                        copyText(u).then((ok) => notify(tt(ok ? 'Copied' : 'Could not copy')))
                       }}
                     >
                       {tt('copy')}
