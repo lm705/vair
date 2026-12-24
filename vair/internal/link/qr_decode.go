@@ -1,13 +1,13 @@
 package link
 
 import (
-	"bytes"
 	"fmt"
 	"image"
 	"image/color"
 	_ "image/gif"
 	_ "image/jpeg"
 	_ "image/png"
+	"io"
 
 	"github.com/makiuchi-d/gozxing"
 	"github.com/makiuchi-d/gozxing/qrcode"
@@ -149,18 +149,29 @@ func boxDownscale(img image.Image, factor int) image.Image {
 	return out
 }
 
-// decodeQRBytes decodes a QR code from raw image bytes (PNG/JPEG/GIF).
-func decodeQRBytes(data []byte) (string, error) {
-	img, _, err := image.Decode(bytes.NewReader(data))
+// qrMaxPixels is the largest picture opened: four bytes a pixel and more. A
+// phone's camera makes a hundred million; a file of a few bytes can claim any
+// number.
+const qrMaxPixels = 250e6
+
+// DecodeQR reads a QR code from a picture file (PNG, JPEG, GIF).
+func DecodeQR(file io.ReadSeeker) (string, error) {
+	size, _, err := image.DecodeConfig(file)
+	if err != nil {
+		return "", fmt.Errorf("decode image: %w", err)
+	}
+	if float64(size.Width)*float64(size.Height) > qrMaxPixels {
+		return "", fmt.Errorf("the picture is too large: %d×%d", size.Width, size.Height)
+	}
+	if _, err := file.Seek(0, io.SeekStart); err != nil {
+		return "", err
+	}
+	img, _, err := image.Decode(file)
 	if err != nil {
 		return "", fmt.Errorf("decode image: %w", err)
 	}
 	return decodeQRImage(img)
 }
-
-// DecodeQRBytes / DecodeQRImage expose the decoder to the shell (screen
-// capture and image-file scanning live there — they touch Win32).
-func DecodeQRBytes(data []byte) (string, error) { return decodeQRBytes(data) }
 
 // DecodeQRImage decodes a QR from an already-decoded image (screen grabs).
 func DecodeQRImage(img image.Image) (string, error) { return decodeQRImage(img) }

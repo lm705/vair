@@ -131,17 +131,21 @@ func captureVirtualScreen() (image.Image, error) {
 // whatever shows the code, and a code under it was not found. The window steps
 // aside for the capture and comes back.
 func ScanQRFromScreen() (string, error) {
-	if w := mainWindow; w != nil && w.IsVisible() {
-		w.Hide()
-		time.Sleep(350 * time.Millisecond) // the desktop repaints what was under it
-		defer func() {
-			w.Show()
-			RaiseWindow(w)
-		}()
-	}
-	img, err := captureVirtualScreen()
+	img, err := screenWithoutVair()
 	if err != nil {
 		return "", err
 	}
 	return link.DecodeQRImage(img)
+}
+
+// screenWithoutVair is a picture of the desktop under Vair's window. The window
+// is back before anyone looks for a code in the picture: on a large desktop
+// that takes a while, and the window was gone for all of it.
+func screenWithoutVair() (image.Image, error) {
+	if w := mainWindow; w != nil && w.IsVisible() {
+		w.Hide()
+		time.Sleep(350 * time.Millisecond) // the desktop repaints what was under it
+		defer RaiseWindow(w)
+	}
+	return captureVirtualScreen()
 }

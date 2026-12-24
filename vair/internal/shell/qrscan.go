@@ -17,17 +17,18 @@ import (
 
 func ScanQRFromFile() (string, error) {
 	paths, err := theApp.Dialog.OpenFile().
-		SetTitle("Select a QR image").
+		SetTitle(T("Select a QR image", "Выберите картинку с QR-кодом")).
 		CanChooseFiles(true).
-		AddFilter("Images (*.png;*.jpg;*.jpeg;*.gif;*.bmp)", "*.png;*.jpg;*.jpeg;*.gif;*.bmp").
-		AddFilter("All files (*.*)", "*.*").
+		AddFilter(T("Images", "Картинки")+" (*.png;*.jpg;*.jpeg;*.gif)", "*.png;*.jpg;*.jpeg;*.gif"). // what link decodes
+		AddFilter(T("All files", "Все файлы")+" (*.*)", "*.*").
 		PromptForMultipleSelection()
 	if err != nil || len(paths) == 0 {
 		return "", nil // cancelled — not an error the UI should report
 	}
-	data, err := os.ReadFile(paths[0])
+	f, err := os.Open(paths[0])
 	if err != nil {
 		return "", err
 	}
-	return link.DecodeQRBytes(data)
+	defer f.Close()
+	return link.DecodeQR(f)
 }

@@ -3,6 +3,8 @@ package link
 import (
 	"bytes"
 	"encoding/base64"
+	"encoding/binary"
+	"hash/crc32"
 	"image"
 	"image/color"
 	"image/draw"
@@ -31,9 +33,9 @@ func TestQRRoundTrip(t *testing.T) {
 		t.Fatalf("decode base64: %v", err)
 	}
 
-	got, err := DecodeQRBytes(png)
+	got, err := DecodeQR(bytes.NewReader(png))
 	if err != nil {
-		t.Fatalf("DecodeQRBytes: %v", err)
+		t.Fatalf("DecodeQR: %v", err)
 	}
 	if got != raw {
 		t.Errorf("round trip changed the payload:\n got %q\nwant %q", got, raw)
@@ -60,7 +62,7 @@ func TestQRFitsALongConfiguration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	got, err := DecodeQRBytes(png)
+	got, err := DecodeQR(bytes.NewReader(png))
 	if err != nil || got != raw {
 		t.Errorf("round trip of %d bytes: err %v, same %v", len(raw), err, got == raw)
 	}
@@ -86,5 +88,15 @@ func TestASmallQROnALargeScreenIsFound(t *testing.T) {
 		if got, err := decodeQRImage(screen); got != payload {
 			t.Errorf("%dx%d, %dpx code: not found (%v)", tc.w, tc.h, src.Bounds().Dx(), err)
 		}
+	}
+}
+
+// A file that only claims to be enormous is not opened.
+func TestQRTooLargeIsRefused(t *testing.T) {
+	head := []byte("\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x01\x86\xa0\x00\x01\x86\xa0\x08\x02\x00\x00\x00")
+	head = binary.BigEndian.AppendUint32(head, crc32.ChecksumIEEE(head[12:]))
+	_, err := DecodeQR(bytes.NewReader(head))
+	if err == nil || !strings.Contains(err.Error(), "too large") {
+		t.Fatalf("a picture of 100000×100000: %v", err)
 	}
 }
