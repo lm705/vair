@@ -5,6 +5,7 @@ import (
 	"image"
 	"image/color"
 	"image/png"
+	"strings"
 	"testing"
 
 	"vair/core"
@@ -53,5 +54,16 @@ func TestTrayDotIsDrawn(t *testing.T) {
 	}
 	if got := color.RGBAModel.Convert(img.At(4, 4)).(color.RGBA); got.R != 200 {
 		t.Errorf("icon corner changed to %v", got)
+	}
+}
+
+// A name is shown in the menu as it is written, and no wider than a menu can be.
+func TestTrayLabel(t *testing.T) {
+	if got, want := trayLabel("A"+menuMnemonic+"B"), "A"+menuMnemonic+menuMnemonic+"B"; got != want {
+		t.Errorf("%q, want %q", got, want)
+	}
+	long := strings.Repeat("я", 200)
+	if got := []rune(trayLabel(long)); len(got) != trayLabelMax || got[len(got)-1] != '…' {
+		t.Errorf("a name of 200 characters is shown in %d", len(got))
 	}
 }

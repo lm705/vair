@@ -98,6 +98,7 @@ func main() {
 			application.NewService(&services.UnlockService{}),
 			application.NewService(&services.DPIService{}),
 		},
+		PanicHandler: shell.OnPanic,
 		Assets: application.AssetOptions{
 			Handler: application.AssetFileServerFS(assets),
 		},
@@ -130,6 +131,7 @@ func main() {
 				if msg == 0x0011 {
 					core.SessionEnding()
 				}
+				shell.OnWindowMessage(msg)
 				return 0, false
 			},
 			// The interface is a page served from inside the program and talks to
@@ -286,6 +288,8 @@ func main() {
 	}
 
 	if err := app.Run(); err != nil {
+		core.LogEvent("error", "the window could not be started: %v", err)
+		core.ShutdownUnattended()
 		log.Fatal(err)
 	}
 }

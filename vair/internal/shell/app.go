@@ -8,7 +8,14 @@
 // out what core and the services ask for.
 package shell
 
-import "github.com/wailsapp/wails/v3/pkg/application"
+import (
+	"os"
+	"strings"
+
+	"github.com/wailsapp/wails/v3/pkg/application"
+
+	"vair/core"
+)
 
 // The running application and its main window.
 //
@@ -29,6 +36,24 @@ func SetApp(a *application.App) { theApp = a }
 // App is the running application, or nil before main has created it. Callers
 // that can run early — the event bridge, for one — must check.
 func App() *application.App { return theApp }
+
+// OnPanic is what a panic inside Wails comes to. Left to itself Wails prints it
+// to a console this program does not have and exits on the spot: the window was
+// gone, the system proxy pointed at nothing, and the log ended mid-line.
+//
+// One about the tray is not worth the program: Wails panics whenever Windows
+// does not take a new icon, which is what happens while Explorer starts or
+// restarts (see setTrayIcon). Any other is written down, and the program ends
+// the way it does when Windows shuts down.
+func OnPanic(p *application.PanicDetails) {
+	if strings.Contains(p.FullStackTrace, "SystemTray)") {
+		core.LogEvent("warning", "tray: the system did not take the icon; it is tried again")
+		return
+	}
+	core.LogEvent("error", "Vair stops on an internal error: %v\n%s", p.Error, p.StackTrace)
+	core.ShutdownUnattended()
+	os.Exit(1)
+}
 
 // SetMainWindow records the main window once main has created it.
 func SetMainWindow(w *application.WebviewWindow) { mainWindow = w }

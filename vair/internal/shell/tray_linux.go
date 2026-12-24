@@ -6,6 +6,10 @@ import (
 	"github.com/godbus/dbus/v5"
 )
 
+// menuMnemonic marks, in a menu item's text, the character after it as the
+// item's key.
+const menuMnemonic = "_"
+
 // TrayHostAvailable reports whether anything on this desktop will actually show
 // a tray icon.
 //
@@ -52,3 +56,6 @@ func TrayHostAvailable(atLogin bool) bool {
 	}
 	return false
 }
+
+// OnWindowMessage is for Windows, whose taskbar forgets the icons on it.
+func OnWindowMessage(uint32) {}

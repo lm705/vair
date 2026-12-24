@@ -21,19 +21,15 @@ func WindowBackground() application.RGBA {
 	return application.NewRGB(12, 12, 12) // #0c0c0c — dark --bg
 }
 
-// ApplyWindowTheme re-syncs live windows' native backgrounds to the theme
-// (called from SettingsService.Set when the theme changes).
-//
-// The main window is this package's own; any others are passed in, because the
-// windows other packages open belong to them. Today that is the AUTO panel.
-func ApplyWindowTheme(others ...*application.WebviewWindow) {
-	bg := WindowBackground()
-	if mainWindow != nil {
-		mainWindow.SetBackgroundColour(bg)
+// ApplyWindowTheme re-syncs live windows' native backgrounds to the theme: the
+// main one and the AUTO panel's (called when the theme changes, and by the
+// tray's "Reset appearance").
+func ApplyWindowTheme() {
+	if theApp == nil {
+		return
 	}
-	for _, w := range others {
-		if w != nil {
-			w.SetBackgroundColour(bg)
-		}
+	bg := WindowBackground()
+	for _, w := range theApp.Window.GetAll() {
+		w.SetBackgroundColour(bg)
 	}
 }
