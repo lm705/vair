@@ -33,6 +33,8 @@ jobs:
         with:
           go-version-file: vair/go.mod
           cache-dependency-path: vair/go.sum
+      # The build does not touch go.mod and go.sum, so they have to be complete.
+      - run: go mod tidy -diff
       # Tests that need the engines skip themselves: vair/bin is not in git.
       - run: go test ./core/ ./internal/... ./helper/... ./scripts/...
       - run: go vet -copylocks=false ./core/ ./internal/... ./helper/...

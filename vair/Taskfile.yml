@@ -2,22 +2,17 @@ version: '3'
 
 vars:
   APP_NAME: "Vair"
-  # Version stamped into the Linux packages. It MUST match core.appVersion in
-  # core/bridge.go (and build/config.yml): the update check compares what the
-  # binary reports against what the release publishes, so a package claiming a
-  # version its binary denies makes every upgrade prompt wrong.
+  # The version of the setup program and of the Linux packages. The program's
+  # own is in core/bridge.go, and in five more files; scripts/version checks that
+  # they all say the same.
   VERSION: "3.1.1"
   BIN_DIR: "bin"
-  PACKAGE_MANAGER: '{{.PACKAGE_MANAGER | default "npm"}}'
   VITE_PORT: '{{.WAILS_VITE_PORT | default 9245}}'
 
 includes:
   common: ./build/Taskfile.yml
   windows: ./build/windows/Taskfile.yml
   linux: ./build/linux/Taskfile.yml
-  # darwin/ios/android platform Taskfiles dropped — only Windows (current
-  # release) and Linux (roadmap) are targeted. Re-add the include + the
-  # build/<platform>/ dir to bring a platform back.
 
 tasks:
   build:
@@ -39,28 +34,3 @@ tasks:
     summary: Runs the application in development mode
     cmds:
       - wails3 dev -config ./build/config.yml -port {{.VITE_PORT}}
-
-  setup:docker:
-    summary: Builds Docker image for cross-compilation (~800MB download)
-    cmds:
-      - task: common:setup:docker
-
-  build:server:
-    summary: Builds the application in server mode (no GUI, HTTP server only)
-    cmds:
-      - task: common:build:server
-
-  run:server:
-    summary: Runs the application in server mode
-    cmds:
-      - task: common:run:server
-
-  build:docker:
-    summary: Builds a Docker image for server mode deployment
-    cmds:
-      - task: common:build:docker
-
-  run:docker:
-    summary: Builds and runs the Docker image
-    cmds:
-      - task: common:run:docker

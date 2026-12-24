@@ -1,17 +1,7 @@
-# Project configuration. After changing `info`, run
-# `wails3 task common:update:build-assets` to regenerate icons/manifests.
+# What `wails3 dev` watches and runs (`wails3 task dev`). The program's name and
+# version for Windows are in windows/info.json.
 version: '3'
 
-info:
-  companyName: "lm705"
-  productName: "Vair"
-  productIdentifier: "com.vair.app"
-  description: "Vair"
-  copyright: "Copyright © 2026 lm705. GPL-3.0 License"
-  comments: ""
-  version: "3.1.1"
-
-# Dev mode configuration
 dev_mode:
   root_path: .
   log_level: warn
@@ -22,9 +12,6 @@ dev_mode:
       - node_modules
       - frontend
       - bin
-      - _legacy
-      - Vair_1.10.0
-      - outputs
     file:
       - .DS_Store
       - .gitignore
@@ -40,10 +27,3 @@ dev_mode:
       type: background
     - cmd: wails3 task run
       type: primary
-
-# File Associations (deeplink vair:// is wired in Ф1)
-fileAssociations:
-
-# Other data
-other:
-  - name: My Other Data

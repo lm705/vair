@@ -15,7 +15,6 @@ vair/build/linux/systemd/* text eol=lf
 vair/build/linux/polkit/* text eol=lf
 vair/build/linux/nfpm/** text eol=lf
 vair/build/linux/copyright text eol=lf
-vair/build/linux/Dockerfile.build text eol=lf
 
 # The embedded DPI bundle. Its manifest is signed over its exact bytes and
 # compiled in from the working copy (go:embed); a CRLF copy is refused by the
@@ -39,6 +38,3 @@ zapret.tar.gz binary
 
 # Language statistics on GitHub (Linguist).
 *.sig linguist-detectable=false
-# The NSIS project is the template that comes with Wails; the Windows installer
-# is the Inno Setup script in vair/build/windows/installer.
-vair/build/windows/nsis/** linguist-vendored
