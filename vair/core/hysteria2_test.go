@@ -178,7 +178,7 @@ func TestHysteria2HoppingOnXray(t *testing.T) {
 			map[string]interface{}{"type": "socks", "listen": "127.0.0.1", "listen_port": probe}},
 		"outbounds": []interface{}{map[string]interface{}{"type": "direct"}},
 	}, probe)
-	ports, used := hopForwarder(t, port, 3)
+	ports, used := hopForwarder(t, port, 12) // picked at random: of three, the same one came up for half a minute
 
 	n := mustNode(t, "hysteria2://hy@127.0.0.1:9?sni=hy.example.test&obfs=salamander&obfs-password=obfs-pass&pinSHA256="+sha+"&mport="+ports)
 	httpPort := e26FreePort(t)
