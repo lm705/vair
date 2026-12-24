@@ -97,6 +97,10 @@ func RunUpdate() {
 		return
 	}
 	defer updateRunning.Store(false)
+	fail := func(why string) {
+		vlog("warning", "update: %s", why)
+		broadcastUpdate("error", why, 0)
+	}
 
 	// Refuse before downloading anything on a platform that cannot install it.
 	// Without this the Linux path downloaded a WINDOWS .exe, wrote it next to
@@ -104,14 +108,14 @@ func RunUpdate() {
 	// update, plus a stray file, plus a user who now believes they are on the
 	// new version.
 	if reason := selfupdate.Blocked(installKind()); reason != "" {
-		broadcastUpdate("error", reason, 0)
+		fail(reason)
 		return
 	}
 
 	broadcastUpdate("checking", "", 0)
 	info := CheckForUpdate()
 	if info.Error != "" {
-		broadcastUpdate("error", info.Error, 0)
+		fail(info.Error)
 		return
 	}
 	if !info.Available {
@@ -119,26 +123,27 @@ func RunUpdate() {
 		return
 	}
 	if info.asset.URL == "" || info.asset.SHA256 == "" {
-		broadcastUpdate("error", "update manifest is missing the download URL or checksum", 0)
+		fail("update manifest is missing the download URL or checksum")
 		return
 	}
 	exe, err := os.Executable()
 	if err != nil {
-		broadcastUpdate("error", err.Error(), 0)
+		fail(err.Error())
 		return
 	}
 	newPath := exe + ".new"
 
 	progress := func(stage string, pct int) { broadcastUpdate(stage, info.Latest, pct) }
 	if err := selfupdate.Download(ownHTTPClient(3*time.Hour), info.asset, newPath, progress); err != nil {
-		broadcastUpdate("error", err.Error(), 0)
+		fail(err.Error())
 		return
 	}
 
+	vlog("info", "update: %s downloaded and checked, restarting", info.Latest)
 	broadcastUpdate("ready", info.Latest, 100)
 	if err := selfupdate.ReplaceAndRelaunch(newPath, shutdownForRestart); err != nil {
 		os.Remove(newPath)
-		broadcastUpdate("error", "could not apply update: "+err.Error(), 0)
+		fail("could not apply update: " + err.Error())
 		return
 	}
 	// The process is on its way out; nothing runs past here on success.

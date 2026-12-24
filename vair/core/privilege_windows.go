@@ -5,14 +5,10 @@ package core
 import (
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
-	"syscall"
 	"time"
 
 	"vair/helper/winsys"
-
-	"vair/internal/osutil"
 
 	"vair/internal/tunclient"
 )
@@ -42,14 +38,7 @@ func EnsurePrivilege() string {
 		return err.Error()
 	}
 
-	script := elevateScript(os.Getpid(), exe)
-	cmd := exec.Command(winsys.PowerShell(), winsys.PSArgs(script)...)
-	cmd.Env = winsys.PSEnv()
-	cmd.SysProcAttr = &syscall.SysProcAttr{
-		HideWindow:    true,
-		CreationFlags: osutil.BreakawayFromJob | osutil.CreateNoWindow,
-	}
-	if err := cmd.Start(); err != nil {
+	if err := winsys.StartPS(elevateScript(os.Getpid(), exe)); err != nil {
 		// Helper could not be spawned — stay running rather than vanish, and say
 		// why instead of leaving the chip looking inert.
 		return "could not start the elevation helper: " + err.Error()

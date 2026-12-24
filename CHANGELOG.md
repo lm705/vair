@@ -13,6 +13,8 @@
 - База конфигураций, повреждённая в середине файла, восстанавливается при запуске: сохраняется всё, кроме записей на повреждённом месте.
 - Если базу конфигураций не удалось прочитать при запуске, Vair сообщает об этом и не изменяет её файл.
 - Результаты тестов, которые не удалось записать в базу, записываются со следующими.
+#### Windows
+- Обновление и перезапуск с правами администратора работают и тогда, когда Vair запущен Планировщиком заданий.
 
 ---
 
@@ -23,6 +25,8 @@
 - A configuration database damaged in the middle of the file is recovered at the start: everything is kept but the entries on the damaged spot.
 - When the configuration database cannot be read at the start, Vair says so and leaves its file unchanged.
 - Test results that could not be written to the database are written with the next ones.
+#### Windows
+- The update and the restart as administrator also work when Vair was started by the Task Scheduler.
 
 ## [3.1.2] - 2026-12-24
 

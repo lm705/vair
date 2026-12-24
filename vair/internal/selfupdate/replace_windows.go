@@ -5,9 +5,7 @@ package selfupdate
 import (
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
-	"syscall"
 	"time"
 
 	"vair/helper/winsys"
@@ -17,7 +15,7 @@ import (
 
 // ReplaceAndRelaunch swaps the running exe for the freshly-downloaded newExe
 // and restarts. A running .exe can't overwrite itself, so a detached
-// PowerShell helper (broken away from the Job Object) waits for THIS process
+// PowerShell helper (winsys.StartPS) waits for THIS process
 // to exit, moves the exe aside as <exe>.old, puts the new one in its place and
 // launches it — preserving elevation when we were elevated. On success this
 // process exits, once stop has returned.
@@ -32,15 +30,7 @@ func ReplaceAndRelaunch(newExe string, stop func()) error {
 	if err != nil {
 		return err
 	}
-	script := updateHelperScript(os.Getpid(), exe, newExe, osutil.Privileged())
-
-	cmd := exec.Command(winsys.PowerShell(), winsys.PSArgs(script)...)
-	cmd.Env = winsys.PSEnv()
-	cmd.SysProcAttr = &syscall.SysProcAttr{
-		HideWindow:    true,
-		CreationFlags: osutil.BreakawayFromJob | osutil.CreateNoWindow,
-	}
-	if err := cmd.Start(); err != nil {
+	if err := winsys.StartPS(updateHelperScript(os.Getpid(), exe, newExe, osutil.Privileged())); err != nil {
 		return err
 	}
 	// End the way a quit does, then exit so the helper can replace the file and
