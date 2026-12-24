@@ -11,12 +11,21 @@
 - **Own address… / Свой адрес…** в настройках DNS и адресов тестов: пустое поле возвращает прежний выбор, а неподходящий адрес остаётся в поле с объяснением.
 - **Your own sites / Свои сайты** в обходе DPI: из вставленной ссылки берётся имя сайта, а записи, которые не являются именем сайта, отмечаются.
 - Списки и заголовки разделов в панелях AUTO и обхода DPI открываются с клавиатуры.
+- Если автозапуск Vair выключен в самой системе — в списке автозагрузки, — Vair при следующем запуске выключает и свой переключатель, а не включает автозапуск снова.
+- Заголовки окон выбора файла — на языке программы.
+#### Windows
+- Vair с правами администратора открывает ссылки и папки с правами Проводника, а не со своими.
 
 ### Исправлено
 - Закрытие окна клавишей Esc сохраняет то, что введено в поле, а значение, введённое в список правил без Enter, добавляется в него.
 - Выделение текста, начатое в окне и законченное за его краем, не закрывает окно.
 - Закрытие настроек вкладки без правок не отменяет изменений, сделанных тем временем в другом окне.
+- Установленная программа после обновления использует новые базы `geoip.dat` и `geosite.dat`.
+- Названия серверов с символами `&` и `_` в меню значка в трее показываются без искажений.
+#### Windows
+- Перезапуск Проводника и ещё не готовая панель задач при входе в систему не завершают Vair: значок появляется, как только панель задач готова, и показывает текущее состояние.
 #### Linux
+- Автозапуск и ссылки `vair://` работают и тогда, когда в пути к программе есть пробел.
 - Режим TUN с включёнными kill-switch и блокировкой локальной сети работает и с VPN-сервером, который сам находится в локальной сети.
 
 ---
@@ -26,12 +35,21 @@
 - **Own address…** in the DNS and test address settings: an empty field brings back the previous choice, and an address that cannot be used stays in the field with the reason.
 - **Your own sites** in the DPI bypass: a pasted link comes down to the site's name, and entries that are not a site's name are marked.
 - Lists and section headings in the AUTO and DPI bypass panels can be opened from the keyboard.
+- When autostart is switched off for Vair in the system itself, in its list of startup programs, Vair switches its own setting off at the next start instead of switching autostart on again.
+- The titles of the file selection windows are in the program's language.
+#### Windows
+- Vair running as administrator opens links and folders with Explorer's rights, not its own.
 
 ### Fixed
 - Closing a window with Esc saves what was typed into a field, and a value typed into a rule list without Enter is added to it.
 - Selecting text that starts in a window and ends past its edge does not close the window.
 - Closing a tab's settings without an edit does not undo changes made meanwhile in another window.
+- An installed copy uses the new `geoip.dat` and `geosite.dat` databases after an update.
+- Server names with `&` and `_` are shown as they are in the tray menu.
+#### Windows
+- Explorer restarting, or a taskbar not ready yet at sign-in, does not end Vair: the icon appears as soon as the taskbar is ready and shows the current state.
 #### Linux
+- Autostart and `vair://` links also work when the path to the program has a space in it.
 - TUN mode with the kill-switch and the local network blocked also works with a VPN server that is itself in the local network.
 
 ## [3.1.1] - 2026-12-24
