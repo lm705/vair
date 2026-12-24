@@ -187,14 +187,14 @@ func main() {
 	// disk, the SOURCES network fetch, the background loops — is deferred to a
 	// goroutine so it never blocks the window from appearing.
 	core.PreloadSettings()
-	engines.RegisterPaths() // sing-box path known before the frontend asks
-	core.Init()             // SQLite store + tabs + configs into memory (data ready)
-	// Only the portable build carries engines to unpack.
-	core.SetPortableBuild(len(embeddedEngineFiles()) > 0)
+	portable := len(embeddedEngineFiles()) > 0 // only it carries engines to unpack
+	engines.RegisterPaths(portable)            // sing-box path known before the frontend asks
+	core.Init()                                // SQLite store + tabs + configs into memory (data ready)
+	core.SetPortableBuild(portable)
 	go func() {
 		selfupdate.CleanupLeftovers() // stray <exe>.new/.old from an aborted update
 		if err := engines.Extract(embeddedEngineFiles()); err != nil {
-			log.Printf("engine extract: %v", err)
+			core.LogEvent("error", "engines: not all could be unpacked: %v", err)
 		}
 		core.StartBackground()     // supervisor + auto-refresh + SOURCES fetch
 		remote.ApplySetting()      // web interface, if it was left enabled
