@@ -489,6 +489,20 @@ function Chips({
   )
 }
 
+// A command the user has to run themselves, with a button that copies it. Shown
+// as an instruction, not as a description: it stays when those are hidden.
+function Command({ text, cmd, tt, notify }: { text: string; cmd: string; tt: (s: string) => string; notify: (msg: string) => void }) {
+  return (
+    <div className="cmd-note">
+      <div className="cmd-note-text">{text}</div>
+      <code>{cmd}</code>
+      <button className="btn ghost sm" onClick={() => copyText(cmd).then((ok) => notify(tt(ok ? 'Copied' : 'Could not copy')))}>
+        {tt('copy')}
+      </button>
+    </div>
+  )
+}
+
 // One tab per settings section, in the order the sections are written below.
 // Kept as plain English names because that is what the section headers are
 // keyed on: the tab is matched to its section by the header's translated text,
@@ -1530,16 +1544,16 @@ export default function SettingsModal({
             {hint('Points the system proxy setting at Vair while connected, so every program that follows it goes through the VPN. Takes effect immediately, even on a live connection.', [
               whenOn('for the connection Vair also switches off “Automatically detect settings” and a setup script (PAC), which the system would otherwise use instead of the address. On disconnect your own settings come back; after Vair stops unexpectedly they come back at its next start — until then, programs that follow the system proxy cannot connect.', true),
               whenOff('Vair only runs the local HTTP and SOCKS proxies on the ports above and changes nothing else: only programs where you set that proxy yourself go through the VPN.'),
+              // What the switch reaches is not the same everywhere: on Windows one
+              // setting covers nearly everything, on Linux only the desktop's own
+              // programs and browsers.
+              ...(caps?.system_proxy_backend === 'gsettings'
+                ? [opt('GNOME', 'the setting is written to gsettings. GNOME programs and browsers set to “use system proxy settings” follow it. Terminal tools — curl, git, apt, ssh — read the http_proxy environment variable instead and are not covered; point them at the proxy yourself.')]
+                : []),
+              ...(caps?.system_proxy_backend === 'kde'
+                ? [opt('KDE', 'the setting is written to kioslaverc. KDE programs and browsers set to “use system proxy settings” follow it. Terminal tools — curl, git, apt, ssh — read the http_proxy environment variable instead and are not covered; point them at the proxy yourself.')]
+                : []),
             ])}
-            {/* What the switch actually REACHES, which is not the same everywhere.
-                On Windows one registry setting covers nearly everything; on Linux
-                the desktop's setting covers its own apps and browsers, and nothing
-                that reads http_proxy from its environment — a difference users
-                would otherwise discover as "the VPN doesn't work in my terminal". */}
-            {caps?.system_proxy_backend === 'gsettings' &&
-              hint('On this desktop the setting is written to GNOME (gsettings). GNOME programs and browsers set to “use system proxy settings” follow it. Terminal tools — curl, git, apt, ssh — read the http_proxy environment variable instead and are not covered; point them at the proxy yourself.')}
-            {caps?.system_proxy_backend === 'kde' &&
-              hint('On this desktop the setting is written to KDE (kioslaverc). KDE programs and browsers set to “use system proxy settings” follow it. Terminal tools — curl, git, apt, ssh — read the http_proxy environment variable instead and are not covered; point them at the proxy yourself.')}
             {/* Only meaningful where a backend exists to be hijacked. */}
             {caps?.system_proxy_backend !== 'none' && (
               <Dependent reqs={[needsOn(!stg.no_system_proxy, 'PROXY Set system proxy', 'no_system_proxy')]} tt={tt}>
@@ -1557,19 +1571,16 @@ export default function SettingsModal({
               </Dependent>
             )}
             {caps?.system_proxy_backend === 'none' && (
-              <Hint>
-                {(tt) => (
-                  <>
-                    {tt('This desktop has no system proxy setting Vair can drive, so this switch changes nothing here. Point applications at the local proxy yourself:')}{' '}
-                    <code>export http_proxy=http://127.0.0.1:{stg.http_port || 10819}</code>
-                  </>
-                )}
-              </Hint>
+              <Command
+                tt={tt}
+                notify={notify}
+                text={tt('This desktop has no system proxy setting Vair can drive, so this switch changes nothing here. Point applications at the local proxy yourself:')}
+                cmd={`export http_proxy=http://127.0.0.1:${stg.http_port || 10819}`}
+              />
             )}
             </Group>
-            <Group title={tt('Protection')} sub={tt('Traffic that goes around the proxy')}>
             {caps?.kill_switch_persistent !== false && (
-              <>
+              <Group title={tt('Protection')} sub={tt('Traffic that goes around the proxy')}>
                 <div className="modal-row">
                   <span className="modal-row-label">{label(tt('PROXY Kill-switch'))}</span>
                   <Toggle
@@ -1581,9 +1592,8 @@ export default function SettingsModal({
                   whenOn('only Vair and its engines, local connections on this computer (the proxy runs there) and the local network — unless “Block LAN traffic” is on — can connect. The block holds through a switch to another server, manual or automatic. If no session is re-established within 20 seconds, traffic returns to the normal connection; to keep it blocked, turn on the persistent kill-switch. The block is also lifted when you disconnect, turn this setting off, quit Vair or connect in TUN mode without the persistent kill-switch, and when Vair stops unexpectedly: at once, or 20 seconds later with the helper service. The names of the sites the proxy sends out directly are then looked up by its engine itself, through «TUN Direct DNS» (with the system resolver chosen there, the servers this computer uses); the bypass sites, as «DNS for these sites» says.'),
                   whenOff('programs that do not use the system proxy connect directly.', true),
                 ])}
-              </>
+              </Group>
             )}
-            </Group>
             <Group title={tt('Authentication')} sub={tt('The login and password clients must send')}>
             <div className="modal-row">
               <span className="modal-row-label">{tt('SOCKS authentication')}</span>
@@ -2316,21 +2326,12 @@ export default function SettingsModal({
                 with a link that works on this machine and times out on the phone,
                 with no clue why — so show the command instead of pretending. */}
             {stg.remote_enabled && caps?.firewall_rules === false && (
-              <div className="cmd-note">
-                <div className="cmd-note-text">
-                  {tt('Vair cannot open a port in the firewall on this system. If the phone cannot reach the address below, allow it once:')}
-                </div>
-                <code>sudo ufw allow {stg.remote_port || 19876}/tcp</code>
-                <button
-                  className="btn ghost sm"
-                  onClick={() => {
-                    const cmd = `sudo ufw allow ${stg.remote_port || 19876}/tcp`
-                    copyText(cmd).then((ok) => notify(tt(ok ? 'Copied' : 'Could not copy')))
-                  }}
-                >
-                  {tt('copy')}
-                </button>
-              </div>
+              <Command
+                tt={tt}
+                notify={notify}
+                text={tt('Vair cannot open a port in the firewall on this system. If the phone cannot reach the address below, allow it once:')}
+                cmd={`sudo ufw allow ${stg.remote_port || 19876}/tcp`}
+              />
             )}
             {stg.remote_enabled && remote?.ips?.length > 1 && (
               <>
