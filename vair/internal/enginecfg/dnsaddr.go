@@ -42,6 +42,12 @@ func ParseDNSServer(v string) (d DNSServer, ok bool) {
 	if !known || d.Host == "" || strings.ContainsAny(d.Host, " \t") {
 		return DNSServer{}, false
 	}
+	// Digits and dots, or something with a colon, that is not an address is one
+	// with a mistake in it, not a name: 999.1.1.1 was asked for as a name, and no
+	// site opened.
+	if net.ParseIP(d.Host) == nil && (strings.Trim(d.Host, "0123456789.") == "" || strings.Contains(d.Host, ":")) {
+		return DNSServer{}, false
+	}
 	if p := u.Port(); p != "" {
 		n, err := strconv.Atoi(p)
 		if err != nil || n < 1 || n > 65535 {

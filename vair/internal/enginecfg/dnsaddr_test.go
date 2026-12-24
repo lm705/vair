@@ -1,7 +1,10 @@
 package enginecfg
 
 import (
+	"encoding/json"
+	"os"
 	"reflect"
+	"slices"
 	"testing"
 )
 
@@ -75,5 +78,34 @@ func TestDNSServersAsTheEnginesGetThem(t *testing.T) {
 	}
 	if got := PlainDNSAddress("bootstrap", "https://[2620:fe::fe]/dns-query", "9.9.9.9"); got != "2620:fe::fe" {
 		t.Errorf("bootstrap over IPv6: %q", got)
+	}
+}
+
+// The DNS fields of the interface tell a server the program can use from one it
+// cannot (frontend/src/dns.ts), and both have to say the same: its own test
+// reads the same table.
+func TestDNSFieldsAgreeWithTheInterface(t *testing.T) {
+	raw, err := os.ReadFile("testdata/dnsfields.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var table map[string][]string
+	if err := json.Unmarshal(raw, &table); err != nil {
+		t.Fatal(err)
+	}
+	for v, want := range table {
+		got := []string{}
+		if addr, _, _, _ := BypassDoH(v); addr != bypassDoHPresets[""] {
+			got = append(got, "doh")
+		}
+		if DirectDNS(v).Host != DefaultDirectDNS {
+			got = append(got, "direct")
+		}
+		if _, ok := ParseDNSServer(v); ok {
+			got = append(got, "remote")
+		}
+		if !slices.Equal(got, want) {
+			t.Errorf("%q: can be used for %v, want %v", v, got, want)
+		}
 	}
 }
