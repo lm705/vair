@@ -24,6 +24,7 @@
 - В **Settings → Local proxy / Настройки → Локальный прокси** нет пустого раздела «Защита» и лишнего значка **i**. Если рабочий стол не имеет настройки системного прокси, это сказано под переключателем, вместе с командой для терминала.
 - Пакет для Arch устанавливает `nftables`: на нём работают kill-switch и обход DPI.
 - TUN и обход DPI работают в Fedora и других системах с SELinux.
+- В KDE, Xfce и других средах пакеты не устанавливают вместе с Vair рабочий стол GNOME.
 
 ---
 
@@ -45,6 +46,7 @@
 - **Settings → Local proxy** has no empty "Protection" section and no stray **i** mark. On a desktop without a system proxy setting this is said under the switch, with the command for a terminal.
 - The Arch package installs `nftables`, which the kill-switch and the DPI bypass work on.
 - TUN and the DPI bypass work on Fedora and other systems with SELinux.
+- On KDE, Xfce and other desktops the packages do not install GNOME along with Vair.
 
 ## [3.1.2] - 2026-12-24
 
