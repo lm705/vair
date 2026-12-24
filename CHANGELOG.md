@@ -6,12 +6,18 @@
 
 ## [Unreleased]
 
+### Изменено
+- Большие списки конфигураций сохраняются в базу в несколько раз быстрее.
+
 ### Исправлено
 - База конфигураций, повреждённая в середине файла, восстанавливается при запуске: сохраняется всё, кроме записей на повреждённом месте.
 - Если базу конфигураций не удалось прочитать при запуске, Vair сообщает об этом и не изменяет её файл.
 - Результаты тестов, которые не удалось записать в базу, записываются со следующими.
 
 ---
+
+### Changed
+- Large lists of configurations are saved to the database several times faster.
 
 ### Fixed
 - A configuration database damaged in the middle of the file is recovered at the start: everything is kept but the entries on the damaged spot.

@@ -1,9 +1,6 @@
 package configdb
 
 import (
-	"context"
-	"strings"
-
 	"vair/internal/history"
 	"vair/internal/link"
 )
@@ -39,7 +36,7 @@ type Rows struct {
 // Otherwise they go in parts, which is faster for a huge list, and a program
 // killed in between leaves the tab empty or half written.
 //
-// progress, when given, is told how many are in after every batch.
+// progress, when given, is told how many are in, every thousand.
 func (d *DB) WriteTab(tabID string, rows func() (Rows, bool), atomic bool, progress func(n int)) error {
 	d.mu.Lock()
 	defer d.mu.Unlock()
@@ -47,84 +44,60 @@ func (d *DB) WriteTab(tabID string, rows func() (Rows, bool), atomic bool, progr
 	if !ok {
 		return nil
 	}
-	ctx := context.Background()
-	conn, err := d.db.Conn(ctx)
-	if err != nil {
-		return err
-	}
-	defer conn.Close()
-
-	// The whole tab goes in one statement (index-driven, fast). Atomic: inside
-	// the transaction below instead.
-	if !atomic {
-		if _, err := conn.ExecContext(ctx, `DELETE FROM configs WHERE tab_id = ?`, tabID); err != nil {
-			return err
-		}
-	}
-	// Rows go in multi-row statements (one Exec of `VALUES (…),(…),…` is
-	// dramatically faster than one per row in the pure-Go driver), committed
-	// every ~30k: one huge transaction leaves a rollback journal of 100 MB and
-	// more, and a kill in the middle of it a slow rollback at the next start.
-	const nCols = 18
-	const batch = 900 // 18×900 = 16200 binds, under SQLite's 32766 cap
-	const commitEvery = 30000
-	rowPH := "(?" + strings.Repeat(",?", nCols-1) + ")"
-	const insertPrefix = `INSERT INTO configs
-		(tab_id, idx, raw, body_hash, name, host, port, network, security, protocol,
-		 ping, ping_status, ping_err, speed, speed_status, speed_err, speed_live, src) VALUES `
-
-	tx, err := conn.BeginTx(ctx, nil)
-	if err != nil {
-		return err
-	}
+	// In parts: committed every ~30k. One huge transaction leaves a big rollback
+	// journal, and a kill in the middle of it a slow rollback at the next start.
+	part := 30000
 	if atomic {
-		if _, err := tx.ExecContext(ctx, `DELETE FROM configs WHERE tab_id = ?`, tabID); err != nil {
-			tx.Rollback()
+		part = max(list.Len, 1)
+	} else if _, err := d.db.Exec(`DELETE FROM configs WHERE tab_id = ?`, tabID); err != nil {
+		return err
+	}
+	for from := 0; from < list.Len || (atomic && from == 0); from += part {
+		if err := d.writePart(tabID, list, from, min(from+part, list.Len), atomic, progress); err != nil {
 			return err
 		}
 	}
-	sinceCommit := 0
-	flush := func(from, to int) error {
-		phs := make([]string, to-from)
-		args := make([]interface{}, 0, (to-from)*nCols)
-		for i := range phs {
-			r := list.At(from + i)
-			phs[i] = rowPH
-			args = append(args, tabID, r.Index, r.Raw, link.DedupHash(r.Raw),
-				r.Name, r.Host, r.Port, r.Network, r.Security, r.Protocol,
-				r.Ping, r.PingStatus, r.PingErr,
-				r.Speed, r.SpeedStatus, r.SpeedErr, r.SpeedLive, r.Src)
-		}
-		_, err := tx.ExecContext(ctx, insertPrefix+strings.Join(phs, ","), args...)
-		return err
-	}
-	for i := 0; i < list.Len; i += batch {
-		end := min(i+batch, list.Len)
-		if err := flush(i, end); err != nil {
-			tx.Rollback()
-			return err
-		}
-		if progress != nil {
-			progress(end)
-		}
-		sinceCommit += end - i
-		if !atomic && sinceCommit >= commitEvery {
-			if err := tx.Commit(); err != nil {
-				return err
-			}
-			if tx, err = conn.BeginTx(ctx, nil); err != nil {
-				return err
-			}
-			sinceCommit = 0
-		}
-	}
-	if err := tx.Commit(); err != nil {
-		return err
-	}
-	// No incremental_vacuum: with auto_vacuum=NONE there's no ptr map to walk,
-	// and it was a corruption vector on interrupt. Freed pages are reused by the
-	// next insert instead of returned to the OS.
 	return nil
+}
+
+// writePart writes the rows from..to in one transaction; clear takes the tab's
+// old ones out in the same one.
+//
+// One prepared statement, a row at a time. Statements of many rows are the slow
+// way with this driver: for every value it looks through all the others for the
+// one of that number, and 900 rows a statement took twenty times as long.
+func (d *DB) writePart(tabID string, list Rows, from, to int, clear bool, progress func(n int)) error {
+	tx, err := d.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback() //nolint:errcheck // nothing to undo once committed
+	if clear {
+		if _, err := tx.Exec(`DELETE FROM configs WHERE tab_id = ?`, tabID); err != nil {
+			return err
+		}
+	}
+	st, err := tx.Prepare(`INSERT INTO configs
+		(tab_id, idx, raw, body_hash, name, host, port, network, security, protocol,
+		 ping, ping_status, ping_err, speed, speed_status, speed_err, speed_live, src)
+		VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
+	if err != nil {
+		return err
+	}
+	defer st.Close()
+	for i := from; i < to; i++ {
+		r := list.At(i)
+		if _, err := st.Exec(tabID, r.Index, r.Raw, link.DedupHash(r.Raw),
+			r.Name, r.Host, r.Port, r.Network, r.Security, r.Protocol,
+			r.Ping, r.PingStatus, r.PingErr,
+			r.Speed, r.SpeedStatus, r.SpeedErr, r.SpeedLive, r.Src); err != nil {
+			return err
+		}
+		if progress != nil && ((i+1)%1000 == 0 || i+1 == list.Len) {
+			progress(i + 1)
+		}
+	}
+	return tx.Commit()
 }
 
 // DeleteTab removes every row of a tab.
@@ -135,29 +108,32 @@ func (d *DB) DeleteTab(tabID string) error {
 	return err
 }
 
-// DeleteRows removes the given rows of a tab, by index, in chunks, without
-// rewriting the ones that stay: far faster than that when a few rows of a large
-// tab go. What stays keeps its index, gaps and all. rows is asked once the
-// write's turn has come: a write before it may have numbered the tab anew.
+// DeleteRows removes the given rows of a tab, by index, without rewriting the
+// ones that stay: what stays keeps its index, gaps and all. rows is asked once
+// the write's turn has come: a write before it may have numbered the tab anew.
 func (d *DB) DeleteRows(tabID string, rows func() []int) error {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	idxs := rows()
-	const chunk = 4000
-	for off := 0; off < len(idxs); off += chunk {
-		part := idxs[off:min(off+chunk, len(idxs))]
-		ph := make([]string, len(part))
-		args := make([]interface{}, 0, len(part)+1)
-		args = append(args, tabID)
-		for i, ix := range part {
-			ph[i] = "?"
-			args = append(args, ix)
-		}
-		if _, err := d.db.Exec(`DELETE FROM configs WHERE tab_id=? AND idx IN (`+strings.Join(ph, ",")+`)`, args...); err != nil {
+	if len(idxs) == 0 {
+		return nil
+	}
+	tx, err := d.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback() //nolint:errcheck // nothing to undo once committed
+	st, err := tx.Prepare(`DELETE FROM configs WHERE tab_id=? AND idx=?`)
+	if err != nil {
+		return err
+	}
+	defer st.Close()
+	for _, i := range idxs {
+		if _, err := st.Exec(tabID, i); err != nil {
 			return err
 		}
 	}
-	return nil
+	return tx.Commit()
 }
 
 // WriteResults writes the test results of the given rows, by tab, in one

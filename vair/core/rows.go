@@ -79,7 +79,7 @@ func removeRows(tabID string, gone map[*ConfigEntry]bool) int {
 	if store == nil {
 		return len(idx)
 	}
-	// All of them is one statement, far faster than 260k indices in parts.
+	// All of them is one statement, far faster than 260k of them.
 	if len(kept) == 0 {
 		dbPersist(tabID)
 		return len(idx)
