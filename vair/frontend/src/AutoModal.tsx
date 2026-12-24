@@ -135,7 +135,7 @@ function AutoTabRefresh({ tab, lang }: { tab: any; lang: string }) {
   )
   const on = !off && min > 0
   return (
-    <div className="modal-row">
+    <div className={'modal-row' + (on ? '' : ' row-off')}>
       <span className="modal-row-label">{tab.name || tab.id}</span>
       <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
         <input

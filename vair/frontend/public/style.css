@@ -1072,6 +1072,9 @@ textarea.modal-input{resize:vertical;min-width:0}
 .dep-note{display:flex;flex-wrap:wrap;gap:4px 10px;align-items:baseline;margin:2px 0 8px;padding:5px 8px;border-left:2px solid var(--accent);background:var(--bg3);color:var(--text);font-size:calc(var(--modal-fs-base) - 1px);line-height:1.45}
 .dep-note .linkish{color:var(--accent);white-space:nowrap}
 .dep-body{opacity:.45;user-select:none}
+/* A row whose own switch is off: what the switch stands for is dimmed, the
+   switch is not — it is what turns the row on again. */
+.row-off .modal-row-label,.row-off .num-input{opacity:.45}
 /* The row "Show" took you to, marked for a moment. */
 .setting-flash{animation:settingFlash 1.7s ease-out}
 @keyframes settingFlash{0%,35%{background:color-mix(in srgb,var(--accent) 22%,transparent)}100%{background:transparent}}
