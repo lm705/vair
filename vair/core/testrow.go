@@ -226,7 +226,7 @@ func recordResult(tabID string, e *ConfigEntry, what testKind, asked bool) {
 		return
 	}
 	r := e.snap()
-	hash := hashBody(r.Raw)
+	hash := link.DedupHash(r.Raw)
 	history.RecordPing(hash, r.Delay, r.PingStatus == StatusOK)
 	// Only a successful measurement: a failed speed test is usually the test
 	// file's server refusing, not the VPN server being slow (history.RecordSpeed).

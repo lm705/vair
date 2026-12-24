@@ -36,7 +36,7 @@ func TestAnImportReportsEveryPhase(t *testing.T) {
 	t.Cleanup(func() {
 		backupProgressSeen = nil
 		store = prevStore
-		s.db.Close()
+		s.Close()
 		state.mu.Lock()
 		state.tabs, state.tabEntries, state.activeTab = prevTabs, prevEntries, prevActive
 		state.mu.Unlock()
@@ -103,7 +103,7 @@ func TestAnImportReportsEveryPhase(t *testing.T) {
 		}
 	}
 
-	if got, _ := s.tabCount("imp"); got != n {
+	if got, _ := s.Count("imp"); got != n {
 		t.Fatalf("%d rows saved, want %d", got, n)
 	}
 	state.mu.RLock()

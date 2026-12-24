@@ -5,10 +5,11 @@ import (
 	"testing"
 	"time"
 	"vair/internal/history"
+	"vair/internal/link"
 )
 
 func samplesFor(raw string) int {
-	st, _ := history.For(hashBody(raw))
+	st, _ := history.For(link.DedupHash(raw))
 	return int(st.Samples)
 }
 

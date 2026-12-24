@@ -1,6 +1,8 @@
 package core
 
 import (
+	"strconv"
+
 	"vair/internal/link"
 )
 
@@ -80,8 +82,15 @@ func removeRows(tabID string, gone map[*ConfigEntry]bool) int {
 	// All of them is one statement, far faster than 260k indices in parts.
 	if len(kept) == 0 {
 		dbPersist(tabID)
-	} else if err := store.deleteEntriesByIdx(tabID, idx); err != nil {
+	} else if err := store.DeleteRows(tabID, idx); err != nil {
 		vlog("warning", "removed configurations could not be deleted from the database: %v", err)
 	}
 	return len(idx)
+}
+
+// nodeKey is link.DedupHash for the window: two configurations with one key are the
+// same server, whatever they are called and however their links are written. A
+// string, because JavaScript does not hold 64 bits in a number.
+func nodeKey(raw string) string {
+	return strconv.FormatUint(uint64(link.DedupHash(raw)), 36)
 }

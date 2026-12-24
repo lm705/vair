@@ -148,15 +148,15 @@ func TestADeletedTabsRowsGoWhenTheUndoMinuteEnds(t *testing.T) {
 	store = s
 	t.Cleanup(func() {
 		store = prev
-		s.db.Close()
+		s.Close()
 		markTabDeleting(tab, false)
 	})
 	withScratchTab(t, tab)
 	PasteChunk(tab, configLines("AAA", "BBB"))
-	if err := s.rewriteTabAtomic(tab, loadTabEntries(tab)); err != nil {
+	if err := s.writeEntries(tab, loadTabEntries(tab)); err != nil {
 		t.Fatal(err)
 	}
-	dbRows := func() int { n, _ := s.tabCount(tab); return n }
+	dbRows := func() int { n, _ := s.Count(tab); return n }
 	DeleteTab(tab)
 	if n := dbRows(); n != 2 {
 		t.Fatalf("rows during the undo minute: %d, want 2", n)
@@ -191,19 +191,19 @@ func TestAnUndoWritesNothingBack(t *testing.T) {
 	store = s
 	t.Cleanup(func() {
 		store = prev
-		s.db.Close()
+		s.Close()
 		markTabDeleting(tab, false)
 	})
 	withScratchTab(t, tab)
 	PasteChunk(tab, configLines("AAA", "BBB", "CCC"))
-	if err := s.rewriteTabAtomic(tab, loadTabEntries(tab)); err != nil {
+	if err := s.writeEntries(tab, loadTabEntries(tab)); err != nil {
 		t.Fatal(err)
 	}
 	DeleteTab(tab)
 	if r := UndoDeleteTab(); r.Reason != "" {
 		t.Fatalf("undo: %+v", r)
 	}
-	if n, _ := s.tabCount(tab); n != 3 || tabRows(tab) != 3 {
+	if n, _ := s.Count(tab); n != 3 || tabRows(tab) != 3 {
 		t.Errorf("rows: store %d, memory %d", n, tabRows(tab))
 	}
 	if ids := tabsBeingDeleted(); len(ids) != 0 {

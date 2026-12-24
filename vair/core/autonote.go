@@ -5,6 +5,7 @@ import (
 	"sync/atomic"
 	"time"
 	"vair/internal/history"
+	"vair/internal/link"
 )
 
 // What AUTO finds out about a server, written where the user and the ranking
@@ -31,7 +32,7 @@ func autoNoteFailure(tabHint, raw, why string) {
 	if entry == nil {
 		// The config is gone from every tab — no row to mark, but the history is
 		// keyed by the config itself and still worth telling.
-		history.RecordPing(hashBody(raw), 0, false)
+		history.RecordPing(link.DedupHash(raw), 0, false)
 		return
 	}
 	autoNoteFailureOn(entry, tabID, why)

@@ -4,6 +4,7 @@ import (
 	"testing"
 	"time"
 	"vair/internal/history"
+	"vair/internal/link"
 )
 
 // The dialog must answer from what is already recorded, and say plainly when
@@ -33,7 +34,7 @@ func TestConfigHistoryReportsWhatWasMeasured(t *testing.T) {
 		t.Errorf("the constants the dialog explains itself with are wrong: %+v", h)
 	}
 
-	hash := hashBody(raw)
+	hash := link.DedupHash(raw)
 	history.RecordPing(hash, 100, true)
 	history.RecordPing(hash, 120, true)
 	history.RecordPing(hash, 0, false)
@@ -91,9 +92,9 @@ func TestHistoryCanBeAddressedByTheConfigurationItself(t *testing.T) {
 	here, _ := memEntry(shown, 0)
 	there, _ := memEntry(other, 1)
 	rawHere, rawThere := here.snap().Raw, there.snap().Raw
-	history.RecordPing(hashBody(rawHere), 100, true)
-	history.RecordPing(hashBody(rawThere), 250, true)
-	history.RecordPing(hashBody(rawThere), 260, true)
+	history.RecordPing(link.DedupHash(rawHere), 100, true)
+	history.RecordPing(link.DedupHash(rawThere), 250, true)
+	history.RecordPing(link.DedupHash(rawThere), 260, true)
 
 	// The row on screen, both ways round.
 	byIdx := ConfigHistory(0)

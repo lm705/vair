@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 	"vair/internal/history"
+	"vair/internal/link"
 )
 
 // The comparator autoCandidates sorts with, exercised directly: building a
@@ -198,7 +199,7 @@ func TestRankModeMigratesFromTheOldSwitches(t *testing.T) {
 // as long as it kept half-working.
 func TestGivingUpOnAConfigIsRecorded(t *testing.T) {
 	raw := "vless://dead@example.com:443#Germany - 8"
-	hash := hashBody(raw)
+	hash := link.DedupHash(raw)
 	history.ResetForTest()
 	// Three good checks, so the history is trusted and worth spoiling.
 	for i := 0; i < 3; i++ {

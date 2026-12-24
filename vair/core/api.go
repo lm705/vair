@@ -84,11 +84,11 @@ func recoverOrphanTabs() {
 	// First the tabs deleted last time whose rows were not yet removed when the
 	// program closed: removed now, not brought back.
 	for _, id := range tabsBeingDeleted() {
-		if store.deleteTabRows(id) == nil {
+		if store.DeleteTab(id) == nil {
 			markTabDeleting(id, false)
 		}
 	}
-	dbIDs, err := store.distinctTabIDs()
+	dbIDs, err := store.TabIDs()
 	if err != nil {
 		return
 	}
@@ -225,7 +225,7 @@ func Window(tabID, sort, filter string, proto []string, offset, limit int) ([]Ro
 			PingErr: e.PingErr, SpeedErr: e.SpeedErr, Fav: fav,
 			ExitSt: string(e.ExitStatus), ExitIP: e.ExitIP, ExitCC: e.ExitCC, ExitCountry: e.ExitCountry,
 			ExitCity: e.ExitCity, ExitISP: e.ExitISP, ExitErr: e.ExitErr,
-			Stab: history.StabilityFor(hashBody(e.Raw)),
+			Stab: history.StabilityFor(link.DedupHash(e.Raw)),
 		}
 	}
 	return rows, total
@@ -454,5 +454,5 @@ type entryEvent struct {
 func entryPayload(e EntryData) entryEvent {
 	// The row a result updates shows its transport the way the table does.
 	e.Network = link.ShownNetwork(e.Network)
-	return entryEvent{EntryData: e, Stab: history.StabilityFor(hashBody(e.Raw))}
+	return entryEvent{EntryData: e, Stab: history.StabilityFor(link.DedupHash(e.Raw))}
 }

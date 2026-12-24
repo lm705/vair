@@ -212,7 +212,7 @@ func TestALateFetchDoesNotFillATabThatIsGone(t *testing.T) {
 			if n := tabRows("t"); n != 0 {
 				t.Errorf("%d rows in memory", n)
 			}
-			if n, _ := store.tabCount("t"); n != 0 {
+			if n, _ := store.Count("t"); n != 0 {
 				t.Errorf("%d rows in the database", n)
 			}
 			expireTabDelete() // stop the minute of the Undo
@@ -258,7 +258,7 @@ func TestAResultIsStoredWithItsConfiguration(t *testing.T) {
 	recordResult("t", b, testPing, true)
 	MoveEntries("t", []int{2}, MoveToStart, false) // C A B
 	stored := func() string {
-		rows, err := store.allEntriesOrdered("t")
+		rows, err := store.loadTab("t")
 		if err != nil {
 			return err.Error()
 		}
@@ -292,10 +292,10 @@ func TestARowIsNotLoadedAsBeingTested(t *testing.T) {
 	isolateTabs(t, Tab{ID: "t", Name: "T", Closable: true})
 	e := newEntry(strings.TrimSpace(link1("192.0.2.1", "A")))
 	e.PingStatus, e.SpeedStatus = StatusTestingPing, StatusTestingSpeed
-	if err := store.rewriteTabAtomic("t", []*ConfigEntry{e}); err != nil {
+	if err := store.writeEntries("t", []*ConfigEntry{e}); err != nil {
 		t.Fatal(err)
 	}
-	rows, err := store.allEntriesOrdered("t")
+	rows, err := store.loadTab("t")
 	if err != nil || len(rows) != 1 {
 		t.Fatal(err, len(rows))
 	}

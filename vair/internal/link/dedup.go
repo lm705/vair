@@ -25,6 +25,7 @@ package link
 import (
 	"encoding/json"
 	"fmt"
+	"hash/fnv"
 	"net"
 	"sort"
 	"strings"
@@ -363,4 +364,13 @@ func hopKey(ports string) string {
 		return ""
 	}
 	return "\x00hop=" + ports
+}
+
+// DedupHash is DedupKey as a number: a 64-bit FNV-1a hash, the key a server goes
+// by in the database and the measurement history. Collisions are astronomically
+// unlikely and would at worst hide one configuration as another's duplicate.
+func DedupHash(raw string) int64 {
+	h := fnv.New64a()
+	h.Write([]byte(DedupKey(raw))) //nolint:errcheck
+	return int64(h.Sum64())
 }

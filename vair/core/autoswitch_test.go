@@ -34,7 +34,7 @@ func TestAnOldSpeedResultStopsCountingAsSpeed(t *testing.T) {
 	history.ResetForTest()
 	PasteChunk(tab, configLines("AAA"))
 	e := setResult(t, tab, 0, 100, 40)
-	hash := hashBody(e.snap().Raw)
+	hash := link.DedupHash(e.snap().Raw)
 
 	history.RecordSpeed(hash, 40)
 	if !history.SpeedFresh(hash) {
@@ -196,7 +196,7 @@ func TestThePanelSeesTheCooldownsAndTheHistoryFlag(t *testing.T) {
 	withAutoPool(t, tab)
 
 	// Three checks make a history, which is what the "steady" modes rank on.
-	hash := hashBody(one.snap().Raw)
+	hash := link.DedupHash(one.snap().Raw)
 	history.RecordPing(hash, 100, true)
 	history.RecordPing(hash, 105, true)
 	history.RecordPing(hash, 95, true)
@@ -256,8 +256,8 @@ func TestSpeedSteadyKeepsTheDelayWhenNoSpeedIsKnown(t *testing.T) {
 	slow := setResult(t, tab, 1, 400, 0)
 	quick := setResult(t, tab, 2, 60, 0)
 	for i := 0; i < history.MinSamples; i++ {
-		history.RecordPing(hashBody(slow.snap().Raw), 400, true)
-		history.RecordPing(hashBody(quick.snap().Raw), 60, true)
+		history.RecordPing(link.DedupHash(slow.snap().Raw), 400, true)
+		history.RecordPing(link.DedupHash(quick.snap().Raw), 60, true)
 	}
 
 	cands := autoCandidates([]string{tab}, "", nil)
@@ -273,7 +273,7 @@ func TestSpeedSteadyKeepsTheDelayWhenNoSpeedIsKnown(t *testing.T) {
 
 	// A real speed figure still outranks any delay, however good the delay is.
 	setResult(t, tab, 1, 400, 12)
-	history.RecordSpeed(hashBody(slow.snap().Raw), 12)
+	history.RecordSpeed(link.DedupHash(slow.snap().Raw), 12)
 	cands = autoCandidates([]string{tab}, "", nil)
 	if cands[0].raw != slow.snap().Raw {
 		t.Errorf("first pick = %q, want the one with a measured speed", cands[0].entry.snap().Name)
@@ -293,9 +293,9 @@ func TestOneSpeedTestDoesNotOutrankARecordOfTheSameSpeed(t *testing.T) {
 	PasteChunk(tab, configLines("ONCE", "KNOWN"))
 	once := setResult(t, tab, 0, 90, 12)
 	known := setResult(t, tab, 1, 90, 12)
-	history.RecordSpeed(hashBody(once.snap().Raw), 12)
+	history.RecordSpeed(link.DedupHash(once.snap().Raw), 12)
 	for i := 0; i < history.MinSamples; i++ {
-		history.RecordSpeed(hashBody(known.snap().Raw), 12) // steady, no spread to speak of
+		history.RecordSpeed(link.DedupHash(known.snap().Raw), 12) // steady, no spread to speak of
 	}
 
 	cands := autoCandidates([]string{tab}, "", nil)
@@ -309,7 +309,7 @@ func TestOneSpeedTestDoesNotOutrankARecordOfTheSameSpeed(t *testing.T) {
 	// But a single measurement far above everything still wins: the charge is a
 	// discount, not a demotion.
 	setResult(t, tab, 0, 90, 40)
-	history.RecordSpeed(hashBody(once.snap().Raw), 40)
+	history.RecordSpeed(link.DedupHash(once.snap().Raw), 40)
 	if cands = autoCandidates([]string{tab}, "", nil); cands[0].raw != once.snap().Raw {
 		t.Errorf("first pick = %q, want the much faster server even with two measurements",
 			cands[0].entry.snap().Name)

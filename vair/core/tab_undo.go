@@ -84,7 +84,7 @@ func removeDeletedTabRows(id string) {
 		return
 	}
 	go func() {
-		if s.deleteTabRows(id) == nil {
+		if s.DeleteTab(id) == nil {
 			markTabDeleting(id, false)
 			saveTabs()
 		}

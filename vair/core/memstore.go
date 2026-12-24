@@ -58,7 +58,7 @@ func loadConfigsIntoMemory() {
 	}
 	state.mu.RUnlock()
 	for _, id := range ids {
-		ents, err := store.allEntriesOrdered(id)
+		ents, err := store.loadTab(id)
 		if err != nil {
 			continue
 		}
@@ -91,7 +91,7 @@ func resetTabResultsMem(tabID string) int {
 	}
 	memInvalidate(tabID)
 	if store != nil {
-		if err := store.resetTabResults(tabID); err != nil {
+		if err := store.ResetResults(tabID); err != nil {
 			vlog("warning", "test results could not be reset in the database: %v", err)
 		}
 		for _, e := range broken {
@@ -121,6 +121,20 @@ func memInvalidate(tabID string) {
 		memCacheOrd = nil
 	}
 	memCacheMu.Unlock()
+}
+
+// windowQuery describes a window request: sort + filter + dedup + favorites +
+// the [offset, offset+limit) slice.
+type windowQuery struct {
+	sort      string   // "idx" (default) | "ping" | "speed"
+	filter    string   // free-text search (name/host/network/security/protocol)
+	proto     []string // type-pill filter (chip protocols: vless, ss2022, …); empty = all
+	dedupHide bool     // hide body-duplicates (keep first by idx)
+	exclude   []string // per-tab exclude filter — a VIEW filter (hides matching configs
+	// on read; the store keeps them, so toggling it is instant both ways)
+	favorites []string // raw URLs that float to the top
+	offset    int
+	limit     int
 }
 
 // tabStatsT holds the header counters over the filtered set.
@@ -438,7 +452,7 @@ func memOrder(tabID string, q windowQuery, favorites []string) []*ConfigEntry {
 		k.raw = raw
 		sec := e.Security
 		e.mu.Unlock()
-		if st, ok := history.For(hashBody(raw)); ok && st.Trusted() {
+		if st, ok := history.For(link.DedupHash(raw)); ok && st.Trusted() {
 			k.stab = st.OK
 		}
 		// Favorites are matched on the EXACT body (a favorite marks one specific

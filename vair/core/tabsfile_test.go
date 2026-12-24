@@ -31,7 +31,7 @@ func isolateTabs(t *testing.T, tabs ...Tab) {
 	tabsFile.held.Store(false)
 	t.Cleanup(func() {
 		store = prevStore
-		s.db.Close()
+		s.Close()
 		state.mu.Lock()
 		state.tabs, state.tabEntries, state.activeTab = prevTabs, prevEntries, prevActive
 		state.mu.Unlock()
@@ -94,7 +94,7 @@ func TestAnUnreadableTabListComesBackFromItsCopy(t *testing.T) {
 // back at that same start: they used to be missing until another one.
 func TestWithoutACopyTheConfigurationsStillComeBack(t *testing.T) {
 	isolateTabs(t)
-	if err := store.rewriteTabAtomic("tab-1-1", rowsOf("vless://u@192.0.2.1:443?type=tcp#A")); err != nil {
+	if err := store.writeEntries("tab-1-1", rowsOf("vless://u@192.0.2.1:443?type=tcp#A")); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(tabsFile.path(), []byte("not json"), 0o600); err != nil {

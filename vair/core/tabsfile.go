@@ -235,8 +235,8 @@ func loadTabs() {
 	// the database, once, when it has none for the tab.
 	for _, pt := range pd.Tabs {
 		if len(pt.Configs) > 0 && pt.ID != "main" && store != nil {
-			if n, _ := store.tabCount(pt.ID); n == 0 {
-				store.replaceTabConfigs(pt.ID, parseConfigLines(strings.Join(pt.Configs, "\n"))) //nolint:errcheck
+			if n, _ := store.Count(pt.ID); n == 0 {
+				store.writeEntries(pt.ID, parseConfigLines(strings.Join(pt.Configs, "\n"))) //nolint:errcheck
 			}
 		}
 	}

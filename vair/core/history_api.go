@@ -131,7 +131,7 @@ func historyOf(entry *ConfigEntry) *HistoryDTO {
 		LastCheckAgeSec: -1,
 		SpeedAgeSec:     -1,
 	}
-	s, has := history.For(hashBody(es.Raw))
+	s, has := history.For(link.DedupHash(es.Raw))
 	if !has || s.Samples == 0 {
 		return d
 	}

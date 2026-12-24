@@ -443,7 +443,7 @@ func importSettings(body []byte, includeTabs bool, path string) (res string) {
 			n, base := len(imported[t.ID]), saved
 			// The rows go in a batch at a time, so the count jumps; an update
 			// goes out whenever it passes into the next step.
-			if err := store.rewriteTab(t.ID, rowsNow(t.ID), !tabHasSource(t.ID), func(n int) {
+			if err := store.WriteTab(t.ID, rowsNow(t.ID), !tabHasSource(t.ID), func(n int) {
 				if done := base + n; done/step != lastStep {
 					lastStep = done / step
 					setBackupProgress(BackupProgress{Op: "import", Phase: "save", Running: true, Done: done, Total: total})

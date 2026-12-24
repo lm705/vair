@@ -211,7 +211,7 @@ func autoCandidates(pool []string, except string, paused map[string]time.Time) [
 		// clock for both: the history row is where a measurement's time is
 		// recorded, whichever mode reads it.
 		spd := 0.0
-		if es.SpeedStatus == StatusOK && history.SpeedFresh(hashBody(es.Raw)) {
+		if es.SpeedStatus == StatusOK && history.SpeedFresh(link.DedupHash(es.Raw)) {
 			spd = es.SpeedMBps
 		}
 		c := autoCand{entry: r.e, tabID: r.tabID, raw: es.Raw, delay: es.Delay, speed: spd, rank: rank}
@@ -221,7 +221,7 @@ func autoCandidates(pool []string, except string, paused map[string]time.Time) [
 			// One expression for both cases: the history score where there is
 			// a history, the raw delay charged for what is unknown about it
 			// where there is not.
-			hash := hashBody(es.Raw)
+			hash := link.DedupHash(es.Raw)
 			c.score = history.StableScore(hash, es.Delay)
 			if st, ok := history.For(hash); ok && st.Trusted() {
 				c.stable = true
@@ -231,7 +231,7 @@ func autoCandidates(pool []string, except string, paused map[string]time.Time) [
 			// Ranked descending, so it is negated into the same "smaller is
 			// better" score the comparator already uses — one comparator, one
 			// direction, and no second sort to keep in step with the first.
-			st, hasSt := history.For(hashBody(es.Raw))
+			st, hasSt := history.For(link.DedupHash(es.Raw))
 			if hasSt && st.SpeedTrusted() {
 				c.score = -st.SpeedScore()
 				c.stable = true
@@ -256,7 +256,7 @@ func autoCandidates(pool []string, except string, paused map[string]time.Time) [
 				// order fell back to where the configs happen to sit in the
 				// tab, so a server nobody has ever measured could lead a
 				// server with a month of history behind it.
-				c.score = history.StableScore(hashBody(es.Raw), es.Delay)
+				c.score = history.StableScore(link.DedupHash(es.Raw), es.Delay)
 				if c.score <= 0 {
 					c.score = unmeasuredScore
 				}
@@ -442,7 +442,7 @@ func autoHasFasterCandidate(pool []string, cs ConnState, paused map[string]time.
 	// answered about the same switch, and the second one undoes the first.
 	var curScore float64
 	if byHistory {
-		if st, ok := history.For(hashBody(cs.ConnRaw)); ok {
+		if st, ok := history.For(link.DedupHash(cs.ConnRaw)); ok {
 			switch {
 			case mode == rankByPingHistory && st.Trusted():
 				curScore = st.DelayScore()

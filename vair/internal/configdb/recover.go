@@ -1,4 +1,4 @@
-package core
+package configdb
 
 import (
 	"database/sql"
@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"vair/internal/link"
 )
 
 // A damaged configs.db.
@@ -19,10 +21,10 @@ import (
 // be read from it is carried into the new database, and the user is told what
 // happened and where the copy is.
 
-// dbSalvage is what could be read from a damaged database.
-type dbSalvage struct {
+// salvage is what could be read from a damaged database.
+type salvage struct {
 	configs  []salvagedConfig
-	sessions []SessionRow
+	sessions []Session
 }
 
 type salvagedConfig struct {
@@ -30,18 +32,17 @@ type salvagedConfig struct {
 	idx, port                                         int
 }
 
-// dbRecovery describes the last recovery, for the notice after start; nil when
-// the database opened normally.
-var dbRecovery *struct {
-	copy     string
-	salvaged int
+// Recovery is what became of a damaged database.
+type Recovery struct {
+	Copy     string // where the damaged file is kept, "" when it could not be
+	Restored int    // configurations carried into the new one
 }
 
-// quarantineCorruptDB moves a damaged database aside — the file and its rollback
+// quarantine moves a damaged database aside — the file and its rollback
 // journal, renamed together so SQLite still pairs them — and returns the copy's
 // path. Older copies are removed: one damaged database is worth keeping, a
 // collection of them is not.
-func quarantineCorruptDB(path string) string {
+func quarantine(path string) string {
 	if old, _ := filepath.Glob(path + ".corrupt-*"); old != nil {
 		for _, f := range old {
 			os.Remove(f) //nolint:errcheck
@@ -60,12 +61,12 @@ func quarantineCorruptDB(path string) string {
 	return dst
 }
 
-// salvageDB reads what it can from a damaged database, row by row, so a bad
+// readDamaged reads what it can from a damaged database, row by row, so a bad
 // page costs the rows on it and not the rest. Opened read-only and immutable:
 // nothing is written to the copy, and a journal next to it is not replayed.
 // Read in table order, without ORDER BY: a damaged index must not cost rows
 // the table itself still holds.
-func salvageDB(path string) *dbSalvage {
+func readDamaged(path string) *salvage {
 	out := readSalvage(path)
 	if out != nil && len(out.configs) > 0 {
 		return out
@@ -135,14 +136,14 @@ func withRepairedHeader(path string, pageSize int) (string, error) {
 }
 
 // readSalvage reads the rows of one database file, as far as they read.
-func readSalvage(path string) *dbSalvage {
+func readSalvage(path string) *salvage {
 	db, err := sql.Open("sqlite", "file:"+filepath.ToSlash(path)+"?mode=ro&immutable=1")
 	if err != nil {
 		return nil
 	}
 	defer db.Close()
 	db.SetMaxOpenConns(1)
-	out := &dbSalvage{}
+	out := &salvage{}
 	if rows, err := db.Query(`SELECT tab_id, idx, raw, name, host, port, network, security, protocol FROM configs`); err == nil {
 		for rows.Next() {
 			var c salvagedConfig
@@ -161,7 +162,7 @@ func readSalvage(path string) *dbSalvage {
 	}
 	if rows, err := db.Query(`SELECT started_at, seconds, name, mode, reason, up, down FROM sessions ORDER BY id`); err == nil {
 		for rows.Next() {
-			var r SessionRow
+			var r Session
 			if rows.Scan(&r.StartedAt, &r.Seconds, &r.Name, &r.Mode, &r.Reason, &r.Up, &r.Down) == nil {
 				out.sessions = append(out.sessions, r)
 			}
@@ -171,10 +172,10 @@ func readSalvage(path string) *dbSalvage {
 	return out
 }
 
-// restoreSalvage writes what was read back into the new database: the
+// writeTo writes what was read back into the new database: the
 // configurations (their test results start again) and the connection log. The
 // measurement history is rebuilt by the next tests.
-func restoreSalvage(db *sql.DB, s *dbSalvage) int {
+func (s *salvage) writeTo(db *sql.DB) int {
 	if s == nil {
 		return 0
 	}
@@ -188,7 +189,7 @@ func restoreSalvage(db *sql.DB, s *dbSalvage) int {
 	if st, err := tx.Prepare(`INSERT INTO configs (tab_id, idx, raw, body_hash, name, host, port, network, security, protocol, ping_err, speed_err)
 		VALUES (?,?,?,?,?,?,?,?,?,?,'','')`); err == nil {
 		for _, c := range s.configs {
-			if _, err := st.Exec(c.tab, c.idx, c.raw, hashBody(c.raw), c.name, c.host, c.port, c.network, c.security, c.protocol); err == nil {
+			if _, err := st.Exec(c.tab, c.idx, c.raw, link.DedupHash(c.raw), c.name, c.host, c.port, c.network, c.security, c.protocol); err == nil {
 				n++
 			}
 		}
@@ -204,26 +205,6 @@ func restoreSalvage(db *sql.DB, s *dbSalvage) int {
 		return 0
 	}
 	return n
-}
-
-// announceDBRecovery tells the user, once the program is up: in the log, and in
-// a notification, since a window may not be open yet.
-func announceDBRecovery() {
-	r := dbRecovery
-	if r == nil {
-		return
-	}
-	dbRecovery = nil
-	vlog("warning", "the configuration database was damaged: %d configuration(s) were recovered; the damaged file is kept as %s", r.salvaged, r.copy)
-	settingsMu.RLock()
-	lang := appSettings.Language
-	settingsMu.RUnlock()
-	name := filepath.Base(r.copy)
-	if lang == "ru" {
-		desktopNotify("Vair", fmt.Sprintf("База конфигураций была повреждена. Восстановлено конфигураций: %d. Повреждённый файл сохранён как %s в папке данных Vair", r.salvaged, name))
-		return
-	}
-	desktopNotify("Vair", fmt.Sprintf("The configuration database was damaged. Configurations recovered: %d. The damaged file is kept as %s in Vair's data folder", r.salvaged, name))
 }
 
 // compactIfMostlyFree rebuilds the file when most of it is free space. With
@@ -243,10 +224,10 @@ func compactIfMostlyFree(db *sql.DB) {
 	}
 	start := time.Now()
 	if _, err := db.Exec(`VACUUM`); err != nil {
-		vlog("warning", "configuration database: compaction failed: %v", err)
+		Logf("warning", "configuration database: compaction failed: %v", err)
 		return
 	}
-	vlog("info", "configuration database compacted: %d MB of free space returned in %s", free*size>>20, time.Since(start).Round(time.Millisecond))
+	Logf("info", "configuration database compacted: %d MB of free space returned in %s", free*size>>20, time.Since(start).Round(time.Millisecond))
 }
 
 // compactMinFree is the free space worth a rebuild (a variable for the tests).
