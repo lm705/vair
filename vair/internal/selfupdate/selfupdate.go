@@ -152,7 +152,7 @@ func fetchFrom(client *http.Client, u string) (*Manifest, error) {
 		// No signature reachable is the same outcome as a bad one: unproven.
 		return nil, ErrUnverified
 	}
-	if err := verifyManifest(raw, string(sig)); err != nil {
+	if err := VerifyManifest(raw, string(sig)); err != nil {
 		Logf("warn", "update: signature check failed for %s", u)
 		return nil, err
 	}

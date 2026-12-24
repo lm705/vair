@@ -131,10 +131,14 @@ func keyCipher(pass string, salt []byte, iter int) (cipher.AEAD, error) {
 var stdin = bufio.NewReader(os.Stdin)
 
 // askPassphrase reads a passphrase from the terminal without echoing it, or a
-// line from standard input when that is not a terminal.
+// line from standard input when that is not a terminal — as in Git Bash's own
+// window, which would show the passphrase, so it says so first.
 func askPassphrase(prompt string) (string, error) {
+	restore, hidden := echoOff()
+	if !hidden {
+		fmt.Fprintln(os.Stderr, "note: this is not a console: what is typed here may be shown. PowerShell hides it.")
+	}
 	fmt.Fprint(os.Stderr, prompt)
-	restore := echoOff()
 	line, err := stdin.ReadString('\n')
 	restore()
 	fmt.Fprintln(os.Stderr)

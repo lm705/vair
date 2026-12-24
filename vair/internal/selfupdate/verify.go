@@ -35,8 +35,9 @@ const releasePublicKey = "pvabCv3jC1trB99tvabOk7UP1tGyOsf/lDO0oJr9Tzg="
 // manifest beside the previous signature.
 var ErrUnverified = errors.New("update manifest could not be verified")
 
-// verifyManifest checks raw against sigB64 using the built-in release key.
-func verifyManifest(raw []byte, sigB64 string) error {
+// VerifyManifest checks raw against sigB64 using the built-in release key. The
+// signing tool runs it too, over what it is about to publish.
+func VerifyManifest(raw []byte, sigB64 string) error {
 	return verifyManifestWith(releasePublicKey, raw, sigB64)
 }
 

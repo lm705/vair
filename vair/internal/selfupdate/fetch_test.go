@@ -88,7 +88,7 @@ func TestPublishedManifestVerifiesAgainstTheBuiltInKey(t *testing.T) {
 	if err != nil {
 		t.Fatal("version.json has no signature beside it — publishing it would stop updates for every client")
 	}
-	if err := verifyManifest(raw, string(sig)); err != nil {
+	if err := VerifyManifest(raw, string(sig)); err != nil {
 		t.Fatalf("the published manifest does not verify against the key in this build: %v", err)
 	}
 }
