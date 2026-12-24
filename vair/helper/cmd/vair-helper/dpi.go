@@ -10,8 +10,7 @@ import "vair/helper/dpirun"
 
 type dpiRunner = dpirun.Runner
 
-// dpiStartupWait and dpiRestartBackoff: see dpirun.
+// dpiRestartBackoff: see dpirun.
 var (
-	dpiStartupWait    = dpirun.StartupWait
 	dpiRestartBackoff = dpirun.RestartBackoff
 )

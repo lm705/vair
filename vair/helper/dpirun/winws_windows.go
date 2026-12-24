@@ -6,6 +6,7 @@ import (
 	"bufio"
 	"errors"
 	"fmt"
+	"io"
 	"log"
 	"os"
 	"os/exec"
@@ -106,7 +107,7 @@ func (d *WinwsEngine) supervise(gen int, first chan error) {
 	}
 	attempt := 0
 	for {
-		exited, err := d.launch(gen)
+		exited, ready, err := d.launch(gen)
 		if err != nil {
 			if errors.Is(err, errStaleRun) {
 				report(nil)
@@ -120,20 +121,16 @@ func (d *WinwsEngine) supervise(gen int, first chan error) {
 			return
 		}
 
-		select {
-		case <-exited:
-			// Died inside the startup window.
-			if first != nil {
-				report(errors.New(d.lastLine("winws2 stopped at startup")))
-				d.clear(gen)
-				return
-			}
-			// A restart that died at once still counts as an attempt below.
-		case <-time.After(StartupWait):
+		if Settled(exited, ready) {
 			attempt = 0 // a run that lasted the window is healthy
 			report(nil)
 			<-exited // now wait for the real exit
+		} else if first != nil {
+			report(errors.New(d.lastLine("winws2 stopped at startup")))
+			d.clear(gen)
+			return
 		}
+		// A restart that ended at once still counts as an attempt below.
 
 		d.mu.Lock()
 		stale := d.gen != gen || !d.want
@@ -153,33 +150,45 @@ func (d *WinwsEngine) supervise(gen int, first chan error) {
 }
 
 // launch starts one winws2, under the job so it dies with its owner.
-func (d *WinwsEngine) launch(gen int) (chan struct{}, error) {
+func (d *WinwsEngine) launch(gen int) (exited chan struct{}, ready <-chan struct{}, err error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	if d.gen != gen || !d.want {
-		return nil, errStaleRun
+		return nil, nil, errStaleRun
 	}
 	cmd := exec.Command(d.Path, d.args...)
 	cmd.Dir = d.cwd
 	winsys.Hide(cmd)
 	stderr, err := cmd.StderrPipe()
 	if err != nil {
-		return nil, fmt.Errorf("stderr pipe: %w", err)
+		return nil, nil, fmt.Errorf("stderr pipe: %w", err)
+	}
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		return nil, nil, fmt.Errorf("stdout pipe: %w", err)
 	}
 	if err := cmd.Start(); err != nil {
-		return nil, fmt.Errorf("start winws2: %w", err)
+		return nil, nil, fmt.Errorf("start winws2: %w", err)
 	}
 	if err := winsys.TieToOwner(cmd.Process.Pid); err != nil {
 		log.Printf("winws2 %d not tied to its owner: %v", cmd.Process.Pid, err)
 	}
-	exited := make(chan struct{})
+	exited = make(chan struct{})
 	d.cmd, d.exited, d.startedAt, d.tail = cmd, exited, time.Now(), nil
-	go d.pump(stderr)
+	ready, stdoutRead := Ready(stdout)
+	stderrRead := make(chan struct{})
 	go func() {
+		d.pump(stderr)
+		close(stderrRead)
+	}()
+	go func() {
+		// Wait closes the pipes: the last line, which says why, was lost at times.
+		stdoutRead()
+		<-stderrRead
 		cmd.Wait() //nolint:errcheck
 		close(exited)
 	}()
-	return exited, nil
+	return exited, ready, nil
 }
 
 // clear drops the handle when the run is still the current one.
@@ -212,7 +221,7 @@ func (d *WinwsEngine) giveUp(gen int, why string) {
 }
 
 // pump forwards winws2's output and keeps its last lines for a failed start.
-func (d *WinwsEngine) pump(r interface{ Read([]byte) (int, error) }) {
+func (d *WinwsEngine) pump(r io.Reader) {
 	sc := bufio.NewScanner(r)
 	sc.Buffer(make([]byte, 0, 8<<10), 64<<10)
 	for sc.Scan() {
@@ -231,6 +240,7 @@ func (d *WinwsEngine) pump(r interface{ Read([]byte) (int, error) }) {
 			logf(api.LogLine{Src: "winws2", Lvl: LogLevel(line), Text: line})
 		}
 	}
+	io.Copy(io.Discard, r) //nolint:errcheck // after a line too long to take
 }
 
 // lastLine is winws2's last non-empty output, or def, trimmed for a message.

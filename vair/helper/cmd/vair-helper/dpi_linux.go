@@ -6,6 +6,7 @@ import (
 	"bufio"
 	"errors"
 	"fmt"
+	"io"
 	"log"
 	"os"
 	"os/exec"
@@ -15,6 +16,7 @@ import (
 	"time"
 
 	"vair/helper/api"
+	"vair/helper/dpirun"
 	"vair/helper/zapret"
 )
 
@@ -160,7 +162,7 @@ func (d *dpiEngineLinux) supervise(gen int, first chan error) {
 	}
 	attempt := 0
 	for {
-		exited, err := d.launch(gen)
+		exited, ready, err := d.launch(gen)
 		if err != nil {
 			if errors.Is(err, errStaleRunLinux) {
 				report(nil)
@@ -174,18 +176,16 @@ func (d *dpiEngineLinux) supervise(gen int, first chan error) {
 			return
 		}
 
-		select {
-		case <-exited:
-			if first != nil {
-				report(errors.New(d.lastLine("nfqws2 stopped at startup")))
-				d.clear(gen)
-				return
-			}
-		case <-time.After(dpiStartupWait):
-			attempt = 0
+		if dpirun.Settled(exited, ready) {
+			attempt = 0 // a run that lasted the window is healthy
 			report(nil)
-			<-exited
+			<-exited // now wait for the real exit
+		} else if first != nil {
+			report(errors.New(d.lastLine("nfqws2 stopped at startup")))
+			d.clear(gen)
+			return
 		}
+		// A restart that ended at once still counts as an attempt below.
 
 		d.mu.Lock()
 		stale := d.gen != gen || !d.want
@@ -208,11 +208,11 @@ var errStaleRunLinux = errors.New("this run has been superseded")
 // launch starts one nfqws2. The runtime globals the service owns — --uid to drop
 // root after the socket is opened, and --fwmark to tag re-injected packets so the
 // nft rule lets them past — go in front of the preset's argv.
-func (d *dpiEngineLinux) launch(gen int) (chan struct{}, error) {
+func (d *dpiEngineLinux) launch(gen int) (exited chan struct{}, ready <-chan struct{}, err error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	if d.gen != gen || !d.want {
-		return nil, errStaleRunLinux
+		return nil, nil, errStaleRunLinux
 	}
 	globals := []string{"--uid=65534:65534", fmt.Sprintf("--fwmark=0x%08x", uint32(dpiFwmark))}
 	cmd := exec.Command(d.path, append(globals, d.args...)...)
@@ -220,19 +220,31 @@ func (d *dpiEngineLinux) launch(gen int) (chan struct{}, error) {
 	cmd.SysProcAttr = &syscall.SysProcAttr{Pdeathsig: syscall.SIGKILL} // dies with the helper
 	stderr, err := cmd.StderrPipe()
 	if err != nil {
-		return nil, fmt.Errorf("stderr pipe: %w", err)
+		return nil, nil, fmt.Errorf("stderr pipe: %w", err)
+	}
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		return nil, nil, fmt.Errorf("stdout pipe: %w", err)
 	}
 	if err := cmd.Start(); err != nil {
-		return nil, fmt.Errorf("start nfqws2: %w", err)
+		return nil, nil, fmt.Errorf("start nfqws2: %w", err)
 	}
-	exited := make(chan struct{})
+	exited = make(chan struct{})
 	d.cmd, d.exited, d.tail = cmd, exited, nil
-	go d.pump(stderr)
+	ready, stdoutRead := dpirun.Ready(stdout)
+	stderrRead := make(chan struct{})
 	go func() {
+		d.pump(stderr)
+		close(stderrRead)
+	}()
+	go func() {
+		// Wait closes the pipes: the last line, which says why, was lost at times.
+		stdoutRead()
+		<-stderrRead
 		cmd.Wait() //nolint:errcheck
 		close(exited)
 	}()
-	return exited, nil
+	return exited, ready, nil
 }
 
 func (d *dpiEngineLinux) clear(gen int) {
@@ -266,7 +278,7 @@ func (d *dpiEngineLinux) giveUp(gen int, why string) {
 }
 
 // pump forwards nfqws2's output and keeps its last lines for a failed start.
-func (d *dpiEngineLinux) pump(r interface{ Read([]byte) (int, error) }) {
+func (d *dpiEngineLinux) pump(r io.Reader) {
 	sc := bufio.NewScanner(r)
 	sc.Buffer(make([]byte, 0, 8<<10), 64<<10)
 	for sc.Scan() {
@@ -285,6 +297,7 @@ func (d *dpiEngineLinux) pump(r interface{ Read([]byte) (int, error) }) {
 			logf(api.LogLine{Src: "nfqws2", Lvl: engineLevel(line), Text: line})
 		}
 	}
+	io.Copy(io.Discard, r) //nolint:errcheck // after a line too long to take
 }
 
 // lastLine is nfqws2's last output, or def, for a start-failure message.
