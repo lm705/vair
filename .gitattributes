@@ -16,6 +16,10 @@ vair/build/linux/polkit/* text eol=lf
 vair/build/linux/nfpm/** text eol=lf
 vair/build/linux/copyright text eol=lf
 
+# Written by Go with LF; `go mod tidy -diff` takes a CRLF copy for a change.
+vair/go.mod text eol=lf
+vair/go.sum text eol=lf
+
 # The embedded DPI bundle. Its manifest is signed over its exact bytes and
 # compiled in from the working copy (go:embed); a CRLF copy is refused by the
 # service, and the DPI bypass of that build does not start.
