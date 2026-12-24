@@ -5,7 +5,7 @@ vars:
   # The version of the setup program and of the Linux packages. The program's
   # own is in core/bridge.go, and in five more files; scripts/version checks that
   # they all say the same.
-  VERSION: "3.1.1"
+  VERSION: "3.1.2"
   BIN_DIR: "bin"
   VITE_PORT: '{{.WAILS_VITE_PORT | default 9245}}'
 
