@@ -158,3 +158,34 @@ func TestRowsRemovedWhileTheTabIsReordered(t *testing.T) {
 		t.Errorf("in the database: %q (%v), want DCB", names, err)
 	}
 }
+
+// Results that could not be written wait for the next batch.
+func TestResultsThatCouldNotBeSavedAreSavedLater(t *testing.T) {
+	s, err := openConfigStore()
+	if err != nil {
+		t.Fatal(err)
+	}
+	const tab = "tab-later"
+	rows := rowsOf("vless://u@a:443?type=tcp#A", "vless://u@b:443?type=tcp#B")
+	defer memSetup(tab, rows)()
+	if err := s.writeEntries(tab, rows); err != nil {
+		t.Fatal(err)
+	}
+	rows[1].Delay, rows[1].PingStatus = 42, StatusOK
+	s.queueResult(tab, rows[1])
+	s.Close() // every write fails
+	s.flushResults()
+
+	again, err := openConfigStore()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer again.Close()
+	defer again.DeleteTab(tab) //nolint:errcheck
+	s.DB = again.DB
+	s.flushResults()
+	got, err := again.loadTab(tab)
+	if err != nil || len(got) != 2 || got[1].Delay != 42 {
+		t.Errorf("read back %d rows (%v), the result is not among them", len(got), err)
+	}
+}

@@ -171,20 +171,24 @@ func (d *DB) WriteResults(rows func() map[string][]Row) error {
 	if err != nil {
 		return err
 	}
+	defer tx.Rollback() //nolint:errcheck // nothing to undo once committed
 	st, err := tx.Prepare(`UPDATE configs SET ping=?, ping_status=?, ping_err=?,
 		speed=?, speed_status=?, speed_err=?, speed_live=? WHERE tab_id=? AND idx=?`)
 	if err != nil {
-		tx.Rollback() //nolint:errcheck
 		return err
 	}
+	defer st.Close()
 	for tabID, rs := range tabs {
 		for _, r := range rs {
-			st.Exec(r.Ping, r.PingStatus, r.PingErr, //nolint:errcheck
-				r.Speed, r.SpeedStatus, r.SpeedErr, r.SpeedLive, tabID, r.Index)
+			if _, err := st.Exec(r.Ping, r.PingStatus, r.PingErr,
+				r.Speed, r.SpeedStatus, r.SpeedErr, r.SpeedLive, tabID, r.Index); err != nil {
+				return err
+			}
 		}
 	}
-	st.Close()
-	tx.Commit() //nolint:errcheck
+	if err := tx.Commit(); err != nil {
+		return err
+	}
 
 	// A separate transaction: a failure to persist the history must never cost
 	// the test results, which are what the user is looking at.

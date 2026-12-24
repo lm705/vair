@@ -24,8 +24,9 @@ type configStore struct {
 	// results. The configurations themselves and not their numbers: a list that
 	// was refreshed, moved or deduplicated between a result and its writing gives
 	// the number to another one, and that one got the result.
-	resMu  sync.Mutex
-	tested map[string]map[*ConfigEntry]bool
+	resMu   sync.Mutex
+	tested  map[string]map[*ConfigEntry]bool
+	unsaved bool // the last batch could not be written
 }
 
 var store *configStore
@@ -188,9 +189,10 @@ func (s *configStore) flushResults() {
 	// The in-memory entries were already mutated by the test; drop the cached sort
 	// order so a ping/speed-sorted view re-orders with the fresh results.
 	memInvalidate("")
-	s.WriteResults(func() map[string][]configdb.Row { //nolint:errcheck
+	var tested map[string]map[*ConfigEntry]bool
+	err := s.WriteResults(func() map[string][]configdb.Row {
 		s.resMu.Lock()
-		tested := s.tested
+		tested = s.tested
 		s.tested = nil
 		s.resMu.Unlock()
 		rows := map[string][]configdb.Row{}
@@ -205,6 +207,22 @@ func (s *configStore) flushResults() {
 		}
 		return rows
 	})
+	s.resMu.Lock()
+	first := err != nil && !s.unsaved
+	s.unsaved = err != nil
+	s.resMu.Unlock()
+	if err == nil {
+		return
+	}
+	// They wait for the next batch. Said once, not at every try.
+	for tabID, es := range tested {
+		for e := range es {
+			s.queueResult(tabID, e)
+		}
+	}
+	if first {
+		vlog("warning", "test results could not be saved, trying again: %v", err)
+	}
 }
 
 // resultFlusher periodically flushes buffered test results. Started once in
