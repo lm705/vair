@@ -13,6 +13,8 @@
 - Списки и заголовки разделов в панелях AUTO и обхода DPI открываются с клавиатуры.
 - Если автозапуск Vair выключен в самой системе — в списке автозагрузки, — Vair при следующем запуске выключает и свой переключатель, а не включает автозапуск снова.
 - Заголовки окон выбора файла — на языке программы.
+- Кнопки **copy** и **check IP** на строке подключения — на английском, как и остальное главное окно.
+- В панели AUTO строка вкладки с выключенным автообновлением показана серым.
 #### Windows
 - Vair с правами администратора открывает ссылки и папки с правами Проводника, а не со своими.
 
@@ -37,6 +39,8 @@
 - Lists and section headings in the AUTO and DPI bypass panels can be opened from the keyboard.
 - When autostart is switched off for Vair in the system itself, in its list of startup programs, Vair switches its own setting off at the next start instead of switching autostart on again.
 - The titles of the file selection windows are in the program's language.
+- The **copy** and **check IP** buttons on the connection bar are in English, like the rest of the main window.
+- In the AUTO panel, the row of a tab whose auto-refresh is off is dimmed.
 #### Windows
 - Vair running as administrator opens links and folders with Explorer's rights, not its own.
 
