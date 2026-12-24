@@ -10,7 +10,6 @@ export const RU: Record<string, string> = {
     // stay visually consistent across languages.
     "Routing": "Маршрутизация",
     "Testing": "Тестирование",
-    "Ports": "Порты",
     "HTTP proxy port": "Порт HTTP-прокси",
     "SOCKS proxy port": "Порт SOCKS-прокси",
     "Allow LAN access": "Доступ из локальной сети",
@@ -371,7 +370,6 @@ export const RU: Record<string, string> = {
     "On in the settings; it does not act on servers of this kind.": "Включён в настройках, но на серверы этого вида не действует.",
     "On in the settings; its switch for servers of this kind is off.": "Включён в настройках, но выключен для серверов этого вида.",
     "On in the settings; the bypass engine has not taken this server.": "Включён в настройках, но движок обхода не принял этот сервер.",
-    "Preset": "Пресет",
     "Game filter": "Фильтр для игр",
     "voice traffic is handled along with the sites.": "голосовой трафик обрабатывается вместе с сайтами.",
     "voice traffic is left alone.": "голосовой трафик не обрабатывается.",
@@ -381,8 +379,6 @@ export const RU: Record<string, string> = {
     "the portable Vair runs the DPI bypass itself, and that needs administrator rights — start Vair as administrator": "портативный Vair запускает обход DPI сам, а для этого нужны права администратора — запустите Vair от имени администратора",
     "the engines are not ready yet — try again in a moment": "движки ещё не готовы — попробуйте через несколько секунд",
     "this needs the Vair helper service, which the portable Vair does not have": "для этого нужна служба Vair, а у портативного Vair её нет",
-    "IP addresses": "IP-адреса",
-    "work": "работают",
     "DNS for these sites": "DNS для этих сайтов",
     "Cloudflare DoH · 1.1.1.1": "Cloudflare DoH · 1.1.1.1",
     "Google DoH · 8.8.8.8": "Google DoH · 8.8.8.8",
@@ -431,8 +427,6 @@ export const RU: Record<string, string> = {
     "Strategy": "Стратегия",
     "servers": "серверов",
     "General": "Основной",
-    "for sites": "для сайтов",
-    "for the VPN servers": "для VPN-серверов",
     "the bypass for the VPN servers has no server yet — connect, or open a tab with configurations it works on": "у обхода для VPN-серверов пока нет ни одного сервера — подключитесь или откройте вкладку с конфигурациями, на которые он действует",
     "nothing to check: choose a set of sites or add a site to check": "нечего проверять: выберите набор сайтов или добавьте сайт для проверки",
     "No strategy brought back a server here": "Ни одна стратегия не вернула ни одного сервера",
@@ -509,7 +503,6 @@ export const RU: Record<string, string> = {
     "the bypasses that were on start with Vair.": "обходы, которые были включены, запускаются вместе с Vair.",
     "the bypass waits to be turned on.": "обход включается вручную.",
     "The package of strategies and site lists. It is updated apart from Vair and signed: the Vair service checks the signature before installing it.": "Пакет стратегий и списков сайтов. Обновляется отдельно от программы и подписан: служба Vair проверяет подпись перед установкой.",
-    "Running": "Работает",
     "Another DPI-bypass tool is running": "Запущена другая программа обхода DPI",
     "Close it and turn the bypass on again.": "Закройте её и включите обход снова.",
     "Stopped": "Остановлен",
@@ -743,27 +736,19 @@ export const RU: Record<string, string> = {
     "Counts for ranking": "Учитывается в ранжировании",
     "Not measured yet. Run SPEED on the row to measure it.": "Ещё не измерялась. Нажмите SPEED в строке, чтобы измерить.",
     "spread": "разброс",
-    "delay checks": "проверок задержки",
     "needs": "нужно",
     "checks to judge": "проверок для оценки",
     "Last delay checks": "Последние проверки задержки",
-    "Last delay check": "Последняя проверка задержки",
-    "Ranked on": "В ранжировании",
     "none": "нет",
     "the steady mode wants": "режиму «устойчиво» нужно",
     "of them; below that it ranks on the last one": "замеров; пока их меньше, ранжирование идёт по последнему",
-    "Last speed measurement": "Последний замер скорости",
     "older than": "старше",
     "hours, so the ranking no longer uses it": "часов, поэтому ранжирование его больше не берёт",
     "jitter": "разброс",
     "checks": "проверок",
-    "never measured": "не измерялась",
-    "Detail": "Подробности",
-    "a speed figure counts for": "замер скорости учитывается",
     // AUTO panel — why a candidate sits where it does
     "history": "история",
     "paused": "пауза",
-    "Ranked on its measurement history": "Место в списке — по истории замеров",
     "Skipped after a failure — auto-connect will try it again in":
       "Пропускается после неудачи — авто-подключение вернётся к нему через",
     // Connection log (the AUTO panel)
@@ -780,12 +765,8 @@ export const RU: Record<string, string> = {
     "Nothing has been measured yet. Run PING on the row — the history starts with the first check.":
       "Замеров ещё не было. Нажмите PING в строке — история начнётся с первой проверки.",
     "Delay": "Задержка",
-    "Typical": "Обычно",
     "Last check": "Последняя проверка",
     "Speed": "Скорость",
-    "Spread": "Разброс",
-    "Measurements": "Замеров",
-    "Measured": "Измерена",
     "never": "ни разу",
     "hours": "часов",
     "The history is tied to the server, not to the row: it is kept when the list is refreshed, and a configuration in two tabs shares one history. It is deleted after":
@@ -850,7 +831,6 @@ export const RU: Record<string, string> = {
     "Save logs to a file": "Сохранять логи в файл",
     "Logs": "Логи",
     "Copy": "Копировать",
-    "Clear": "Очистить",
     "Settings font size (px)": "Размер текста в настройках (px)",
     "Language": "Язык",
     "Theme": "Тема",
@@ -877,7 +857,6 @@ export const RU: Record<string, string> = {
 
 
     // Hints (paragraphs)
-    "Takes effect on the next connection.": "Применяется при следующем подключении.",
     "Interface font size (px)": "Размер текста интерфейса (px)",
 
     // openTabSettings
@@ -1003,7 +982,6 @@ export const RU: Record<string, string> = {
     "Not through Vair": "Мимо Vair",
     "Nothing outside the proxy": "Мимо прокси ничего нет",
     "State": "Состояние",
-    "recording": "запись",
     "established": "установлено",
     "connecting": "подключается",
     "closing": "закрывается",
@@ -1053,12 +1031,9 @@ export const RU: Record<string, string> = {
     "blocked": "заблокировано",
 
     "Right now": "Сейчас",
-    "Kept in memory only, until you clear it or close the program": "Хранится только в памяти — до очистки или закрытия программы",
     "Last seen": "Последний раз",
-    "Nothing yet": "Пока ничего",
     "clear": "очистить",
     "now": "сейчас",
-    "s ago": "с назад",
 
     "The same margin for the two speed modes, in per cent: how much faster a candidate must be. “Speed (last test)” compares the last measurements, “Speed, steady (history)” compares the history scores (average minus variation). The millisecond margin above is not used in these modes.":
       "Тот же порог для двух режимов по скорости, в процентах: насколько кандидат должен быть быстрее. «По скорости (последний тест)» сравнивает последние замеры, «По скорости, устойчиво (история)» — оценки по истории (среднее за вычетом разброса). Порог в миллисекундах выше в этих режимах не используется.",
@@ -1066,7 +1041,6 @@ export const RU: Record<string, string> = {
     "Destination": "Назначение",
     "Nothing is going through the tunnel right now": "Сейчас через туннель ничего не идёт",
     "Program": "Программа",
-    "Rule": "Правило",
     "Time": "Время",
     "Via": "Куда",
 
@@ -1339,9 +1313,7 @@ export const RU: Record<string, string> = {
     "Subscription already in tab sources": "Подписка уже есть в источниках вкладки",
     "Scanning screen…": "Сканирование экрана…",
     "Delete tab": "Удалить вкладку",
-    "OK": "ОК",
     "Cancel": "Отмена",
-    "check IP": "проверить IP",
     "checking…": "проверка…",
     "check failed": "ошибка проверки",
     "Exit IP as seen through the tunnel. Click to re-check.": "Выходной IP, видимый через туннель. Нажмите для повторной проверки.",
@@ -1354,7 +1326,6 @@ export const RU: Record<string, string> = {
     "auto-connected": "авто-подключение",
     "reconnected: the server had stopped answering": "подключено заново: сервер перестал отвечать",
 
-    "cancel": "отмена",
     "save": "сохранить",
     "Loading configs…": "Загрузка конфигураций…",
     "Deleting configs…": "Удаление конфигураций…",

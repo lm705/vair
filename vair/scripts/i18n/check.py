@@ -6,7 +6,8 @@ Run from vair/:  python scripts/i18n/check.py
 Exits non-zero when a string reaches the interface with no Russian for it. That
 is the whole point: a missing translation is invisible in review — the English
 shows up and looks deliberate — and it is only ever noticed by the person using
-the program in Russian.
+the program in Russian. A translation of a string that is gone ends the run too:
+it stays in the dictionary for good otherwise.
 """
 import io, os, re, glob, sys
 
@@ -67,10 +68,12 @@ def unescape(k):
 
 
 used = {}
+UI = ""
 for f in sorted(glob.glob("frontend/src/**/*.ts*", recursive=True)):
     if f.endswith("i18n.ts"):
         continue
     s = io.open(f, encoding="utf-8").read()
+    UI += s + "\n"
     for pat in (KEY, NEEDS, PROP, OPT, EX, STATE, HINT):
         for m in pat.finditer(s):
             # Each literal is one quoted group of the pair the pattern offers;
@@ -119,4 +122,14 @@ gone = sorted(k for k in map(unescape, said) if k not in GO and k not in NOT_IN_
 for k in gone:
     print("  no longer said by the program: " + k)
 
-raise SystemExit(1 if missing or gone else 0)
+# A translation nothing asks for: its string is no longer written anywhere, in
+# the interface or in Go, where a reason may go on with ": " and the details.
+said_in = unescape(UI) + GO
+unused = sorted(
+    k for k in have
+    if not any(q + k + q in said_in for q in "'\"`") and '"' + k + ": " not in said_in
+)
+for k in unused:
+    print("  translated but not used: " + k)
+
+raise SystemExit(1 if missing or gone or unused else 0)
