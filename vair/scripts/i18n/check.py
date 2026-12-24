@@ -1,14 +1,14 @@
 # -*- coding: utf-8 -*-
 """Every string the UI asks for, against every string the dictionary has.
 
-Run from dev/:  python scripts/i18n/check.py
+Run from vair/:  python scripts/i18n/check.py
 
 Exits non-zero when a string reaches the interface with no Russian for it. That
 is the whole point: a missing translation is invisible in review — the English
 shows up and looks deliberate — and it is only ever noticed by the person using
 the program in Russian.
 """
-import io, re, glob, sys
+import io, os, re, glob, sys
 
 # Say what we found even where the console is cp1251, which is the console this
 # is run on: one arrow inside a hint would otherwise end the run in a traceback
@@ -93,4 +93,30 @@ print("used %d, in dictionary %d, missing %d" % (len(used), len(have), len(missi
 for m in missing:
     print("  [%s] %s" % (",".join(sorted(used[m])), m))
 
-raise SystemExit(1 if missing else 0)
+# The program's own sentences — why a connection ended, what the session panel
+# says — come from Go as fixed English phrases, and the interface knows them
+# word for word (reasons.ts, SessionModal.tsx). One reworded there and not here
+# is shown in English, and nothing says so.
+GO = ""
+for root in ("core", "internal", "helper"):
+    for folder, _, names in os.walk(root):
+        for n in names:
+            if n.endswith(".go") and not n.endswith("_test.go"):
+                GO += io.open(os.path.join(folder, n), encoding="utf-8").read() + "\n"
+GO = unescape(re.sub(r'"\s*\+\s*"', "", GO))
+# Rows of the connection log written by earlier versions, and the reason put
+# together from two halves (autoconnect.go endChain).
+NOT_IN_GO = {
+    "auto: probe failed",
+    "auto: the candidate tabs changed",
+    "the chain stopped responding — connection closed (auto-connect does not rebuild a chain)",
+}
+src = io.open("frontend/src/reasons.ts", encoding="utf-8").read()
+said = [a or b for a, b in re.findall(r"^\s+" + STR + r":\s*tt\(", src, re.M)]
+src = io.open("frontend/src/SessionModal.tsx", encoding="utf-8").read()
+said += [a or b for a, b in re.findall(r"\btt0\(\s*" + STR, src)]
+gone = sorted(k for k in map(unescape, said) if k not in GO and k not in NOT_IN_GO)
+for k in gone:
+    print("  no longer said by the program: " + k)
+
+raise SystemExit(1 if missing or gone else 0)

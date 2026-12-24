@@ -7,19 +7,24 @@ import { Events } from '@wailsio/runtime'
 import { SettingsService, UpdateService, QRService, LogService, ConnService } from '../bindings/vair/internal/services'
 import { t10 } from './i18n'
 import { fmtBytes } from './format'
-import { updErrText } from './reasons'
+import { blockGapText, updErrText } from './reasons'
 import Select from './Select'
 import { useChipSelect } from './chipselect'
 import FavoritesModal from './FavoritesModal'
 import { IS_REMOTE, openLink, takeRemoteKey } from './remote'
 import { copyText } from './clipboard'
+import { callError } from './callerr'
 import { useWailsEvent } from './app/useEvent'
 import { Hint, opt, whenOn, whenOff } from './hints'
 import KeepBlockNotice, { keepBlockNoticeWanted } from './keepblock'
 import type { HintOpt } from './hints'
 import CloseX from './closex'
+import ConfirmDiscard from './confirm'
+import { pressable } from './press'
 import Group from './setgroup'
-import { directDNS, dohAddress, remoteDNS } from './dns'
+import { directDNS, dohAddress, isIPAddress, remoteDNS } from './dns'
+import PresetField from './PresetField'
+import type { Preset } from './PresetField'
 import RulesJSON from './RulesJSON'
 import ThemeEditor from './ThemeEditor'
 import BackgroundEditor from './BackgroundEditor'
@@ -105,8 +110,16 @@ const DIRECT_DNS_PRESETS = [
   { url: '9.9.9.9', label: 'Quad9 · 9.9.9.9 — malware' },
   { url: '94.140.14.14', label: 'AdGuard · 94.140.14.14 — ads and trackers' },
 ]
-const SPEED_DEFAULT_URL = 'https://speed.cloudflare.com/__down?bytes=50000000'
 const CACHEFLY = 'http://cachefly.cachefly.net/100mb.test'
+// The same files for the retry, where another one is the default and there may
+// be none at all.
+const FALLBACK_PRESETS: Preset[] = [
+  { url: '__none', label: 'None — no fallback' },
+  ...SPEED_PRESETS.map((p) => {
+    const url = p.url || 'https://speed.cloudflare.com/__down?bytes=50000000'
+    return { url, label: url + (url === CACHEFLY ? ' (default)' : '') }
+  }),
+]
 const TLS_FPS = ['chrome', 'firefox', 'safari', 'ios', 'android', 'edge', '360', 'qq', 'random', 'randomized']
 // tt0 marks a phrase for translation where it is defined; tt() translates it
 // where it is shown (scripts/i18n/check.py reads both).
@@ -136,61 +149,12 @@ function validTestURL(v: string): boolean {
   }
 }
 
-function isCustomURL(cur: string, presets: { url: string }[]): boolean {
-  if (!cur) return false
-  return !presets.some((p) => p.url === cur)
-}
-
-// OwnDNS is the field for a DNS server typed in by hand: saved when the program
-// can use it, left as typed with the reason when it cannot — it used to be saved
-// either way, and the default took its place with a line in the log alone.
-function OwnDNS({ value, placeholder, usable, why, onSave }: {
-  value: string
-  placeholder: string
-  usable: (v: string) => boolean
-  why: string
-  onSave: (v: string) => void
-}) {
-  const [bad, setBad] = useState(value !== '' && !usable(value))
-  return (
-    <>
-      <input
-        className="modal-input"
-        style={{ marginBottom: 0 }}
-        placeholder={placeholder}
-        defaultValue={value}
-        onBlur={(e) => {
-          const v = e.target.value.trim()
-          const wrong = v !== '' && !usable(v)
-          setBad(wrong)
-          if (!wrong) onSave(v)
-        }}
-      />
-      {bad && <div className="set-note" style={{ marginTop: 6, color: 'var(--red)' }}>{why}</div>}
-    </>
-  )
-}
-function isCustomFallback(cur: string): boolean {
-  if (cur === '' || cur === '__none') return false
-  return !SPEED_PRESETS.some((p) => (p.url || SPEED_DEFAULT_URL) === cur)
-}
 function staticHostsToText(obj: any): string {
   if (!obj || typeof obj !== 'object') return ''
   return Object.keys(obj)
     .sort()
     .map((k) => k + ' ' + obj[k])
     .join('\n')
-}
-// isIPAddress accepts an IPv4 or IPv6 address and nothing else.
-function isIPAddress(s: string): boolean {
-  if (/^(25[0-5]|2[0-4]\d|1?\d?\d)(\.(25[0-5]|2[0-4]\d|1?\d?\d)){3}$/.test(s)) return true
-  if (!s.includes(':') || !/^[0-9a-fA-F:.]+$/.test(s)) return false
-  try {
-    new URL('http://[' + s + ']/')
-    return true
-  } catch {
-    return false
-  }
 }
 // parseStaticHosts reads the text box. A line whose address is not one is left
 // out and named in bad: it used to be saved, and one such line stopped every
@@ -383,6 +347,10 @@ function Chips({
 }) {
   const [val, setVal] = useState('')
   const [err, setErr] = useState('')
+  // The list as it is when an answer about what was typed comes back: a chip
+  // taken out meanwhile is not put back.
+  const cur = useRef(items)
+  cur.current = items
   // Lines already in the list that the program cannot read — written before
   // this check existed, or imported — marked rather than silently left out.
   const [bad, setBad] = useState<Record<string, string>>({})
@@ -402,22 +370,27 @@ function Chips({
       setBad({})
       return
     }
+    let gone = false
     SettingsService.CheckRules(items).then((cs: any[] | null) => {
+      if (gone) return
       const m: Record<string, string> = {}
       for (const c of cs || []) if (c.error) m[c.entry] = ruleError(c)
       setBad(m)
     })
+    return () => {
+      gone = true
+    }
   }, [rules, items.join('\n')])
   const { wrapRef, onMouseDown, isSel } = useChipSelect(items, (idxs) => {
     const drop = new Set(idxs)
     onChange(items.filter((_, i) => !drop.has(i)))
   })
   const push = (parts: string[]) => {
-    const next = [...items]
+    const next = [...cur.current]
     // Case-insensitively: with keepCase the list holds the user's spelling, and
     // adding Discord.exe next to discord.exe would be two chips for one program.
     for (const p of parts) if (!next.some((x) => x.toLowerCase() === p.toLowerCase())) next.push(p)
-    if (next.length !== items.length) onChange(next)
+    if (next.length !== cur.current.length) onChange(next)
   }
   const add = (raw: string) => {
     if (rules) {
@@ -492,8 +465,17 @@ function Chips({
           }
         }}
         onPaste={(e) => {
+          // Into an empty field a paste is entries; into one with something
+          // typed it is a part of that.
+          if (val.trim()) return
           e.preventDefault()
           add(e.clipboardData.getData('text'))
+        }}
+        // What was typed and not entered is an entry too: it was lost when the
+        // dialog closed.
+        onBlur={() => {
+          if (!val.trim() || err) return
+          add(val)
           setVal('')
         }}
       />
@@ -544,10 +526,16 @@ function PortStatus({
 }) {
   const [res, setRes] = useState<{ state: string; owner?: string; pid?: number } | null>(null)
   useEffect(() => {
+    let gone = false
     const h = setTimeout(() => {
-      SettingsService.CheckProxyPort(port, other).then((r: any) => setRes(r))
+      SettingsService.CheckProxyPort(port, other).then((r: any) => {
+        if (!gone) setRes(r)
+      })
     }, 300)
-    return () => clearTimeout(h)
+    return () => {
+      gone = true
+      clearTimeout(h)
+    }
   }, [port, other])
   if (!res) return null
   let text = ''
@@ -595,10 +583,11 @@ function PortStatus({
   )
 }
 
-// presetLabel words a preset's "(default)" mark in the interface language; the
-// rest of the label is an address or a service name and stays as it is.
+// presetLabel is a preset's label in the interface language: translated whole
+// where it says something, and where it is an address or a service's name, the
+// mark after it.
 function presetLabel(label: string, tt: (s: string) => string) {
-  return label.replace(/\(default\)\s*$/, tt('(default)')).replace(/\(plain HTTP\)\s*$/, tt('(plain HTTP)'))
+  return tt(label).replace(/\(default\)\s*$/, tt('(default)')).replace(/\(plain HTTP\)\s*$/, tt('(plain HTTP)'))
 }
 
 // badStatusTokens returns the entries of a status list the program will skip —
@@ -654,6 +643,7 @@ export default function SettingsModal({
   // instead of repeating them at each call site, where they would drift.
   const numBlur =
     (key: string, def: number) => (e: React.FocusEvent<HTMLInputElement>) => {
+      if (e.target.value === e.target.defaultValue) return // as it was
       let v = +e.target.value || def
       const lo = e.target.min === '' ? null : +e.target.min
       const hi = e.target.max === '' ? null : +e.target.max
@@ -759,6 +749,8 @@ export default function SettingsModal({
   // typed in one are there in the other. The JSON as typed, which is saved
   // only when its field is left, comes from the editor itself.
   const rulesJSONText = useRef<string | null>(null)
+  // A question before a step that loses something, and what its "yes" does.
+  const [ask, setAsk] = useState<null | { text: string; yes: string; go: () => void }>(null)
   const switchRulesJSON = async (on: boolean) => {
     if (on) {
       const lists = {
@@ -779,29 +771,33 @@ export default function SettingsModal({
     const text = rulesJSONText.current ?? stg.rules_json ?? ''
     const r: any = await SettingsService.RulesFromJSON(text)
     if (r?.error) {
-      if (!window.confirm(tt('The JSON text cannot be read, so nothing of it can be written into the lists; they stay as they were. Switch to the lists?') + '\n\n' + r.error)) return
-      apply({ rules_json_enabled: false, rules_json: text })
+      setAsk({
+        text: tt('The JSON text cannot be read, so nothing of it can be written into the lists; they stay as they were. Switch to the lists?') + '\n\n' + r.error,
+        yes: tt('Switch to the lists'),
+        go: () => apply({ rules_json_enabled: false, rules_json: text }),
+      })
       return
     }
-    if (
-      (r?.lost || []).length > 0 &&
-      !window.confirm(
-        tt('These JSON rules cannot be written into the lists — several conditions in one rule, a program, a source port, or a rule switched off among rules that are on — and will not be carried over') +
-          ': ' + r.lost.join(', ') + '.\n\n' + tt('Switch to the lists?'),
-      )
-    )
-      return
     const l = r?.lists || {}
-    apply({
-      rules_json_enabled: false,
-      rules_json: text,
-      direct_domains: l.direct || [],
-      proxy_domains: l.proxy || [],
-      block_domains: l.block || [],
-      direct_domains_disabled: !!l.direct_off,
-      proxy_domains_disabled: !!l.proxy_off,
-      block_domains_disabled: !!l.block_off,
-      rule_order: l.order || [],
+    const go = () =>
+      apply({
+        rules_json_enabled: false,
+        rules_json: text,
+        direct_domains: l.direct || [],
+        proxy_domains: l.proxy || [],
+        block_domains: l.block || [],
+        direct_domains_disabled: !!l.direct_off,
+        proxy_domains_disabled: !!l.proxy_off,
+        block_domains_disabled: !!l.block_off,
+        rule_order: l.order || [],
+      })
+    if ((r?.lost || []).length === 0) return go()
+    setAsk({
+      text:
+        tt('These JSON rules cannot be written into the lists — several conditions in one rule, a program, a source port, or a rule switched off among rules that are on — and will not be carried over') +
+        ': ' + r.lost.join(', ') + '.\n\n' + tt('Switch to the lists?'),
+      yes: tt('Switch to the lists'),
+      go,
     })
   }
 
@@ -818,8 +814,15 @@ export default function SettingsModal({
   }, [])
 
   useEffect(() => {
-    if (remoteURL) QRService.ForText(remoteURL).then((d: string) => setRemoteQR(d || ''))
-    else setRemoteQR('')
+    setRemoteQR('') // the code of another address is not left on screen
+    if (!remoteURL) return
+    let gone = false
+    QRService.ForText(remoteURL).then((d: string) => {
+      if (!gone) setRemoteQR(d || '')
+    })
+    return () => {
+      gone = true
+    }
   }, [remoteURL])
   const checkUpdate = () => {
     setUpdBusy(true)
@@ -838,6 +841,9 @@ export default function SettingsModal({
         setUpdMsg(t10(lang, 'You have the latest version.'))
         setUpdLatest(null)
       }
+    }, (e: any) => {
+      setUpdBusy(false)
+      setUpdMsg(t10(lang, 'Could not check for updates') + ': ' + callError(e))
     })
   }
   useEffect(() => {
@@ -875,12 +881,6 @@ export default function SettingsModal({
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [lang])
-  // "Custom URL…" rows stay open after selecting __custom even while the saved
-  // URL is still empty (1.10 shows the input without saving until typed).
-  const [customPing, setCustomPing] = useState(isCustomURL(stg.ping_test_url || '', PING_PRESETS))
-  const [customSpeed, setCustomSpeed] = useState(isCustomURL(stg.speed_test_url || '', SPEED_PRESETS))
-  const [customCheckIP, setCustomCheckIP] = useState(isCustomURL(stg.check_ip_url || '', CHECKIP_PRESETS))
-  const [customTunnelCheck, setCustomTunnelCheck] = useState(isCustomURL(stg.tunnel_check_url || '', CHECK_PRESETS))
   // Proxy bind "Custom" stays selected while its address is still empty.
   const [proxyCustom, setProxyCustom] = useState(() => {
     const b = stg.proxy_bind || (stg.proxy_allow_lan ? '0.0.0.0' : '127.0.0.1')
@@ -895,8 +895,6 @@ export default function SettingsModal({
   const [bindState, setBindState] = useState('')
   // Static host lines that were not saved, for the line under the box.
   const [hostsBad, setHostsBad] = useState<string[]>([])
-  // Test address fields whose last value was not saved, for the line under each.
-  const [urlBad, setUrlBad] = useState<Record<string, boolean>>({})
   useEffect(() => {
     if (proxyCustomVal) SettingsService.CheckProxyBind(proxyCustomVal).then((r: string) => setBindState(r))
   }, [proxyCustomVal])
@@ -909,14 +907,10 @@ export default function SettingsModal({
       : proxySelect === 'lan'
         ? `${remote?.ips?.[0] || '0.0.0.0'} (0.0.0.0)`
         : proxyCustomVal || '—'
-  const [customRemoteDNS, setCustomRemoteDNS] = useState(isCustomURL(stg.remote_dns || '', REMOTE_DNS_PRESETS))
   // The proxy ports as typed, before they are saved — what the status line
   // under each field checks.
   const [httpDraft, setHttpDraft] = useState<number>(stg.http_port || 10819)
   const [socksDraft, setSocksDraft] = useState<number>(stg.socks_port || 10818)
-  const [customBootDNS, setCustomBootDNS] = useState(isCustomURL(stg.bootstrap_dns || '', BOOTSTRAP_DNS_PRESETS))
-  const [customDirectDNS, setCustomDirectDNS] = useState(isCustomURL(stg.direct_dns || '', DIRECT_DNS_PRESETS))
-  const [customFb, setCustomFb] = useState(isCustomFallback(stg.speed_test_url_fallback || ''))
   // The fallback status list as typed, for the line that names what will be ignored.
   const [fbCodes, setFbCodes] = useState<string>(stg.speed_fallback_on || '')
 
@@ -946,11 +940,6 @@ export default function SettingsModal({
       : stg.blocklist_url
         ? [stg.blocklist_url]
         : []
-  const fbCur = (() => {
-    const cur = stg.speed_test_url_fallback || ''
-    return cur === '' ? CACHEFLY : cur
-  })()
-
   // ── settings search ──────────────────────────────────────────────
   // Filters the rendered rows by text (so it matches whichever language is
   // shown). DOM-driven on purpose: the modal is a 1:1 port of the 1.10 DOM and
@@ -1059,6 +1048,7 @@ export default function SettingsModal({
       </>
     )
   }
+  const shown = (ps: Preset[]): Preset[] => ps.map((p) => ({ url: p.url, label: presetLabel(p.label, tt) }))
   // The same name in running text, as the row shows it: without the prefix,
   // in quotes.
   const settingName = (name: string) => {
@@ -1108,7 +1098,6 @@ export default function SettingsModal({
           <div className="set-title-controls">
             <Select
               className="modal-input set-title-sel"
-              aria-label={tt('Theme')}
               title={tt('Theme')}
               value={stg.theme === 'light' ? 'light' : 'dark'}
               onChange={(e) => apply({ theme: e.target.value })}
@@ -1118,7 +1107,6 @@ export default function SettingsModal({
             </Select>
             <Select
               className="modal-input set-title-sel"
-              aria-label={tt('Language')}
               title={tt('Language')}
               value={stg.language === 'ru' ? 'ru' : 'en'}
               onChange={(e) => apply({ language: e.target.value })}
@@ -1231,7 +1219,6 @@ export default function SettingsModal({
                 ))}
               </div>
             )}
-
             </Group>
             <Group title={tt('Custom rules')} sub={tt('Exceptions to the mode, by site or by program')}>
             <div className="modal-row" style={{ marginTop: 12 }}>
@@ -1540,8 +1527,8 @@ export default function SettingsModal({
               <Toggle on={!stg.no_system_proxy} onChange={(v) => apply({ no_system_proxy: !v })} />
             </div>
             {hint('Points the system proxy setting at Vair while connected, so every program that follows it goes through the VPN. Takes effect immediately, even on a live connection.', [
-              whenOn('for the connection Vair also switches off “Automatically detect settings” and a setup script (PAC), which Windows would otherwise use instead of the address. On disconnect your own settings come back; after Vair stops unexpectedly they come back at its next start — until then, programs that follow the system proxy cannot connect.', true),
-              whenOff('Vair only runs the local HTTP and SOCKS proxies on the ports above and changes nothing else: only programs where you set that proxy yourself go through the VPN, the rest of the system connects directly.'),
+              whenOn('for the connection Vair also switches off “Automatically detect settings” and a setup script (PAC), which the system would otherwise use instead of the address. On disconnect your own settings come back; after Vair stops unexpectedly they come back at its next start — until then, programs that follow the system proxy cannot connect.', true),
+              whenOff('Vair only runs the local HTTP and SOCKS proxies on the ports above and changes nothing else: only programs where you set that proxy yourself go through the VPN.'),
             ])}
             {/* What the switch actually REACHES, which is not the same everywhere.
                 On Windows one registry setting covers nearly everything; on Linux
@@ -1828,7 +1815,7 @@ export default function SettingsModal({
                         ])}
                         {!!stg.kill_switch_persistent && blockNotInForce && (
                           <div className="set-note" style={{ color: 'var(--red)' }}>
-                            {tt('This switch is on, but the block is not in force on this machine:')} {blockNotInForce}
+                            {tt('This switch is on, but the block is not in force on this machine:')} {blockGapText(blockNotInForce, tt)}
                           </div>
                         )}
                         {/* The warning itself is a window now — see keepblock.tsx.
@@ -1923,45 +1910,16 @@ export default function SettingsModal({
                   is all leak protection decides. Remote DNS is that, so it waits
                   on protection — or a list-only mode, which resolves its lists
                   through the tunnel either way. */}
-              <div className="modal-row" style={{ display: 'block', marginBottom: 12 }}>
-                <span className="modal-row-label" style={{ display: 'block', marginBottom: 4 }}>
-                  {tt('Bootstrap DNS')}{' '}
-                  <span style={{ color: 'var(--muted)', fontWeight: 400 }}>
-                    {tt('(resolves the VPN server\'s name)')}
-                  </span>
-                </span>
-                <Select
-                  className="modal-input"
-                  style={{ marginBottom: 0 }}
-                  value={customBootDNS ? '__custom' : stg.bootstrap_dns || ''}
-                  onChange={(e) => {
-                    if (e.target.value === '__custom') {
-                      setCustomBootDNS(true)
-                      return
-                    }
-                    setCustomBootDNS(false)
-                    apply({ bootstrap_dns: e.target.value })
-                  }}
-                >
-                  {BOOTSTRAP_DNS_PRESETS.map((p) => (
-                    <option key={p.label} value={p.url}>
-                      {tt(p.label)}
-                    </option>
-                  ))}
-                  <option value="__custom">{tt('Own address…')}</option>
-                </Select>
-              </div>
-              {customBootDNS && (
-                <div className="modal-row row-cont" style={{ display: 'block', marginBottom: 12 }}>
-                  <OwnDNS
-                    placeholder="9.9.9.9"
-                    value={stg.bootstrap_dns || ''}
-                    usable={dohAddress}
-                    why={tt('Enter an IP address or an https address with an IP')}
-                    onSave={(v) => apply({ bootstrap_dns: v })}
-                  />
-                </div>
-              )}
+              <PresetField
+                label={<>{tt('Bootstrap DNS')} <span style={{ color: 'var(--muted)', fontWeight: 400 }}>{tt('(resolves the VPN server\'s name)')}</span></>}
+                presets={shown(BOOTSTRAP_DNS_PRESETS)}
+                value={stg.bootstrap_dns || ''}
+                onSave={(v) => apply({ bootstrap_dns: v })}
+                placeholder="9.9.9.9"
+                usable={dohAddress}
+                why={tt('Enter an IP address or an https address with an IP')}
+                tt={tt}
+              />
               {hint('The DNS server Vair asks for the address of the VPN server itself. The address is needed before the tunnel is up, so the query goes outside it. If the server does not answer, Vair asks the system DNS (unless the next setting forbids it) and says so in the log. Configurations with an IP address instead of a name need no query. Takes effect on the next connection and the next server check.', [
                 opt('Quad9, 9.9.9.9', 'the query goes over DNS over HTTPS: the network sees that you are asking Quad9, but not which name.', true),
                 opt('Another server', 'pick one from the list or enter your own address. A server that supports DNS over HTTPS is asked the same way; one that does not is asked in plain DNS, which anyone on the path can read, and the log says so.'),
@@ -1974,90 +1932,32 @@ export default function SettingsModal({
                 whenOn('the connection fails. The VPN server\'s name never reaches your provider\'s DNS server, but while Bootstrap DNS is unreachable you cannot connect.'),
                 whenOff('Vair asks the system DNS — usually your provider\'s. The connection goes on, but the VPN server\'s name reaches the provider\'s DNS server.', true),
               ])}
-              <div className="modal-row" style={{ display: 'block', marginBottom: 12 }}>
-                <span className="modal-row-label" style={{ display: 'block', marginBottom: 4 }}>
-                  {label(tt('TUN Direct DNS'))}{' '}
-                  <span style={{ color: 'var(--muted)', fontWeight: 400 }}>
-                    {tt('(for traffic outside the tunnel)')}
-                  </span>
-                </span>
-                <Select
-                  className="modal-input"
-                  style={{ marginBottom: 0 }}
-                  value={customDirectDNS ? '__custom' : stg.direct_dns || ''}
-                  onChange={(e) => {
-                    if (e.target.value === '__custom') {
-                      setCustomDirectDNS(true)
-                      return
-                    }
-                    setCustomDirectDNS(false)
-                    apply({ direct_dns: e.target.value })
-                  }}
-                >
-                  {DIRECT_DNS_PRESETS.map((p) => (
-                    <option key={p.label} value={p.url}>
-                      {tt(p.label)}
-                    </option>
-                  ))}
-                  <option value="__custom">{tt('Own address…')}</option>
-                </Select>
-              </div>
-              {customDirectDNS && (
-                <div className="modal-row row-cont" style={{ display: 'block', marginBottom: 12 }}>
-                  <OwnDNS
-                    placeholder="77.88.8.8 · https://IP/dns-query"
-                    value={stg.direct_dns || ''}
-                    usable={directDNS}
-                    why={tt('Enter an IP address or an https address with an IP')}
-                    onSave={(v) => apply({ direct_dns: v })}
-                  />
-                </div>
-              )}
+              <PresetField
+                label={<>{label(tt('TUN Direct DNS'))} <span style={{ color: 'var(--muted)', fontWeight: 400 }}>{tt('(for traffic outside the tunnel)')}</span></>}
+                presets={shown(DIRECT_DNS_PRESETS)}
+                value={stg.direct_dns || ''}
+                onSave={(v) => apply({ direct_dns: v })}
+                placeholder="77.88.8.8 · https://IP/dns-query"
+                usable={directDNS}
+                why={tt('Enter an IP address or an https address with an IP')}
+                tt={tt}
+              />
               {hint('The DNS server for sites that open outside the tunnel: the sites of countries left direct in “Everything except selected countries”, the without-VPN rules, and, in the modes that tunnel only listed sites, every site not on those lists. In “All traffic through VPN” it is used only for names on the without-VPN list. In PROXY mode it answers for the sites outside the proxy while the PROXY kill-switch is on. Local names (.lan, .local, .home, .internal) always go to the system DNS. Takes effect on the next connection.', [
                 opt('Yandex, 77.88.8.8', 'a Russian server, suited if you are in Russia.', true),
                 opt('Another server', 'choose one near you — through a foreign DNS server, local sites may return foreign servers or refuse. “System resolver” is the DNS this computer is set to use; choose it if the without-VPN list holds internal names under an ordinary domain, such as a company\'s.'),
                 opt('Own address…', 'an IP address is asked in plain DNS, an https address with an IP (https://IP/path) over DoH, which the provider cannot read or replace.'),
               ])}
               <Dependent reqs={[reqDNSModule]} tt={tt}>
-              <div className="modal-row" style={{ display: 'block', marginBottom: 12 }}>
-                <span className="modal-row-label" style={{ display: 'block', marginBottom: 4 }}>
-                  {label(tt('TUN Remote DNS'))}{' '}
-                  <span style={{ color: 'var(--muted)', fontWeight: 400 }}>
-                    {tt('(through proxy; DoH URL or IP)')}
-                  </span>
-                </span>
-                <Select
-                  className="modal-input"
-                  style={{ marginBottom: 0 }}
-                  value={customRemoteDNS ? '__custom' : stg.remote_dns || ''}
-                  onChange={(e) => {
-                    if (e.target.value === '__custom') {
-                      setCustomRemoteDNS(true)
-                      return
-                    }
-                    setCustomRemoteDNS(false)
-                    apply({ remote_dns: e.target.value })
-                  }}
-                >
-                  {REMOTE_DNS_PRESETS.map((p) => (
-                    <option key={p.label} value={p.url}>
-                      {tt(p.label)}
-                    </option>
-                  ))}
-                  <option value="__custom">{tt('Own address…')}</option>
-                </Select>
-              </div>
-              {customRemoteDNS && (
-                <div className="modal-row row-cont" style={{ display: 'block', marginBottom: 12 }}>
-                  <OwnDNS
-                    placeholder="https://1.1.1.1/dns-query"
-                    value={stg.remote_dns || ''}
-                    usable={remoteDNS}
-                    why={tt('Enter a DoH address (https://…) or an IP address')}
-                    onSave={(v) => apply({ remote_dns: v })}
-                  />
-                </div>
-              )}
+              <PresetField
+                label={<>{label(tt('TUN Remote DNS'))} <span style={{ color: 'var(--muted)', fontWeight: 400 }}>{tt('(through proxy; DoH URL or IP)')}</span></>}
+                presets={shown(REMOTE_DNS_PRESETS)}
+                value={stg.remote_dns || ''}
+                onSave={(v) => apply({ remote_dns: v })}
+                placeholder="https://1.1.1.1/dns-query"
+                usable={remoteDNS}
+                why={tt('Enter a DoH address (https://…) or an IP address')}
+                tt={tt}
+              />
               {hint('The DNS server for sites that open through the tunnel — in most modes, nearly all traffic. Queries travel inside the tunnel and your provider does not see them. Without DNS leak protection it is used only in the modes that tunnel only listed sites, and only for the names on those lists. In PROXY mode it answers for WireGuard configurations, which cannot pass a site\'s name to the server. Takes effect on the next connection.', [
                 opt('Cloudflare', 'filters nothing.', true),
                 opt('Another server', 'any server reachable from your VPN server works: a DoH address or a plain IP. The list includes servers that block advertising, tracking or malware domains — for every program on this computer at once. Filtering is done by the third-party service under its own rules.'),
@@ -2188,255 +2088,66 @@ export default function SettingsModal({
             ])}
             </Group>
             <Group title={tt('Addresses')} sub={tt('What the tests request')}>
-            <div className="modal-row" style={{ display: 'block', marginBottom: 12 }}>
-              <span className="modal-row-label" style={{ display: 'block', marginBottom: 4 }}>
-                {tt('Ping URL')}
-              </span>
-              <Select
-                className="modal-input"
-                style={{ marginBottom: 0 }}
-                value={customPing ? '__custom' : stg.ping_test_url || ''}
-                onChange={(e) => {
-                  if (e.target.value === '__custom') {
-                    setCustomPing(true)
-                    return
-                  }
-                  setCustomPing(false)
-                  apply({ ping_test_url: e.target.value })
-                }}
-              >
-                {PING_PRESETS.map((p) => (
-                  <option key={p.label} value={p.url}>
-                    {presetLabel(p.label, tt)}
-                  </option>
-                ))}
-                <option value="__custom">{tt('Custom URL…')}</option>
-              </Select>
-            </div>
+            <PresetField
+              label={tt('Ping URL')}
+              presets={shown(PING_PRESETS)}
+              value={stg.ping_test_url || ''}
+              onSave={(v) => apply({ ping_test_url: v })}
+              placeholder="https://..."
+              usable={validTestURL}
+              why={tt('Not saved — enter an address that starts with http:// or https://.')}
+              tt={tt}
+            />
             {hint('The address the ping test requests. Any HTTP response counts, including an error — only the time until it arrives is measured.', [
               opt('www.gstatic.com/generate_204', '', true),
               opt('Another address', 'choose the one that responds fastest from your network.'),
             ])}
-            {customPing && (
-              <>
-                <div className="modal-row row-cont" style={{ display: 'block', marginBottom: 12 }}>
-                  <span className="modal-row-label" style={{ display: 'block', marginBottom: 4 }}>
-                    {tt('Custom ping URL')}
-                  </span>
-                  <input
-                    className="modal-input"
-                    style={{ marginBottom: 0 }}
-                    placeholder="https://..."
-                    defaultValue={isCustomURL(stg.ping_test_url || '', PING_PRESETS) ? stg.ping_test_url : ''}
-                    onBlur={(e) => {
-                      const v = e.target.value.trim()
-                      const bad = !!v && !validTestURL(v)
-                      setUrlBad((b) => ({ ...b, ping_test_url: bad }))
-                      if (bad) return
-                      if (!v) setCustomPing(false) // cleared → drop back to the default preset
-                      apply({ ping_test_url: v })
-                    }}
-                  />
-                </div>
-                {urlBad.ping_test_url && (
-                  <div className="port-status" style={{ color: 'var(--red)' }}>
-                    {tt('Not saved — enter an address that starts with http:// or https://.')}
-                  </div>
-                )}
-                {hint('An address of your own for the ping test. Emptying the field returns to the list above.')}
-              </>
-            )}
-            <div className="modal-row" style={{ display: 'block', marginBottom: 12 }}>
-              <span className="modal-row-label" style={{ display: 'block', marginBottom: 4 }}>
-                {tt('Check IP service')}
-              </span>
-              <Select
-                className="modal-input"
-                style={{ marginBottom: 0 }}
-                value={customCheckIP ? '__custom' : stg.check_ip_url || ''}
-                onChange={(e) => {
-                  if (e.target.value === '__custom') {
-                    setCustomCheckIP(true)
-                    return
-                  }
-                  setCustomCheckIP(false)
-                  apply({ check_ip_url: e.target.value })
-                }}
-              >
-                {CHECKIP_PRESETS.map((p) => (
-                  <option key={p.label} value={p.url}>
-                    {presetLabel(p.label, tt)}
-                  </option>
-                ))}
-                <option value="__custom">{tt('Custom URL…')}</option>
-              </Select>
-            </div>
+            <PresetField
+              label={tt('Check IP service')}
+              presets={shown(CHECKIP_PRESETS)}
+              value={stg.check_ip_url || ''}
+              onSave={(v) => apply({ check_ip_url: v })}
+              placeholder="https://..."
+              usable={validTestURL}
+              why={tt('Not saved — enter an address that starts with http:// or https://.')}
+              tt={tt}
+            />
             {hint('The service the check IP button uses to find your public address. In bypass routing modes this host always goes through the tunnel, so the result reflects the VPN connection.', [
               opt('ipwho.is', 'answers over HTTPS, so nobody on the way can read or alter the answer.', true),
               opt('ip-api.com', 'answers only over plain HTTP.'),
-              opt('Another service', 'any service that answers with JSON works.'),
+              opt('Another service', 'any service that answers with JSON that holds the address works; the country and the provider are shown when the answer has them.'),
             ])}
-            {customCheckIP && (
-              <>
-                <div className="modal-row row-cont" style={{ display: 'block', marginBottom: 12 }}>
-                  <span className="modal-row-label" style={{ display: 'block', marginBottom: 4 }}>
-                    {tt('Custom check IP URL')}
-                  </span>
-                  <input
-                    className="modal-input"
-                    style={{ marginBottom: 0 }}
-                    placeholder="https://..."
-                    defaultValue={isCustomURL(stg.check_ip_url || '', CHECKIP_PRESETS) ? stg.check_ip_url : ''}
-                    onBlur={(e) => {
-                      const v = e.target.value.trim()
-                      const bad = !!v && !validTestURL(v)
-                      setUrlBad((b) => ({ ...b, check_ip_url: bad }))
-                      if (bad) return
-                      if (!v) setCustomCheckIP(false)
-                      apply({ check_ip_url: v })
-                    }}
-                  />
-                </div>
-                {urlBad.check_ip_url && (
-                  <div className="port-status" style={{ color: 'var(--red)' }}>
-                    {tt('Not saved — enter an address that starts with http:// or https://.')}
-                  </div>
-                )}
-                {hint('A service of your own. It has to answer with JSON carrying the address; the country and the provider are read from it when they are there. Emptying the field returns to the list above.')}
-              </>
-            )}
-            <div className="modal-row" style={{ display: 'block', marginBottom: 12 }}>
-              <span className="modal-row-label" style={{ display: 'block', marginBottom: 4 }}>
-                {tt('Speed URL')}
-              </span>
-              <Select
-                className="modal-input"
-                style={{ marginBottom: 0 }}
-                value={customSpeed ? '__custom' : stg.speed_test_url || ''}
-                onChange={(e) => {
-                  if (e.target.value === '__custom') {
-                    setCustomSpeed(true)
-                    return
-                  }
-                  setCustomSpeed(false)
-                  apply({ speed_test_url: e.target.value })
-                }}
-              >
-                {SPEED_PRESETS.map((p) => (
-                  <option key={p.label} value={p.url}>
-                    {presetLabel(p.label, tt)}
-                  </option>
-                ))}
-                <option value="__custom">{tt('Custom URL…')}</option>
-              </Select>
-            </div>
+
+            <PresetField
+              label={tt('Speed URL')}
+              presets={shown(SPEED_PRESETS)}
+              value={stg.speed_test_url || ''}
+              onSave={(v) => apply({ speed_test_url: v })}
+              placeholder="https://..."
+              usable={validTestURL}
+              why={tt('Not saved — enter an address that starts with http:// or https://.')}
+              tt={tt}
+            />
             {hint('The file the speed test downloads. The test runs for the number of seconds set above however large the file is, so any big enough file will do — what matters is that the host itself is fast.', [
               opt('speed.cloudflare.com', '', true),
               opt('Another file', 'pick one from the list or enter your own address.'),
             ])}
-            {customSpeed && (
-              <>
-                <div className="modal-row row-cont" style={{ display: 'block', marginBottom: 12 }}>
-                  <span className="modal-row-label" style={{ display: 'block', marginBottom: 4 }}>
-                    {tt('Custom speed URL')}
-                  </span>
-                  <input
-                    className="modal-input"
-                    style={{ marginBottom: 0 }}
-                    placeholder="https://..."
-                    defaultValue={isCustomURL(stg.speed_test_url || '', SPEED_PRESETS) ? stg.speed_test_url : ''}
-                    onBlur={(e) => {
-                      const v = e.target.value.trim()
-                      const bad = !!v && !validTestURL(v)
-                      setUrlBad((b) => ({ ...b, speed_test_url: bad }))
-                      if (bad) return
-                      if (!v) setCustomSpeed(false) // cleared → drop back to the default preset
-                      apply({ speed_test_url: v })
-                    }}
-                  />
-                </div>
-                {urlBad.speed_test_url && (
-                  <div className="port-status" style={{ color: 'var(--red)' }}>
-                    {tt('Not saved — enter an address that starts with http:// or https://.')}
-                  </div>
-                )}
-                {hint('A file of your own for the speed test. Emptying the field returns to the list above.')}
-              </>
-            )}
-            <div className="modal-row" style={{ display: 'block', marginBottom: 12 }}>
-              <span className="modal-row-label" style={{ display: 'block', marginBottom: 4 }}>
-                {tt('Speed URL fallback')}{' '}
-                <span style={{ color: 'var(--muted)', fontWeight: 400 }}>
-                  {tt('(used when the main URL answers with one of the codes below)')}
-                </span>
-              </span>
-              <Select
-                className="modal-input"
-                style={{ marginBottom: 0 }}
-                value={
-                  customFb ? '__custom' : stg.speed_test_url_fallback === '__none' ? '__none' : fbCur
-                }
-                onChange={(e) => {
-                  const v = e.target.value
-                  if (v === '__custom') {
-                    setCustomFb(true)
-                    return
-                  }
-                  setCustomFb(false)
-                  apply({ speed_test_url_fallback: v })
-                }}
-              >
-                <option value="__none">{tt('None — no fallback')}</option>
-                {SPEED_PRESETS.map((p) => {
-                  const url = p.url || SPEED_DEFAULT_URL
-                  let lbl = (p.label || '').replace(/\s*\(default\)\s*$/, '')
-                  if (url === CACHEFLY) lbl += ' ' + tt('(default)')
-                  return (
-                    <option key={url} value={url}>
-                      {lbl}
-                    </option>
-                  )
-                })}
-                <option value="__custom">{tt('Custom URL…')}</option>
-              </Select>
-            </div>
+
+            <PresetField
+              label={<>{tt('Speed URL fallback')} <span style={{ color: 'var(--muted)', fontWeight: 400 }}>{tt('(used when the main URL answers with one of the codes below)')}</span></>}
+              presets={shown(FALLBACK_PRESETS)}
+              value={stg.speed_test_url_fallback || CACHEFLY}
+              onSave={(v) => apply({ speed_test_url_fallback: v })}
+              placeholder="https://..."
+              usable={validTestURL}
+              why={tt('Not saved — enter an address that starts with http:// or https://.')}
+              tt={tt}
+            />
             {hint('A second file for the speed test, used when the main one answers with one of the HTTP codes set below. Public test files rate-limit a whole tab being measured one configuration after another.', [
               opt('cachefly.cachefly.net', '', true),
+              opt('Another file', 'best on another host than the main one: a host that limits the rate limits it for both files.'),
               opt('None — no fallback', 'no retry: those configurations are simply reported without a speed.'),
             ])}
-            {customFb && (
-              <>
-                <div className="modal-row row-cont" style={{ display: 'block', marginBottom: 12 }}>
-                  <span className="modal-row-label" style={{ display: 'block', marginBottom: 4 }}>
-                    {tt('Custom speed fallback URL')}
-                  </span>
-                  <input
-                    className="modal-input"
-                    style={{ marginBottom: 0 }}
-                    placeholder="https://..."
-                    defaultValue={
-                      isCustomFallback(stg.speed_test_url_fallback || '') ? stg.speed_test_url_fallback : ''
-                    }
-                    onBlur={(e) => {
-                      const v = e.target.value.trim()
-                      const bad = !!v && !validTestURL(v)
-                      setUrlBad((b) => ({ ...b, speed_test_url_fallback: bad }))
-                      if (bad) return
-                      // Cleared: back to the list, like the other address fields — the
-                      // field stayed on "Custom URL…" while the default file was in use.
-                      if (!v) setCustomFb(false)
-                      apply({ speed_test_url_fallback: v })
-                    }}
-                  />
-                </div>
-                {urlBad.speed_test_url_fallback && (
-                  <div className="port-status" style={{ color: 'var(--red)' }}>
-                    {tt('Not saved — enter an address that starts with http:// or https://.')}
-                  </div>
-                )}
-                {hint('A file of your own for the retry — best on a different host from the main one, or it will be rate-limited at the same moment.')}
-              </>
-            )}
             {stg.speed_test_url_fallback !== '__none' && (
               <>
                 <div className="modal-row" style={{ display: 'block', marginBottom: 12 }}>
@@ -2482,64 +2193,20 @@ export default function SettingsModal({
             {notifyBlocked && <div className="set-note" style={{ color: 'var(--red)' }}>{notifyBlocked}</div>}
             </Group>
             <Group>
-            <div className="modal-row" style={{ display: 'block', marginBottom: 12 }}>
-              <span className="modal-row-label" style={{ display: 'block', marginBottom: 4 }}>
-                {tt('Tunnel check address')}
-              </span>
-              <Select
-                className="modal-input"
-                style={{ marginBottom: 0 }}
-                value={customTunnelCheck ? '__custom' : stg.tunnel_check_url || ''}
-                onChange={(e) => {
-                  if (e.target.value === '__custom') {
-                    setCustomTunnelCheck(true)
-                    return
-                  }
-                  setCustomTunnelCheck(false)
-                  apply({ tunnel_check_url: e.target.value })
-                }}
-              >
-                {CHECK_PRESETS.map((p) => (
-                  <option key={p.label} value={p.url}>
-                    {presetLabel(p.label, tt)}
-                  </option>
-                ))}
-                <option value="__custom">{tt('Custom URL…')}</option>
-              </Select>
-            </div>
+            <PresetField
+              label={tt('Tunnel check address')}
+              presets={shown(CHECK_PRESETS)}
+              value={stg.tunnel_check_url || ''}
+              onSave={(v) => apply({ tunnel_check_url: v })}
+              placeholder="https://..."
+              usable={validTestURL}
+              why={tt('Not saved — enter an address that starts with http:// or https://.')}
+              tt={tt}
+            />
             {hint('The address Vair requests to make sure traffic goes through the server: right after connecting, in the checks of AUTO and of "Disconnect when the server stops answering", and for the ping in the connection bar. This request always goes through the VPN, whatever the rules and the DPI bypass do with the address. Any answer but a server error (5xx) counts. Takes effect on the next connection.', [
               opt('www.gstatic.com/generate_204', '', true),
               opt('Another address', 'for servers through which the default one does not open: with it, no connection passes the check.'),
             ])}
-            {customTunnelCheck && (
-              <>
-                <div className="modal-row row-cont" style={{ display: 'block', marginBottom: 12 }}>
-                  <span className="modal-row-label" style={{ display: 'block', marginBottom: 4 }}>
-                    {tt('Custom tunnel check address')}
-                  </span>
-                  <input
-                    className="modal-input"
-                    style={{ marginBottom: 0 }}
-                    placeholder="https://..."
-                    defaultValue={isCustomURL(stg.tunnel_check_url || '', CHECK_PRESETS) ? stg.tunnel_check_url : ''}
-                    onBlur={(e) => {
-                      const v = e.target.value.trim()
-                      const bad = !!v && !validTestURL(v)
-                      setUrlBad((b) => ({ ...b, tunnel_check_url: bad }))
-                      if (bad) return
-                      if (!v) setCustomTunnelCheck(false) // cleared → drop back to the default preset
-                      apply({ tunnel_check_url: v })
-                    }}
-                  />
-                </div>
-                {urlBad.tunnel_check_url && (
-                  <div className="port-status" style={{ color: 'var(--red)' }}>
-                    {tt('Not saved — enter an address that starts with http:// or https://.')}
-                  </div>
-                )}
-                {hint('An address of your own for the tunnel check. Emptying the field returns to the list above.')}
-              </>
-            )}
             </Group>
             <Group>
             <div className="modal-row">
@@ -2967,11 +2634,17 @@ export default function SettingsModal({
                 {caps?.self_update === 'inplace' ? (
                   <button
                     className="btn"
-                    onClick={() => {
-                      if (!window.confirm(tt('Download and install the update now? Vair will restart.'))) return
-                      setUpdBusy(true)
-                      UpdateService.Apply()
-                    }}
+                    disabled={updBusy}
+                    onClick={() =>
+                      setAsk({
+                        text: tt('Download and install the update now? Vair will restart.'),
+                        yes: tt('Update now'),
+                        go: () => {
+                          setUpdBusy(true)
+                          UpdateService.Apply()
+                        },
+                      })
+                    }
                   >
                     {tt('Update now')}
                   </button>
@@ -3226,10 +2899,9 @@ export default function SettingsModal({
                       }}
                       onMouseOver={(e) => ((e.currentTarget as HTMLElement).style.background = 'rgba(232,197,71,.12)')}
                       onMouseOut={(e) => ((e.currentTarget as HTMLElement).style.background = '')}
-                      onClick={() => {
-                        if (already) return
-                        apply({ direct_apps: [...(stg.direct_apps || []), n] })
-                      }}
+                      {...pressable(() => {
+                        if (!already) apply({ direct_apps: [...(stg.direct_apps || []), n] })
+                      })}
                     >
                       {n}
                       {already ? '  (' + tt('already added') + ')' : ''}
@@ -3250,6 +2922,18 @@ export default function SettingsModal({
         </div>
       )}
 
+      {ask && (
+        <ConfirmDiscard
+          text={ask.text}
+          discardLabel={ask.yes}
+          keepLabel={tt('Cancel')}
+          onDiscard={() => {
+            setAsk(null)
+            ask.go()
+          }}
+          onKeep={() => setAsk(null)}
+        />
+      )}
       {favOpen && <FavoritesModal onClose={() => setFavOpen(false)} lang={lang} />}
       {blockNotice && (
         <KeepBlockNotice

@@ -40,6 +40,7 @@ export const SESSION_NOTES = [
   tt0('Server certificate'),
   // Proxy-mode rows and the kill-switch note (core session_api).
   tt0('Protection'),
+  tt0('DPI-bypass sites around the VPN'),
   tt0('Kill-switch (proxy)'),
   tt0('Sites through the proxy'),
   tt0('Sites outside the proxy'),

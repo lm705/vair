@@ -91,8 +91,6 @@ export const RU: Record<string, string> = {
       "«Имя в сертификате» (vcn= в ссылках) — имя, по которому проверяется сертификат, если оно не совпадает с SNI.",
     "VLESS Encryption (encryption= in links): the client value xray vlessenc prints; empty or none means none. Only xray has it, and with it xray connects to a public address without TLS too.":
       "Шифрование VLESS (encryption= в ссылках) — значение для клиента, которое выводит xray vlessenc; пусто или none — без шифрования. Оно есть только в xray, и с ним xray подключается к публичному адресу и без TLS.",
-    "xhttp extra: expected a JSON object": "Параметры xhttp (extra): нужен объект JSON",
-    "finalmask: expected a JSON object": "Finalmask: нужен объект JSON",
     "Rules as JSON (xray style)": "Правила в JSON (как в xray)",
     "Routing rules written as an array of xray rules in place of the three lists below: each rule a set of conditions — domain, ip, port, sourcePort, network, protocol, process — that must all hold, and an outboundTag: proxy, direct or block. They are checked top to bottom and the first that matches decides; the local network, the apps without VPN and the DPI-bypass sites come after them. sing-box has no geosite: and geoip: categories (except geoip:private) and xray matches no programs: a rule that has nothing left to match on is left out of that engine. Takes effect on the next connection.": "Правила маршрутизации в виде массива правил xray вместо трёх списков ниже: каждое правило — набор условий (domain, ip, port, sourcePort, network, protocol, process), которые должны выполняться все сразу, и outboundTag: proxy, direct или block. Они проверяются сверху вниз, и решает первое совпавшее; локальная сеть, приложения без VPN и сайты обхода DPI идут после них. В sing-box нет категорий geosite: и geoip: (кроме geoip:private), а xray не различает программы: правило, которому в движке не на что опереться, в его конфигурацию не попадает. Вступает в силу при следующем подключении.",
     "the rules of the three lists are written here as JSON and applied in their place.": "правила из трёх списков записываются сюда в виде JSON и применяются вместо списков.",
@@ -295,21 +293,15 @@ export const RU: Record<string, string> = {
     "Ping timeout (ms)": "Таймаут ping (мс)",
     "Speed test duration (s)": "Длительность speed-теста (с)",
     "Ping URL": "URL для ping",
-    "Custom ping URL": "Свой URL для ping",
     "Speed URL": "URL для speed",
-    "Custom speed URL": "Свой URL для speed",
     "Speed URL fallback": "Резервный URL для speed",
     "(used when the main URL answers with one of the codes below)": "(используется, если основной URL отвечает одним из кодов ниже)",
-    "Custom speed fallback URL": "Свой резервный URL для speed",
     "None — no fallback": "Без резерва",
+    "best on another host than the main one: a host that limits the rate limits it for both files.": "лучше на другом сервере, чем основной: сервер, который ограничивает число запросов, ограничит их для обоих файлов.",
     "TUN MTU": "TUN MTU",
     "TLS fingerprint (uTLS)": "Отпечаток TLS (uTLS)",
     "DPI bypass for the VPN server": "Обход DPI для VPN-сервера",
     "DPI bypass for sites": "Обход DPI для сайтов",
-    "Works in proxy mode: these sites go around the proxy, where the bypass acts on them.": "Работает в режиме PROXY: эти сайты идут мимо прокси, и на них действует обход.",
-    "Works in TUN mode: these sites go around the tunnel, where the bypass acts on them.": "Работает в режиме TUN: эти сайты идут мимо туннеля, и на них действует обход.",
-    "Works in proxy mode.": "Работает в режиме PROXY.",
-    "Works in tun mode.": "Работает в режиме TUN.",
     "AdGuard DoH · 94.140.14.14": "AdGuard DoH · 94.140.14.14",
     "Turns on the strategy's rules for voice traffic: Discord voice chats and STUN (calls) over UDP. These packets carry no site name, so the rules apply to such traffic whatever sites are chosen.": "Включает правила стратегии для голосового трафика: голосовых чатов Discord и STUN (звонков) по UDP. У этих пакетов нет имени сайта, поэтому правила действуют на такой трафик независимо от выбранных сайтов.",
     "Auto (picks per server)": "Авто (подбирает для каждого сервера)",
@@ -318,7 +310,6 @@ export const RU: Record<string, string> = {
     "the DoH server of Cloudflare, by IP address; slowed down in Russia at times.": "DoH-сервер Cloudflare, по IP-адресу; в России периодически замедляется.",
     "Flowseal": "Flowseal",
     "Zapret GUI": "Zapret GUI",
-    "For both bypasses.": "Для обоих обходов.",
     "General (seqovl)": "Основной (seqovl)",
     "Domains of sites that are not in the sets. Subdomains are included: example.com is enough. Type or paste the domains and press Enter.": "Домены сайтов, которых нет в наборах. Поддомены учитываются: достаточно указать example.com. Введите или вставьте домены и нажмите Enter.",
     "How the TLS handshake with the VPN server is changed, for configurations over TLS or REALITY. Which strategy works depends on the provider; the picker by ping below tries each on the configurations of the open tab.": "Способ изменения TLS-рукопожатия с VPN-сервером для конфигураций поверх TLS или REALITY. Какая стратегия сработает, зависит от провайдера; подбор по пингу ниже проверяет каждую на конфигурациях открытой вкладки.",
@@ -336,12 +327,10 @@ export const RU: Record<string, string> = {
     "Vair's: the TLS ClientHello is cut at the site's name with a one-byte overlap; no fake packets are sent.": "стратегия Vair: TLS ClientHello разрезается по имени сайта с перекрытием в один байт, поддельные пакеты не отправляются.",
     "Which DNS server resolves these sites while they go around the tunnel in TUN mode, or around the proxy with PROXY Kill-switch on. Over DoH the answer comes encrypted, and the provider cannot replace it with its block page. The VPN connection does not depend on this choice: if the server does not answer, only these sites do not open.": "Через какой DNS-сервер определяются адреса этих сайтов, когда они идут мимо туннеля в режиме TUN или мимо прокси при включённом PROXY Kill-switch. По DoH ответ приходит в зашифрованном виде, и провайдер не может подменить его своей страницей блокировки. На подключение к VPN этот выбор не влияет: если сервер не отвечает, не откроются только эти сайты.",
     "your own DoH server: an IP address or an https address with an IP (https://IP/path). A domain name cannot stand in for the IP: it would have to be resolved through another DNS first.": "свой DoH-сервер: IP-адрес или https-адрес с IP (https://IP/путь). Доменное имя вместо IP указать нельзя: его пришлось бы сначала разрешать через другой DNS.",
-    "at every launch, with no connection to a server, the bypasses that were on come back on. Off by default.": "при запуске программы включаются обходы, которые были включены, — без подключения к серверу. По умолчанию выключено.",
     "a non-profit service from Switzerland; the same one Bootstrap DNS uses.": "некоммерческий сервис из Швейцарии; он же используется для Bootstrap DNS.",
     "the Golden strategies of Igareck AntiDPI (github.com/igareck/anti-dpi-for-russia, © Igor Krauch, GPL-3.0).": "«золотые» стратегии Igareck AntiDPI (github.com/igareck/anti-dpi-for-russia, © Igor Krauch, GPL-3.0).",
     "the chosen sites are bypassed.": "выбранные сайты открываются через обход.",
     "the handshakes with the VPN servers are changed.": "рукопожатия с VPN-серверами изменяются.",
-    "the package of strategies and site lists. It is updated apart from Vair and signed: the Vair service checks the signature before installing it.": "пакет стратегий и списков сайтов. Обновляется отдельно от программы и подписан: служба Vair проверяет подпись перед установкой.",
     "the site strategy of the same name, on the handshake with the server.": "одноимённая стратегия для сайтов, применённая к рукопожатию с сервером.",
     "the sites are left alone.": "сайты не обрабатываются.",
     "the strategies of Flowseal's zapret-discord-youtube (github.com/Flowseal/zapret-discord-youtube, MIT), carried over to zapret2.": "стратегии zapret-discord-youtube от Flowseal (github.com/Flowseal/zapret-discord-youtube, MIT), перенесённые на zapret2.",
@@ -367,8 +356,6 @@ export const RU: Record<string, string> = {
     "The report is a zip file on the desktop. It holds:": "Отчёт — zip-файл на рабочем столе. В нём:",
     "the versions of Vair, the helper, the engines and the DPI sets, and the system": "версии Vair, helper, движков и комплекта DPI, а также системы",
     "the settings, with passwords, keys and login names hidden": "настройки — пароли, ключи и логины скрыты",
-    "what the connection runs with, and the state of the DPI bypass with the last results of both pickers": "с чем работает подключение, состояние обхода DPI и последние результаты обоих подборов",
-    "the network adapters by name, without addresses": "сетевые адаптеры по именам, без адресов",
     "«Save logs to a file» is on: the report takes the end of the log file, earlier launches included.": "«Сохранять логи в файл» включено: в отчёт попадёт конец файла лога, в том числе прошлые запуски.",
     "«Save logs to a file» is off (Settings → System): the report takes only the log of this launch, from memory. To keep the log of an earlier launch — one that crashed or was closed — turn that setting on before it happens.": "«Сохранять логи в файл» выключено (Настройки → Система): в отчёт попадёт только лог текущего запуска из памяти. Чтобы сохранялся лог прошлого запуска — например, если программа упала или была закрыта, — включите эту настройку заранее.",
     "Include the end of Vair's log and of its service's log": "Добавить конец журнала Vair и журнала его службы",
@@ -385,41 +372,20 @@ export const RU: Record<string, string> = {
     "On in the settings; its switch for servers of this kind is off.": "Включён в настройках, но выключен для серверов этого вида.",
     "On in the settings; the bypass engine has not taken this server.": "Включён в настройках, но движок обхода не принял этот сервер.",
     "Preset": "Пресет",
-    "Not chosen": "Не выбран",
-    "The set of techniques the bypass uses against the DPI. Which one gets through depends on the network, so this is the first thing to change when the bypass does not help. A running bypass restarts on the new preset at once.":
-      "Набор приёмов, которыми обход действует против DPI. Какой из них проходит, зависит от сети, поэтому его меняют первым, когда обход не помогает. Работающий обход сразу перезапускается с новым пресетом.",
     "Game filter": "Фильтр для игр",
-    "Adds the rules the preset carries for voice chats: Discord voice and STUN over UDP. Those packets have no site name to select by, so the rules apply to that traffic whatever sites are chosen above. A running bypass restarts at once.":
-      "Добавляет приёмы, которые пресет держит для голосовых чатов: голос Discord и STUN по UDP. В этих пакетах нет имени сайта, по которому их можно выбрать, поэтому приёмы применяются к такому трафику независимо от выбранных выше сайтов. Работающий обход сразу перезапускается.",
     "voice traffic is handled along with the sites.": "голосовой трафик обрабатывается вместе с сайтами.",
     "voice traffic is left alone.": "голосовой трафик не обрабатывается.",
     "Start the DPI bypass with Vair": "Запускать обход DPI вместе с Vair",
-    "Turns the bypass on at every launch, with no connection to a server. The dpi control in the main window turns it on and off at any time.":
-      "Включает обход при каждом запуске, без подключения к серверу. Переключатель dpi в главном окне включает и выключает его в любой момент.",
-    "the bypass comes up when Vair starts.": "обход поднимается вместе с запуском Vair.",
-    "the bypass is off after a launch until the dpi control turns it on.":
-      "после запуска обход выключен, пока его не включит переключатель dpi.",
-    "Installed sets": "Установленные наборы",
     "No strategies installed": "Стратегии не установлены",
-    "The presets, the bypass scripts and the domain lists update over their own signed channel, apart from Vair itself. Vair downloads them; the helper checks the signature before installing. Sets come with Vair as well, so the bypass works without this check. A running bypass restarts on newly installed sets.":
-      "Пресеты, скрипты обхода и списки доменов обновляются по своему подписанному каналу, отдельно от самого Vair. Vair их скачивает, а служба проверяет подпись перед установкой. Наборы поставляются и вместе с Vair, поэтому обход работает и без этой проверки. Работающий обход перезапускается на вновь установленных наборах.",
-    "Which sites the bypass works on": "На каких сайтах работает обход",
     "Which sites": "Какие сайты",
     "the portable Vair runs the DPI bypass itself, and that needs administrator rights — start Vair as administrator": "портативный Vair запускает обход DPI сам, а для этого нужны права администратора — запустите Vair от имени администратора",
     "the engines are not ready yet — try again in a moment": "движки ещё не готовы — попробуйте через несколько секунд",
     "this needs the Vair helper service, which the portable Vair does not have": "для этого нужна служба Vair, а у портативного Vair её нет",
     "IP addresses": "IP-адреса",
-    "IP address sets from the installed bundle:": "Наборы IP-адресов из установленного комплекта:",
-    "Networks rather than sites: the presets that have rules for addresses (Flowseal's) apply them to every connection made to these addresses — sites without a name in the lists, and, with the game filter on, game traffic on ports 1024–65535. That last part puts nearly all of the computer's traffic through the bypass engine and costs processor time. A running bypass restarts at once.": "Это сети, а не сайты: пресеты с правилами для адресов (пресеты Flowseal) применяют их ко всем соединениям с этими адресами — к сайтам, имён которых нет в списках, а при включённом фильтре для игр ещё и к игровому трафику на портах 1024–65535. Тогда через движок обхода идёт почти весь трафик компьютера, и это нагружает процессор. Работающий обход сразу перезапускается.",
-    "the presets' address rules apply to these networks.": "правила пресетов для адресов применяются к этим сетям.",
-    "only the sites above.": "только сайты выше.",
     "work": "работают",
-    "none work": "не работает ни одна",
     "DNS for these sites": "DNS для этих сайтов",
-    "Cloudflare DoH · 1.1.1.1 (default)": "Cloudflare DoH · 1.1.1.1 (по умолчанию)",
     "Cloudflare DoH · 1.1.1.1": "Cloudflare DoH · 1.1.1.1",
     "Google DoH · 8.8.8.8": "Google DoH · 8.8.8.8",
-    "DoH to Cloudflare by its address.": "DoH к Cloudflare по его адресу.",
     "the DoH server of Google, by IP address.": "DoH-сервер Google, по IP-адресу.",
     "the server set in «TUN Direct DNS», as for the other sites that go around the tunnel.": "сервер из настройки «TUN Direct DNS», как для остальных сайтов мимо туннеля.",
     "Vair is being updated — the helper service starts again when the setup finishes": "Vair обновляется — служба Vair запустится снова, когда установка закончится",
@@ -452,13 +418,9 @@ export const RU: Record<string, string> = {
     "Discord voice": "Голос Discord",
     "Find a working strategy": "Подобрать стратегию",
     "the strategies for sites are being checked — wait for the check to finish, or cancel it": "идёт подбор стратегии для сайтов — дождитесь окончания проверки или отмените её",
-    "Acts on the handshake of the VPN servers Vair connects to and tests — in every mode, tun included — for configurations over TLS or REALITY. With it on, PING ALL and SPEED ALL show the servers as they answer through the bypass.": "Действует на рукопожатие VPN-серверов, к которым Vair подключается и которые проверяет, — в любом режиме, включая tun, — для конфигураций поверх TLS или REALITY. Пока он включён, PING ALL и SPEED ALL показывают серверы такими, какими они отвечают через обход.",
     "Best": "Лучшая",
-    "Bypass for the VPN servers": "Обход для VPN-серверов",
     "Find a strategy by ping": "Подобрать стратегию по пингу",
     "It starts with the first VPN server connected or tested.": "Начнёт работать при первом подключении к VPN-серверу или его проверке.",
-    "Two bypasses in one engine — for sites and for the VPN servers — each with its own switch. The dpi button in the main window turns both off and brings back the ones that were on.": "Два обхода в одном движке — для сайтов и для VPN-серверов, — у каждого свой переключатель. Кнопка dpi в главном окне выключает оба и включает обратно те, что были включены.",
-    "Bypass for sites": "Обход для сайтов",
     "The familiar zapret: opens the chosen sites directly, without a VPN — the engine changes the first packets of their connections so that the provider's DPI does not recognise them. It works on its own or together with the bypass for the VPN servers.": "Привычный zapret: открывает выбранные сайты напрямую, без VPN — движок изменяет первые пакеты соединений, и DPI провайдера не распознаёт их. Работает отдельно или вместе с обходом для VPN-серверов.",
     "For when the provider blocks the connection to the VPN server itself. Changes the handshake with the VPN servers Vair connects to or tests, in every mode, TUN included: for configurations over TLS or REALITY always, for QUIC and WireGuard ones when the bypass is turned on for them on the «VPN servers» tab. Works on its own or together with the bypass for sites. While it is on, PING ALL and SPEED ALL test the servers through the bypass.": "Для случаев, когда провайдер блокирует само подключение к VPN-серверу. Изменяет рукопожатие с VPN-серверами, к которым Vair подключается или которые проверяет, — в любом режиме, включая TUN: для конфигураций поверх TLS или REALITY всегда, для QUIC и WireGuard — когда обход для них включён на вкладке «VPN-серверы». Работает отдельно или вместе с обходом для сайтов. Пока он включён, PING ALL и SPEED ALL проверяют серверы через обход.",
     "Checked on": "Проверяет",
@@ -466,12 +428,9 @@ export const RU: Record<string, string> = {
     "change": "изменить",
     "Sites to check — any, also ones the bypass is not used for:": "Сайты для проверки — любые, в том числе те, для которых обход не включён:",
     "the same as the bypass": "как в обходе",
-    "Host names, one per site: subdomains are covered by the name itself.": "Имена сайтов, по одному: поддомены покрываются самим именем.",
     "Strategy": "Стратегия",
     "servers": "серверов",
     "General": "Основной",
-    "For both": "Общее",
-    "At every launch, with no connection to a server, the bypasses that were on come back on. The presets, the strategies and the lists update apart from Vair itself, signed.": "При каждом запуске, без подключения к серверу, включаются обходы, которые были включены. Пресеты, стратегии и списки обновляются отдельно от самой программы, с подписью.",
     "for sites": "для сайтов",
     "for the VPN servers": "для VPN-серверов",
     "the bypass for the VPN servers has no server yet — connect, or open a tab with configurations it works on": "у обхода для VPN-серверов пока нет ни одного сервера — подключитесь или откройте вкладку с конфигурациями, на которые он действует",
@@ -480,7 +439,6 @@ export const RU: Record<string, string> = {
     "Pings up to 30 configurations of the open tab (over TLS or REALITY), first without the bypass, then with each strategy of the group shown in the list above, and shows how many servers answer. It takes several minutes; the current connection can stay up.": "Пингует до 30 конфигураций открытой вкладки (поверх TLS или REALITY) сначала без обхода, затем с каждой стратегией группы, выбранной в списке выше, и показывает, сколько серверов ответило. Занимает несколько минут; текущее подключение разрывать не нужно.",
     "The installed package has no strategies for the VPN servers.": "В установленном пакете нет стратегий для VPN-серверов.",
     "VPN servers": "VPN-серверы",
-    "VPN servers the bypass acts on": "VPN-серверов под обходом",
     "servers answer": "серверов отвечают",
     "without the bypass": "без обхода",
     "the open tab has no configuration over TLS or REALITY to check": "на открытой вкладке нет конфигураций поверх TLS или REALITY для проверки",
@@ -488,12 +446,9 @@ export const RU: Record<string, string> = {
     "PING ALL, SPEED ALL or IP ALL is running — wait for it to finish": "идёт PING ALL, SPEED ALL или IP ALL — дождитесь окончания",
     "the strategies for the VPN servers are being checked — wait for the check to finish, or cancel it": "идёт проверка стратегий для VPN-серверов — дождитесь её окончания или отмените",
     "there is nothing to bypass yet: no sites are chosen, and no VPN server is known — connect, or test the list": "обходить пока нечего: сайты не выбраны, а VPN-серверов ещё нет — подключитесь или проверьте список",
-    "the installed sets have no such strategy": "в установленных наборах нет такой стратегии",
     "disconnect the tun session for the check: some of its requests would go into the tunnel and the result would be wrong (in proxy mode it can run)": "для проверки отключите VPN в режиме TUN: часть запросов ушла бы в туннель, и результат был бы неверным (в режиме PROXY проверять можно)",
     "a kill-switch block is standing: the check's requests would be stopped by it": "стоит блокировка kill-switch: она остановила бы запросы проверки",
-    "nothing to check: turn on a set of sites or add one of your own": "нечего проверять: включите набор сайтов или добавьте свой сайт",
     "the installed package has no strategies for sites": "в установленном пакете нет стратегий для сайтов",
-    "Which one gets through depends on the network. If a site does not open, try the next one.": "Какой из них проходит, зависит от сети. Если сайт не открывается, попробуйте следующий.",
     "Open as a separate window": "Открыть отдельным окном",
     "Window": "Окно",
     "the change was not applied": "изменение не применено",
@@ -561,10 +516,8 @@ export const RU: Record<string, string> = {
     "Sites": "Сайты",
     "sites": "сайтов",
     "edit": "изменить",
-    "Voice chats": "Голосовые чаты",
     "Strategies and lists": "Стратегии и списки",
     "check for updates": "проверить обновления",
-    "All bypass settings": "Все настройки обхода",
     "changes apply at once": "изменения применяются сразу",
     "applies when turned on": "применится при включении",
     "the connection to the Vair service was lost, and the bypass stopped with it": "связь со службой Vair потеряна, и обход остановился вместе с ней",
@@ -572,11 +525,9 @@ export const RU: Record<string, string> = {
     "the bypass did not start with Vair": "обход не запустился вместе с Vair",
     "the bypass could not be restarted": "обход не удалось перезапустить",
     "the new sets were installed, but the bypass did not start on them": "новые наборы установлены, но обход на них не запустился",
-    "Ready-made sets from the installed bundle:": "Готовые наборы из установленного комплекта:",
     "Your own sites": "Свои сайты",
     "PROXY": "PROXY",
     "Vair": "Vair",
-    "Ready themes": "Готовые темы",
     "OLED black": "Чёрная OLED",
     "Graphite": "Графит",
     "Night blue": "Ночная синяя",
@@ -760,7 +711,6 @@ export const RU: Record<string, string> = {
     "so they reflect roughly the last": "поэтому они отражают примерно последние",
     "checks. That is why the two can differ.":
       "проверок. Отсюда и возможное расхождение.",
-    "History weight": "Вес истории",
     "Mean": "Среднее",
     "Response rate": "Доля ответов",
     "Score": "Оценка",
@@ -792,23 +742,13 @@ export const RU: Record<string, string> = {
     "Last measurement": "Последний замер",
     "Counts for ranking": "Учитывается в ранжировании",
     "Not measured yet. Run SPEED on the row to measure it.": "Ещё не измерялась. Нажмите SPEED в строке, чтобы измерить.",
-    "no check is discarded — older checks simply count for less, so a past failure stops mattering after a few new checks":
-      "проверки не удаляются — старые просто весят меньше, поэтому прошлая неудача перестаёт влиять через несколько новых проверок",
-    "typical speed less its spread — what the server can be relied on to deliver":
-      "типичная скорость за вычетом разброса — то, на что на этом сервере можно рассчитывать",
     "spread": "разброс",
     "delay checks": "проверок задержки",
     "needs": "нужно",
     "checks to judge": "проверок для оценки",
     "Last delay checks": "Последние проверки задержки",
-    "Delay checks": "Проверок задержки",
-    "a speed test makes one of these too — it measures the delay before the download":
-      "тест скорости добавляет сюда одну: перед загрузкой он меряет задержку",
     "Last delay check": "Последняя проверка задержки",
     "Ranked on": "В ранжировании",
-    "typical delay plus its variation and a penalty for unanswered checks — the value the steady modes compare":
-      "типичная задержка плюс разброс и штраф за неотвеченные проверки — это значение сравнивают «устойчивые» режимы",
-    "Speed measurements": "Замеров скорости",
     "none": "нет",
     "the steady mode wants": "режиму «устойчиво» нужно",
     "of them; below that it ranks on the last one": "замеров; пока их меньше, ранжирование идёт по последнему",
@@ -818,14 +758,8 @@ export const RU: Record<string, string> = {
     "jitter": "разброс",
     "checks": "проверок",
     "never measured": "не измерялась",
-    "too old to rank on": "устарела для ранжирования",
     "Detail": "Подробности",
-    "the whole history; the averages lean on the last few":
-      "за всю историю; средние опираются на последние несколько",
-    "Speed spread": "Разброс скорости",
     "a speed figure counts for": "замер скорости учитывается",
-    "Oldest first — the last twelve checks, in milliseconds. The figures above are running averages that lean on the newest results, so they do not always match this list.":
-      "Слева — самые старые; последние двенадцать проверок, в миллисекундах. Числа выше — скользящие средние с перевесом в сторону свежих результатов, поэтому со списком они совпадают не всегда.",
     // AUTO panel — why a candidate sits where it does
     "history": "история",
     "paused": "пауза",
@@ -848,21 +782,12 @@ export const RU: Record<string, string> = {
     "Delay": "Задержка",
     "Typical": "Обычно",
     "Last check": "Последняя проверка",
-    "Last checks": "Последние проверки",
-    "Oldest first. Kept for the last twelve checks; the numbers above cover the whole history.":
-      "Слева — самые старые. Хранятся последние двенадцать проверок; числа выше — по всей истории.",
     "Speed": "Скорость",
     "Spread": "Разброс",
-    "Ranked as": "В ранжировании",
-    "typical less its spread — what the server can be relied on to deliver":
-      "обычная скорость минус разброс — то, на что на этом сервере можно рассчитывать",
     "Measurements": "Замеров",
     "Measured": "Измерена",
     "never": "ни разу",
-    "run SPEED on the row to measure it": "нажмите SPEED в строке, чтобы измерить",
-    "too old to rank on — a speed figure counts for": "слишком старая для ранжирования — замер скорости учитывается",
     "hours": "часов",
-    "the running mean, weighted towards the newest checks": "скользящее среднее с перевесом в сторону свежих проверок",
     "The history is tied to the server, not to the row: it is kept when the list is refreshed, and a configuration in two tabs shares one history. It is deleted after":
       "История привязана к серверу, а не к строке: она сохраняется при обновлении списка, а у конфигурации в двух вкладках история общая. Удаляется через",
     "days without a check.": "дней без единой проверки.",
@@ -952,8 +877,6 @@ export const RU: Record<string, string> = {
 
 
     // Hints (paragraphs)
-    "Names of programs whose traffic bypasses the VPN; case does not matter. A full path distinguishes two programs with the same name. Works only in TUN mode: the system proxy cannot exclude individual programs.":
-      "Имена программ, трафик которых идёт мимо VPN; регистр не важен. Полный путь позволяет различить две программы с одинаковым именем. Работает только в режиме TUN: системный прокси не позволяет исключать отдельные программы.",
     "Takes effect on the next connection.": "Применяется при следующем подключении.",
     "Interface font size (px)": "Размер текста интерфейса (px)",
 
@@ -975,7 +898,6 @@ export const RU: Record<string, string> = {
     "+ add file": "+ добавить файл",
     "Files are read from disk on every RELOAD, so edits propagate without re-adding. No size limit — only the path is stored.":
       "Файлы читаются с диска при каждом RELOAD, так что правки подхватываются без повторного добавления. Без лимита на размер — хранится только путь.",
-    "Auto-refresh interval (minutes, 0 = off)": "Интервал автообновления (минуты, 0 = выкл.)",
     "Test after auto-refresh": "Тест после авто-обновления",
     "off": "выкл.",
     "Ping only": "Только ping",
@@ -1021,10 +943,7 @@ export const RU: Record<string, string> = {
     "Enable auto-connect": "Включить авто-подключение",
     "Candidate tabs": "Вкладки-кандидаты",
     "Re-test candidates after refresh": "Перепроверять кандидатов после обновления",
-    "After a candidate tab refreshes its config list, re-run ping on its configs so failover can rank them by real delay. Adds some test traffic on each refresh.":
-      "После обновления списка конфигураций на вкладке-кандидате заново измеряет их ping, чтобы переключение могло ранжировать их по реальной задержке. Добавляет немного тестового трафика при каждом обновлении.",
     "Connection mode": "Режим подключения",
-    "Remember last": "Как в прошлый раз",
     "Health-check interval (s)": "Интервал проверки (с)",
     "Failure threshold": "Порог сбоев",
     "Max latency (ms, 0 = off)": "Макс. задержка (мс, 0 = выкл)",
@@ -1039,8 +958,6 @@ export const RU: Record<string, string> = {
     "Switching…": "Переключение…",
     "All candidates are down": "Все кандидаты недоступны",
     "No network connection — waiting for it": "Нет подключения к сети — ожидание",
-    "Prefer faster (by speed test)": "Предпочитать быстрые (по тесту скорости)",
-    "recommended": "рекомендуется",
     "Import from GitHub (private repo)": "Импорт из GitHub (приватный репозиторий)",
     "owner (user or organization)": "владелец (пользователь или организация)",
     "repository name": "название репозитория",
@@ -1048,8 +965,6 @@ export const RU: Record<string, string> = {
     "personal access token (PAT)": "персональный токен доступа (PAT)",
     "view": "показать",
     "hide": "скрыть",
-    "Rank candidates by measured download speed (Mbps) instead of ping delay. Configs without a speed result fall back to ping order.":
-      "Ранжировать кандидатов по измеренной скорости загрузки (Мбит/с), а не по задержке ping. Конфиги без результата скорости упорядочиваются по ping.",
     "Switch now": "Переключить сейчас",
     "Search settings…": "Поиск настроек…",
     "Remote access": "Удалённый доступ",
@@ -1063,7 +978,6 @@ export const RU: Record<string, string> = {
     "Delay, steady (history)": "По задержке, устойчиво (история)",
     "Speed, steady (history)": "По скорости, устойчиво (история)",
 
-    "Both are on, and speed decides: history only separates configs whose speed is equal or unmeasured. Turn \"prefer faster\" off to rank by history.": "Включены оба, и решает скорость: история разделяет только конфигурации с равной или неизмеренной скоростью. Чтобы ранжировать по истории, выключите «предпочитать быстрые».",
     "This transport is xray-only: a configuration using it connects through xray in both modes, and cannot be an intermediate hop of a sing-box chain.": "Этот транспорт умеет только xray: конфигурация с ним подключается через xray в обоих режимах и не может быть промежуточным сервером цепочки на sing-box.",
     "xhttp mode": "Режим xhttp",
     "mKCP header": "Маскировка mKCP",
@@ -1076,8 +990,6 @@ export const RU: Record<string, string> = {
     "Reserved": "Reserved",
     "WireGuard does not report configuration errors: with a wrong key, a missing interface address or wrong reserved bytes, the tunnel comes up but carries no traffic.": "WireGuard не сообщает об ошибках конфигурации: при неверном ключе, отсутствующем адресе интерфейса или неправильных reserved-байтах туннель поднимается, но трафик через него не идёт.",
 
-    "Record connections": "Записывать соединения",
-    "Off stops all collection: no connection is recorded and nothing is read to find out where it is going. What is already here stays until you clear it.": "Выключение полностью прекращает сбор: соединения не записываются и ничего не читается, чтобы узнать их назначение. Уже собранное остаётся, пока не нажать «очистить».",
     "Bandwidth and ports": "Полоса и порты",
     "User name": "Имя пользователя",
     "gRPC mode": "Режим gRPC",
@@ -1092,14 +1004,11 @@ export const RU: Record<string, string> = {
     "Nothing outside the proxy": "Мимо прокси ничего нет",
     "State": "Состояние",
     "recording": "запись",
-    "The machine's own connections that did not go through the proxy — programs that do not use it": "Соединения самого компьютера, которые не прошли через прокси, — программы, которые им не пользуются",
-    "Off stops all collection: no connection is recorded and nothing is read to find out where it is going. What is already here stays.": "Выключение полностью прекращает сбор: соединения не записываются и ничего не читается, чтобы узнать их назначение. Уже собранное остаётся.",
     "established": "установлено",
     "connecting": "подключается",
     "closing": "закрывается",
 
     "Check IP service": "Сервис проверки IP",
-    "Custom check IP URL": "Свой URL проверки IP",
     "Delete duplicates of this one": "Удалить дубликаты этой конфигурации",
     "Duplicates removed": "Удалено дубликатов",
     "hidden by the exclude filter": "скрытых фильтром исключений",
@@ -1107,8 +1016,6 @@ export const RU: Record<string, string> = {
     "Connect first: the address is checked through the connection.": "Сначала подключитесь: адрес проверяется через подключение.",
     "No duplicates of this one": "Дубликатов этой конфигурации нет",
 
-    "Since the program started": "С момента запуска программы",
-    "search program, destination…": "поиск: программа, назначение…",
     "search configuration…": "поиск по конфигурации…",
     "edit list": "изменить список",
     "done": "готово",
@@ -1146,7 +1053,6 @@ export const RU: Record<string, string> = {
     "blocked": "заблокировано",
 
     "Right now": "Сейчас",
-    "Since tracking began": "За сеанс",
     "Kept in memory only, until you clear it or close the program": "Хранится только в памяти — до очистки или закрытия программы",
     "Last seen": "Последний раз",
     "Nothing yet": "Пока ничего",
@@ -1163,15 +1069,12 @@ export const RU: Record<string, string> = {
     "Rule": "Правило",
     "Time": "Время",
     "Via": "Куда",
-    "In TUN mode, connections through the tunnel are listed here with their byte counts. Everything else comes from the engine's log, which records it only when asked: turn on Count rule matches or Verbose logs and reconnect to also see which program opened the connection, which rule routed it, and traffic sent around the tunnel.": "В режиме TUN здесь показываются соединения через туннель со счётчиками байт. Остальное берётся из журнала движка, а он записывает это только по запросу: включите «Считать срабатывания правил» или «Подробные логи» и переподключитесь, чтобы видеть также, какая программа открыла соединение, какое правило его направило, и трафик мимо туннеля.",
 
     "Switch tolerance (ms)": "Порог переключения (мс)",
     "Switch tolerance (speed, %)": "Порог переключения по скорости (%)",
     "Minimum time on a server (s)": "Минимум времени на сервере (с)",
-    "How much better a candidate has to be before AUTO leaves a working server, and how long it must stay before it may leave at all. These hold back the slow-but-alive case only — a server that stops answering is left as soon as the failure threshold is reached.": "Насколько кандидат должен быть лучше, чтобы AUTO ушёл с работающего сервера, и сколько он обязан на нём продержаться. Действует только для случая «жив, но медленный»: сервер, переставший отвечать, покидается сразу по достижении порога сбоев.",
 
     "Stability": "Стабильность",
-    "How the server has behaved over time, not just now": "Как сервер вёл себя всё это время, а не только сейчас",
     "Checks": "Проверок",
     "Average": "Средний",
     "Jitter": "Разброс",
@@ -1189,8 +1092,6 @@ export const RU: Record<string, string> = {
     "PROXY Kill-switch": "PROXY: Kill-switch",
 
     "TUN Persistent kill-switch": "TUN: постоянный kill-switch",
-    "Read this: while the block stands, this machine has no internet except through the tunnel — after a crash, after closing Vair, and after a restart. Starting Vair gives it back: connect, or press the red traffic-blocked button. Without Vair, in PowerShell as administrator:":
-      "Прочитайте: пока блокировка стоит, у этого компьютера нет интернета иначе как через туннель — после падения, после закрытия Vair и после перезагрузки. Запуск Vair возвращает его: подключитесь или нажмите красную кнопку «трафик заблокирован». Без Vair — в PowerShell от имени администратора:",
     "With this setting on, the block does not depend on Vair running. It stays in place after Vair is closed or crashes, and after Windows restarts.":
       "С этой настройкой блокировка не зависит от того, запущен ли Vair: она остаётся после закрытия или падения программы и после перезагрузки Windows.",
     "While the block is in place, this computer has no internet access except through the VPN tunnel. Nothing opens outside it — not slowly, not partially.":
@@ -1210,7 +1111,6 @@ export const RU: Record<string, string> = {
     "To lift the block without the Vair window, run as administrator:": "Снять блокировку без окна Vair — от имени администратора:",
     "To lift the block without the Vair window, run:": "Снять блокировку без окна Vair:",
     "what this means": "что это значит",
-    "Traffic is blocked at the firewall — the server stopped responding": "Трафик заблокирован брандмауэром — сервер перестал отвечать",
 
     "Disconnect when the server stops answering": "Отключаться, если сервер не отвечает",
     "Tunnel check address": "Адрес проверки туннеля",
@@ -1218,9 +1118,6 @@ export const RU: Record<string, string> = {
       "Адрес, который Vair запрашивает, чтобы убедиться, что трафик идёт через сервер: сразу после подключения, в проверках AUTO и «Отключаться, если сервер не отвечает» и для пинга в строке подключения. Этот запрос всегда идёт через VPN, что бы ни делали с этим адресом правила и обход DPI. Подходит любой ответ, кроме ошибки сервера (5xx). Вступает в силу при следующем подключении.",
     "for servers through which the default one does not open: with it, no connection passes the check.":
       "для серверов, через которые адрес по умолчанию не открывается: с ним ни одно подключение не проходит проверку.",
-    "Custom tunnel check address": "Свой адрес проверки туннеля",
-    "An address of your own for the tunnel check. Emptying the field returns to the list above.":
-      "Свой адрес для проверки туннеля. Если очистить поле, вернётся выбор из списка выше.",
 
     "Count rule matches": "Считать срабатывания правил",
     "Last match": "Последнее срабатывание",
@@ -1234,9 +1131,6 @@ export const RU: Record<string, string> = {
     "d ago": "дн назад",
 
 
-    "Prefer steadier (by measurement history)": "Предпочитать стабильные (по истории замеров)",
-    "Rank on what a server has done over several measurements — its typical delay, charged for how much that delay varies and for probes it failed — instead of on the last measurement alone. A config that answers in 80 ms two tries out of three then ranks below one that answers in 100 ms every time, which is what you want for a call or a page load and not what you want for a leaderboard. Needs a few measurements per config before it changes anything; off by default because it changes which server AUTO picks.":
-      "Ранжировать по тому, как сервер вёл себя за несколько замеров: по типичной задержке со штрафом за её разброс и за неудачные проверки, а не по одному последнему числу. Конфигурация, которая отвечает за 80 мс два раза из трёх, оказывается ниже той, что отвечает за 100 мс всегда, — именно это нужно для звонка или загрузки страницы и не нужно для таблицы рекордов. Начинает работать, когда по конфигурации накопится несколько замеров; по умолчанию выключено, потому что меняет выбор AUTO.",
 
     "PROXY Keep the system proxy set": "PROXY: удерживать системный прокси",
 
@@ -1378,7 +1272,6 @@ export const RU: Record<string, string> = {
     "no address in the answer": "в ответе нет адреса",
     "the service refused": "сервис отказал",
     "The check IP service could not tell the address. Click to re-check.": "Сервис проверки IP не смог определить адрес. Нажмите, чтобы проверить снова.",
-    "Custom URL…": "Свой адрес…",
     "The test file answered with this error, so no speed was measured. The configuration itself works.": "Файл для теста скорости вернул эту ошибку, поэтому скорость не измерена. Сама конфигурация работает.",
     "Free": "Свободен",
     "In use by Vair — the current connection": "Занят Vair — текущее подключение",
@@ -1396,6 +1289,14 @@ export const RU: Record<string, string> = {
       "Исходящее подключение Xray (с полем «protocol») или sing-box (с полем «type»), либо целая конфигурация с одним сервером. Оно должно вести к VPN-серверу: подключения, которые выпускают трафик напрямую или идут через другое подключение, не принимаются. Чтобы добавить сразу все серверы из файла, вставьте весь текст через «Вставить конфигурации».",
     "(default)": "(по умолчанию)",
     "Add config": "Добавить",
+    "Windows Firewall did not take the block for this network": "брандмауэр Windows не принял блокировку для этой сети",
+    "Windows Firewall is switched off for this network, so the block does not apply to it": "брандмауэр Windows выключен для этой сети, поэтому блокировка на неё не действует",
+    "the block's filters are not in place in the Windows Filtering Platform": "фильтров блокировки нет в Windows Filtering Platform",
+    "DPI-bypass sites around the VPN": "Сайты с обходом DPI мимо VPN",
+    "Not a site name — the bypass does not use it": "Не имя сайта — в обходе не используется",
+    "Not a site name": "Не имя сайта",
+    "No configurations found in the text": "В тексте нет конфигураций",
+    "Switch to the lists": "Перейти к спискам",
     "Save": "Сохранить",
     "Config added": "Конфиг добавлен",
     "Config updated": "Конфиг обновлён",
@@ -1470,20 +1371,8 @@ export const RU: Record<string, string> = {
     "The password that goes with it — enter both in your HTTP client. Reset draws a new pair, and clients still holding the old one are refused until you update them.":
       "Пароль к нему — впишите оба в свой HTTP-клиент. Reset выдаёт новую пару, и клиенты со старой получают отказ, пока вы их не обновите.",
     "Own address…": "Свой адрес…",
-    "An address of your own for the ping test. Emptying the field returns to the list above.":
-      "Свой адрес для пинг-теста. Если очистить поле, вернётся выбор из списка выше.",
-    "A service of your own. It has to answer with JSON carrying the address; the country and the provider are read from it when they are there. Emptying the field returns to the list above.":
-      "Свой сервис. Он должен отвечать JSON с адресом; страна и провайдер читаются оттуда же, если они есть. Если очистить поле, вернётся выбор из списка выше.",
-    "A file of your own for the speed test. Emptying the field returns to the list above.":
-      "Свой файл для speed-теста. Если очистить поле, вернётся выбор из списка выше.",
-    "A file of your own for the retry — best on a different host from the main one, or it will be rate-limited at the same moment.":
-      "Свой файл для повтора — лучше на другом хосте, чем основной, иначе ограничение придёт на оба в один момент.",
     "The address to open on the other device, with the key inside it — treat the link and the QR code as you would a password. \"New key\" issues a different one, and every link or code handed out before stops working: that is how a device you no longer trust is cut off.":
       "Адрес, который нужно открыть на другом устройстве; ключ находится прямо в нём — относитесь к ссылке и QR-коду как к паролю. «Новый ключ» выдаёт другой ключ, и все выданные раньше ссылки и коды перестают работать: так отключают устройство, которому больше не доверяете.",
-    "Dark or light for the whole interface, applied at once. Vair does not follow the system theme — this is the setting.":
-      "Тёмная или светлая тема для всего интерфейса, применяется сразу. Vair не следует за системной темой — эта настройка и есть выбор.",
-    "The language of the interface, applied at once — English or Russian. Log lines come from the engines and stay in English.":
-      "Язык интерфейса, применяется сразу, — английский или русский. Строки логов приходят от движков и остаются на английском.",
     "not counted": "не считается",
     "This connection runs inside the engine alone, so its traffic is not counted — neither for the session nor in the total.":
       "Это подключение целиком работает внутри движка, поэтому его трафик не считается — ни за сеанс, ни в общем итоге.",
@@ -1495,8 +1384,6 @@ export const RU: Record<string, string> = {
       "Export записывает вкладки, их настройки и настройки программы в JSON-файл. Import читает такой файл и заменяет то, что есть сейчас, предварительно разорвав текущее подключение, — так Vair переносят на другой компьютер. Удалённый доступ не переносится: переключатель, порт и ключ остаются такими, как на этом компьютере. В файле в открытом виде лежат конфигурации, пароли локального прокси и токены доступа GitHub, поэтому храните его так же, как хранили бы их.",
     "Update now fetches that build — through the tunnel when you are connected — checks it against the published checksum, puts it in place of this program and restarts it. Settings, tabs and history stay where they are.":
       "«Update now» скачивает эту сборку — через туннель, если вы подключены, — проверяет её по опубликованной контрольной сумме, ставит на место этой программы и перезапускает. Настройки, вкладки и история остаются на месте.",
-    "Which mode auto-connect brings a server up in, including when it switches on its own. \"Remember last\" uses whichever mode you connected in last, so an auto switch does not change it under you.":
-      "В каком режиме авто-подключение поднимает сервер, в том числе когда переключается само. «Remember last» использует тот режим, в котором вы подключались последний раз, — так автопереключение не меняет режим за вас.",
 
     // The description a mark opens, with descriptions switched off.
     "This has to be done on the computer itself — it asks for permission there.":
@@ -1506,7 +1393,6 @@ export const RU: Record<string, string> = {
     "This switch is on, but the block is not in force on this machine:": "Переключатель включён, но блокировка на этом компьютере не действует:",
     // The DNS preset lists. Their labels are data in an array, so the checker
     // cannot see them either — keep them in step with SettingsModal.tsx.
-    "Cloudflare Family — family.cloudflare-dns.com · malware and adult sites": "Cloudflare Family — family.cloudflare-dns.com · вредоносное и взрослые сайты",
     "Cloudflare · https://1.1.1.1/dns-query — no filtering (default)": "Cloudflare · https://1.1.1.1/dns-query — без фильтрации (по умолчанию)",
     "Google · https://dns.google/dns-query — no filtering": "Google · https://dns.google/dns-query — без фильтрации",
     "Quad9 · https://dns.quad9.net/dns-query — malware": "Quad9 · https://dns.quad9.net/dns-query — вредоносное",
@@ -1613,7 +1499,6 @@ export const RU: Record<string, string> = {
     "Add from a link?": "Добавить по ссылке?",
     "Add": "Добавить",
     "A subscription — its configurations will be loaded from:": "Подписка — конфигурации будут загружаться с адреса:",
-    "A JSON configuration.": "Конфигурация в формате JSON.",
     "Configurations:": "Конфигураций:",
     "They will be added to:": "Будут добавлены в:",
     "a new tab": "новую вкладку",
@@ -1667,8 +1552,8 @@ export const RU: Record<string, string> = {
     "one address of this computer, for the other devices; this computer still reaches the proxy at 127.0.0.1. The same note on passwords applies.": "один адрес этого компьютера для других устройств; сам компьютер по-прежнему подключается к прокси по 127.0.0.1. Замечание о паролях — то же.",
     "An address this computer has, for example 192.168.0.10: devices on the network reach the proxy there, and this computer at 127.0.0.1. Text that is not an IP address is not saved; with an address the computer does not have, the connection does not come up until it does.": "Адрес этого компьютера, например 192.168.0.10: по нему к прокси подключаются устройства в сети, а сам компьютер — по 127.0.0.1. Если вписать не IP-адрес, значение не сохранится; с адресом, которого у компьютера нет, подключение не поднимется, пока такой адрес не появится.",
     "Points the system proxy setting at Vair while connected, so every program that follows it goes through the VPN. Takes effect immediately, even on a live connection.": "Направляет системные настройки прокси на Vair на время подключения, и все программы, которые им следуют, идут через VPN. Вступает в силу сразу, даже в текущем подключении.",
-    "for the connection Vair also switches off “Automatically detect settings” and a setup script (PAC), which Windows would otherwise use instead of the address. On disconnect your own settings come back; after Vair stops unexpectedly they come back at its next start — until then, programs that follow the system proxy cannot connect.": "на время подключения Vair также выключает «Автоматическое определение параметров» и сценарий настройки (PAC), которые Windows иначе использовала бы вместо адреса. При отключении ваши настройки возвращаются; если Vair завершился аварийно — при следующем запуске, а до этого программы, которые следуют системному прокси, не могут подключиться.",
-    "Vair only runs the local HTTP and SOCKS proxies on the ports above and changes nothing else: only programs where you set that proxy yourself go through the VPN, the rest of the system connects directly.": "Vair только запускает локальные HTTP- и SOCKS-прокси на портах выше и больше ничего не меняет: через VPN идут только программы, которым вы сами указали этот прокси, остальная система подключается напрямую.",
+    "for the connection Vair also switches off “Automatically detect settings” and a setup script (PAC), which the system would otherwise use instead of the address. On disconnect your own settings come back; after Vair stops unexpectedly they come back at its next start — until then, programs that follow the system proxy cannot connect.": "на время подключения Vair также выключает «Автоматическое определение параметров» и сценарий настройки (PAC), которые система иначе использовала бы вместо адреса. При отключении ваши настройки возвращаются; если Vair завершился аварийно — при следующем запуске, а до этого программы, которые следуют системному прокси, не могут подключиться.",
+    "Vair only runs the local HTTP and SOCKS proxies on the ports above and changes nothing else: only programs where you set that proxy yourself go through the VPN.": "Vair только запускает локальные HTTP- и SOCKS-прокси на портах выше и больше ничего не меняет: через VPN идут только программы, которым вы сами указали этот прокси.",
     "On this desktop the setting is written to GNOME (gsettings). GNOME programs and browsers set to “use system proxy settings” follow it. Terminal tools — curl, git, apt, ssh — read the http_proxy environment variable instead and are not covered; point them at the proxy yourself.": "На этом рабочем столе настройка записывается в GNOME (gsettings). Ей следуют программы GNOME и браузеры, в которых выбрано «использовать системные настройки прокси». Консольные программы — curl, git, apt, ssh — читают переменную окружения http_proxy и не охватываются: укажите им прокси сами.",
     "On this desktop the setting is written to KDE (kioslaverc). KDE programs and browsers set to “use system proxy settings” follow it. Terminal tools — curl, git, apt, ssh — read the http_proxy environment variable instead and are not covered; point them at the proxy yourself.": "На этом рабочем столе настройка записывается в KDE (kioslaverc). Ей следуют программы KDE и браузеры, в которых выбрано «использовать системные настройки прокси». Консольные программы — curl, git, apt, ssh — читают переменную окружения http_proxy и не охватываются: укажите им прокси сами.",
     "Checks every 20 seconds while connected that the system proxy still points to Vair.": "Во время подключения раз в 20 секунд проверяет, что системный прокси по-прежнему указывает на Vair.",
@@ -1777,7 +1662,7 @@ export const RU: Record<string, string> = {
     "ip-api.com": "ip-api.com",
     "answers only over plain HTTP.": "отвечает только по обычному HTTP.",
     "Another service": "Другой сервис",
-    "any service that answers with JSON works.": "подойдёт любой сервис, который отвечает в формате JSON.",
+    "any service that answers with JSON that holds the address works; the country and the provider are shown when the answer has them.": "подойдёт любой сервис, который отвечает в формате JSON и указывает адрес; страна и провайдер показываются, если они есть в ответе.",
     "The file the speed test downloads. The test runs for the number of seconds set above however large the file is, so any big enough file will do — what matters is that the host itself is fast.": "Файл, который скачивает тест скорости. Тест идёт столько секунд, сколько задано выше, независимо от размера файла, поэтому подойдёт любой достаточно большой файл — важно, чтобы был быстрым сам сервер.",
     "speed.cloudflare.com": "speed.cloudflare.com",
     "Another file": "Другой файл",
@@ -1820,7 +1705,7 @@ export const RU: Record<string, string> = {
     "everything: the tabs, their settings and the app settings replace yours.": "всё: вкладки, их настройки и настройки программы заменяют ваши.",
     "only the app settings; your tabs are left alone — for carrying settings over without touching the configurations you already have.": "только настройки программы; ваши вкладки остаются как есть — чтобы перенести настройки, не трогая уже имеющиеся конфигурации.",
     "Automatic choice of a server, and keeping the connection up.": "Автоматический выбор сервера и поддержание подключения.",
-    "Vair connects when it starts or when this is switched on — to the best configuration by the ranking mode, or to the one used last time when “Connect first to” says so. Before the first connection the candidates are tested; the status above shows how far that has got. If the connection stops passing traffic, Vair switches to another working configuration.": "Vair подключается при запуске или при включении переключателя — к лучшей конфигурации по выбранному ранжированию или к использованной в прошлый раз, если так выбрано в «Сначала подключаться к». Перед первым подключением кандидаты проверяются; статус выше показывает, сколько уже проверено. Если трафик через подключение перестаёт идти, Vair переходит на другую рабочую конфигурацию.",
+    "Vair connects when it starts or when this is switched on — to the best configuration by the ranking mode, or to the one used last time when “Connect first to” says so. Before the first connection the candidates are tested; the status below shows how far that has got. If the connection stops passing traffic, Vair switches to another working configuration.": "Vair подключается при запуске или при включении переключателя — к лучшей конфигурации по выбранному ранжированию или к использованной в прошлый раз, если так выбрано в «Сначала подключаться к». Перед первым подключением кандидаты проверяются; статус ниже показывает, сколько уже проверено. Если трафик через подключение перестаёт идти, Vair переходит на другую рабочую конфигурацию.",
     "Vair does not connect or switch servers by itself. Turning it off leaves the current connection as it is.": "Vair сам не подключается и не переключает серверы. Выключение оставляет текущее подключение как есть.",
     "Tabs whose configurations auto-connect may choose from. Configurations hidden by a tab's exclude filter are never chosen. If the filter starts hiding the current server, or its tab is deselected, AUTO moves to another server once the minimum time on a server has passed.": "Вкладки, из конфигураций которых выбирает авто-подключение. Конфигурации, скрытые фильтром исключений вкладки, не выбираются. Если фильтр начал скрывать текущий сервер или его вкладку сняли с выбора, AUTO переключится на другой сервер, как только пройдёт минимальное время на сервере.",
     "What happens after a candidate tab refreshes its list.": "Что происходит после обновления списка на вкладке-кандидате.",

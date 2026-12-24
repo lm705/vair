@@ -232,6 +232,9 @@ function Mark({ desc, body }: { desc: Desc; body: ReactNode }) {
       ro = new ResizeObserver(again)
       const dialog = box.current?.closest('.modal-box')
       if (dialog) ro.observe(dialog)
+      // The card or section around it, for a field that opens between the
+      // setting's row and the mark: only that field is drawn again.
+      if (box.current?.parentElement) ro.observe(box.current.parentElement)
       const label = box.current ? ownerLabel(box.current) : null
       if (label) ro.observe(label)
     }

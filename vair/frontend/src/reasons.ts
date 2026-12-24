@@ -256,3 +256,16 @@ export function formErrText(r: string, tt: (s: string) => string): string {
   if (ip) return ip[1] + ': ' + tt('looks like an incomplete IP address')
   return tt(r)
 }
+
+// Why the kill-switch's block does not hold (internal/killswitch Gap), in the
+// interface language. The last two are about a block an earlier version put up
+// through Windows Firewall.
+export function blockGapText(r: string, tt: (s: string) => string): string {
+  if (r === "the block's filters are not in place in the Windows Filtering Platform")
+    return tt("the block's filters are not in place in the Windows Filtering Platform")
+  const off = /^the Windows firewall is switched off for this network \(the (\w+) profile\), so the block does not apply to it$/.exec(r)
+  if (off) return tt('Windows Firewall is switched off for this network, so the block does not apply to it') + ' (' + off[1] + ')'
+  const other = /^the (\w+) profile did not take the block/.exec(r)
+  if (other) return tt('Windows Firewall did not take the block for this network') + ' (' + other[1] + ')'
+  return r
+}
