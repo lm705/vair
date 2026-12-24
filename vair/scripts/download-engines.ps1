@@ -13,12 +13,10 @@
 # months behind the one carrying a security fix.
 #
 # Another version: -XrayVersion vX.Y.Z / -SingboxVersion vX.Y.Z /
-# -ZapretVersion vX.Y.Z. Its archive is
-# checked against the SHA-256 GitHub lists for the release asset; when that
-# cannot be read the script stops. The geo/RU URLs mirror the ones the app
-# itself refreshes from at runtime (see core/ruleset.go); files already
-# in bin\ are kept unless -RefreshGeo is given, because they are the tracked
-# offline baseline.
+# -ZapretVersion vX.Y.Z. Its archive is checked against the SHA-256 GitHub lists
+# for the release asset; when that cannot be read the script stops. The geo/RU
+# URLs mirror the ones the app itself refreshes from at runtime (see
+# core/ruleset.go); files already in bin\ are kept unless -RefreshGeo is given.
 
 param(
     [string]$XrayVersion    = "",
@@ -55,18 +53,11 @@ $PinnedSha256 = @{
     "SagerNet/sing-box/v1.14.11/sing-box-1.14.11-windows-amd64.zip" = "8cccfc8e6c8f1fe5c52095f62140b86c0b507a94b94010db4281b7dec7c27405"
     "bol-van/zapret2/v1.0.9/zapret2-v1.0.9.zip"                     = "e0c9bcc6044e285717bab15a2d32f9cb2ea1c266f51bcea03277d6509e47789f"
 }
-# The four files winws2 needs, each checked again after unpacking.
-$WinwsFiles = [ordered]@{
-    "winws2.exe"      = "9f03a077ddf22cc5704176bd5c2bcbf54246f83bf3f04d001301f91e2408ed2d"
-    "cygwin1.dll"     = "103104a52e5293ce418944725df19e2bf81ad9269b9a120d71d39028e821499b"
-    "WinDivert.dll"   = "16abd6a029e65557c6a309bea7b13bf81fff4e193567582e1cddbf6719f323e0"
-    "WinDivert64.sys" = "8da085332782708d8767bcace5327a6ec7283c17cfb85e40b03cd2323a90ddc2"
-}
+# The files winws2 needs.
+$WinwsFiles = "winws2.exe", "cygwin1.dll", "WinDivert.dll", "WinDivert64.sys"
 
-# GitHub's release CDN needs TLS 1.2+; Windows PowerShell 5.1 still negotiates
-# 1.0/1.1 by default, which drops mid-transfer. Force a modern protocol set.
-[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12 `
-    -bor [Net.SecurityProtocolType]::Tls11 -bor [Net.SecurityProtocolType]::Tls
+# TLS 1.2 and newer only: Windows PowerShell 5.1 offers 1.0 and 1.1 by default.
+[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 try {
     [Net.ServicePointManager]::SecurityProtocol = `
         [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls13
@@ -116,6 +107,14 @@ function Expected-Sha256 {
     return $a.digest.Substring(7)
 }
 
+# Expand-Fresh unpacks an archive into an empty folder: one a stopped run left
+# behind still held the files of the version before.
+function Expand-Fresh {
+    param([string]$Zip, [string]$Dir)
+    if (Test-Path $Dir) { Remove-Item $Dir -Recurse -Force }
+    Expand-Archive -Path $Zip -DestinationPath $Dir
+}
+
 # Fetch-Verified downloads a release asset and stops the script unless its
 # SHA-256 is the expected one.
 function Fetch-Verified {
@@ -137,7 +136,7 @@ if (-not $XrayVersion) { $XrayVersion = $PinnedXray }
 OK "version $XrayVersion"
 $zip = "bin\xray.zip"
 Fetch-Verified "XTLS/Xray-core" $XrayVersion "Xray-windows-64.zip" $zip
-Expand-Archive -Path $zip -DestinationPath "bin\xray-tmp" -Force
+Expand-Fresh $zip "bin\xray-tmp"
 Copy-Item "bin\xray-tmp\xray.exe" "bin\xray.exe" -Force
 Remove-Item "bin\xray-tmp" -Recurse -Force; Remove-Item $zip -Force
 OK "bin\xray.exe"
@@ -149,34 +148,22 @@ OK "version $SingboxVersion"
 $sbVer = $SingboxVersion.TrimStart("v")
 $zip = "bin\sing-box.zip"
 Fetch-Verified "SagerNet/sing-box" $SingboxVersion "sing-box-$sbVer-windows-amd64.zip" $zip
-Expand-Archive -Path $zip -DestinationPath "bin\sb-tmp" -Force
-$sbExe = Get-ChildItem "bin\sb-tmp" -Recurse -Filter "sing-box.exe" | Select-Object -First 1
-if (-not $sbExe) { Fail "sing-box.exe not found in the downloaded archive" }
-Copy-Item $sbExe.FullName "bin\sing-box.exe" -Force
+Expand-Fresh $zip "bin\sb-tmp"
+Copy-Item "bin\sb-tmp\sing-box-$sbVer-windows-amd64\sing-box.exe" "bin\sing-box.exe" -Force
 Remove-Item "bin\sb-tmp" -Recurse -Force; Remove-Item $zip -Force
 OK "bin\sing-box.exe"
 
 # -- winws2, the DPI engine (zip -> winws2.exe, cygwin1.dll, WinDivert) --------
-# One zapret2 zip carries every platform's binaries; the windows-x86_64 set is
-# taken. The zip's SHA-256 covers the download, and each extracted file is
-# checked again against its own pin.
+# One zapret2 zip carries every platform's binaries, and its SHA-256 covers them;
+# the windows-x86_64 set is taken.
 Step "winws2..."
 if (-not $ZapretVersion) { $ZapretVersion = $PinnedZapret }
 OK "zapret2 $ZapretVersion"
 $zip = "bin\zapret2.zip"
 Fetch-Verified "bol-van/zapret2" $ZapretVersion "zapret2-$ZapretVersion.zip" $zip
-Expand-Archive -Path $zip -DestinationPath "bin\zapret2-tmp" -Force
+Expand-Fresh $zip "bin\zapret2-tmp"
 $zdir = "bin\zapret2-tmp\zapret2-$ZapretVersion\binaries\windows-x86_64"
-foreach ($name in $WinwsFiles.Keys) {
-    $src = Join-Path $zdir $name
-    if (-not (Test-Path $src)) { Remove-Item "bin\zapret2-tmp" -Recurse -Force; Remove-Item $zip -Force; Fail "$name not found in the zapret2 archive" }
-    $got = (Get-FileHash -Algorithm SHA256 -Path $src).Hash.ToLowerInvariant()
-    if ($got -ne $WinwsFiles[$name]) {
-        Remove-Item "bin\zapret2-tmp" -Recurse -Force; Remove-Item $zip -Force
-        Fail "$name does not match its SHA-256 (expected $($WinwsFiles[$name]), got $got)"
-    }
-    Copy-Item $src "bin\$name" -Force
-}
+foreach ($name in $WinwsFiles) { Copy-Item (Join-Path $zdir $name) "bin\$name" -Force }
 Remove-Item "bin\zapret2-tmp" -Recurse -Force; Remove-Item $zip -Force
 OK "bin\winws2.exe + cygwin1.dll + WinDivert.dll + WinDivert64.sys"
 
@@ -197,6 +184,18 @@ $files = @(
     @{ n = "geoip-kz.srs";           u = "https://raw.githubusercontent.com/SagerNet/sing-geoip/rule-set/geoip-kz.srs" }
     @{ n = "gfw.txt";                u = "https://raw.githubusercontent.com/Loyalsoldier/v2ray-rules-dat/release/gfw.txt" }
 )
+# The newest is taken, so there is no SHA-256 to hold a file to: it only has to
+# be the kind of file its name says. It gets its name once it is whole - a
+# download cut off half-way used to stay in bin\ as "present" and go into the
+# build.
+function Test-Geo {
+    param([string]$Name, [string]$Path)
+    $b = [byte[]](Get-Content -Path $Path -Encoding Byte -TotalCount 3)
+    if (-not $b -or $b.Length -lt 3) { return $false }
+    if ($Name.EndsWith(".srs")) { return ($b[0] -eq 0x53 -and $b[1] -eq 0x52 -and $b[2] -eq 0x53) } # "SRS"
+    if ($Name.EndsWith(".dat")) { return ($b[0] -eq 0x0a) } # the first field of a geoip or geosite list
+    return ($b[0] -ne 0x3c) # "<", a web page
+}
 foreach ($f in $files) {
     $dest = "bin\" + $f.n
     if (-not $RefreshGeo -and (Test-Path $dest) -and (Get-Item $dest).Length -gt 0) {
@@ -204,7 +203,9 @@ foreach ($f in $files) {
         continue
     }
     Step $f.n
-    Download-File $f.u $dest
+    Download-File $f.u "$dest.part"
+    if (-not (Test-Geo $f.n "$dest.part")) { Remove-Item "$dest.part" -Force; Fail "$($f.u) is not the file $($f.n) has to be" }
+    Move-Item "$dest.part" $dest -Force
     OK $dest
 }
 

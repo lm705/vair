@@ -72,16 +72,4 @@ func TestEngineScriptsPinTheSameHashes(t *testing.T) {
 			t.Errorf("%s: download-engines.ps1 has %s, download-engines.sh has %s", key, want, got)
 		}
 	}
-
-	// The files unpacked from the zapret2 zip, checked one by one.
-	psFiles := pairs(ps, regexp.MustCompile(`(?m)^\s*"([\w.-]+\.(?:exe|dll|sys))"\s*=\s*"([0-9a-f]{64})"`))
-	shFiles := pairs(sh, regexp.MustCompile(`"([\w.-]+\.(?:exe|dll|sys)):([0-9a-f]{64})"`))
-	if len(psFiles) != 4 || len(shFiles) != 4 {
-		t.Fatalf("winws2 files: %d in download-engines.ps1, %d in download-engines.sh, want 4 in each", len(psFiles), len(shFiles))
-	}
-	for name, want := range psFiles {
-		if got := shFiles[name]; got != want {
-			t.Errorf("%s: download-engines.ps1 has %s, download-engines.sh has %q", name, want, got)
-		}
-	}
 }
