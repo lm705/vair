@@ -170,13 +170,14 @@ overrides:
     recommends:
       - gnome-shell-extension-appindicator
       - nftables
+  # An Arch package has no Recommends: what is written under that name goes
+  # nowhere. nftables is a dependency there, or the kill-switch and the DPI
+  # bypass would be missing with nothing to say why.
   archlinux:
     depends:
       - gtk4
       - webkitgtk-6.0
       - xdg-utils
-    recommends:
-      - libappindicator-gtk3
       - nftables
 
 # pacman runs neither of the scripts below on an update, only these. Without it
