@@ -682,7 +682,7 @@ button:focus-visible,a[href]:focus-visible,[role=button]:focus-visible,[role=tab
 .modal-overlay.modal-nested{z-index:10001}
 /* "Leave without saving?" in front of a dialog (confirm.tsx). */
 .confirm-box{width:auto;max-width:min(420px,92vw)}
-.confirm-text{font-size:var(--modal-fs-base);line-height:1.5;margin-bottom:14px}
+.confirm-text{font-size:var(--modal-fs-base);line-height:1.5;margin-bottom:14px;white-space:pre-line}
 .confirm-btns{display:flex;justify-content:flex-end;gap:8px}
 /* Modal text scale.
  * A single CSS variable on :root drives every font-size in the Settings
@@ -767,6 +767,8 @@ textarea.modal-input{resize:vertical;min-width:0}
 .toggle-wrap{display:inline-flex}
 /* Flipped, and what it turns on is still starting: the new position, pulsing. */
 .toggle.busy{cursor:progress}
+.toggle.off{opacity:.45}
+.toggle.off,.toggle.off input{cursor:default}
 .toggle.busy input{cursor:progress}
 .toggle.busy .toggle-thumb{animation:blink 1s infinite}
 .toggle-wrap.off-limits{opacity:.45;pointer-events:none}
@@ -1033,7 +1035,7 @@ textarea.modal-input{resize:vertical;min-width:0}
 .chip-hit.never{background:color-mix(in srgb,var(--red) 22%,transparent);color:var(--red)}
 /* A rule line the program cannot read: kept where it is, marked, and left out
    of the configuration until it is fixed or removed. */
-.chip.bad{background:color-mix(in srgb,var(--red) 14%,transparent);color:var(--red);border-color:color-mix(in srgb,var(--red) 45%,transparent);text-decoration:line-through}
+.chip.bad,.dpi-chip.bad{background:color-mix(in srgb,var(--red) 14%,transparent);color:var(--red);border-color:color-mix(in srgb,var(--red) 45%,transparent);text-decoration:line-through}
 /* Why the text left in the field was not added. A row of its own in the box. */
 .chip-err{flex:1 1 100%;font-size:calc(var(--modal-fs-base) - 2px);color:var(--red);padding:2px 2px 0;user-select:text;-webkit-user-select:text}
 /* Nothing to say yet: not loaded, not countable, or nothing routed so far. */

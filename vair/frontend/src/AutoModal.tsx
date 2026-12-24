@@ -18,11 +18,13 @@ import HistoryModal from './HistoryModal'
 import { fmtLogTime, isImp, joinLog } from './logline'
 import { endReasonText } from './reasons'
 import CloseX from './closex'
-import Group from './setgroup'
+import Group, { Fold } from './setgroup'
 import { copyText } from './clipboard'
 import { checkExit, exitChecking } from './exitcheck'
 import type { ExitView } from './exitcheck'
-
+import { fmtDur } from './format'
+import { pressable } from './press'
+import Toggle from './Toggle'
 
 // A session's start: the day only when it was not today, because most of the
 // log is today and repeating the date on every line hides the time.
@@ -35,26 +37,6 @@ function fmtSessTime(unixSec: number): string {
     d.getDate() === now.getDate() && d.getMonth() === now.getMonth() && d.getFullYear() === now.getFullYear()
   return sameDay ? hm : p(d.getDate()) + '.' + p(d.getMonth() + 1) + ' ' + hm
 }
-
-// How long it held, in the largest unit that still says something.
-function fmtDur(sec: number): string {
-  if (sec < 60) return sec + 's'
-  if (sec < 3600) return Math.floor(sec / 60) + 'm ' + (sec % 60) + 's'
-  const h = Math.floor(sec / 3600)
-  return h + 'h ' + Math.floor((sec % 3600) / 60) + 'm'
-}
-
-function Toggle({ on, onChange }: { on: boolean; onChange: (v: boolean) => void }) {
-  return (
-    <label className="toggle">
-      <input type="checkbox" checked={on} onChange={(e) => onChange(e.target.checked)} />
-      <span className="toggle-track" />
-      <span className="toggle-thumb" />
-    </label>
-  )
-}
-
-
 
 // NumField is a number setting that shows what is saved. The fields were
 // uncontrolled: a typed 0 stayed on screen while the default was saved, a value
@@ -231,9 +213,11 @@ export default function AutoModal({
   const [cands, setCands] = useState<any[]>([])
   // Why "Switch now" did nothing, when it did nothing.
   const [switchNote, setSwitchNote] = useState('')
+  const noteTimer = useRef(0)
   const noteSwitch = (note: string) => {
+    window.clearTimeout(noteTimer.current) // the one before it, not this one
     setSwitchNote(note)
-    if (note) window.setTimeout(() => setSwitchNote(''), 6000)
+    if (note) noteTimer.current = window.setTimeout(() => setSwitchNote(''), 6000)
   }
   // The last check IP, for the connection it was made on: a new server or a
   // disconnect makes it stale, so it goes.
@@ -534,7 +518,7 @@ export default function AutoModal({
             <Toggle on={auto} onChange={setAutoEnabled} />
           </div>
           {hint('Automatic choice of a server, and keeping the connection up.', [
-            whenOn('Vair connects when it starts or when this is switched on — to the best configuration by the ranking mode, or to the one used last time when “Connect first to” says so. Before the first connection the candidates are tested; the status above shows how far that has got. If the connection stops passing traffic, Vair switches to another working configuration.'),
+            whenOn('Vair connects when it starts or when this is switched on — to the best configuration by the ranking mode, or to the one used last time when “Connect first to” says so. Before the first connection the candidates are tested; the status below shows how far that has got. If the connection stops passing traffic, Vair switches to another working configuration.'),
             whenOff('Vair does not connect or switch servers by itself. Turning it off leaves the current connection as it is.', true),
           ])}
         </Group>
@@ -585,7 +569,7 @@ export default function AutoModal({
                 // A config AUTO is still skipping after a failure, and how long
                 // for: without it the top of this list could be one the
                 // supervisor would not touch for another twenty minutes.
-                const paused = (c as any).cooldown_sec > 0 ? fmtDur((c as any).cooldown_sec) : ''
+                const paused = (c as any).cooldown_sec > 0 ? fmtDur((c as any).cooldown_sec, tt) : ''
                 return (
                   <div
                     key={c.raw || i}
@@ -597,11 +581,11 @@ export default function AutoModal({
                         ? tt('Skipped after a failure — auto-connect will try it again in') + ' ' + paused
                         : tt('Click to connect to this config')
                     }
-                    onClick={() =>
+                    {...pressable(() =>
                       AutoService.ConnectCand(c.raw, '').then((why) =>
                         noteSwitch(why && tt('Not connected') + ': ' + endReasonText(why, tt)),
-                      )
-                    }
+                      ),
+                    )}
                   >
                     <span className="ac-rank">{i + 1}</span>
                     <span className="ac-name">
@@ -679,14 +663,7 @@ export default function AutoModal({
         </Group>
 
         {/* Collapsible SETTINGS (expanded by default) */}
-        <div
-          className={'auto-collapse-head' + (settingsOpen ? '' : ' collapsed')}
-          title={tt('Show / hide settings')}
-          onClick={() => setSettingsOpen((v) => !v)}
-        >
-          <span className="auto-collapse-arrow">▾</span>
-          <span>{tt('Settings')}</span>
-        </div>
+        <Fold title={tt('Settings')} tip={tt('Show / hide settings')} open={settingsOpen} onToggle={setSettingsOpen} />
         <div className={'auto-collapse-body' + (settingsOpen ? '' : ' collapsed')}>
           <Group>
             <div className="modal-row" style={{ display: 'block' }}>
@@ -870,14 +847,7 @@ export default function AutoModal({
         {/* Collapsible CONNECTION LOG — what was connected, for how long, and
             what ended it. Collapsed by default; it answers a question that is
             only asked afterwards. */}
-        <div
-          className={'auto-collapse-head' + (sessOpen ? '' : ' collapsed')}
-          title={tt('Show / hide the connection log')}
-          onClick={() => setSessOpen((v) => !v)}
-        >
-          <span className="auto-collapse-arrow">▾</span>
-          <span>{tt('Connection log')}</span>
-        </div>
+        <Fold title={tt('Connection log')} tip={tt('Show / hide the connection log')} open={sessOpen} onToggle={setSessOpen} />
         <div className={'auto-collapse-body' + (sessOpen ? '' : ' collapsed')}>
           <Hint
             style={{ marginBottom: 6 }}
@@ -894,7 +864,7 @@ export default function AutoModal({
                     {s.name || '—'}
                   </span>
                   <span className="sess-mode">{s.mode === 'tun' ? 'TUN' : 'proxy'}</span>
-                  <span className="sess-dur">{fmtDur(s.seconds)}</span>
+                  <span className="sess-dur">{fmtDur(s.seconds, tt)}</span>
                   <span className="sess-why" title={endReasonText(s.reason, tt)}>
                     {endReasonText(s.reason, tt)}
                   </span>
@@ -915,14 +885,7 @@ export default function AutoModal({
         {/* Collapsible LOGS (collapsed by default). The filters name the
             engines and the levels as the log lines print them, so they stay
             English; the buttons are the dialog's and translate. */}
-        <div
-          className={'auto-collapse-head' + (logsOpen ? '' : ' collapsed')}
-          title={tt('Show / hide logs')}
-          onClick={() => setLogsOpen((v) => !v)}
-        >
-          <span className="auto-collapse-arrow">▾</span>
-          <span>{tt('Logs')}</span>
-        </div>
+        <Fold title={tt('Logs')} tip={tt('Show / hide logs')} open={logsOpen} onToggle={setLogsOpen} />
         <div className={'auto-collapse-body' + (logsOpen ? '' : ' collapsed')}>
           <div className="auto-log-head">
             <Select className="log-sel" value={logSrc} onChange={(e) => setLogSrc(e.target.value)}>

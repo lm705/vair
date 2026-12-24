@@ -14,13 +14,19 @@ export function fmtBytes(n: number): string {
   return s + ' ' + units[i]
 }
 
-export function fmtUptime(s: number): string {
-  if (!s || s < 0) return ''
+// fmtDur is a duration in its two largest units: "1h 5m", "5m 3s", "12s". With
+// tt its units are in the language of a dialog: «5 мин 3 с».
+export function fmtDur(sec: number, tt?: (s: string) => string): string {
+  const part = (n: number, unit: string) => (tt && tt(unit) !== unit ? n + ' ' + tt(unit) : n + unit)
+  const s = Math.max(0, Math.floor(sec || 0))
   const h = Math.floor(s / 3600)
   const m = Math.floor((s % 3600) / 60)
-  const ss = s % 60
-  return h > 0 ? h + 'h ' + m + 'm' : m > 0 ? m + 'm ' + ss + 's' : ss + 's'
+  if (h > 0) return part(h, 'h') + ' ' + part(m, 'm')
+  return m > 0 ? part(m, 'm') + ' ' + part(s % 60, 's') : part(s, 's')
 }
+
+// fmtUptime is how long the connection has been up; nothing before it has.
+export const fmtUptime = (s: number) => (s > 0 ? fmtDur(s) : '')
 
 // A speed reading in at most ten characters: two decimals under 100 MB/s,
 // one above it, none above a thousand. The speed chip is sized to the longest
