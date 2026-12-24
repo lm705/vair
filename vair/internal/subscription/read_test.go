@@ -1,6 +1,8 @@
-package core
+package subscription
 
 import (
+	"context"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -22,7 +24,7 @@ func TestAFailedSourceDoesNotPrintItsToken(t *testing.T) {
 	if !strings.Contains(err.Error(), token) {
 		t.Fatalf("the client no longer puts the URL in its error (%v): this test checks nothing", err)
 	}
-	if got := fetchErrText(err); strings.Contains(got, token) || got == "" {
+	if got := ErrText(err); strings.Contains(got, token) || got == "" {
 		t.Errorf("error text = %q, want what went wrong without the link", got)
 	}
 	for in, want := range map[string]string{
@@ -32,8 +34,8 @@ func TestAFailedSourceDoesNotPrintItsToken(t *testing.T) {
 		"https://u:p@panel.example.com/x": "https://panel.example.com/…",
 		"not a link":                      "(source)",
 	} {
-		if got := sourceForLog(in); got != want {
-			t.Errorf("sourceForLog(%q) = %q, want %q", in, got, want)
+		if got := ForLog(in); got != want {
+			t.Errorf("ForLog(%q) = %q, want %q", in, got, want)
 		}
 	}
 }
@@ -51,9 +53,9 @@ func TestARedirectGivesNothingAway(t *testing.T) {
 
 	tls := httptest.NewTLSServer(http.HandlerFunc(front))
 	defer tls.Close()
-	c := ownHTTPClient(5 * time.Second)
-	c.Transport = tls.Client().Transport
-	if _, err := c.Get(tls.URL + "/sub/secret"); err == nil || fetchErrText(err) != errPlainRedirect.Error() {
+	c := tls.Client()
+	c.CheckRedirect = Redirect
+	if _, err := c.Get(tls.URL + "/sub/secret"); err == nil || ErrText(err) != ErrPlainRedirect.Error() {
 		t.Errorf("from https to http: %v", err)
 	}
 	if referer.Load() != nil {
@@ -62,12 +64,43 @@ func TestARedirectGivesNothingAway(t *testing.T) {
 
 	open := httptest.NewServer(http.HandlerFunc(front))
 	defer open.Close()
-	resp, err := ownHTTPClient(5 * time.Second).Get(open.URL + "/sub/secret")
+	resp, err := (&http.Client{CheckRedirect: Redirect}).Get(open.URL + "/sub/secret")
 	if err != nil {
 		t.Fatal(err)
 	}
 	resp.Body.Close()
 	if got := referer.Load(); got != "" {
 		t.Errorf("the next server was told %q", got)
+	}
+}
+
+// A list that comes slowly is read to its end; a source that goes silent is
+// given up, and says so in the words the window translates.
+func TestASlowSourceIsReadAndASilentOneIsNot(t *testing.T) {
+	was := silence
+	silence = 300 * time.Millisecond
+	defer func() { silence = was }()
+	silent := make(chan struct{})
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		for i := range 6 {
+			fmt.Fprintf(w, "trojan://p@192.0.2.%d:443#S\n", i+1)
+			w.(http.Flusher).Flush()
+			if r.URL.Path == "/silent" {
+				<-silent
+				return
+			}
+			time.Sleep(100 * time.Millisecond)
+		}
+	}))
+	defer s.Close()
+	defer close(silent)
+	fetch := func(path string) ([]string, *Meta, error) {
+		return Fetch(context.Background(), http.DefaultClient, s.URL+path, "test")
+	}
+	if links, _, err := fetch("/slow"); err != nil || len(links) != 6 {
+		t.Errorf("slow: %d links, %v", len(links), err)
+	}
+	if _, _, err := fetch("/silent"); err == nil || ErrText(err) != "context deadline exceeded" {
+		t.Errorf("silent: %v", err)
 	}
 }

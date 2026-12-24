@@ -7,6 +7,7 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+	"vair/internal/subscription"
 )
 
 // A SOURCES list that already has configurations is not re-downloaded at
@@ -178,5 +179,16 @@ func TestAskedSourcesRefreshFailureStillReports(t *testing.T) {
 	}
 	if e := mainEntry(t, "192.0.2.2"); e.Ping != StatusPending {
 		t.Fatalf("RELOAD kept the old results: %+v", e)
+	}
+}
+
+// The program's own downloads do not follow a redirect out of encryption.
+func TestOwnDownloadsStayEncrypted(t *testing.T) {
+	front := httptest.NewTLSServer(http.RedirectHandler("http://192.0.2.1/", http.StatusFound))
+	defer front.Close()
+	c := ownHTTPClient(5 * time.Second)
+	c.Transport = front.Client().Transport
+	if _, err := c.Get(front.URL); err == nil || subscription.ErrText(err) != subscription.ErrPlainRedirect.Error() {
+		t.Errorf("%v", err)
 	}
 }

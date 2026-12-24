@@ -4,6 +4,7 @@ import (
 	"net"
 	"net/url"
 	"strings"
+	"unicode/utf8"
 )
 
 // Taking a share link apart as text, before its protocol is looked at: where
@@ -125,6 +126,28 @@ func NodeBody(raw string) string {
 // JSON stays as it was: the one after "#" wins when it is read.
 func SetNodeName(raw, name string) string {
 	return NodeBody(raw) + "#" + escapeName(name)
+}
+
+// BrokenName is what a config that did not parse is called in the table:
+// the name it carries, when its link has one, and the start of the link when
+// not. A JSON config the checks refused is a long run of base64 otherwise.
+func BrokenName(raw string) string {
+	if _, name := SplitFragment(raw); strings.TrimSpace(name) != "" {
+		return name
+	}
+	return CutText(raw, 40)
+}
+
+// CutText is the start of a text, at most n bytes of it, never a part of a
+// character.
+func CutText(s string, n int) string {
+	if len(s) <= n {
+		return s
+	}
+	for n > 0 && !utf8.RuneStart(s[n]) {
+		n--
+	}
+	return s[:n]
 }
 
 // withName is a link just written, with its name if it has one.

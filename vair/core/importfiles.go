@@ -14,6 +14,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"vair/internal/subscription"
 )
 
 // maxImportFileSize caps a dropped file (a config list is text; anything this
@@ -136,7 +138,7 @@ func bareLinkLines(body string) []string {
 		if ln == "" || strings.HasPrefix(ln, "#") || strings.HasPrefix(ln, "//") {
 			continue
 		}
-		if !isSubscriptionURL(ln) {
+		if !subscription.IsURL(ln) {
 			return nil // not a pure link list
 		}
 		if !strInSlice(ln, urls) {

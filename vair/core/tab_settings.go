@@ -9,6 +9,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"vair/internal/subscription"
 )
 
 // SourcesInfo returns the built-in SOURCES tab URLs (compiled in, read-only —
@@ -76,14 +78,6 @@ func startAutoRefresh() {
 	}
 }
 
-// isSubscriptionURL reports whether s is a single bare http(s) link.
-func isSubscriptionURL(s string) bool {
-	if s == "" || strings.ContainsAny(s, " \t\r\n") {
-		return false
-	}
-	return strings.HasPrefix(s, "http://") || strings.HasPrefix(s, "https://")
-}
-
 // addTabSourcesNoFetch registers URLs and/or files as a tab's sources WITHOUT
 // starting a fetch, and returns how many were new. The drag-and-drop import
 // adds several at once and then runs one fetchTab: adding them one by one
@@ -103,7 +97,7 @@ func addTabSourcesNoFetch(id string, urls []string, files []TabFile) (addedURLs,
 	t.SourceURLs, t.SourceFiles = slices.Clone(t.SourceURLs), slices.Clone(t.SourceFiles)
 	for _, u := range urls {
 		u = strings.TrimSpace(u)
-		if isSubscriptionURL(u) && !strInSlice(u, t.SourceURLs) {
+		if subscription.IsURL(u) && !strInSlice(u, t.SourceURLs) {
 			t.SourceURLs = append(t.SourceURLs, u)
 			addedURLs++
 		}

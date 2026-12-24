@@ -1,11 +1,11 @@
-package core
+package subscription
 
 import "testing"
 
 // Subscription titles arrive either as plain text or as "base64:<b64>" (in the
 // Profile-Title header AND in a #profile-title comment). The tagged form must be
 // decoded, and a plain title that merely LOOKS like base64 must be left alone.
-func TestDecodeProfileTitle(t *testing.T) {
+func TestProfileTitle(t *testing.T) {
 	cases := []struct {
 		name string
 		in   string
@@ -27,8 +27,8 @@ func TestDecodeProfileTitle(t *testing.T) {
 		{"empty", "", ""},
 	}
 	for _, c := range cases {
-		if got := decodeProfileTitle(c.in); got != c.want {
-			t.Errorf("%s: decodeProfileTitle(%q) = %q, want %q", c.name, c.in, got, c.want)
+		if got := profileTitle(c.in); got != c.want {
+			t.Errorf("%s: profileTitle(%q) = %q, want %q", c.name, c.in, got, c.want)
 		}
 	}
 }

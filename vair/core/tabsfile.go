@@ -9,6 +9,7 @@ import (
 	"sync"
 	"time"
 	"vair/internal/osutil"
+	"vair/internal/subscription"
 )
 
 // The tab list on disk: data/tabs.json. It holds what the user set up — names,
@@ -28,12 +29,12 @@ type persistedTab struct {
 	// Two fields cover the migration: old builds wrote `dedup: true` for
 	// what's now `dedup_mode: "hide"`. loadTabs picks DedupMode if set,
 	// otherwise upgrades the legacy bool.
-	Dedup           bool      `json:"dedup,omitempty"`
-	DedupMode       string    `json:"dedup_mode,omitempty"`
-	AutoRefreshTest string    `json:"auto_refresh_test,omitempty"`
-	Subs            []subMeta `json:"subs,omitempty"`
-	Sub             *subMeta  `json:"sub,omitempty"` // legacy single-sub form; migrated on load
-	Configs         []string  `json:"configs,omitempty"`
+	Dedup           bool                `json:"dedup,omitempty"`
+	DedupMode       string              `json:"dedup_mode,omitempty"`
+	AutoRefreshTest string              `json:"auto_refresh_test,omitempty"`
+	Subs            []subscription.Meta `json:"subs,omitempty"`
+	Sub             *subscription.Meta  `json:"sub,omitempty"` // legacy single-sub form; migrated on load
+	Configs         []string            `json:"configs,omitempty"`
 	// GitHub private-repo import (see Tab).
 	GitHubEnabled bool   `json:"github_enabled,omitempty"`
 	GitHubOwner   string `json:"github_owner,omitempty"`
@@ -82,12 +83,12 @@ func tabsBeingDeleted() []string {
 
 // subsOf returns a persisted tab's subscription metadata, migrating the legacy
 // single `sub` field to the new `subs` list when an old tabs.json is loaded.
-func (pt persistedTab) subsOf() []subMeta {
+func (pt persistedTab) subsOf() []subscription.Meta {
 	if len(pt.Subs) > 0 {
 		return pt.Subs
 	}
 	if pt.Sub != nil {
-		return []subMeta{*pt.Sub}
+		return []subscription.Meta{*pt.Sub}
 	}
 	return nil
 }

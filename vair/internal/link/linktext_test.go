@@ -202,3 +202,12 @@ func TestSchemeOfABrokenProxyLink(t *testing.T) {
 		}
 	}
 }
+
+func TestATextIsNotCutInsideACharacter(t *testing.T) {
+	if got := CutText("абв", 3); got != "а" {
+		t.Errorf("%q", got)
+	}
+	if got := CutText("ab", 40); got != "ab" {
+		t.Errorf("%q", got)
+	}
+}

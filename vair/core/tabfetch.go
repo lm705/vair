@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"vair/internal/link"
+	"vair/internal/subscription"
 )
 
 // Loading what a tab's sources hold: its links, its files and its GitHub
@@ -97,7 +98,7 @@ func srcKey(kind, addr string) int64 {
 type sourceLoad struct {
 	// parts are the sources in the tab's order, the ones switched off left out.
 	parts []sourcePart
-	subs  []subMeta
+	subs  []subscription.Meta
 	files []TabFile
 	ghErr string
 	errs  []string // why each of the failed ones did
@@ -171,7 +172,7 @@ func loadSources(t Tab) *sourceLoad {
 		entries := parseConfigLines(strings.Join(lines, "\n"))
 		switch {
 		case err != nil:
-			l.ghErr = fetchErrText(err)
+			l.ghErr = subscription.ErrText(err)
 		case len(entries) == 0:
 			l.ghErr = noConfigsFound
 		default:
@@ -188,22 +189,22 @@ func loadSources(t Tab) *sourceLoad {
 
 // loadURLSource is one link: its configurations and its record for the tab's
 // settings, which carries the reason when there are none.
-func loadURLSource(t Tab, u string) ([]*ConfigEntry, subMeta) {
+func loadURLSource(t Tab, u string) ([]*ConfigEntry, subscription.Meta) {
 	// Not a link at all: said in words, not as the HTTP client's "unsupported
 	// protocol scheme".
-	if !isSubscriptionURL(u) {
+	if !subscription.IsURL(u) {
 		return nil, failedMeta(t.Subs, u, errNotALink)
 	}
 	lines, meta, err := fetchURLMeta(u)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "⚠ tab %s fetch %s: %s\n", t.ID, sourceForLog(u), fetchErrText(err))
-		return nil, failedMeta(t.Subs, u, fetchErrText(err))
+		fmt.Fprintf(os.Stderr, "⚠ tab %s fetch %s: %s\n", t.ID, subscription.ForLog(u), subscription.ErrText(err))
+		return nil, failedMeta(t.Subs, u, subscription.ErrText(err))
 	}
 	if len(lines) == 0 {
 		return nil, failedMeta(t.Subs, u, noConfigsFound)
 	}
 	if meta == nil {
-		meta = &subMeta{URL: u, Count: len(lines)}
+		meta = &subscription.Meta{URL: u, Count: len(lines)}
 	}
 	return parseConfigLines(strings.Join(lines, "\n")), *meta
 }

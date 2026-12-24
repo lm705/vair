@@ -14,7 +14,7 @@ func newEntry(raw string) *ConfigEntry {
 	e := entryOf(EntryData{Raw: raw, PingStatus: StatusPending, Delay: -1, SpeedStatus: StatusPending})
 	n, err := link.ParseNode(raw)
 	if err != nil {
-		e.Name = brokenConfigName(raw)
+		e.Name = link.BrokenName(raw)
 		// The scheme is known even so: a broken trojan:// link is shown as trojan,
 		// not as the "vless" an empty protocol stands for.
 		e.Protocol = internLow(link.SchemeProtocol(raw))

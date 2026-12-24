@@ -13,6 +13,7 @@ import (
 	"sync"
 	"time"
 	"vair/internal/osutil"
+	"vair/internal/subscription"
 )
 
 // ── Local rule-sets with best-effort upstream refresh ─────────────────────────
@@ -213,7 +214,7 @@ func refreshList(path, url string) {
 		return
 	}
 	ruLastTry[try] = time.Now()
-	name := filepath.Base(path) + " (" + sourceForLog(url) + ")"
+	name := filepath.Base(path) + " (" + subscription.ForLog(url) + ")"
 	data, err := download(ownHTTPClient(ruDownloadTimeout), url)
 	if err == nil {
 		err = checkList(path, data)
@@ -222,7 +223,7 @@ func refreshList(path, url string) {
 		err = osutil.WriteFileDurable(path, data, 0o644)
 	}
 	if err != nil {
-		vlog("warning", "list %s: not updated: %s", name, fetchErrText(err))
+		vlog("warning", "list %s: not updated: %s", name, subscription.ErrText(err))
 		if !throughVPN {
 			deferList(path, url)
 		}

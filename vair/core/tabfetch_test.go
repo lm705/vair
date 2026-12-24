@@ -325,15 +325,6 @@ func TestAnotherServerInTheFormStartsUntested(t *testing.T) {
 	}
 }
 
-func TestATextIsNotCutInsideACharacter(t *testing.T) {
-	if got := cutText("абв", 3); got != "а" {
-		t.Errorf("%q", got)
-	}
-	if got := cutText("ab", 40); got != "ab" {
-		t.Errorf("%q", got)
-	}
-}
-
 // Two tabs made at the same moment are two tabs: they got one number, and with
 // it one ID, and shared their configurations.
 func TestTabsMadeAtOnceAreDifferent(t *testing.T) {
@@ -398,34 +389,6 @@ func TestASourcesAnswerInEveryForm(t *testing.T) {
 		if err != nil || len(links) != 2 {
 			t.Errorf("%s: %d links, %v", path, len(links), err)
 		}
-	}
-}
-
-// A list that comes slowly is read to its end; a source that goes silent is
-// given up, and says so in the words the window translates.
-func TestASlowSourceIsReadAndASilentOneIsNot(t *testing.T) {
-	was := sourceSilence
-	sourceSilence = 300 * time.Millisecond
-	defer func() { sourceSilence = was }()
-	silent := make(chan struct{})
-	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		for i := range 6 {
-			fmt.Fprint(w, link1(fmt.Sprintf("192.0.2.%d", i+1), "S"))
-			w.(http.Flusher).Flush()
-			if r.URL.Path == "/silent" {
-				<-silent
-				return
-			}
-			time.Sleep(100 * time.Millisecond)
-		}
-	}))
-	defer s.Close()
-	defer close(silent)
-	if links, _, err := fetchURLMeta(s.URL + "/slow"); err != nil || len(links) != 6 {
-		t.Errorf("slow: %d links, %v", len(links), err)
-	}
-	if _, _, err := fetchURLMeta(s.URL + "/silent"); err == nil || fetchErrText(err) != "context deadline exceeded" {
-		t.Errorf("silent: %v", err)
 	}
 }
 
