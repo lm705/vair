@@ -104,6 +104,19 @@ contents:
     dst: "/usr/lib/vair/vair-helper"
     type: symlink
     packager: rpm
+  # rpm removes only the folders it was told about; these stayed behind, empty.
+  - dst: "/usr/lib/vair"
+    type: dir
+    packager: rpm
+  - dst: "/usr/lib/vair/bin"
+    type: dir
+    packager: rpm
+  - dst: "/usr/lib/vair/rulesets"
+    type: dir
+    packager: rpm
+  - dst: "/usr/libexec/vair"
+    type: dir
+    packager: rpm
   - src: "./bin/vair-helper-install"
     dst: "/usr/lib/vair/vair-helper-install"
     file_info:

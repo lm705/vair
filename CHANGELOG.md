@@ -25,6 +25,7 @@
 - Пакет для Arch устанавливает `nftables`: на нём работают kill-switch и обход DPI.
 - TUN и обход DPI работают в Fedora и других системах с SELinux.
 - В KDE, Xfce и других средах пакеты не устанавливают вместе с Vair рабочий стол GNOME.
+- При удалении пакета удаляются и данные службы, а в Fedora — и пустые папки. В Debian и Ubuntu данные службы удаляет `apt purge`.
 
 ---
 
@@ -47,6 +48,7 @@
 - The Arch package installs `nftables`, which the kill-switch and the DPI bypass work on.
 - TUN and the DPI bypass work on Fedora and other systems with SELinux.
 - On KDE, Xfce and other desktops the packages do not install GNOME along with Vair.
+- Removing the package also removes the service's data and, on Fedora, the empty folders. On Debian and Ubuntu, `apt purge` removes the service's data.
 
 ## [3.1.2] - 2026-12-24
 
