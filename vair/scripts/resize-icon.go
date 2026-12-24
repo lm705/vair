@@ -22,6 +22,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"strconv"
 )
 
 const srcSize = 1024
@@ -55,7 +56,7 @@ func main() {
 			log.Fatalf("%d does not divide %d exactly", size, srcSize)
 		}
 		dst := boxDownscale(src, size)
-		p := filepath.Join(out, "com.vair.app-"+itoa(size)+".png")
+		p := filepath.Join(out, "com.vair.app-"+strconv.Itoa(size)+".png")
 		w, err := os.Create(p)
 		if err != nil {
 			log.Fatal(err)
@@ -99,18 +100,4 @@ func boxDownscale(src image.Image, size int) *image.RGBA {
 		}
 	}
 	return dst
-}
-
-func itoa(n int) string {
-	if n == 0 {
-		return "0"
-	}
-	var buf [8]byte
-	i := len(buf)
-	for n > 0 {
-		i--
-		buf[i] = byte('0' + n%10)
-		n /= 10
-	}
-	return string(buf[i:])
 }
