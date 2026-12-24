@@ -8,7 +8,7 @@
 
 ### Изменено
 - Перед добавлением по ссылке `vair://` окно показывает то, что будет добавлено: адреса подписок или число конфигураций и первые названия, в том числе для списков в base64.
-- **Own address… / Свой адрес…** в настройках DNS и адресов тестов: пустое поле возвращает прежний выбор, а неподходящий адрес остаётся в поле с объяснением.
+- **Own address… / Свой адрес…** в настройках DNS и адресов тестов: очищенное поле возвращает к выбору из списка, а неподходящий адрес остаётся в поле с объяснением.
 - **Your own sites / Свои сайты** в обходе DPI: из вставленной ссылки берётся имя сайта, а записи, которые не являются именем сайта, отмечаются.
 - Списки и заголовки разделов в панелях AUTO и обхода DPI открываются с клавиатуры.
 - Если автозапуск Vair выключен в самой системе — в списке автозагрузки, — Vair при следующем запуске выключает и свой переключатель, а не включает автозапуск снова.
@@ -32,7 +32,7 @@
 
 ### Changed
 - Before anything is added from a `vair://` link, the window shows what will be added: the subscription addresses, or how many configurations and the first names, for lists in base64 too.
-- **Own address…** in the DNS and test address settings: an empty field brings back the previous choice, and an address that cannot be used stays in the field with the reason.
+- **Own address…** in the DNS and test address settings: an emptied field goes back to the choice from the list, and an address that cannot be used stays in the field with the reason.
 - **Your own sites** in the DPI bypass: a pasted link comes down to the site's name, and entries that are not a site's name are marked.
 - Lists and section headings in the AUTO and DPI bypass panels can be opened from the keyboard.
 - When autostart is switched off for Vair in the system itself, in its list of startup programs, Vair switches its own setting off at the next start instead of switching autostart on again.
