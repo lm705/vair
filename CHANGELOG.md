@@ -11,6 +11,7 @@
 - Обход DPI включается меньше чем за секунду, а не за четыре. Настолько же быстрее подключения с ним и подбор стратегии.
 - Журнал подключений называет причину и тогда, когда подключение заменили другим или Vair закрыли.
 - В панели AUTO описание автообновления вкладок-кандидатов открывается у самой настройки, а не у последней вкладки.
+- Точка состояния подключения мигает несколько секунд, а не всё время: открытое окно при подключённом VPN почти не нагружает процессор.
 
 ### Исправлено
 - База конфигураций, повреждённая в середине файла, восстанавливается при запуске: сохраняется всё, кроме записей на повреждённом месте.
@@ -34,6 +35,7 @@
 - The DPI bypass comes up in less than a second instead of four. Connections with it and the search for a strategy are faster by as much.
 - The connection log also names the reason when a connection was replaced by another one or Vair was closed.
 - In the AUTO panel, the description of the candidate tabs' auto-refresh opens at the setting itself, not at the last tab.
+- The connection's status dot pulses for a few seconds, not all the time: with the VPN connected, an open window takes almost no processor time.
 
 ### Fixed
 - A configuration database damaged in the middle of the file is recovered at the start: everything is kept but the entries on the damaged spot.

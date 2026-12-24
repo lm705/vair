@@ -137,9 +137,12 @@ input,textarea{user-select:text;-webkit-user-select:text}
 .cexit.testing{color:var(--accent);border-color:color-mix(in srgb,var(--accent) 40%,transparent)}
 
 .cdot{width:8px;height:8px;min-width:8px;max-width:8px;border-radius:50%;flex-shrink:0;align-self:center;background:var(--dim2);transition:background .3s}
-.cdot.cp{background:var(--m-proxy);animation:pulse 2s infinite}
-.cdot.conn-tun{background:var(--m-tun);animation:pulse 2s infinite}
-.cdot.conn-dpi{background:var(--m-dpi);animation:pulse 2s infinite}
+/* Three times and still: an endless one had the whole window drawn 60 times a
+   second for as long as the session was up, most of a processor core where there
+   is no graphics card to do it. */
+.cdot.cp{background:var(--m-proxy);animation:pulse 2s 3}
+.cdot.conn-tun{background:var(--m-tun);animation:pulse 2s 3}
+.cdot.conn-dpi{background:var(--m-dpi);animation:pulse 2s 3}
 .cdot.cc{background:var(--accent);animation:blink .7s infinite}
 .cdot.ce{background:var(--red)}
 @keyframes pulse{0%,100%{opacity:1}50%{opacity:.4}}
