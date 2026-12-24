@@ -290,10 +290,10 @@ body.auto-standalone .main-row{display:none!important}
 .dpi-sw-st.busy{color:var(--accent)}
 .cardset .set-card .modal-row.dpi-sw.on{box-shadow:inset 3px 0 0 var(--accent)}
 /* The tabs: the whole width, Settings' segmented control. */
-.dpi-tabs{display:flex;margin:0}
+.seg-group.dpi-tabs{display:flex;margin:0}
 .dpi-tabs .seg-btn{flex:1;display:flex;align-items:center;justify-content:center;padding:6px 4px;text-align:center}
 /* A row whose control sits under its name (a list, the chips, a field). */
-.cardset .set-card .modal-row.dpi-stack{display:flex;flex-direction:column;align-items:stretch;gap:7px}
+.cardset .set-card .modal-row.dpi-stack{display:flex;flex-flow:column nowrap;align-items:stretch;gap:7px}
 .dpi-panel .auto-tabs-wrap{margin:0}
 .dpi-panel .auto-collapse-head{margin:0}
 .dpi-panel .auto-tab-pill{gap:5px}
@@ -355,6 +355,9 @@ body.auto-standalone .main-row{display:none!important}
 .pick-badge.bad{color:var(--red);border-color:color-mix(in srgb,var(--red) 40%,transparent)}
 .pick-badge.dim{color:var(--dim)}
 .pick-badge.run{color:var(--accent);border-color:color-mix(in srgb,var(--accent) 45%,transparent);animation:blink 1.2s infinite}
+/* "Find a working strategy · <source>" is longer than a narrow panel; the
+   description's mark stands after it. */
+.pick-line .btn{white-space:normal;max-width:calc(100% - 26px)}
 .pick-line{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
 .pick-sum{line-height:1.45}
 .pick-sum b{color:var(--green);font-weight:700}
@@ -754,6 +757,17 @@ textarea.modal-input{resize:vertical;min-width:0}
 .modal-btns{display:flex;gap:8px;justify-content:flex-end;margin-top:6px}
 .modal-row{display:flex;align-items:center;justify-content:space-between;margin-bottom:12px}
 .modal-row-label{font-size:var(--modal-fs-base);color:var(--text)}
+/* A setting's row at any width of the dialog or the side panel: the control
+   stays beside the name while the name has 9em left, and goes under it, at the
+   right, when it has not. Without this a long list ran out of the card. */
+:where(#settings-modal,.cardset) .modal-row{flex-wrap:wrap;gap:4px 10px}
+:where(#settings-modal,.cardset) .modal-row:where(:has(> .modal-row-label)){justify-content:flex-end}
+:where(#settings-modal,.cardset) .modal-row:where(:not(.dpi-stack)) > .modal-row-label{flex:1 1 9em;min-width:0}
+:where(#settings-modal,.cardset) .modal-row > .modal-input{max-width:100%}
+/* Room after the name for the description's mark, which is laid over the row
+   and takes none of its own (hints.tsx: 6px after the text, 16px wide). */
+.modal-row:has(+ .hint-mark) > .modal-row-label,
+.modal-row:has(+ .row-cont + .hint-mark) > .modal-row-label{padding-right:26px}
 .toggle{position:relative;width:36px;height:20px;cursor:pointer;flex-shrink:0}
 /* The checkbox stays in the page, invisible and over the switch, so Tab
    reaches it and Space flips it; with display:none no switch in the program
@@ -1831,7 +1845,6 @@ body.col-resizing,body.col-resizing *{cursor:col-resize!important;user-select:no
 /* A paused candidate is still listed in its ranked place — dimmed, so the top
    of the list cannot silently be a config AUTO will not touch for a while. */
 .auto-cand.cooling{opacity:.6}
-.auto-switch-now{margin-top:10px;display:inline-flex;align-self:flex-start}
 /* Small "recommended" tag appended to a setting label. */
 .rec-badge{font-size:calc(var(--modal-fs-base) - 3px);font-weight:700;text-transform:uppercase;letter-spacing:.05em;
   color:var(--green);border:1px solid var(--green);border-radius:3px;padding:0 4px;margin-left:4px;
@@ -2174,9 +2187,9 @@ td{padding:5px 10px;vertical-align:middle;font-size:calc(var(--app-fs-base) - 1p
    size is raised. */
 .btn.icon svg{display:block;width:1.36em;height:1.36em}
 
-/* AUTO panel action buttons (Switch now / Reload): same 5px spacing as the
-   main window's ctrls row. */
-.auto-switch-now + .auto-switch-now{margin-left:5px}
+/* AUTO panel action buttons (Switch now / Reload / Check IP): same 5px spacing
+   as the main window's ctrls row, between the lines too. */
+.auto-btns{display:flex;flex-wrap:wrap;gap:5px;margin-top:10px}
 /* The AUTO panel's check IP result, under its buttons. */
 .auto-exit{margin-top:6px;font-size:calc(var(--modal-fs-base) - 1px);color:var(--text);cursor:pointer}
 .auto-exit.testing{color:var(--dim)}
@@ -2372,24 +2385,15 @@ body.theme-light .tw::-webkit-scrollbar-button:single-button:vertical:increment:
 
   /* Settings on a phone. The section list keeps a third of a 375px dialog if
      it is left at 150px, which puts the divider down the middle and leaves the
-     settings themselves 139px to stand in. It gets 96 here, the dialog keeps
-     less of its side padding, and a row whose label and control cannot share a
-     line puts the control on the next one rather than crushing it. */
+     settings themselves 139px to stand in. It gets 96 here, and the dialog
+     keeps less of its side padding. */
   :root{--set-side:96px}
   #settings-modal > .modal-box{width:min(720px,96vw);padding:14px 12px}
   .set-split{gap:10px}
   .set-side{padding-right:6px}
   .set-pane{padding-right:6px}
   .set-tab{white-space:normal;padding:4px 6px;font-size:calc(var(--modal-fs-base) - 1px)}
-  /* Only in Settings. The AUTO window is narrower than this breakpoint as a
-     matter of course, and there the rows are fine as they are — a label with
-     its switch beside it. Stacking them there put every control under its own
-     label, which is not what a small window needs, only what a small SCREEN
-     with a thirteen-section dialog in it does. */
-  #settings-modal .modal-row{flex-wrap:wrap;gap:4px 8px}
-  #settings-modal .modal-row-label{flex:1 1 60%;min-width:0}
   #settings-modal .modal-row .modal-input{margin-bottom:0}
-  #settings-modal .modal-row > *:not(.modal-row-label){margin-left:auto}
   /* The title row carries the theme and language pickers; on this width they
      go under the title instead of pushing it out of the dialog. Written
      through .set-title so it beats the rules further down the file — a media
@@ -2648,13 +2652,6 @@ body.theme-light .tw::-webkit-scrollbar-button:single-button:vertical:increment:
   #settings-modal .set-tab{flex:none;width:auto;white-space:nowrap;border-left:0;border-bottom:2px solid transparent;border-radius:5px 5px 0 0}
   #settings-modal .set-tab.on{border-bottom-color:var(--accent)}
   #settings-modal .set-pane{padding:12px 6px 14px}
-  /* A row whose control is wider than what is left beside its label puts the
-     control under it, at the right, rather than past the dialog's edge — the
-     AUTO ranking list was cut off there. */
-  .cardset .modal-row{flex-wrap:wrap}
-  .cardset .modal-row-label{flex:1 1 60%;min-width:0}
-  .cardset .modal-row > *:not(.modal-row-label){margin-left:auto}
-  .cardset .modal-row .modal-input{max-width:100%;min-width:0}
   .set-actions .btn{white-space:normal;max-width:100%;text-align:left}
 }
 
@@ -2678,6 +2675,8 @@ body.theme-light .tw::-webkit-scrollbar-button:single-button:vertical:increment:
   .hint-i{width:22px;height:22px}
   .hint-i::before{top:4px;width:3px;height:3px;margin-left:-1.5px}
   .hint-i::after{top:8px;width:3px;height:7px;margin-left:-1.5px}
+  .modal-row:has(+ .hint-mark) > .modal-row-label,
+  .modal-row:has(+ .row-cont + .hint-mark) > .modal-row-label{padding-right:32px}
   /* A row is moved from its menu on a touch screen, at any width: a grip under
      a finger competes with scrolling, and a phone held sideways is wider than
      the phone layout. */

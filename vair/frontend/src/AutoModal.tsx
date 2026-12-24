@@ -625,35 +625,37 @@ export default function AutoModal({
               })
             )}
           </div>
-          <button
-            className="btn ghost auto-switch-now"
-            onClick={() =>
-              AutoService.SwitchNow().then((why: string) => noteSwitch(why && tt(why)))
-            }
-          >
-            {tt('Switch now')}
-          </button>
-          <button
-            className="btn ghost auto-switch-now"
-            title={tt('Re-fetch the sources of the candidate tabs')}
-            onClick={() => AutoService.ReloadPool()}
-          >
-            {tt('Reload')}
-          </button>
-          {/* The connection bar's check IP, here as well: after a switch this
-              is where you are, and the panel may be the only window open. */}
-          <button
-            className="btn ghost auto-switch-now"
-            disabled={!connected || exit?.cls === 'testing'}
-            title={
-              connected
-                ? tt('Check the public exit IP and country as seen from the other end of the tunnel')
-                : tt('Connect first: the address is checked through the connection.')
-            }
-            onClick={doCheckExit}
-          >
-            {tt('Check IP')}
-          </button>
+          <div className="auto-btns">
+            <button
+              className="btn ghost"
+              onClick={() =>
+                AutoService.SwitchNow().then((why: string) => noteSwitch(why && tt(why)))
+              }
+            >
+              {tt('Switch now')}
+            </button>
+            <button
+              className="btn ghost"
+              title={tt('Re-fetch the sources of the candidate tabs')}
+              onClick={() => AutoService.ReloadPool()}
+            >
+              {tt('Reload')}
+            </button>
+            {/* The connection bar's check IP, here as well: after a switch this
+                is where you are, and the panel may be the only window open. */}
+            <button
+              className="btn ghost"
+              disabled={!connected || exit?.cls === 'testing'}
+              title={
+                connected
+                  ? tt('Check the public exit IP and country as seen from the other end of the tunnel')
+                  : tt('Connect first: the address is checked through the connection.')
+              }
+              onClick={doCheckExit}
+            >
+              {tt('Check IP')}
+            </button>
+          </div>
           {switchNote && <div className="msg-note" style={{ marginTop: 6 }}>{switchNote}</div>}
           {exit && (
             <div className={'auto-exit ' + exit.cls} title={exit.title} onClick={doCheckExit}>
@@ -686,21 +688,23 @@ export default function AutoModal({
               opt('Sources', '', true),
             ])}
             {/* Each candidate tab's auto-refresh: the same setting as in the
-                tab's own settings, kept in step with it. */}
+                tab's own settings, kept in step with it. The description comes
+                before the tabs: its mark goes to the row above it, and that is
+                the setting, not the last of its tabs. */}
             {tabs.some((tb) => tabOn(tb.id)) && (
               <>
                 <div className="modal-row" style={{ display: 'block' }}>
                   <span className="modal-row-label stack">{tt('Auto-refresh of candidate tabs (minutes)')}</span>
                 </div>
+                {hint('How often each candidate tab reloads its list. This is the same setting as Auto-refresh in the tab\'s own settings: a change here shows there, and the other way round.', [
+                  whenOn('the tab reloads its list on the interval; what AUTO does next is set by "Re-test candidates after refresh".', true),
+                  whenOff('the tab changes only on RELOAD.'),
+                ])}
                 {tabs
                   .filter((tb) => tabOn(tb.id))
                   .map((tb) => (
                     <AutoTabRefresh key={tb.id} tab={tb} lang={lang} />
                   ))}
-                {hint('How often each candidate tab reloads its list. This is the same setting as Auto-refresh in the tab\'s own settings: a change here shows there, and the other way round.', [
-                  whenOn('the tab reloads its list on the interval; what AUTO does next is set by "Re-test candidates after refresh".', true),
-                  whenOff('the tab changes only on RELOAD.'),
-                ])}
               </>
             )}
             <div className="modal-row">

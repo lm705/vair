@@ -10,13 +10,19 @@
 - Большие списки конфигураций сохраняются в базу в несколько раз быстрее.
 - Обход DPI включается меньше чем за секунду, а не за четыре. Настолько же быстрее подключения с ним и подбор стратегии.
 - Журнал подключений называет причину и тогда, когда подключение заменили другим или Vair закрыли.
+- В панели AUTO описание автообновления вкладок-кандидатов открывается у самой настройки, а не у последней вкладки.
 
 ### Исправлено
 - База конфигураций, повреждённая в середине файла, восстанавливается при запуске: сохраняется всё, кроме записей на повреждённом месте.
 - Если базу конфигураций не удалось прочитать при запуске, Vair сообщает об этом и не изменяет её файл.
 - Результаты тестов, которые не удалось записать в базу, записываются со следующими.
+- В узкой панели AUTO и при крупном тексте списки и поля не выходят за край и не закрывают значок **i**.
+- Вкладки **AUTO** и **DPI** боковой панели открываются с начала, а не там, где была прокручена предыдущая.
 #### Windows
 - Обновление и перезапуск с правами администратора работают и тогда, когда Vair запущен Планировщиком заданий.
+#### Linux
+- В **Settings → Local proxy / Настройки → Локальный прокси** нет пустого раздела «Защита» и лишнего значка **i**. Если рабочий стол не имеет настройки системного прокси, это сказано под переключателем, вместе с командой для терминала.
+- Пакет для Arch устанавливает `nftables`: на нём работают kill-switch и обход DPI.
 
 ---
 
@@ -24,13 +30,19 @@
 - Large lists of configurations are saved to the database several times faster.
 - The DPI bypass comes up in less than a second instead of four. Connections with it and the search for a strategy are faster by as much.
 - The connection log also names the reason when a connection was replaced by another one or Vair was closed.
+- In the AUTO panel, the description of the candidate tabs' auto-refresh opens at the setting itself, not at the last tab.
 
 ### Fixed
 - A configuration database damaged in the middle of the file is recovered at the start: everything is kept but the entries on the damaged spot.
 - When the configuration database cannot be read at the start, Vair says so and leaves its file unchanged.
 - Test results that could not be written to the database are written with the next ones.
+- In a narrow AUTO panel and with large text, lists and fields stay inside the panel and do not cover the **i** mark.
+- The **AUTO** and **DPI** tabs of the side panel open at their top, not where the previous tab was scrolled to.
 #### Windows
 - The update and the restart as administrator also work when Vair was started by the Task Scheduler.
+#### Linux
+- **Settings → Local proxy** has no empty "Protection" section and no stray **i** mark. On a desktop without a system proxy setting this is said under the switch, with the command for a terminal.
+- The Arch package installs `nftables`, which the kill-switch and the DPI bypass work on.
 
 ## [3.1.2] - 2026-12-24
 
