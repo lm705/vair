@@ -6,12 +6,12 @@ import (
 	"reflect"
 	"testing"
 
+	"vair/internal/history"
 	"vair/internal/link"
 )
 
-// TestMigrateBodyHash builds a legacy (body TEXT + body index) DB by hand and
-// verifies migrateBodyHash fills body_hash, drops the old column, and keeps the
-// dedup key correct (two rows sharing a body get the same hash).
+// A database of the first versions (body TEXT and its index) loses the column and
+// has the keys instead: two rows sharing a body get the same one.
 func TestMigrateBodyHash(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "legacy.db")
 	db, err := sql.Open("sqlite", "file:"+filepath.ToSlash(path))
@@ -37,7 +37,11 @@ func TestMigrateBodyHash(t *testing.T) {
 	ins(1, "vless://u@h:443?type=tcp#b") // same body as 0
 	ins(2, "vless://u@h:8443?type=tcp#c")
 
+	if _, err := db.Exec(history.Schema); err != nil {
+		t.Fatal(err)
+	}
 	migrateBodyHash(db)
+	migrateDedupKeys(db)
 
 	if columnExists(db, "configs", "body") {
 		t.Error("legacy body column should be dropped")
@@ -209,5 +213,35 @@ func TestDedupMigrationKeepsTheHistory(t *testing.T) {
 	db.QueryRow(`SELECT body_hash FROM configs WHERE raw = ?`, hops).Scan(&hash)
 	if hash == old || hash != link.DedupHash(hops) {
 		t.Errorf("the hash was not recomputed: %d", hash)
+	}
+}
+
+// Keys that could not all be written are not taken for written: the next start
+// makes the pass again.
+func TestAMigrationThatFailedIsRepeated(t *testing.T) {
+	d, _ := testDB(t)
+	write(t, d, "t", rowsOf("vless://u@a:443?type=tcp#A", "vless://u@b:443?type=tcp#B"), true)
+	run := func(q string) {
+		t.Helper()
+		if _, err := d.db.Exec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	run(`UPDATE configs SET body_hash = 5`)
+	run(`PRAGMA user_version = 3`)
+	run(`CREATE TRIGGER full BEFORE UPDATE ON configs WHEN NEW.idx = 1 BEGIN SELECT RAISE(ABORT, 'disk full'); END`)
+	left := func() (ver, old int) {
+		d.db.QueryRow(`PRAGMA user_version`).Scan(&ver)                              //nolint:errcheck
+		d.db.QueryRow(`SELECT COUNT(*) FROM configs WHERE body_hash = 5`).Scan(&old) //nolint:errcheck
+		return
+	}
+	migrateDedupKeys(d.db)
+	if ver, old := left(); ver != 3 || old != 2 {
+		t.Errorf("after the failure: version %d, %d old keys", ver, old)
+	}
+	run(`DROP TRIGGER full`)
+	migrateDedupKeys(d.db)
+	if ver, old := left(); ver != dedupKeyVersion || old != 0 {
+		t.Errorf("after the repeat: version %d, %d old keys", ver, old)
 	}
 }
