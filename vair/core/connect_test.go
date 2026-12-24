@@ -88,7 +88,7 @@ func withFakeEngines(t *testing.T, raws ...string) {
 	state.tabEntries["connect-t"] = entries
 	state.mu.Unlock()
 	t.Cleanup(func() {
-		stopConnection()
+		stopConnection("")
 		state.mu.Lock()
 		state.xrayBin, state.singboxBin, state.activeTab = prevXray, prevSingbox, prevTab
 		delete(state.tabEntries, "connect-t")

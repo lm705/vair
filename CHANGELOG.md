@@ -9,6 +9,7 @@
 ### Изменено
 - Большие списки конфигураций сохраняются в базу в несколько раз быстрее.
 - Обход DPI включается меньше чем за секунду, а не за четыре. Настолько же быстрее подключения с ним и подбор стратегии.
+- Журнал подключений называет причину и тогда, когда подключение заменили другим или Vair закрыли.
 
 ### Исправлено
 - База конфигураций, повреждённая в середине файла, восстанавливается при запуске: сохраняется всё, кроме записей на повреждённом месте.
@@ -22,6 +23,7 @@
 ### Changed
 - Large lists of configurations are saved to the database several times faster.
 - The DPI bypass comes up in less than a second instead of four. Connections with it and the search for a strategy are faster by as much.
+- The connection log also names the reason when a connection was replaced by another one or Vair was closed.
 
 ### Fixed
 - A configuration database damaged in the middle of the file is recovered at the start: everything is kept but the entries on the damaged spot.

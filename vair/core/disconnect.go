@@ -11,17 +11,19 @@ import (
 // The end of a connection: the user's, a switch's, a failure's.
 
 // stopConnection ends whatever is up or coming up, for good.
-func stopConnection() {
+func stopConnection(why string) {
 	noteUserConnAction()
 	state.conn.actionMu.Lock()
 	defer state.conn.actionMu.Unlock()
-	endConnection()
+	endConnection(why)
 }
 
 // endConnection is a disconnect: nothing follows it, so the block has nobody to
-// be handed to. The caller holds actionMu.
-func endConnection() {
+// be handed to. why goes into the log of sessions. The caller holds actionMu.
+func endConnection(why string) {
+	noteSessionEndReason(why)
 	stopConnectionLocked(state.conn, false, true)
+	noteSessionEndReason("") // of a session there was not
 	killswitch.ReleaseSession()
 	state.broadcast(SSEEvent{Type: "conn_update", Payload: state.conn.snap()})
 	// A verbose connection can churn a lot of transient heap (log lines, JSON

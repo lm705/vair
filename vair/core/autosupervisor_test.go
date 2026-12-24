@@ -429,7 +429,7 @@ func TestAChosenTabIsTested(t *testing.T) {
 func TestARenamedCandidateIsStillFound(t *testing.T) {
 	st := newAutoStand(t, "A", "B")
 	why := AutoConnectCand(link.SetNodeName(rawAt(st.tab, 0), "A - 2"), "proxy")
-	stopConnection()
+	stopConnection("")
 	if strings.Contains(why, "no longer") {
 		t.Error(why)
 	}

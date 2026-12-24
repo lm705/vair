@@ -28,7 +28,7 @@ func TestThePanelSaysWhySharingSendsEverythingThroughTheVPN(t *testing.T) {
 	}
 	facts := tunFacts(session, "sing-box")
 	state.conn.goesUp(ConnState{Mode: ModeTUN}, sessionParts{}, facts)
-	defer stopConnection()
+	defer stopConnection("")
 	r, _ := sessionRow(SessionInfo(), "Routing", "Mode")
 	if r.Value != "proxy_all" || r.Now != "only_blocked" || r.Note != sharedNote {
 		t.Errorf("the mode's row: %+v", r)

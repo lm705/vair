@@ -107,3 +107,32 @@ func TestTheSessionLogCanBeErased(t *testing.T) {
 		t.Errorf("rows after clearing = %d", n)
 	}
 }
+
+// Everything that ends a session says why, in words the window translates: a
+// connection made in place of it and the program closing used to leave
+// "disconnected".
+func TestWhatEndsASessionIsNamed(t *testing.T) {
+	up := func(name string) {
+		cm := state.conn
+		cm.mu.Lock()
+		cm.state = ConnState{Status: ConnConnected, Mode: ModeProxy, EntryName: name, StartedAt: time.Now().Add(-time.Minute)}
+		cm.mu.Unlock()
+	}
+	last := func(name, want string) {
+		t.Helper()
+		if row := SessionLog()[0]; row.Name != name || row.Reason != want {
+			t.Errorf("last session %q ended with %q, want %q with %q", row.Name, row.Reason, name, want)
+		}
+	}
+	up("closed")
+	stopConnection("Vair was closed")
+	last("closed", "Vair was closed")
+
+	// A teardown with no session leaves no reason to the next one.
+	stopConnection("Vair was closed")
+	up("other")
+	state.conn.actionMu.Lock()
+	stopConnectionLocked(state.conn, false, false)
+	state.conn.actionMu.Unlock()
+	last("other", "disconnected")
+}

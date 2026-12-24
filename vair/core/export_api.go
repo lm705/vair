@@ -388,7 +388,7 @@ func importSettings(body []byte, includeTabs bool, path string) (res string) {
 	// Take ownership of the new state. The tests are of rows about to be
 	// replaced.
 	stopTests(func(*testRun) bool { return true })
-	stopConnection()
+	stopConnection("settings were restored from a file")
 
 	// Replace app settings (atomic on disk + in memory). The file goes through
 	// checks a change made in a window does. Four things stay this machine's own:

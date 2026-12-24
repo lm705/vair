@@ -116,7 +116,9 @@ func (p *connPlan) connectByUser() {
 		state.conn.actionMu.Lock()
 		defer state.conn.actionMu.Unlock()
 		if userConnGen.Load() == gen {
+			noteSessionEndReason("switched by hand") // the one that makes room for this
 			p.connect(gen)
+			noteSessionEndReason("")
 		}
 	}()
 }

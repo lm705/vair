@@ -52,7 +52,6 @@ func Disconnect() {
 	gen := noteUserConnAction()
 	autoWant.Store(false)
 	autoLiveRtt.Store(0)
-	noteSessionEndReason("disconnected by hand")
 	broadcastAuto("paused", "", "", "manual")
 	cm := state.conn
 	cm.mu.Lock()
@@ -70,7 +69,7 @@ func Disconnect() {
 		if userConnGen.Load() != gen {
 			return // and one asked for already ends the last itself
 		}
-		endConnection()
+		endConnection("disconnected by hand")
 		// The user said they are done, so nothing is restored on the next start
 		// either.
 		markSessionActive(false)
@@ -212,7 +211,7 @@ func shutdown() {
 	// seconds before it stops waiting: what must not outlive the program goes
 	// first. stopConnection would do it too — after killing the engines.
 	dropSystemProxy()
-	stopConnection()
+	stopConnection("Vair was closed")
 	// Dropping the DPI connection tells the helper to stop winws2. A single
 	// pipe close, so it is safe even on the bounded unattended exit.
 	dpi.CloseClient()
