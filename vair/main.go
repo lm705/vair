@@ -82,7 +82,7 @@ func main() {
 
 	app := application.New(application.Options{
 		Name:        "Vair",
-		Description: "Vair 3.1.2",
+		Description: "Vair 3.1.3",
 		Services: []application.Service{
 			application.NewService(&services.ConfigService{}),
 			application.NewService(&services.TabService{}),
