@@ -132,3 +132,58 @@ func TestRecoveredRowsLoad(t *testing.T) {
 		t.Errorf("restored %d, loaded %d (%v)", n, len(got), err)
 	}
 }
+
+// Damage in the middle of the file is found when the rows are read, and costs
+// the ones on the damaged page: what is before it and after it is kept.
+func TestDamageInTheMiddleCostsTheRowsOnThatPage(t *testing.T) {
+	d, path := testDB(t)
+	const n = 3000
+	var rows []Row
+	for i := 0; i < n; i++ {
+		rows = append(rows, row(i, fmt.Sprintf("vless://u@host%d:443?type=tcp#%s", i, strings.Repeat("x", 200))))
+	}
+	write(t, d, "mine", rows, true)
+	// The leaf that holds a row in the middle, found by its text.
+	d.Close()
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const page = 4096
+	at := strings.Index(string(data), "vless://u@host1500:443") / page * page
+	copy(data[at:at+page], strings.Repeat("A", page))
+	if err := os.WriteFile(path, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	d, err = Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { d.Close() }()
+	if d.Recovery != nil {
+		t.Fatal("precondition: the damage is not where opening looks")
+	}
+	tabs, err := d.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := tabs["mine"]
+	if d.Recovery == nil || d.Recovery.Restored != len(got) {
+		t.Errorf("recovery: %+v, %d rows", d.Recovery, len(got))
+	}
+	if lost := n - len(got); lost < 1 || lost > 40 {
+		t.Errorf("%d rows lost with one page of %d", lost, page)
+	}
+	if len(got) == 0 || got[0].Index != 0 || got[len(got)-1].Index != n-1 {
+		t.Error("the rows before the page or after it are not all there")
+	}
+	if copies, _ := filepath.Glob(path + ".corrupt-*"); len(copies) != 1 {
+		t.Errorf("damaged copies kept: %v", copies)
+	}
+	// And the new one is a database like any other.
+	write(t, d, "mine", rows[:2], true)
+	if n, _ := d.Count("mine"); n != 2 {
+		t.Errorf("%d rows after a write", n)
+	}
+}

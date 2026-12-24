@@ -28,8 +28,9 @@ var Logf = func(level, format string, args ...interface{}) {}
 // results in batches. Our own writers take turns through mu; busy_timeout is
 // the backstop for a reader meeting one.
 type DB struct {
-	db *sql.DB
-	mu sync.Mutex
+	path string
+	db   *sql.DB
+	mu   sync.Mutex
 	// Recovery is set when the file was damaged and a new one was started.
 	Recovery *Recovery
 }
@@ -80,10 +81,36 @@ CREATE INDEX IF NOT EXISTS idx_configs_tab_bodyhash ON configs(tab_id, body_hash
 
 // Open opens the database at path, creating it if needed, and brings one of an
 // older version up to date.
+//
+// A damaged one ("database disk image is malformed" — a process killed in the
+// middle of a write, a failing disk) would read as no configurations at all.
+// It is set aside, and a new one is started with what can still be read of it
+// (recover.go). It used to be deleted, and the user's own tabs with it.
 func Open(path string) (*DB, error) {
 	if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
 		return nil, err
 	}
+	d := &DB{path: path}
+	db, err := connect(path)
+	if err != nil {
+		return nil, err
+	}
+	if looksDamaged(db) {
+		db.Close()
+		if err := d.startAnew(); err != nil {
+			return nil, err
+		}
+		return d, nil
+	}
+	if err := prepare(db); err != nil {
+		return nil, err
+	}
+	compactIfMostlyFree(db)
+	d.use(db)
+	return d, nil
+}
+
+func connect(path string) (*sql.DB, error) {
 	// journal_mode(DELETE) — the 1.10 choice (deliberately NOT WAL: a single file
 	// on disk, no persistent -wal/-shm sidecars). With synchronous(FULL) this is
 	// crash-SAFE: a kill mid-write leaves the rollback -journal, which SQLite
@@ -102,105 +129,67 @@ func Open(path string) (*DB, error) {
 	// secure_delete(fast): a deleted row is overwritten where that costs no
 	// extra writes, rather than left readable in the file. The connection log is
 	// cleared with the full setting (ClearSessions).
-	dsn := "file:" + filepath.ToSlash(path) +
-		"?_pragma=busy_timeout(5000)&_pragma=journal_mode(DELETE)&_pragma=synchronous(FULL)" +
-		"&_pragma=auto_vacuum(none)&_pragma=secure_delete(fast)"
-	db, err := sql.Open("sqlite", dsn)
-	if err != nil {
-		return nil, err
-	}
-	// Crash-recovery: if the on-disk DB is corrupt ("database disk image is
-	// malformed" — e.g. the process was killed mid-write), every read fails and
-	// the app shows 0 configs forever. Detect it up front, move the damaged file
-	// aside, read what can still be read from it, and start a new one with that
-	// (recover.go). It used to be deleted, and the user's own tabs with it.
-	var saved *salvage
-	var recovery *Recovery
-	if looksDamaged(db) {
-		db.Close()
-		copyPath := quarantine(path)
-		if copyPath != "" {
-			saved = readDamaged(copyPath)
-		} else {
-			// It could not even be renamed: removing it is the only way left to
-			// a usable program.
-			for _, sfx := range []string{"", "-journal", "-wal", "-shm"} {
-				os.Remove(path + sfx) //nolint:errcheck
-			}
+	return sql.Open("sqlite", "file:"+filepath.ToSlash(path)+
+		"?_pragma=busy_timeout(5000)&_pragma=journal_mode(DELETE)&_pragma=synchronous(FULL)"+
+		"&_pragma=auto_vacuum(none)&_pragma=secure_delete(fast)")
+}
+
+// prepare makes the tables, or brings those of an older version up to date. On
+// one connection, so the pragmas run on the same one; closed when it fails.
+func prepare(db *sql.DB) (err error) {
+	defer func() {
+		if err != nil {
+			db.Close()
 		}
-		recovery = &Recovery{Copy: copyPath}
-		fmt.Fprintf(os.Stderr, "⚠ config DB was damaged — kept as %q, starting a new one\n", copyPath)
-		if db, err = sql.Open("sqlite", dsn); err != nil {
-			return nil, err
-		}
-	}
-	// Serialize init on one connection so the pragmas below run on the same conn;
-	// bump to several connections afterwards for concurrent reads.
+	}()
 	db.SetMaxOpenConns(1)
 	if _, err := db.Exec(schema); err != nil {
-		db.Close()
-		return nil, fmt.Errorf("schema: %w", err)
+		return fmt.Errorf("schema: %w", err)
 	}
 	migrateBodyHash(db)                      // legacy `body TEXT` column → compact body_hash (one-time)
 	migrateDedupKeys(db)                     // rehash when the dedup algorithm changes (one-time)
 	if !columnExists(db, "configs", "src") { // before 3.1.1; 0 is "not known"
 		if _, err := db.Exec(`ALTER TABLE configs ADD COLUMN src INTEGER NOT NULL DEFAULT 0`); err != nil {
-			db.Close()
-			return nil, fmt.Errorf("add src: %w", err)
+			return fmt.Errorf("add src: %w", err)
 		}
 	}
 	if _, err := db.Exec(indexes); err != nil {
-		db.Close()
-		return nil, fmt.Errorf("indexes: %w", err)
+		return fmt.Errorf("indexes: %w", err)
 	}
-	if recovery != nil {
-		recovery.Restored = saved.writeTo(db)
-	} else {
-		compactIfMostlyFree(db)
-	}
-	// No VACUUM / auto_vacuum conversion here anymore: converting auto_vacuum
-	// requires a full-file VACUUM (rewrites everything — minutes on a big DB and
-	// a wide corruption window if killed). We keep whatever mode the file already
-	// has; fresh files are created with auto_vacuum=NONE (see DSN). A legacy
-	// incremental DB just keeps its ptr map — we simply never actively vacuum it.
+	return nil
+}
+
+// use takes a prepared database for this one's: several connections, for reads
+// beside a write, and the measurement history in memory. Ranking consults that
+// for every candidate in the pool, and a query per candidate would turn one
+// decision into thousands of round trips.
+func (d *DB) use(db *sql.DB) {
 	db.SetMaxOpenConns(4)
 	db.SetMaxIdleConns(4)
-	// Read the measurement history into memory once. Ranking consults it for
-	// every candidate in the pool, and a query per candidate would turn one
-	// decision into thousands of round trips.
+	d.db = db
 	Logf("info", "measurement history: %d server(s)", history.Load(db))
-	return &DB{db: db, Recovery: recovery}, nil
 }
 
 func (d *DB) Close() error { return d.db.Close() }
 
 // looksDamaged does a CHEAP probe (no full-DB scan — quick_check on a large
-// file added seconds to startup). Reads the schema header + one row; a
-// malformed image fails these with "malformed"/"not a database". This catches
-// the header/root-corruption case immediately; any deeper page corruption
-// surfaces later as a read error, which the callers already handle by falling
-// back to an empty tab (never a crash). A brand-new/empty file passes.
+// file added seconds to startup): the schema header and one row. That catches
+// damage to the header or a root page; any deeper shows when the rows are read
+// (Load). A brand-new/empty file passes.
 func looksDamaged(db *sql.DB) bool {
-	isCorrupt := func(err error) bool {
-		if err == nil {
-			return false
-		}
-		e := strings.ToLower(err.Error())
-		return strings.Contains(e, "malformed") || strings.Contains(e, "not a database") ||
-			strings.Contains(e, "disk image")
-	}
-	var v int
-	if err := db.QueryRow(`PRAGMA schema_version`).Scan(&v); isCorrupt(err) {
-		return true
-	}
-	// Touch the configs btree root (fast: LIMIT 1). Ignore "no such table" (a
-	// fresh DB before the schema exec) — only a corruption error counts.
 	var x int
-	err := db.QueryRow(`SELECT 1 FROM configs LIMIT 1`).Scan(&x)
-	if err != nil && err != sql.ErrNoRows && !strings.Contains(strings.ToLower(err.Error()), "no such table") {
-		return isCorrupt(err)
+	return isDamage(db.QueryRow(`PRAGMA schema_version`).Scan(&x)) ||
+		isDamage(db.QueryRow(`SELECT 1 FROM configs LIMIT 1`).Scan(&x))
+}
+
+// isDamage says whether an error is of a database that cannot be read, and not
+// of one that is busy, or has no such table yet.
+func isDamage(err error) bool {
+	if err == nil {
+		return false
 	}
-	return false
+	e := strings.ToLower(err.Error())
+	return strings.Contains(e, "malformed") || strings.Contains(e, "not a database") || strings.Contains(e, "disk image")
 }
 
 // columnExists reports whether a table has a given column. Reads the result-set

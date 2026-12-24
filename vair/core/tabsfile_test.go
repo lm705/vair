@@ -47,7 +47,7 @@ func startAgain() {
 	state.mu.Unlock()
 	loadTabs()
 	recoverOrphanTabs()
-	loadConfigsIntoMemory()
+	loadConfigsIntoMemory(nil)
 	saveTabs()
 }
 

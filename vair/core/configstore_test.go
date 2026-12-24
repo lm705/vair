@@ -1,10 +1,12 @@
 package core
 
 import (
+	"os"
 	"testing"
 	"time"
 
 	"vair/internal/configdb"
+	"vair/internal/osutil"
 )
 
 func mkEntry(idx int, raw string, ping int64, ps Status, speed float64, ss Status) *ConfigEntry {
@@ -187,5 +189,31 @@ func TestResultsThatCouldNotBeSavedAreSavedLater(t *testing.T) {
 	got, err := again.loadTab(tab)
 	if err != nil || len(got) != 2 || got[1].Delay != 42 {
 		t.Errorf("read back %d rows (%v), the result is not among them", len(got), err)
+	}
+}
+
+// A database that cannot be read is left as it is: no store, so nothing is
+// written over it, and the reason is kept for the user.
+func TestAnUnreadableDatabaseIsLeftAlone(t *testing.T) {
+	path := osutil.DataPath("configs.db")
+	kept := path + ".kept"
+	if err := os.Rename(path, kept); err != nil && !os.IsNotExist(err) {
+		t.Fatal(err)
+	}
+	prev := store
+	store = nil
+	t.Cleanup(func() {
+		store, storeFailure = prev, nil
+		os.RemoveAll(path)
+		os.Rename(kept, path) //nolint:errcheck
+	})
+	if err := os.Mkdir(path, 0o755); err != nil { // no file to open there
+		t.Fatal(err)
+	}
+	if rows := readConfigStore(); rows != nil || store != nil || storeFailure == nil {
+		t.Errorf("rows %v, store %v, reason %v", rows, store, storeFailure)
+	}
+	if fi, err := os.Stat(path); err != nil || !fi.IsDir() {
+		t.Errorf("what was there is gone: %v", err)
 	}
 }

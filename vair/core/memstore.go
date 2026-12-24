@@ -8,6 +8,7 @@ import (
 	"sync"
 	"sync/atomic"
 
+	"vair/internal/configdb"
 	"vair/internal/history"
 	"vair/internal/link"
 )
@@ -45,9 +46,10 @@ var (
 	memCacheGen uint64
 )
 
-// loadConfigsIntoMemory fills state.tabEntries from the durable SQLite store at
-// startup — all reads are served from memory.
-func loadConfigsIntoMemory() {
+// loadConfigsIntoMemory fills state.tabEntries at startup — all reads are served
+// from memory. rows is what was read of the database (readConfigStore); a tab
+// that is not there may have been written to it since (loadTabs).
+func loadConfigsIntoMemory(rows map[string][]configdb.Row) {
 	if store == nil {
 		return
 	}
@@ -58,10 +60,15 @@ func loadConfigsIntoMemory() {
 	}
 	state.mu.RUnlock()
 	for _, id := range ids {
-		ents, err := store.loadTab(id)
-		if err != nil {
-			continue
+		ents := entriesFromDB(rows[id])
+		if len(ents) == 0 {
+			var err error
+			if ents, err = store.loadTab(id); err != nil {
+				vlog("warning", "the configurations of a tab could not be read: %v", err)
+				continue
+			}
 		}
+		delete(rows, id)
 		state.mu.Lock()
 		state.tabEntries[id] = ents
 		state.mu.Unlock()

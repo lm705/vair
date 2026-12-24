@@ -38,6 +38,33 @@ type Recovery struct {
 	Restored int    // configurations carried into the new one
 }
 
+// startAnew sets the damaged file aside and starts a new one with what can still
+// be read of it.
+func (d *DB) startAnew() error {
+	kept := quarantine(d.path)
+	var saved *salvage
+	if kept != "" {
+		saved = readDamaged(kept)
+	} else {
+		// It could not even be renamed: once it is read, removing it is the only
+		// way left to a usable program.
+		saved = readDamaged(d.path)
+		for _, sfx := range []string{"", "-journal", "-wal", "-shm"} {
+			os.Remove(d.path + sfx) //nolint:errcheck
+		}
+	}
+	db, err := connect(d.path)
+	if err != nil {
+		return err
+	}
+	if err := prepare(db); err != nil {
+		return err
+	}
+	d.Recovery = &Recovery{Copy: kept, Restored: saved.writeTo(db)}
+	d.use(db)
+	return nil
+}
+
 // quarantine moves a damaged database aside — the file and its rollback
 // journal, renamed together so SQLite still pairs them — and returns the copy's
 // path. Older copies are removed: one damaged database is worth keeping, a
@@ -61,8 +88,8 @@ func quarantine(path string) string {
 	return dst
 }
 
-// readDamaged reads what it can from a damaged database, row by row, so a bad
-// page costs the rows on it and not the rest. Opened read-only and immutable:
+// readDamaged reads what it can from a damaged database: a bad page costs the
+// rows on it and not the rest. Opened read-only and immutable:
 // nothing is written to the copy, and a journal next to it is not replayed.
 // Read in table order, without ORDER BY: a damaged index must not cost rows
 // the table itself still holds.
@@ -144,21 +171,21 @@ func readSalvage(path string) *salvage {
 	defer db.Close()
 	db.SetMaxOpenConns(1)
 	out := &salvage{}
-	if rows, err := db.Query(`SELECT tab_id, idx, raw, name, host, port, network, security, protocol FROM configs`); err == nil {
-		for rows.Next() {
-			var c salvagedConfig
-			var name, host, network, security, protocol sql.NullString
-			var port sql.NullInt64
-			if rows.Scan(&c.tab, &c.idx, &c.raw, &name, &host, &port, &network, &security, &protocol) != nil {
-				continue
-			}
-			c.name, c.host, c.network, c.security, c.protocol = name.String, host.String, network.String, security.String, protocol.String
-			c.port = int(port.Int64)
-			if strings.TrimSpace(c.raw) != "" && c.tab != "" {
-				out.configs = append(out.configs, c)
-			}
+	// SQLite ends a read at the first page it cannot make out. The read goes on
+	// after it, at the first row that reads again.
+	for after := int64(0); ; {
+		last, err := out.readRows(db, after, -1)
+		if err == nil {
+			break
 		}
-		rows.Close()
+		next, ok := pastDamage(last, func(id int64) bool {
+			_, err := (&salvage{}).readRows(db, id, 1)
+			return err == nil
+		})
+		if !ok {
+			break
+		}
+		after = next
 	}
 	if rows, err := db.Query(`SELECT started_at, seconds, name, mode, reason, up, down FROM sessions ORDER BY id`); err == nil {
 		for rows.Next() {
@@ -170,6 +197,53 @@ func readSalvage(path string) *salvage {
 		rows.Close()
 	}
 	return out
+}
+
+// readRows adds the rows after the given id, up to limit of them (-1: all), and
+// returns the id of the last one that was read.
+func (s *salvage) readRows(db *sql.DB, after int64, limit int) (last int64, err error) {
+	last = after
+	rows, err := db.Query(`SELECT id, tab_id, idx, raw, COALESCE(name,''), COALESCE(host,''), COALESCE(port,0),
+		COALESCE(network,''), COALESCE(security,''), COALESCE(protocol,'')
+		FROM configs WHERE id > ? ORDER BY id LIMIT ?`, after, limit)
+	if err != nil {
+		return last, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id int64
+		var c salvagedConfig
+		if rows.Scan(&id, &c.tab, &c.idx, &c.raw, &c.name, &c.host, &c.port, &c.network, &c.security, &c.protocol) != nil {
+			continue
+		}
+		last = id
+		if strings.TrimSpace(c.raw) != "" && c.tab != "" {
+			s.configs = append(s.configs, c)
+		}
+	}
+	return last, rows.Err()
+}
+
+// pastDamage finds the first id past the bad one from which rows can be read:
+// steps that double until one can, then the place between the last two.
+func pastDamage(bad int64, reads func(after int64) bool) (int64, bool) {
+	good := bad
+	for step := int64(1); ; step *= 2 {
+		if step > 1<<40 {
+			return 0, false
+		}
+		if good = bad + step; reads(good) {
+			break
+		}
+	}
+	for bad+1 < good {
+		if mid := bad + (good-bad)/2; reads(mid) {
+			good = mid
+		} else {
+			bad = mid
+		}
+	}
+	return good, true
 }
 
 // writeTo writes what was read back into the new database: the
@@ -184,8 +258,6 @@ func (s *salvage) writeTo(db *sql.DB) int {
 		return 0
 	}
 	n := 0
-	// The error columns are written empty, as every other write leaves them: the
-	// loader reads them as text, and a NULL there made it skip the whole tab.
 	if st, err := tx.Prepare(`INSERT INTO configs (tab_id, idx, raw, body_hash, name, host, port, network, security, protocol, ping_err, speed_err)
 		VALUES (?,?,?,?,?,?,?,?,?,?,'','')`); err == nil {
 		for _, c := range s.configs {

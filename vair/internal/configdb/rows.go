@@ -245,21 +245,49 @@ func (d *DB) Count(tabID string) (int, error) {
 
 // Tab reads the rows of a tab in their order.
 func (d *DB) Tab(tabID string) ([]Row, error) {
-	rows, err := d.db.Query(`SELECT idx, raw, name, host, port, network, security, protocol,
-		ping, ping_status, ping_err, speed, speed_status, speed_err, speed_live, src
-		FROM configs WHERE tab_id=? ORDER BY idx ASC`, tabID)
+	tabs, err := d.read(` WHERE tab_id=?`, tabID)
+	return tabs[tabID], err
+}
+
+// Load reads the rows of every tab: the one full read of the file there is, at a
+// start, before anything else is asked of it.
+//
+// Damage in the middle of the file, which Open does not look for, shows here. It
+// read as tabs with nothing in them, and the first change to one of those was
+// written over what the file still had. It is dealt with as in Open instead.
+func (d *DB) Load() (map[string][]Row, error) {
+	tabs, err := d.read(``)
+	if !isDamage(err) {
+		return tabs, err
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.db.Close()
+	if err := d.startAnew(); err != nil {
+		return nil, err
+	}
+	return d.read(``)
+}
+
+// read reads rows by tab, in their order. A column that is NULL is an empty one:
+// what a build of long ago left out must not cost a tab.
+func (d *DB) read(where string, args ...interface{}) (map[string][]Row, error) {
+	rows, err := d.db.Query(`SELECT tab_id, idx, raw, COALESCE(name,''), COALESCE(host,''), COALESCE(port,0),
+		COALESCE(network,''), COALESCE(security,''), COALESCE(protocol,''), ping, ping_status, COALESCE(ping_err,''),
+		speed, speed_status, COALESCE(speed_err,''), speed_live, src FROM configs`+where+` ORDER BY tab_id, idx`, args...)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var out []Row
+	tabs := map[string][]Row{}
 	for rows.Next() {
+		var tab string
 		var r Row
-		if err := rows.Scan(&r.Index, &r.Raw, &r.Name, &r.Host, &r.Port, &r.Network, &r.Security, &r.Protocol,
+		if err := rows.Scan(&tab, &r.Index, &r.Raw, &r.Name, &r.Host, &r.Port, &r.Network, &r.Security, &r.Protocol,
 			&r.Ping, &r.PingStatus, &r.PingErr, &r.Speed, &r.SpeedStatus, &r.SpeedErr, &r.SpeedLive, &r.Src); err != nil {
 			return nil, err
 		}
-		out = append(out, r)
+		tabs[tab] = append(tabs[tab], r)
 	}
-	return out, rows.Err()
+	return tabs, rows.Err()
 }

@@ -53,10 +53,7 @@ func Init() {
 	// nothing is driving. After the block is settled, so the machine is never
 	// unblocked and routed at the same time.
 	sweepGhostTunnelAtStart()
-	if s, err := openConfigStore(); err == nil {
-		store = s
-		go s.resultFlusher()
-	}
+	rows := readConfigStore()
 	loadTabs()
 	// Rows of tabs that the list does not have — it could not be read, or an
 	// older build lost them — come back as tabs of their own rather than being
@@ -64,7 +61,7 @@ func Init() {
 	if store != nil {
 		recoverOrphanTabs()
 	}
-	loadConfigsIntoMemory()
+	loadConfigsIntoMemory(rows)
 	saveTabs()
 	loadSettings()
 	// Announce to a frontend that may already be mounted (async startup).

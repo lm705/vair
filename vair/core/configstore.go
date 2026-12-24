@@ -42,6 +42,31 @@ func openConfigStore() (*configStore, error) {
 	return &configStore{DB: db}, nil
 }
 
+// storeFailure is why there is no database in this session.
+var storeFailure error
+
+// readConfigStore opens the database at a start and reads every row there is.
+//
+// One that cannot be read — another program holds it, the disk fails — is left
+// alone for the session: store stays nil, and nothing is written. The tabs would
+// come up empty, and the first change to one would replace what the file has.
+func readConfigStore() map[string][]configdb.Row {
+	s, err := openConfigStore()
+	var rows map[string][]configdb.Row
+	if err == nil {
+		if rows, err = s.Load(); err != nil {
+			s.Close()
+		}
+	}
+	if err != nil {
+		storeFailure = err
+		return nil
+	}
+	store = s
+	go s.resultFlusher()
+	return rows
+}
+
 // dbRow is a row as the database has it.
 func dbRow(e *ConfigEntry) configdb.Row {
 	d := e.snap()
@@ -77,11 +102,15 @@ func (s *configStore) loadTab(tabID string) ([]*ConfigEntry, error) {
 	if err != nil {
 		return nil, err
 	}
+	return entriesFromDB(rows), nil
+}
+
+func entriesFromDB(rows []configdb.Row) []*ConfigEntry {
 	out := make([]*ConfigEntry, len(rows))
 	for i, r := range rows {
 		out[i] = entryFromDB(r)
 	}
-	return out, nil
+	return out
 }
 
 // writeEntries puts the given rows in place of a tab's, all or nothing.
@@ -237,17 +266,27 @@ func (s *configStore) resultFlusher() {
 // announceDBRecovery tells the user, once the program is up: in the log, and in
 // a notification, since a window may not be open yet.
 func announceDBRecovery() {
+	settingsMu.RLock()
+	ru := appSettings.Language == "ru"
+	settingsMu.RUnlock()
+	if store == nil && storeFailure != nil {
+		vlog("error", "the configuration database could not be read, nothing is saved to it until the next start: %v", storeFailure)
+		storeFailure = nil
+		if ru {
+			desktopNotify("Vair", "База конфигураций не читается, поэтому вкладки пусты. Файл не изменён. Конфигурации, добавленные сейчас, не сохранятся. Перезапустите Vair")
+			return
+		}
+		desktopNotify("Vair", "The configuration database could not be read, so the tabs are empty. The file is unchanged. Configurations added now will not be saved. Restart Vair")
+		return
+	}
 	if store == nil || store.Recovery == nil {
 		return
 	}
 	r := store.Recovery
 	store.Recovery = nil
 	vlog("warning", "the configuration database was damaged: %d configuration(s) were recovered; the damaged file is kept as %s", r.Restored, r.Copy)
-	settingsMu.RLock()
-	lang := appSettings.Language
-	settingsMu.RUnlock()
 	name := filepath.Base(r.Copy)
-	if lang == "ru" {
+	if ru {
 		desktopNotify("Vair", fmt.Sprintf("База конфигураций была повреждена. Восстановлено конфигураций: %d. Повреждённый файл сохранён как %s в папке данных Vair", r.Restored, name))
 		return
 	}
