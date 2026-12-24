@@ -80,10 +80,30 @@ contents:
   # service the user never asked for. The GUI runs vair-helper-install through
   # pkexec when the user first turns TUN mode on, which is also the one moment
   # they are asked for a password.
+  #
+  # On rpm systems the helper itself is in /usr/libexec, with a link where the
+  # others have it. SELinux, which Fedora enforces, gives a service the rights of
+  # its program file's label: what is under /usr/lib is labelled as a library,
+  # and a service started from there may neither run nft nor open /dev/net/tun.
   - src: "./bin/vair-helper"
     dst: "/usr/lib/vair/vair-helper"
+    packager: deb
     file_info:
       mode: 0755
+  - src: "./bin/vair-helper"
+    dst: "/usr/lib/vair/vair-helper"
+    packager: archlinux
+    file_info:
+      mode: 0755
+  - src: "./bin/vair-helper"
+    dst: "/usr/libexec/vair/vair-helper"
+    packager: rpm
+    file_info:
+      mode: 0755
+  - src: "/usr/libexec/vair/vair-helper"
+    dst: "/usr/lib/vair/vair-helper"
+    type: symlink
+    packager: rpm
   - src: "./bin/vair-helper-install"
     dst: "/usr/lib/vair/vair-helper-install"
     file_info:
