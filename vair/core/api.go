@@ -364,6 +364,34 @@ func BeginPaste(tabID string) {
 // Returns how many configs the chunk contained.
 func PasteChunk(tabID, raw string) int { return addRows(tabID, parseConfigLines(raw)) }
 
+// PasteContents is what a text holds, before anything of it is added.
+type PasteContents struct {
+	Configs int `json:"configs"`
+	// Names are the first few, each with its protocol.
+	Names []PastedName `json:"names,omitempty"`
+}
+
+// PastedName is one of them.
+type PastedName struct {
+	Name     string `json:"name"`
+	Protocol string `json:"protocol"`
+}
+
+// pasteNamesShown is how many configurations of a text are named.
+const pasteNamesShown = 5
+
+// ReadPaste says what PasteChunk would add from a text: the window asks before
+// it takes what a vair:// link brought, and has to show all of it. It read the
+// text by itself, and a list in base64 came out as no configurations at all.
+func ReadPaste(raw string) PasteContents {
+	entries := parseConfigLines(raw)
+	c := PasteContents{Configs: len(entries)}
+	for _, e := range entries[:min(len(entries), pasteNamesShown)] {
+		c.Names = append(c.Names, PastedName{Name: e.Name, Protocol: e.Protocol})
+	}
+	return c
+}
+
 // addRows puts configurations at the end of a tab, in memory only, and returns
 // how many went in: none when the tab is gone.
 func addRows(tabID string, entries []*ConfigEntry) int {

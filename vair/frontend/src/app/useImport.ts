@@ -50,9 +50,10 @@ export function useImport(
   // caps a binding call at 64MB). BeginPaste is told the tab this window shows
   // (the program may not have heard of the click on it yet) and names the one
   // the rows go to: on Sources that is a tab of the user's. EndPaste does ONE
-  // SQLite write for the whole paste.
+  // SQLite write for the whole paste. Answers how many configurations went in.
   const pasteConfigs = async (tab: string, text: string) => {
     const tabId = await ConfigService.BeginPaste(tab)
+    let added = 0
     try {
       let start = 0
       while (start < text.length) {
@@ -61,12 +62,13 @@ export function useImport(
           const nl = text.lastIndexOf('\n', end)
           if (nl > start) end = nl + 1 // don't split a config line
         }
-        await ConfigService.PasteChunk(tabId, text.slice(start, end))
+        added += await ConfigService.PasteChunk(tabId, text.slice(start, end))
         start = end
       }
     } finally {
       await ConfigService.EndPaste(tabId)
     }
+    return added
   }
   // importPayload routes a paste / QR / deep-link payload: a subscription URL
   // becomes a tab source; configs are pasted (a new tab is created on Sources).
@@ -84,9 +86,11 @@ export function useImport(
         return
       }
       pasteConfigs(tabId, text).then(
-        () => {
+        (n) => {
           pasted()
-          if (toastAdded) showToast(toastAdded)
+          // Text that only looked like configurations: said, not passed over.
+          if (n === 0) showToast(tt('No configurations found in the text'))
+          else if (toastAdded) showToast(toastAdded)
         },
         (e) => showToast(tt('Not added') + ': ' + callError(e)),
       )

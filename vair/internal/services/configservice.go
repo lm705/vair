@@ -136,6 +136,9 @@ func (c *ConfigService) IndicesOf(tabId string, raws []string) []int {
 	return core.IndicesOf(tabId, raws)
 }
 
+// ReadPaste says what a text holds, before anything of it is added.
+func (c *ConfigService) ReadPaste(raw string) core.PasteContents { return core.ReadPaste(raw) }
+
 // BeginPaste resolves the paste target ONCE from the tab the window shows
 // (core.PasteTarget), marks it loading, and returns its id. Subsequent
 // PasteChunk/EndPaste calls carry this id, so switching tabs mid-paste can't

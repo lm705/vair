@@ -77,5 +77,5 @@ export function pasteworthy(text: string): boolean {
   if (/^proxies\s*:/m.test(text)) return true
   // base64-encoded subscription body
   const t = text.trim()
-  return t.length > 50 && /^[A-Za-z0-9+/=\r\n]+$/.test(t)
+  return t.length > 50 && /^[A-Za-z0-9+/=_\r\n-]+$/.test(t)
 }

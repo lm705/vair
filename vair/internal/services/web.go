@@ -15,7 +15,7 @@ var forWeb = []string{
 	"AutoService: Enabled SetEnabled SwitchNow Sweep Candidates ConnectCand ReloadPool MainVisible Sessions ClearSessions",
 	"ConfigService: Count Window Stats Reload BuildConfigURL ConfigToForm AddConfig UpdateConfig Indices RawsAll RawsFor " +
 		"DeleteFailed ToggleFavorite Favorites RemoveFavorites RestoreFavorites RenameEntry MoveEntries DeleteEntries UndoDelete " +
-		"IndicesOf BeginPaste PasteChunk EndPaste DeleteDuplicatesOf History HistoryRaw",
+		"IndicesOf ReadPaste BeginPaste PasteChunk EndPaste DeleteDuplicatesOf History HistoryRaw",
 	"ConnService: Connect Disconnect ReleaseBlock State SessionInfo LastKey CheckExit PingLive ConnectChain AppInfo",
 	"ConnectionsService: List Totals ClearTotals Tracking SetTracking MissedEarlier Bypass",
 	"DPIService: Status SetEnabled SetPart UpdateBundle Manifest StartPick CancelPick PickStatus UsePreset StartVPNPick " +
