@@ -21,9 +21,10 @@ priority: "optional"
 # spam-harvesting target.
 maintainer: "lm705 <lm705@users.noreply.github.com>"
 description: |
-  VPN client for VLESS/VMess/Trojan/Shadowsocks.
-  Manages subscription tabs, tests configs for latency and speed, and routes
-  traffic through xray-core or sing-box.
+  VPN client with built-in zapret2 DPI bypass: VLESS, VMess, Trojan,
+  Shadowsocks, Hysteria, TUIC, WireGuard and others.
+  Manages subscription tabs, tests configurations for latency and speed, and
+  routes traffic through xray-core or sing-box.
 vendor: "lm705"
 homepage: "https://github.com/lm705/vair"
 license: "GPL-3.0"
@@ -157,7 +158,7 @@ rpm:
   # rpm insists on a one-line Summary; the block description above becomes
   # %description. Without this, nfpm derives the summary from the first line of
   # the description, which reads oddly mid-sentence.
-  summary: "VPN client for VLESS/VMess/Trojan/Shadowsocks"
+  summary: "VPN client with built-in zapret2 DPI bypass"
   group: "Applications/Internet"
 
 overrides:
@@ -191,11 +192,3 @@ scripts:
   # why this is preremove and not part of postremove.
   preremove: "./build/linux/nfpm/scripts/preremove.sh"
   postremove: "./build/linux/nfpm/scripts/postremove.sh"
-
-# If you build with -tags gtk3 (legacy WebKit2GTK 4.1 — supported through v3.0.x,
-# removed in v3.1), swap the dependency sets above for:
-#
-# depends:  [libgtk-3-0, libwebkit2gtk-4.1-0, xdg-utils]
-# overrides:
-#   rpm:       { depends: [gtk3, webkit2gtk4.1, xdg-utils] }
-#   archlinux: { depends: [gtk3, webkit2gtk-4.1, xdg-utils] }
