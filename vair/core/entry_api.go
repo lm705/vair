@@ -41,7 +41,7 @@ func RenameEntry(idx int, raw, name string) bool {
 	state.mu.Unlock()
 	memInvalidate(tabID)
 	if store != nil {
-		if err := store.Rename(tabID, now, name, newRaw); err != nil {
+		if err := store.Rename(tabID, now, oldRaw, name, newRaw); err != nil {
 			vlog("warning", "a new name could not be saved: %v", err)
 		}
 	}

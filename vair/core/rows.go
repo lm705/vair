@@ -82,8 +82,25 @@ func removeRows(tabID string, gone map[*ConfigEntry]bool) int {
 	// All of them is one statement, far faster than 260k indices in parts.
 	if len(kept) == 0 {
 		dbPersist(tabID)
-	} else if err := store.DeleteRows(tabID, idx); err != nil {
+		return len(idx)
+	}
+	// The indices are those of the list as it was left here. Moved or loaded
+	// again since, it is written whole: by then they may be other rows' ones.
+	changed := false
+	err := store.DeleteRows(tabID, func() []int {
+		state.mu.RLock()
+		defer state.mu.RUnlock()
+		if now := state.tabEntries[tabID]; len(now) != len(kept) || &now[0] != &kept[0] {
+			changed = true
+			return nil
+		}
+		return idx
+	})
+	if err != nil {
 		vlog("warning", "removed configurations could not be deleted from the database: %v", err)
+	}
+	if changed {
+		dbPersist(tabID)
 	}
 	return len(idx)
 }

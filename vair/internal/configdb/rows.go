@@ -137,10 +137,12 @@ func (d *DB) DeleteTab(tabID string) error {
 
 // DeleteRows removes the given rows of a tab, by index, in chunks, without
 // rewriting the ones that stay: far faster than that when a few rows of a large
-// tab go. What stays keeps its index, gaps and all.
-func (d *DB) DeleteRows(tabID string, idxs []int) error {
+// tab go. What stays keeps its index, gaps and all. rows is asked once the
+// write's turn has come: a write before it may have numbered the tab anew.
+func (d *DB) DeleteRows(tabID string, rows func() []int) error {
 	d.mu.Lock()
 	defer d.mu.Unlock()
+	idxs := rows()
 	const chunk = 4000
 	for off := 0; off < len(idxs); off += chunk {
 		part := idxs[off:min(off+chunk, len(idxs))]
@@ -201,12 +203,13 @@ func (d *DB) ResetResults(tabID string) error {
 	return err
 }
 
-// Rename writes a configuration's new name, and its link, which carries it.
-func (d *DB) Rename(tabID string, idx int, name, raw string) error {
+// Rename writes a configuration's new name, and its link, which carries it. old
+// is the link it had: a row that has another one by now is not the one meant.
+func (d *DB) Rename(tabID string, idx int, old, name, raw string) error {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	_, err := d.db.Exec(`UPDATE configs SET name=?, raw=?, body_hash=? WHERE tab_id=? AND idx=?`,
-		name, raw, link.DedupHash(raw), tabID, idx)
+	_, err := d.db.Exec(`UPDATE configs SET name=?, raw=?, body_hash=? WHERE tab_id=? AND idx=? AND raw=?`,
+		name, raw, link.DedupHash(raw), tabID, idx, old)
 	return err
 }
 

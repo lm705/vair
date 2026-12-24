@@ -2,6 +2,9 @@ package core
 
 import (
 	"testing"
+	"time"
+
+	"vair/internal/configdb"
 )
 
 func mkEntry(idx int, raw string, ping int64, ps Status, speed float64, ss Status) *ConfigEntry {
@@ -98,5 +101,60 @@ func TestATabBeingDeletedIsNotRecovered(t *testing.T) {
 	}
 	if len(tabsBeingDeleted()) != 0 {
 		t.Error("still marked as being deleted")
+	}
+}
+
+// Rows removed while the tab was given another order are the ones that go from
+// the database, not the ones that have their numbers now.
+func TestRowsRemovedWhileTheTabIsReordered(t *testing.T) {
+	s, err := openConfigStore()
+	if err != nil {
+		t.Fatal(err)
+	}
+	prev := store
+	store = s
+	const tab = "tab-race"
+	state.mu.Lock()
+	prevTabs := state.tabs
+	state.tabs = []Tab{{ID: "main", IsMain: true}, {ID: tab, Closable: true}}
+	state.mu.Unlock()
+	rows := rowsOf("vless://u@a:443?type=tcp#A", "vless://u@b:443?type=tcp#B", "vless://u@c:443?type=tcp#C", "vless://u@d:443?type=tcp#D")
+	restore := memSetup(tab, rows)
+	t.Cleanup(func() {
+		restore()
+		s.DeleteTab(tab) //nolint:errcheck
+		store = prev
+		s.Close()
+		state.mu.Lock()
+		state.tabs = prevTabs
+		state.mu.Unlock()
+	})
+	dbPersist(tab)
+
+	// A write under way holds the turn; behind it, A goes, and the rest is
+	// turned round before the database is asked to delete it.
+	busy, free := make(chan struct{}), make(chan struct{})
+	go s.WriteResults(func() map[string][]configdb.Row { close(busy); <-free; return nil }) //nolint:errcheck
+	<-busy
+	done := make(chan struct{})
+	go func() { removeRows(tab, map[*ConfigEntry]bool{rows[0]: true}); close(done) }()
+	for tabRows(tab) != 3 {
+		time.Sleep(time.Millisecond)
+	}
+	turned := []*ConfigEntry{rows[3], rows[2], rows[1]}
+	state.mu.Lock()
+	number(turned)
+	state.tabEntries[tab] = turned
+	state.mu.Unlock()
+	close(free)
+	<-done
+
+	got, err := s.loadTab(tab)
+	var names string
+	for _, e := range got {
+		names += e.Raw[len(e.Raw)-1:]
+	}
+	if err != nil || names != "DCB" {
+		t.Errorf("in the database: %q (%v), want DCB", names, err)
 	}
 }

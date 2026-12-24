@@ -129,7 +129,11 @@ func TestTheRowsOfATab(t *testing.T) {
 	if err := d.WriteResults(func() map[string][]Row { return map[string][]Row{"t": {one}} }); err != nil {
 		t.Fatal(err)
 	}
-	if err := d.Rename("t", 0, "new", "vless://u@h:443?type=tcp#new"); err != nil {
+	if err := d.Rename("t", 0, rows[0].Raw, "new", "vless://u@h:443?type=tcp#new"); err != nil {
+		t.Fatal(err)
+	}
+	// The row has another link by now: it was meant for the one that was there.
+	if err := d.Rename("t", 2, rows[0].Raw, "wrong", "vless://u@h:443?type=tcp#wrong"); err != nil {
 		t.Fatal(err)
 	}
 	got, _ := d.Tab("t")
@@ -137,7 +141,7 @@ func TestTheRowsOfATab(t *testing.T) {
 		t.Errorf("after a result and a rename: %+v", got)
 	}
 
-	if err := d.DeleteRows("t", []int{1, 2}); err != nil {
+	if err := d.DeleteRows("t", func() []int { return []int{1, 2} }); err != nil {
 		t.Fatal(err)
 	}
 	if got := indices(t, d, "t"); !reflect.DeepEqual(got, []int{0, 3}) {
