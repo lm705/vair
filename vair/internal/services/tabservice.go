@@ -75,10 +75,10 @@ func (t *TabService) SetRefresh(id string, min int, disabled bool, test string) 
 // files' metadata (name/path/size/mtime) for the tab-settings Files list.
 func (t *TabService) PickFiles() []core.TabFile {
 	dlg := shell.App().Dialog.OpenFile().
-		SetTitle("Vair — add config files").
+		SetTitle(shell.T("Vair — add config files", "Vair — файлы с конфигурациями")).
 		CanChooseFiles(true).
-		AddFilter("Config lists (*.txt)", "*.txt").
-		AddFilter("All files (*.*)", "*.*")
+		AddFilter(shell.T("Config lists", "Списки конфигураций")+" (*.txt)", "*.txt").
+		AddFilter(shell.T("All files", "Все файлы")+" (*.*)", "*.*")
 	paths, err := dlg.PromptForMultipleSelection()
 	if err != nil || len(paths) == 0 {
 		return nil

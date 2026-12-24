@@ -50,10 +50,14 @@ func (s *SettingsService) Change(patch map[string]any) (core.AppSettings, error)
 // remote-access port or LAN sharing waited for the next unrelated change.
 func afterSettingsChange(old, applied core.AppSettings) {
 	if applied.AutostartEnabled != old.AutostartEnabled {
-		_ = shell.ApplyAutostart(applied.AutostartEnabled)
+		if err := shell.ApplyAutostart(applied.AutostartEnabled); err != nil {
+			core.LogEvent("error", "autostart: %v", err)
+		}
 	}
 	if applied.DeepLinkEnabled != old.DeepLinkEnabled {
-		_ = shell.RegisterDeepLink(applied.DeepLinkEnabled)
+		if err := shell.RegisterDeepLink(applied.DeepLinkEnabled); err != nil {
+			core.LogEvent("error", "vair:// links: %v", err)
+		}
 	}
 	// Switching the watch on sends one notification straight away, so whether
 	// this machine shows them is answered now rather than during an outage.
@@ -214,7 +218,7 @@ func (s *SettingsService) OpenReportFolder() {
 // that took. Progress is reported as export_progress (see core).
 func (s *SettingsService) Export() string {
 	path, err := shell.App().Dialog.SaveFile().
-		SetMessage("Vair — export settings").
+		SetMessage(shell.T("Vair — export settings", "Vair — экспорт настроек")).
 		SetFilename(core.ExportSettingsFilename()).
 		AddFilter("JSON (*.json)", "*.json").
 		PromptForSingleSelection()
@@ -236,7 +240,7 @@ func (s *SettingsService) BackupProgress() core.BackupProgress { return core.Bac
 // Returns "" on success, "cancelled", or an error text.
 func (s *SettingsService) Import(includeTabs bool) string {
 	paths, err := shell.App().Dialog.OpenFile().
-		SetTitle("Vair — import settings").
+		SetTitle(shell.T("Vair — import settings", "Vair — импорт настроек")).
 		CanChooseFiles(true).
 		AddFilter("JSON (*.json)", "*.json").
 		PromptForMultipleSelection()
