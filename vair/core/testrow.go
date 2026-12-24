@@ -24,8 +24,8 @@ type rowTest struct {
 	run  *testRun
 	e    *ConfigEntry
 	tab  string
-	what testKind    // testPing, testSpeed (with the ping before it) or testExit
-	was  ConfigEntry // the row before the test
+	what testKind  // testPing, testSpeed (with the ping before it) or testExit
+	was  EntryData // the row before the test
 	// Under e.mu.
 	finished bool // there is a result
 	asked    bool // and it is about the server: an engine ran, and asked it
@@ -101,7 +101,7 @@ func (t *rowTest) begin() {
 	if *slot != nil && !(*slot).finished {
 		(*slot).giveBack()
 	}
-	*slot, t.was = t, *e
+	*slot, t.was = t, e.EntryData
 	switch t.what {
 	case testExit:
 		e.ExitStatus, e.ExitErr = StatusTestingExit, ""

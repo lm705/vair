@@ -63,11 +63,11 @@ func TestMigrateBodyHash(t *testing.T) {
 }
 
 func mkEntry(idx int, raw string, ping int64, ps Status, speed float64, ss Status) *ConfigEntry {
-	return &ConfigEntry{
+	return entryOf(EntryData{
 		Index: idx, Raw: raw, Name: raw, Host: "h", Port: 443,
 		Network: "tcp", Security: "reality", Protocol: "vless",
 		Delay: ping, PingStatus: ps, SpeedMBps: speed, SpeedStatus: ss,
-	}
+	})
 }
 
 // TestConfigStore covers the SQLite persistence layer that production still uses:

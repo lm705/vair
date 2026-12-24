@@ -78,11 +78,11 @@ func TestAnHTTPErrorFromTheTestFileIsNotAFailedConfig(t *testing.T) {
 func TestDeleteFailedCountsWhatItRemoves(t *testing.T) {
 	const tab = "tab-count-test"
 	entries := []*ConfigEntry{
-		{PingStatus: StatusOK, SpeedStatus: StatusOK},
-		{PingStatus: StatusFailed, SpeedStatus: StatusSkipped},
-		{PingStatus: StatusOK, SpeedStatus: StatusFailed},
+		entryOf(EntryData{PingStatus: StatusOK, SpeedStatus: StatusOK}),
+		entryOf(EntryData{PingStatus: StatusFailed, SpeedStatus: StatusSkipped}),
+		entryOf(EntryData{PingStatus: StatusOK, SpeedStatus: StatusFailed}),
 		// The test file refused: no speed, and not a failure.
-		{PingStatus: StatusOK, SpeedStatus: StatusSkipped, SpeedErr: "HTTP 429"},
+		entryOf(EntryData{PingStatus: StatusOK, SpeedStatus: StatusSkipped, SpeedErr: "HTTP 429"}),
 	}
 	state.mu.Lock()
 	prev, had := state.tabEntries[tab]

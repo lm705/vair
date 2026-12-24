@@ -34,7 +34,7 @@ func TestALaunchWithSourcesDoesNotGoOut(t *testing.T) {
 	sourceDefs = []SourceDef{{srv.URL + "/list.txt", ""}}
 	sourcesDeferred.Store(false)
 
-	defer memSetup("main", []*ConfigEntry{{Raw: "vless://00000000-0000-0000-0000-000000000000@192.0.2.2:443#kept"}})()
+	defer memSetup("main", []*ConfigEntry{entryOf(EntryData{Raw: "vless://00000000-0000-0000-0000-000000000000@192.0.2.2:443#kept"})})()
 	refreshSourcesAtStart()
 	time.Sleep(300 * time.Millisecond)
 	if n := hits.Load(); n != 0 {
@@ -89,14 +89,14 @@ func deferredRefreshSetup(t *testing.T, h http.HandlerFunc) (*ConfigEntry, *even
 		settingsMu.Unlock()
 		sourcesDeferred.Store(false)
 	})
-	measured := &ConfigEntry{
+	measured := entryOf(EntryData{
 		Raw:         "vless://00000000-0000-0000-0000-000000000000@192.0.2.2:443?security=none#Finland - 1",
 		Host:        "192.0.2.2",
 		PingStatus:  StatusOK,
 		Delay:       120,
 		SpeedStatus: StatusOK,
 		SpeedMBps:   7.5,
-	}
+	})
 	t.Cleanup(memSetup("main", []*ConfigEntry{measured}))
 	return measured, log
 }

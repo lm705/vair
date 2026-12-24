@@ -30,8 +30,9 @@ const (
 	StatusSkipped      Status = "skipped"
 )
 
-type ConfigEntry struct {
-	mu          sync.Mutex
+// EntryData is what a row of a tab holds: the server's link, the columns made
+// of it and the results of its tests.
+type EntryData struct {
 	Index       int     `json:"index"`
 	Raw         string  `json:"raw"`
 	Name        string  `json:"name"`
@@ -60,15 +61,26 @@ type ConfigEntry struct {
 	// Src is the tab's source the configuration came from (srcKey), 0 for one
 	// that came from none or before sources were noted.
 	Src int64 `json:"-"`
+}
+
+// ConfigEntry is a row in its tab. A test writes to it while the table, AUTO and
+// the database read it, so it is read through snap. What names the row (Raw,
+// Name, Index) changes with state.mu held as well: under that, it is read as is.
+type ConfigEntry struct {
+	mu sync.Mutex
+	EntryData
 	// The tests that write the results now (rowTest): one of the ping and the
 	// speed, one of the exit IP.
 	delayTest, exitTest *rowTest
 }
 
-func (e *ConfigEntry) snap() ConfigEntry {
+func entryOf(d EntryData) *ConfigEntry { return &ConfigEntry{EntryData: d} }
+
+// snap is the row as it is now.
+func (e *ConfigEntry) snap() EntryData {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	return *e
+	return e.EntryData
 }
 
 // ─────────────────────────── connection types ────────────────────

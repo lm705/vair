@@ -619,7 +619,7 @@ func lessKey(a, b *sortKey, mode string) bool {
 
 // memWindow returns the requested window of rows (as snapshots), the total
 // matching count, and — when withStats — the header counters.
-func memWindow(tabID string, q windowQuery, favorites []string, withStats bool) (rows []ConfigEntry, total int, st tabStatsT) {
+func memWindow(tabID string, q windowQuery, favorites []string, withStats bool) (rows []EntryData, total int, st tabStatsT) {
 	ord := memOrder(tabID, q, favorites)
 	total = len(ord)
 	off := q.offset
@@ -634,7 +634,7 @@ func memWindow(tabID string, q windowQuery, favorites []string, withStats bool) 
 		end = total
 	}
 	win := ord[off:end]
-	rows = make([]ConfigEntry, len(win))
+	rows = make([]EntryData, len(win))
 	for i, e := range win {
 		rows[i] = e.snap()
 	}

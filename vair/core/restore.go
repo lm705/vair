@@ -101,7 +101,7 @@ func restoreLastSession() {
 		// in a notification — because a restore that silently does nothing
 		// reads as the setting not working.
 		held := killswitch.Held()
-		setConnError(state.conn, &ConfigEntry{Name: lost}, "", restoreLostMessage(len(chain) > 1, held))
+		setConnError(state.conn, entryOf(EntryData{Name: lost}), "", restoreLostMessage(len(chain) > 1, held))
 		if held {
 			desktopNotify("Vair", notifyRestoreFailed())
 		} else {

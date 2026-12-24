@@ -722,7 +722,7 @@ func (s *configStore) flushResults() {
 	tested := s.tested
 	s.tested = nil
 	s.resMu.Unlock()
-	rows := map[string][]ConfigEntry{}
+	rows := map[string][]EntryData{}
 	state.mu.RLock()
 	for tabID, es := range tested {
 		for _, e := range state.tabEntries[tabID] {
@@ -795,12 +795,12 @@ func (s *configStore) tabCount(tabID string) (int, error) {
 const windowCols = `idx, raw, name, host, port, network, security, protocol,
 	ping, ping_status, ping_err, speed, speed_status, speed_err, speed_live, src`
 
-// scanWindowRows reads rows selected with windowCols into ConfigEntry values.
-func scanWindowRows(r *sql.Rows) ([]ConfigEntry, error) {
+// scanWindowRows reads rows selected with windowCols.
+func scanWindowRows(r *sql.Rows) ([]EntryData, error) {
 	defer r.Close()
-	var rows []ConfigEntry
+	var rows []EntryData
 	for r.Next() {
-		var e ConfigEntry
+		var e EntryData
 		var ps, ss string
 		if err := r.Scan(&e.Index, &e.Raw, &e.Name, &e.Host, &e.Port, &e.Network, &e.Security, &e.Protocol,
 			&e.Delay, &ps, &e.PingErr, &e.SpeedMBps, &ss, &e.SpeedErr, &e.SpeedLive, &e.Src); err != nil {
@@ -831,8 +831,7 @@ func (s *configStore) allEntriesOrdered(tabID string) ([]*ConfigEntry, error) {
 	}
 	out := make([]*ConfigEntry, len(vals))
 	for i := range vals {
-		e := vals[i]
-		out[i] = &e
+		out[i] = entryOf(vals[i])
 	}
 	return out, nil
 }

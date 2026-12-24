@@ -33,10 +33,10 @@ func TestSingboxVersionIsReadFromWhatTheEnginePrints(t *testing.T) {
 // cache, and dropping it on an engine we could not identify would silently
 // change how split routing resolves names.
 func TestTheDNSCacheKeyFollowsTheEngineThatWillReadIt(t *testing.T) {
-	old := singboxVer
+	major, minor, known := singboxVer.major, singboxVer.minor, singboxVer.known
 	t.Cleanup(func() {
 		singboxVer.Lock()
-		singboxVer.major, singboxVer.minor, singboxVer.known = old.major, old.minor, old.known
+		singboxVer.major, singboxVer.minor, singboxVer.known = major, minor, known
 		singboxVer.Unlock()
 	})
 	set := func(major, minor int, known bool) {

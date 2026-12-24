@@ -52,7 +52,7 @@ func TestFetchExitSaysWhyItFailed(t *testing.T) {
 // check with them.
 func TestTabResetClearsExitIP(t *testing.T) {
 	const tab = "exit-reset-test"
-	e := &ConfigEntry{Index: 0, Raw: "vless://x@1.2.3.4:443#r", ExitStatus: StatusOK, ExitIP: "203.0.113.9", ExitCC: "DE", ExitCountry: "Germany", ExitCity: "Berlin", ExitISP: "Net"}
+	e := entryOf(EntryData{Index: 0, Raw: "vless://x@1.2.3.4:443#r", ExitStatus: StatusOK, ExitIP: "203.0.113.9", ExitCC: "DE", ExitCountry: "Germany", ExitCity: "Berlin", ExitISP: "Net"})
 	state.mu.Lock()
 	prev := state.tabEntries[tab]
 	state.tabEntries[tab] = []*ConfigEntry{e}

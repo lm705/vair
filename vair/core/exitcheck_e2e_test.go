@@ -44,7 +44,7 @@ func TestExitCheckThroughTheConfigsEngine(t *testing.T) {
 				map[string]interface{}{"action": "allow", "ip": []string{"127.0.0.0/8"}}}}}},
 	}, port)
 
-	entry := &ConfigEntry{Raw: "vless://" + e26UUID + "@127.0.0.1:" + strconv.Itoa(port) + "?type=ws&path=%2Fws#exit"}
+	entry := entryOf(EntryData{Raw: "vless://" + e26UUID + "@127.0.0.1:" + strconv.Itoa(port) + "?type=ws&path=%2Fws#exit"})
 	runTheRow := func(e *ConfigEntry) {
 		run := beginTest(testOne, "")
 		defer run.end()
@@ -60,7 +60,7 @@ func TestExitCheckThroughTheConfigsEngine(t *testing.T) {
 	}
 
 	// A server that is not there: a failed check with a reason, no address.
-	dead := &ConfigEntry{Raw: "vless://" + e26UUID + "@127.0.0.1:" + strconv.Itoa(e26FreePort(t)) + "?type=ws&path=%2Fws#dead"}
+	dead := entryOf(EntryData{Raw: "vless://" + e26UUID + "@127.0.0.1:" + strconv.Itoa(e26FreePort(t)) + "?type=ws&path=%2Fws#dead"})
 	runTheRow(dead)
 	if d := dead.snap(); d.ExitStatus != StatusFailed || d.ExitIP != "" || d.ExitErr == "" {
 		t.Fatalf("dead server = %+v", d)
@@ -68,8 +68,8 @@ func TestExitCheckThroughTheConfigsEngine(t *testing.T) {
 
 	// IP ALL over a tab: every row gets its answer, and the run ends.
 	const tab = "exit-all-test"
-	good := &ConfigEntry{Index: 0, Raw: entry.Raw}
-	gone := &ConfigEntry{Index: 1, Raw: dead.Raw}
+	good := entryOf(EntryData{Index: 0, Raw: entry.Raw})
+	gone := entryOf(EntryData{Index: 1, Raw: dead.Raw})
 	state.mu.Lock()
 	prevTab, prevEntries := state.activeTab, state.tabEntries[tab]
 	state.activeTab = tab

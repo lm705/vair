@@ -36,7 +36,7 @@ func connectedFixture(t *testing.T, iface string) (session uint64, engines []*en
 	session = lastSession.Add(1)
 	raw := "vless://x@h:1#T"
 	state.mu.Lock()
-	state.tabEntries["watch-t"] = []*ConfigEntry{{Index: 0, Raw: raw, Name: "T"}}
+	state.tabEntries["watch-t"] = []*ConfigEntry{entryOf(EntryData{Index: 0, Raw: raw, Name: "T"})}
 	state.mu.Unlock()
 	t.Cleanup(func() {
 		state.mu.Lock()

@@ -3,7 +3,7 @@ package core
 import "testing"
 
 func dedupEntry(name, raw string) *ConfigEntry {
-	return &ConfigEntry{Name: name, Raw: raw, Protocol: "vless", Host: "a.example.com", Network: "tcp", Security: "reality"}
+	return entryOf(EntryData{Name: name, Raw: raw, Protocol: "vless", Host: "a.example.com", Network: "tcp", Security: "reality"})
 }
 
 // Of a set of duplicates the copy the exclude filter shows is the one kept,

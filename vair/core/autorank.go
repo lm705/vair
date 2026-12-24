@@ -122,7 +122,7 @@ func autoTabExcludeRulesLocked(pool []string) map[string][]string {
 
 // autoEntryExcluded reports whether a config (already snapped) is hidden by its
 // tab's exclude rules. rules is the slice for that tab (nil ⇒ never excluded).
-func autoEntryExcluded(es ConfigEntry, rules []string) bool {
+func autoEntryExcluded(es EntryData, rules []string) bool {
 	if len(rules) == 0 {
 		return false
 	}
@@ -167,7 +167,7 @@ func autoCandidates(pool []string, except string, paused map[string]time.Time) [
 	now := time.Now()
 	type row struct {
 		e     *ConfigEntry
-		es    ConfigEntry
+		es    EntryData
 		tabID string
 	}
 	// The rows first and the links after: reading ten thousand of them takes a

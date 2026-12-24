@@ -9,7 +9,7 @@ import (
 // newEntry is a configuration as the list has it, not tested yet. One that
 // cannot be read is there too, with the reason in place of a result.
 func newEntry(raw string) *ConfigEntry {
-	e := &ConfigEntry{Raw: raw, PingStatus: StatusPending, Delay: -1, SpeedStatus: StatusPending}
+	e := entryOf(EntryData{Raw: raw, PingStatus: StatusPending, Delay: -1, SpeedStatus: StatusPending})
 	n, err := link.ParseNode(raw)
 	if err != nil {
 		e.Name = brokenConfigName(raw)

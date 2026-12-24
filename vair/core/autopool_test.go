@@ -8,8 +8,8 @@ import "testing"
 func TestAnExcludedConnectionIsOutsideThePool(t *testing.T) {
 	const id = "tab-pool-test"
 	withScratchTab(t, id)
-	keep := &ConfigEntry{Raw: "socks5://10.0.2.2:18101#farm-1", Name: "farm-1", Protocol: "socks"}
-	hide := &ConfigEntry{Raw: "socks5://10.0.2.2:18100#farm-0", Name: "farm-0", Protocol: "socks"}
+	keep := entryOf(EntryData{Raw: "socks5://10.0.2.2:18101#farm-1", Name: "farm-1", Protocol: "socks"})
+	hide := entryOf(EntryData{Raw: "socks5://10.0.2.2:18100#farm-0", Name: "farm-0", Protocol: "socks"})
 	state.mu.Lock()
 	state.tabEntries[id] = []*ConfigEntry{hide, keep}
 	state.tabs[1].ExcludeFilter = []string{"farm-0"}

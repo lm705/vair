@@ -83,7 +83,7 @@ func withFakeEngines(t *testing.T, raws ...string) {
 	state.xrayBin, state.singboxBin = self, self
 	var entries []*ConfigEntry
 	for i, raw := range raws {
-		entries = append(entries, &ConfigEntry{Index: i, Raw: raw, Name: fmt.Sprintf("row %d", i)})
+		entries = append(entries, entryOf(EntryData{Index: i, Raw: raw, Name: fmt.Sprintf("row %d", i)}))
 	}
 	state.tabEntries["connect-t"] = entries
 	state.mu.Unlock()

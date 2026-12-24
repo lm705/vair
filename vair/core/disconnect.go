@@ -173,7 +173,7 @@ func connectionLost(reason string, ours func(cm *connManager) bool) {
 	stopConnectionLocked(cm, false, true)
 	e, tab, ok := memEntryByRaw(connTab, entryRaw)
 	if !ok { // a refresh of the source dropped the row
-		e, tab = &ConfigEntry{Index: -1, Name: name, Raw: entryRaw}, connTab
+		e, tab = entryOf(EntryData{Index: -1, Name: name, Raw: entryRaw}), connTab
 	}
 	setConnError(cm, e, tab, reason+heldNote(trafficHeldNow()))
 }

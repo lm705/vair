@@ -444,15 +444,15 @@ func Paste(tabID, raw string) int {
 // The entry is embedded, so the JSON is the entry's own fields plus this one and
 // the frontend's patch is unchanged apart from reading it.
 type entryEvent struct {
-	ConfigEntry
+	EntryData
 	Stab *history.Stability `json:"stab,omitempty"`
 }
 
 // entryPayload wraps a snapshot for broadcasting. Every entry_update goes
 // through it, so anything else computed rather than stored has one place to be
 // added.
-func entryPayload(e ConfigEntry) entryEvent {
+func entryPayload(e EntryData) entryEvent {
 	// The row a result updates shows its transport the way the table does.
 	e.Network = link.ShownNetwork(e.Network)
-	return entryEvent{ConfigEntry: e, Stab: history.StabilityFor(hashBody(e.Raw))}
+	return entryEvent{EntryData: e, Stab: history.StabilityFor(hashBody(e.Raw))}
 }

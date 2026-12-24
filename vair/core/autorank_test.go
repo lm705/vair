@@ -209,7 +209,7 @@ func TestGivingUpOnAConfigIsRecorded(t *testing.T) {
 		t.Fatalf("setup: trusted=%v ok=%v", before.Trusted(), before.OK)
 	}
 
-	e := &ConfigEntry{Index: 0, Raw: raw, Name: "Germany - 8", Delay: 50, PingStatus: StatusOK}
+	e := entryOf(EntryData{Index: 0, Raw: raw, Name: "Germany - 8", Delay: 50, PingStatus: StatusOK})
 	state.mu.Lock()
 	state.tabEntries["t1"] = []*ConfigEntry{e}
 	state.mu.Unlock()

@@ -95,8 +95,8 @@ func TestACertificatePinIsChecked(t *testing.T) {
 func TestAChainIsRestoredAsAChain(t *testing.T) {
 	const id = "tab-restore-test"
 	withScratchTab(t, id)
-	a := &ConfigEntry{Raw: "socks5://10.0.2.2:18100#farm-0", Name: "farm-0", Protocol: "socks"}
-	b := &ConfigEntry{Raw: "socks5://10.0.2.2:18101#farm-1", Name: "farm-1", Protocol: "socks"}
+	a := entryOf(EntryData{Raw: "socks5://10.0.2.2:18100#farm-0", Name: "farm-0", Protocol: "socks"})
+	b := entryOf(EntryData{Raw: "socks5://10.0.2.2:18101#farm-1", Name: "farm-1", Protocol: "socks"})
 	state.mu.Lock()
 	state.tabEntries[id] = []*ConfigEntry{a, b}
 	state.mu.Unlock()
