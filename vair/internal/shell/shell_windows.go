@@ -5,11 +5,9 @@ package shell
 import (
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"unsafe"
-	"vair/helper/winsys"
 
 	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/registry"
@@ -174,23 +172,4 @@ func RegisterDeepLink(enabled bool) error {
 	}
 	defer ck.Close()
 	return ck.SetStringValue("", `"`+exe+`" "%1"`)
-}
-
-// OpenPath shows a folder in the file manager, OpenURL hands a link to the
-// default browser. The WebView must never navigate away from the app, so every
-// outbound link goes through here.
-func OpenPath(path string) {
-	_ = exec.Command(winsys.Explorer(), path).Start()
-}
-
-func OpenURL(url string) {
-	// Web addresses only (see webLink): the handler below opens files and
-	// programs just as readily as pages.
-	link, ok := webLink(url)
-	if !ok {
-		return
-	}
-	// rundll32 rather than "start": no shell, so a URL containing & or ^ can't
-	// be reinterpreted as command syntax.
-	_ = exec.Command(winsys.SystemProgram("rundll32.exe"), "url.dll,FileProtocolHandler", link).Start()
 }
