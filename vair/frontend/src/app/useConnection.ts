@@ -66,7 +66,8 @@ export function useConnection(tt: TT, showToast: ShowToast, holdSetting: (patch:
   const doCheckExit = () => {
     if (conn?.status !== 'connected') return
     if (exit?.cls === 'testing') return
-    setExit(exitChecking(tt))
+    // The bar's own words are English (ConnBar); a failure's reason is not.
+    setExit(exitChecking((en) => en))
     const n = session.n
     checkExit(tt).then((v) => {
       if (n === session.n) setExit(v)

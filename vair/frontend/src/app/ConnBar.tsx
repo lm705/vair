@@ -29,7 +29,8 @@ function useUptime(conn: any): number {
 
 // The connection bar: what the machine's traffic goes through now, the figures
 // of the session, and the mode the next one starts in. English in every
-// interface language, but for the sentences.
+// interface language, but for the tooltips and what warns: a reason, a server
+// that stopped answering, the block.
 export default function ConnBar({
   c,
   dpi: d,
@@ -226,7 +227,7 @@ export default function ConnBar({
           title={tt('Copy the connected config')}
           onClick={c.copyConnected}
         >
-          {c.copied ? tt('copied') : tt('copy')}
+          {c.copied ? 'copied' : 'copy'}
         </span>
       )}
       {connected && !checking && (
@@ -252,7 +253,7 @@ export default function ConnBar({
           title={exit?.title || tt('Check the public exit IP and country as seen from the other end of the tunnel')}
           onClick={c.doCheckExit}
         >
-          {exit?.label || '🌍 ' + tt('check IP')}
+          {exit?.label || '🌍 check IP'}
         </span>
       )}
       {/* className="on" rather than an inline display, so the narrow-window
