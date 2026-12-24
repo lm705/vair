@@ -8,7 +8,8 @@ import { supportURL } from '../src/support.ts'
 test('the support link names a section the README has', () => {
   for (const lang of ['ru', 'en']) {
     const url = new URL(supportURL(lang))
-    const file = url.pathname.split('/').pop()!
+    // The repository's own page shows README.md.
+    const file = url.pathname.split('/')[5] ?? 'README.md'
     const text = readFileSync(new URL('../../../' + file, import.meta.url), 'utf8')
     const anchors = [...text.matchAll(/^#+ +(.+?)\s*$/gm)].map((m) => m[1].toLowerCase().replaceAll(' ', '-'))
     assert.ok(anchors.includes(decodeURIComponent(url.hash.slice(1))), file + url.hash)
