@@ -282,6 +282,8 @@ function ownerLabel(from: HTMLElement): HTMLElement | null {
         const first = p.firstElementChild as HTMLElement | null
         if (first && (first.tagName === 'SPAN' || first.tagName === 'DIV') && (first.textContent || '').trim())
           return first
+        // The rest of the row above it: its own field under a list.
+        if (p.classList.contains('row-cont')) continue
         return null
       }
       // A label of its own, above what it names: a list of rows (a tab's
@@ -416,7 +418,12 @@ function HintPopover({
     setPos({ x: nx, y: ny })
   }, [x, y, desc, cur])
   useEffect(() => {
-    const esc = (e: KeyboardEvent) => e.key === 'Escape' && onClose()
+    const esc = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return
+      // Taken: what is behind the popup would close with the same key.
+      e.preventDefault()
+      onClose()
+    }
     window.addEventListener('keydown', esc)
     return () => window.removeEventListener('keydown', esc)
   }, [onClose])

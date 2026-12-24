@@ -12,12 +12,19 @@
 //   - Esc closes the top dialog the way its ✕ does — so a dialog that asks
 //     before throwing away an edit still asks — or, with no ✕, the way a click
 //     beside it does;
-//   - when it closes, the focus goes back to where it was before it opened.
+//   - when it closes, the focus goes back to where it was before it opened;
+//   - a click beside a dialog closes it only when it was pressed beside it too:
+//     text selected in a field, with the button let go past the edge of the
+//     box, closed the dialog and lost what was typed.
+//
+// The persistent kill-switch notice (keepblock.tsx) is a dialog over Settings
+// with a veil and an Esc of its own: it is on the list, so the keys do not
+// reach the Settings behind it.
 //
 // A dialog with an Esc of its own (the discard question) stops the key before
 // it gets here; one that wants to keep Esc away from itself does the same.
 
-const OVERLAY = '.modal-overlay'
+const OVERLAY = '.modal-overlay, .kb-veil'
 const FOCUSABLE =
   'button:not([disabled]), a[href], input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
 
@@ -30,7 +37,7 @@ export const topDialog = (): HTMLElement | null => {
 }
 
 /** Whether a dialog is open: keys meant for the table must leave it alone. */
-export const dialogOpen = () => topDialog() !== null || document.querySelector('.kb-veil') !== null
+export const dialogOpen = () => topDialog() !== null
 
 const focusables = (root: HTMLElement) =>
   [...root.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((el) => el.getClientRects().length > 0)
@@ -82,6 +89,18 @@ export function installDialogKeys() {
     requestAnimationFrame(settle)
   }).observe(document.body, { childList: true, subtree: true })
 
+  let pressed: EventTarget | null = null
+  document.addEventListener('mousedown', (e) => (pressed = e.target), true)
+  document.addEventListener(
+    'click',
+    (e) => {
+      // A click made by the program (Esc, below) was pressed nowhere.
+      if (!e.isTrusted || e.target === pressed) return
+      if (e.target instanceof Element && e.target.matches(OVERLAY)) e.stopPropagation()
+    },
+    true,
+  )
+
   document.addEventListener('keydown', (e) => {
     const top = topDialog()
     if (!top || inHint()) return
@@ -110,6 +129,9 @@ export function installDialogKeys() {
       // A list or a menu inside the dialog closed itself with this key.
       if (e.defaultPrevented) return
       e.preventDefault()
+      // A field that is saved when it is left is saved, as by a click on ✕.
+      const at = document.activeElement
+      if (at instanceof HTMLElement && top.contains(at)) at.blur()
       const x = top.querySelector<HTMLElement>('.xbtn')
       if (x) x.click()
       else top.click()

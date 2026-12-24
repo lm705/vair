@@ -16,7 +16,6 @@ export default function LangSelect({ lang }: { lang: string }) {
   return (
     <Select
       className="modal-input set-title-sel"
-      aria-label={t10(lang, 'Language')}
       title={t10(lang, 'Language')}
       value={lang === 'ru' ? 'ru' : 'en'}
       onChange={(e) => change(e.target.value)}

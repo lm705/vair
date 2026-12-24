@@ -62,7 +62,7 @@ export default function Select({
   onChange: (e: { target: { value: string } }) => void
   children: ReactNode
   id?: string
-  title?: string
+  title?: string // also what a screen reader calls it
   disabled?: boolean
 }) {
   const opts = flatten(children)
@@ -148,6 +148,11 @@ export default function Select({
     }
   }, [open])
 
+  // The keys move through a list longer than its box.
+  useEffect(() => {
+    if (open && pos) listRef.current?.children[active]?.scrollIntoView({ block: 'nearest' })
+  }, [open, pos, active])
+
   const pick = (o: Opt) => {
     setOpen(false)
     if (o.disabled || o.value === value) return
@@ -166,6 +171,8 @@ export default function Select({
     if (e.key === 'Escape') {
       e.preventDefault()
       setOpen(false)
+    } else if (e.key === 'Tab') {
+      setOpen(false) // the focus moves on, and the list with nobody in it stayed
     } else if (e.key === 'ArrowDown') {
       e.preventDefault()
       setActive((i) => Math.min(opts.length - 1, i + 1))
@@ -184,6 +191,8 @@ export default function Select({
         type="button"
         id={id}
         title={title}
+        aria-haspopup="listbox"
+        aria-expanded={open}
         disabled={disabled}
         ref={btnRef}
         className={(className ? className + ' ' : '') + 'vsel' + (open ? ' vsel-open' : '')}

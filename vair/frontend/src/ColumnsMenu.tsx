@@ -48,13 +48,14 @@ export default function ColumnsMenu({
         closeRef.current()
       }
     }
+    const resized = () => closeRef.current()
     document.addEventListener('mousedown', down, true)
     window.addEventListener('keydown', key, true)
-    window.addEventListener('resize', closeRef.current)
+    window.addEventListener('resize', resized)
     return () => {
       document.removeEventListener('mousedown', down, true)
       window.removeEventListener('keydown', key, true)
-      window.removeEventListener('resize', closeRef.current)
+      window.removeEventListener('resize', resized)
     }
   }, [])
 

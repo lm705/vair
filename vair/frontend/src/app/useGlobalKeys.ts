@@ -30,7 +30,11 @@ export function useGlobalKeys(on: {
       on.selectAll()
     } else if ((e.key === 'Delete' || e.key === 'Backspace') && !field) {
       if (on.del()) e.preventDefault()
-    } else if (e.key === 'Escape') on.escape()
+    } else if (e.key === 'Escape') {
+      // A description popup or an open list closes with this key; the
+      // selection behind it stays.
+      if (!document.querySelector('.hint-pop,.vsel-list')) on.escape()
+    }
   })
   const onPaste = useEvent((e: ClipboardEvent) => {
     if (inField(document.activeElement)) return

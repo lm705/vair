@@ -19,6 +19,8 @@ export async function copyText(text: string): Promise<boolean> {
 }
 
 function execCopy(text: string): boolean {
+  // Selecting the text takes the focus; the button that asked gets it back.
+  const had = document.activeElement as HTMLElement | null
   const ta = document.createElement('textarea')
   ta.value = text
   ta.style.position = 'fixed'
@@ -33,5 +35,6 @@ function execCopy(text: string): boolean {
     /* ignore */
   }
   document.body.removeChild(ta)
+  had?.focus?.({ preventScroll: true })
   return done
 }
