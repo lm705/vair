@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 	"unsafe"
+	"vair/helper/api"
 	"vair/helper/winsys"
 
 	"golang.org/x/sys/windows"
@@ -32,7 +33,7 @@ var (
 )
 
 // MaxFilters bounds the key space. The largest policy — three programs, the
-// tunnel, the DPI bypass and the local network — uses 44 of it. An older build
+// tunnel, the DPI bypass and the local network — uses 46 of it. An older build
 // takes a newer one's block down by the same keys, so it does not grow.
 const MaxFilters = 48
 
@@ -48,6 +49,9 @@ type BlockOptions struct {
 	// Tunnel is the LUID of the TUN interface, or 0 for the proxy kill-switch,
 	// which has no tunnel to let through.
 	Tunnel uint64
+	// Starting says a tunnel is on its way, for the block that goes up before
+	// its engine and has no interface to name yet.
+	Starting bool
 	// Apps are the programs allowed out on their own: the engines, which have
 	// to reach the servers (and test configurations) while the block stands,
 	// and the program itself.
@@ -116,6 +120,13 @@ var lanPrefixes = []netip.Prefix{
 // the forward layer to itself: into the tunnel and back, and nowhere else. Not
 // to the local network either, whatever o.LAN says: this layer does not see
 // ports, and a question to the router's DNS could not be told from the rest.
+//
+// All of that decides about connections. One let into the tunnel stays let when
+// Windows moves it to another interface: after a few refusals in the tunnel
+// (sites blocked by a rule) it takes the way through it for a dead one and sends
+// the next attempts by the physical adapter, to the site's real address. They
+// keep the tunnel's own address as their source, which nothing else has, so
+// packets from it are held to the tunnel one by one.
 func blockPolicy(o BlockOptions) []wfpFilterSpec {
 	type layer struct {
 		key  windows.GUID
@@ -199,6 +210,20 @@ func blockPolicy(o BlockOptions) []wfpFilterSpec {
 			add(l, "forwarded: into the tunnel", fwpActionPermit, wfpWeightTunnel, condForwardedTo(o.Tunnel))
 			add(l, "forwarded: out of the tunnel", fwpActionPermit, wfpWeightTunnel, condInterface(o.Tunnel))
 		}
+	}
+	for _, l := range []layer{{fwpmLayerOutboundIPPacketV4, false, "IPv4"}, {fwpmLayerOutboundIPPacketV6, true, "IPv6"}} {
+		if l.v6 && o.V6Around || o.Tunnel == 0 && !o.Starting {
+			continue
+		}
+		own := api.TUNPrefix4
+		if l.v6 {
+			own = api.TUNPrefix6
+		}
+		conds := []wfpCond{condLocalPrefix(netip.MustParsePrefix(own)), condNotLoopback()}
+		if o.Tunnel != 0 {
+			conds = append(conds, condNotInterface(o.Tunnel))
+		}
+		add(l, "packets: the tunnel's address outside the tunnel", fwpActionBlock, wfpWeightTunnel, conds...)
 	}
 	return out
 }

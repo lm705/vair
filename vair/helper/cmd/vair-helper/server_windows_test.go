@@ -80,6 +80,7 @@ type fakeSystem struct {
 	persistent bool
 	legacy     bool
 	openErr    error
+	asked      []wfp.BlockOptions // every session block put up
 	ipv6       []wfp.BlockOptions // the IPv6 blocks standing
 	left       bool               // a block of a service that died
 	ports      []string
@@ -101,6 +102,7 @@ func (f *fakeSystem) openSessionBlock(o wfp.BlockOptions) (func(), error) {
 	f.next++
 	id := f.next
 	f.open[id] = true
+	f.asked = append(f.asked, o)
 	f.events = append(f.events, "open:"+itoa(int(o.Tunnel)))
 	var once sync.Once
 	return func() {
@@ -490,8 +492,11 @@ func TestTheBlockIsUpBeforeTheEngine(t *testing.T) {
 		t.Errorf("blocks standing while the engine started: %d, want 1", n)
 	}
 	sys.mu.Lock()
-	last := sys.events[len(sys.events)-1]
+	last, asked := sys.events[len(sys.events)-1], slices.Clone(sys.asked)
 	sys.mu.Unlock()
+	if len(asked) != 2 || !asked[0].Starting || asked[1].Starting || asked[1].Tunnel != 51 {
+		t.Errorf("the blocks put up: %+v", asked)
+	}
 	if sys.standing() != 1 || last != "close:0" {
 		t.Errorf("after the start: %d blocks, last event %q — want only the tunnel's, the first one closed", sys.standing(), last)
 	}

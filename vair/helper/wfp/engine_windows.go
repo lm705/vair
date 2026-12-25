@@ -157,18 +157,20 @@ type fwpV6AddrAndMask struct {
 const (
 	rpcCAuthnWinNT = 10
 
-	fwpEmpty            = 0
-	fwpUint8            = 1
-	fwpUint16           = 2
-	fwpUint32           = 3
-	fwpUint64           = 4
-	fwpByteBlobType     = 12
-	fwpV4AddrMask       = 0x100
-	fwpV6AddrMask       = 0x101
-	fwpRangeType        = 0x102
-	fwpMatchEqual       = 0
-	fwpMatchRange       = 5
-	fwpMatchFlagsAllSet = 6
+	fwpEmpty             = 0
+	fwpUint8             = 1
+	fwpUint16            = 2
+	fwpUint32            = 3
+	fwpUint64            = 4
+	fwpByteBlobType      = 12
+	fwpV4AddrMask        = 0x100
+	fwpV6AddrMask        = 0x101
+	fwpRangeType         = 0x102
+	fwpMatchEqual        = 0
+	fwpMatchRange        = 5
+	fwpMatchFlagsAllSet  = 6
+	fwpMatchFlagsNoneSet = 8
+	fwpMatchNotEqual     = 10
 
 	fwpActionBlock  = 0x1001 // FWP_ACTION_BLOCK  | FWP_ACTION_FLAG_TERMINATING
 	fwpActionPermit = 0x1002 // FWP_ACTION_PERMIT | FWP_ACTION_FLAG_TERMINATING
@@ -203,7 +205,13 @@ var (
 	// connection it belongs to has been allowed.
 	fwpmLayerOutboundTransportV6 = windows.GUID{Data1: 0xe1735bde, Data2: 0x013f, Data3: 0x4655, Data4: [8]byte{0xb3, 0x51, 0xa4, 0x9e, 0x15, 0x76, 0x2d, 0xf0}}
 
+	// FWPM_LAYER_OUTBOUND_IPPACKET_V4/V6: a packet on the interface it leaves by.
+	// The transport layer above still names the one its connection was allowed on.
+	fwpmLayerOutboundIPPacketV4 = windows.GUID{Data1: 0x1e5c9fae, Data2: 0x8a84, Data3: 0x4135, Data4: [8]byte{0xa3, 0x31, 0x95, 0x0b, 0x54, 0x22, 0x9e, 0xcd}}
+	fwpmLayerOutboundIPPacketV6 = windows.GUID{Data1: 0xa3b3ab6b, Data2: 0x3564, Data3: 0x488c, Data4: [8]byte{0x91, 0x17, 0xf3, 0x4e, 0x82, 0x14, 0x27, 0x63}}
+
 	fwpmConditionIPProtocol       = windows.GUID{Data1: 0x3971ef2b, Data2: 0x623e, Data3: 0x4f9a, Data4: [8]byte{0x8c, 0xb1, 0x6e, 0x79, 0xb8, 0x06, 0xb9, 0xa7}}
+	fwpmConditionIPLocalAddress   = windows.GUID{Data1: 0xd9ee00de, Data2: 0xc1ef, Data3: 0x4617, Data4: [8]byte{0xbf, 0xe3, 0xff, 0xd8, 0xf5, 0xa0, 0x89, 0x57}}
 	fwpmConditionIPRemoteAddress  = windows.GUID{Data1: 0xb235ae9a, Data2: 0x1d64, Data3: 0x49b8, Data4: [8]byte{0xa4, 0x4c, 0x5f, 0xf3, 0xd9, 0x09, 0x50, 0x45}}
 	fwpmConditionIPLocalPort      = windows.GUID{Data1: 0x0c1ba1af, Data2: 0x5765, Data3: 0x453f, Data4: [8]byte{0xaf, 0x22, 0xa8, 0xf7, 0x91, 0xac, 0x77, 0x5b}}
 	fwpmConditionIPRemotePort     = windows.GUID{Data1: 0xc35a604d, Data2: 0xd22b, Data3: 0x4e1a, Data4: [8]byte{0x91, 0xb4, 0x68, 0xf6, 0x74, 0xee, 0x67, 0x4b}}
@@ -431,6 +439,12 @@ func condInterface(luid uint64) wfpCond {
 	return wfpCond{field: fwpmConditionIPLocalInterface, match: fwpMatchEqual, kind: fwpUint64, u64: luid}
 }
 
+func condNotInterface(luid uint64) wfpCond {
+	c := condInterface(luid)
+	c.match = fwpMatchNotEqual
+	return c
+}
+
 // condForwardedTo is a forwarded packet on its way out through luid; on the
 // forward layer condInterface is the interface it came in by.
 func condForwardedTo(luid uint64) wfpCond {
@@ -452,6 +466,18 @@ func condRemotePortRange(lo, hi uint16) wfpCond {
 
 func condLoopback() wfpCond {
 	return wfpCond{field: fwpmConditionFlags, match: fwpMatchFlagsAllSet, kind: fwpUint32, u32: fwpConditionFlagIsLoopback}
+}
+
+func condNotLoopback() wfpCond {
+	c := condLoopback()
+	c.match = fwpMatchFlagsNoneSet
+	return c
+}
+
+func condLocalPrefix(p netip.Prefix) wfpCond {
+	c := condRemotePrefix(p)
+	c.field = fwpmConditionIPLocalAddress
+	return c
 }
 
 func condRemotePrefix(p netip.Prefix) wfpCond {

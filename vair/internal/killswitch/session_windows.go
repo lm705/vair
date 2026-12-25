@@ -172,7 +172,7 @@ func EngageStart(p Policy) (undo func()) {
 	session.Unlock()
 	o, err := blockOptions("", p)
 	if err == nil {
-		o.V6Around = p.V6Around
+		o.Starting, o.V6Around = true, p.V6Around
 		err = replaceSession(o)
 	}
 	if err != nil {

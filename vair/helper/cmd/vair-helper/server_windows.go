@@ -531,7 +531,7 @@ func (srv *server) startTUN(s *session, req *api.Request) error {
 	hadBlock := srv.hasBlock()
 	startBlock := false
 	if req.KillSwitch {
-		o := wfp.BlockOptions{Apps: srv.p.blockApps(), LAN: req.AllowLAN, V6Around: req.IPv6Around}
+		o := wfp.BlockOptions{Starting: true, Apps: srv.p.blockApps(), LAN: req.AllowLAN, V6Around: req.IPv6Around}
 		if err := srv.setBlock(s, o); err != nil {
 			log.Printf("block before the engine for %s: %v", iface, err)
 			s.logf(api.LogLine{Src: "helper", Lvl: "warn",
