@@ -54,7 +54,7 @@ func RegisterPaths(bool) {
 			continue
 		}
 		core.SetBinDir(dir)
-		core.SetEngines(xray, singbox)
+		core.SetEngines(realPath(xray), realPath(singbox))
 		break
 	}
 	if d, err := engineDir(); err == nil {
@@ -64,6 +64,15 @@ func RegisterPaths(bool) {
 		seedRuleSets(rs, ruleSetDirs, []string{d})
 		core.SetRuleSetDir(rs)
 	}
+}
+
+// realPath is the name the system gives a program running from path. The rule
+// that keeps the engines, a test's included, off the tunnel compares by it.
+func realPath(path string) string {
+	if p, err := filepath.EvalSymlinks(path); err == nil {
+		return p
+	}
+	return path
 }
 
 // Extract is a no-op here: nothing is embedded on Linux, because the packages

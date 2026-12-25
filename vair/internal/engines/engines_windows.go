@@ -162,8 +162,7 @@ func RegisterPaths(carried bool) {
 		}
 		dir = d
 	}
-	core.SetBinDir(dir)
-	core.SetEngines(filepath.Join(dir, "xray.exe"), filepath.Join(dir, "sing-box.exe"))
+	useEngines(dir)
 
 	if rs, err := ruleSetsDir(); err == nil {
 		// The profile's bin\ is where 2.5 and earlier kept them: a set refreshed
@@ -176,6 +175,15 @@ func RegisterPaths(carried bool) {
 		sweepLegacyRuleSets(rs)
 		core.SetRuleSetDir(rs)
 	}
+}
+
+// useEngines tells core that the engines are in dir, by its real name: the rule
+// that keeps them, a test's included, off the tunnel compares paths, and Windows
+// reports a running program under the real one.
+func useEngines(dir string) {
+	dir = winsys.RealPath(dir)
+	core.SetBinDir(dir)
+	core.SetEngines(filepath.Join(dir, "xray.exe"), filepath.Join(dir, "sing-box.exe"))
 }
 
 // Extract writes the engines and rule-set baselines a portable build carries
@@ -225,8 +233,7 @@ func Extract(files []File) error {
 			failed = append(failed, fmt.Errorf("%s: %w", f.Name, err))
 		}
 	}
-	core.SetBinDir(bin)
-	core.SetEngines(filepath.Join(bin, "xray.exe"), filepath.Join(bin, "sing-box.exe"))
+	useEngines(bin)
 	return errors.Join(failed...)
 }
 
