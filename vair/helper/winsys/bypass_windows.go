@@ -38,7 +38,7 @@ func FindConflictingBypass(ownDir string) (string, error) {
 	}
 	defer windows.CloseHandle(snap) //nolint:errcheck
 
-	own := strings.ToLower(strings.TrimRight(ownDir, `\`))
+	own := strings.ToLower(strings.TrimRight(RealPath(ownDir), `\`))
 	var e windows.ProcessEntry32
 	e.Size = uint32(unsafe.Sizeof(e))
 	for err = windows.Process32First(snap, &e); err == nil; err = windows.Process32Next(snap, &e) {

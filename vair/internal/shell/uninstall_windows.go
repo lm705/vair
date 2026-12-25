@@ -12,6 +12,7 @@ import (
 	"golang.org/x/sys/windows/registry"
 
 	"vair/core"
+	"vair/helper/winsys"
 	"vair/internal/osutil"
 )
 
@@ -82,7 +83,7 @@ func removeOwnRunEntry(self string) string {
 	if err != nil {
 		return "autostart: nothing registered"
 	}
-	if exe := runEntryExe(v); !samePath(exe, self) {
+	if exe := runEntryExe(v); !winsys.SamePath(exe, self) {
 		return "autostart: left as it is (it starts " + exe + ")"
 	}
 	if err := k.DeleteValue(autostartValueName); err != nil {
@@ -102,7 +103,7 @@ func removeOwnDeepLink(self string) string {
 	if err != nil {
 		return "vair:// links: nothing registered"
 	}
-	if exe := runEntryExe(cmd); !samePath(exe, self) {
+	if exe := runEntryExe(cmd); !winsys.SamePath(exe, self) {
 		return "vair:// links: left as they are (they open " + exe + ")"
 	}
 	if err := RegisterDeepLink(false); err != nil {
@@ -120,7 +121,7 @@ func removeOwnNotifyID(self string) string {
 	}
 	icon, _, _ := k.GetStringValue("IconUri")
 	k.Close()
-	if icon != "" && !samePath(icon, self) && fileExists(icon) {
+	if icon != "" && !winsys.SamePath(icon, self) && fileExists(icon) {
 		return "notifications: left as they are (they belong to " + icon + ")"
 	}
 	if err := registry.DeleteKey(registry.CURRENT_USER, notifyAppIDKey); err != nil && !os.IsNotExist(err) {
