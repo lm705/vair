@@ -109,11 +109,6 @@ func nextIP(ip net.IP) net.IP {
 	return nil
 }
 
-// IPv6FakeRange is the FakeIP pool for AAAA answers, from the same unique-local
-// space. Only used when v6 is in the tunnel: a fake address the tunnel does not
-// route is an address nothing can connect to.
-const IPv6FakeRange = "fc00::/18"
-
 // dnsStrategy is what the DNS block answers with. ipv4_only is not used
 // for the bootstrap server — the address of a v6-only VPN server has to be
 // resolvable whatever this setting says, or the tunnel cannot be built at all.

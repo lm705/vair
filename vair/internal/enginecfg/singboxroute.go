@@ -250,6 +250,9 @@ func (s *Session) singboxRules(tun bool) []interface{} {
 	rules := []interface{}{
 		map[string]interface{}{"action": "sniff"},
 	}
+	if tun && s.answersFakes() {
+		rules = append(rules, refuseOldFakes())
+	}
 	if tun {
 		rules = append(rules,
 			map[string]interface{}{"protocol": "dns", "action": "hijack-dns"},

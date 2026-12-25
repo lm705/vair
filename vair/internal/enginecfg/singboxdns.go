@@ -34,8 +34,8 @@ import (
 //     the tunnel. FakeIP cannot be `final` — sing-box 1.13+ rejects
 //     that with "default server cannot be fakeip".
 //   - dns-fakeip (FakeIP, optional) — used only via a rule that
-//     matches `query_type` A/AAAA. Returns 198.18.0.0/15 pseudo-
-//     addresses immediately; real resolution happens once the
+//     matches `query_type` A/AAAA. Returns pseudo-addresses of
+//     198.18.0.0/15 immediately; real resolution happens once the
 //     connection is dialled through the proxy.
 //
 // Rule ordering (matters) — the order routing applies the same lists in:
@@ -106,12 +106,12 @@ func (s *Session) singboxDNS(leakProtect, useFakeIP bool) map[string]interface{}
 		fake := map[string]interface{}{
 			"tag":         "dns-fakeip",
 			"type":        "fakeip",
-			"inet4_range": "198.18.0.0/15",
+			"inet4_range": s.fakeIPPart(IPv4FakeRange),
 		}
 		// A v6 pool only when the tunnel carries v6: a fake address nothing
 		// routes is an address nothing can connect to.
 		if s.IPv6 == IPv6Tunnel {
-			fake["inet6_range"] = IPv6FakeRange
+			fake["inet6_range"] = s.fakeIPPart(IPv6FakeRange)
 		}
 		servers = append(servers, fake)
 	}
@@ -507,21 +507,6 @@ var fakeIPExcluded = []string{
 	"ntp.org", "time.windows.com", "time.apple.com",
 	"time.nist.gov", "time.cloudflare.com", "time.google.com",
 }
-
-// fakeIPTTL is how long a placeholder answer may be kept, in seconds.
-//
-// The placeholders are handed out afresh by every engine — every connection,
-// every switch AUTO makes — and the same address soon stands for another name.
-// With the default ten minutes, a name a program had cached went on pointing at
-// the address it had in the last session: harmless for the web, where the
-// engine reads the real name from TLS or the Host header, but a connection
-// that carries no name — SSH, RDP, a game over UDP — went to whatever the
-// address now stands for. A few seconds make that window as short. The
-// lookups it costs are answered by the engine itself, on this machine.
-//
-// Not by keeping the table on disk across sessions, which sing-box can do:
-// that file would be a list of the sites visited.
-const fakeIPTTL = 5
 
 // The Direct and Remote DNS a session has when nothing else is set.
 const (

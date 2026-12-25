@@ -83,6 +83,9 @@ type Session struct {
 	// answers them with placeholders.
 	LeakProtection bool
 	FakeIP         bool
+	// FakeIPPart numbers the sessions: which part of the placeholders this one
+	// hands out (fakeIPPart).
+	FakeIPPart uint32
 	// DirectDNS and BypassDNS are the settings as written.
 	DirectDNS, BypassDNS string
 	StaticHosts          map[string]string
