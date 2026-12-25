@@ -6,6 +6,34 @@
 
 ## [Unreleased]
 
+### Изменено
+- Если у своего сервера DNS адрес IPv6, а для IPv6 выбрано **Blocked / Заблокирован**, поле сообщает, что такой сервер не опрашивается.
+
+### Исправлено
+- На запросы имён отвечает тот **TUN Remote DNS**, который вы выбрали, — и с включённым **FakeIP**, и с серверами на движке xray. Если он блокирует имя, соединение не устанавливается.
+- **TUN Remote DNS**, заданный именем, работает и с серверами WireGuard.
+
+### Безопасность
+- **IPv6: Blocked / IPv6: Заблокирован** действует на всё, что идёт мимо VPN: сайты, страны и приложения без VPN, сайты обхода DPI, программы, привязанные к сетевому адаптеру, проверку сети Windows и серверы DNS с адресом IPv6. В режиме TUN — с kill-switch и без него.
+- Режим PROXY на движке xray: с IPv6 **Blocked / Заблокирован** сайты без VPN не открываются по IPv6.
+#### Linux
+- С IPv6 **Direct / Напрямую** и включённой защитой от утечек DNS запросы имён не уходят провайдеру по IPv6.
+
+---
+
+### Changed
+- When your own DNS server has an IPv6 address and IPv6 is set to **Blocked**, the field says that such a server is not asked.
+
+### Fixed
+- Names are answered by the **TUN Remote DNS** you picked, with **FakeIP** on and with servers on the xray engine too. When it blocks a name, the connection is not made.
+- A **TUN Remote DNS** set by its name also works with WireGuard servers.
+
+### Security
+- **IPv6: Blocked** covers everything that goes around the VPN: sites, countries and programs without VPN, the DPI bypass sites, programs bound to the network adapter, the network check of Windows and DNS servers at IPv6 addresses. In TUN mode, with the kill-switch and without it.
+- PROXY mode on the xray engine: with IPv6 set to **Blocked**, sites without VPN are not opened over IPv6.
+#### Linux
+- With IPv6 set to **Direct** and DNS leak protection on, name queries do not go to the provider over IPv6.
+
 ## [3.1.3] - 2026-12-25
 
 ### Изменено
