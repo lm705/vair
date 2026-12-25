@@ -26,8 +26,9 @@ import (
 //
 //   - loopback, which is the machine talking to itself;
 //   - the tunnel interface, which is the point;
-//   - loopback and tunnel ADDRESSES, for what the engine's own nftables rules
-//     send there before the route is looked up again (see killSwitchScript);
+//   - loopback and tunnel ADDRESSES, and what carries the engine's mark, for
+//     what its own nftables rules send there before the route is looked up again
+//     (see killSwitchScript);
 //   - the addresses of the VPN servers themselves, or the engine could not
 //     reach the server it is building the tunnel to;
 //   - everything the helper's own service produces, matched by cgroup. That is
@@ -50,6 +51,10 @@ import (
 // killSwitchTable is ours alone. Never `nft flush ruleset` — this machine may be
 // running a firewall that has nothing to do with us.
 const killSwitchTable = "vair-killswitch"
+
+// intoTunnel matches what auto_redirect has taken for the tunnel: sing-tun's
+// DefaultAutoRedirectInputMark, all of its bits.
+const intoTunnel = "meta mark & 0x2023 == 0x2023"
 
 // helperCgroup reports the cgroup this helper is in, in the form nft wants: the
 // path without its leading slash, and the number of components as the level.
@@ -130,6 +135,14 @@ func killSwitchScript(iface string, tunNets, serverIPs []string, allowLAN bool, 
 			fmt.Fprintf(&b, "    ip6 daddr %s accept\n", n)
 		}
 	}
+	// UDP and pings keep their destination: auto_redirect marks them, the mark
+	// takes them to the tunnel, and here they name the old interface as well.
+	// Every program's UDP but DNS died of the policy. The mark is a promise only,
+	// kept by the chain below: with the engine gone its rules may still mark, and
+	// the route the mark led to is gone.
+	if iface != "" {
+		b.WriteString("    " + intoTunnel + " accept\n")
+	}
 	if cgroup != "" {
 		fmt.Fprintf(&b, "    socket cgroupv2 level %d %q accept\n", cgroupLevel, cgroup)
 	}
@@ -164,7 +177,14 @@ func killSwitchScript(iface string, tunNets, serverIPs []string, allowLAN bool, 
 	if allowLAN {
 		b.WriteString(noDNS + lan)
 	}
-	b.WriteString("  }\n}\n")
+	b.WriteString("  }\n")
+	if iface != "" {
+		b.WriteString("  chain postrouting {\n")
+		b.WriteString("    type filter hook postrouting priority 0; policy accept;\n")
+		fmt.Fprintf(&b, "    oifname { \"lo\", %q } accept\n", iface)
+		b.WriteString("    " + intoTunnel + " drop\n  }\n")
+	}
+	b.WriteString("}\n")
 	return b.String()
 }
 

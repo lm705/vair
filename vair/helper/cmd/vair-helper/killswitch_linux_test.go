@@ -39,6 +39,23 @@ func TestKillSwitchScript(t *testing.T) {
 	}
 }
 
+// What the engine has marked for the tunnel passes the output hook, where it
+// still names the old interface, and leaves by the tunnel or not at all. Without
+// a tunnel the mark opens nothing.
+func TestKillSwitchHoldsTheMarkToTheTunnel(t *testing.T) {
+	s := killSwitchScript("vair0", nil, nil, true, "", 0)
+	out, post, ok := strings.Cut(s, "chain postrouting {")
+	if !ok || strings.Count(out, "meta mark & 0x2023 == 0x2023 accept") != 1 {
+		t.Fatalf("a program's UDP does not reach the tunnel:\n%s", s)
+	}
+	if !strings.Contains(post, "oifname { \"lo\", \"vair0\" } accept\n    meta mark & 0x2023 == 0x2023 drop\n") {
+		t.Errorf("marked packets may leave by any interface:\n%s", post)
+	}
+	if s := killSwitchScript("", nil, nil, true, "", 0); strings.Contains(s, "mark") {
+		t.Errorf("the mark is let through with no tunnel:\n%s", s)
+	}
+}
+
 // The table that goes up before the engine: there is no interface yet, so the
 // only one it names is loopback — and it still lets out everything else the
 // full table does, under the same drop policy.
@@ -70,6 +87,7 @@ func TestKillSwitchHoldsWhatIsForwarded(t *testing.T) {
 		if !ok {
 			t.Fatalf("no forward chain:\n%s", s)
 		}
+		after, _, _ = strings.Cut(after, "chain postrouting {")
 		return after
 	}
 	s := chain(killSwitchScript("vair0", []string{"172.19.0.0/30"}, []string{"203.0.113.139"}, true, "system.slice/vair-helper.service", 2))
