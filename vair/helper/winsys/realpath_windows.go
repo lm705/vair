@@ -7,11 +7,12 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-// RealPath is path the way Windows names a program running from it: junctions,
-// symbolic links and substituted drives resolved, short names written out.
-// filepath.EvalSymlinks leaves junctions and such drives as they are. A file
-// that is not there yet is named by its folder; a path Windows cannot resolve
-// comes back unchanged.
+// RealPath is path with its junctions, symbolic links and substituted drives
+// resolved and its short names written out. Windows names a program started by
+// it the same way; started by another path, the links are resolved and the
+// short names stay. filepath.EvalSymlinks leaves junctions and such drives as
+// they are. A file that is not there yet is named by its folder; a path Windows
+// cannot resolve comes back unchanged.
 func RealPath(path string) string {
 	if path == "" {
 		return ""

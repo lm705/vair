@@ -18,7 +18,8 @@ func junction(t *testing.T, link, target string) string {
 	return link
 }
 
-// The name RealPath gives is the one a running program is seen under.
+// A program started by its real path is seen under that very name, and one
+// started through a link is known for the same file.
 func TestRealPathIsWhatARunningProgramIsCalled(t *testing.T) {
 	if testing.Short() {
 		t.Skip("builds and runs a program")
@@ -30,7 +31,8 @@ func TestRealPathIsWhatARunningProgramIsCalled(t *testing.T) {
 	}
 	buildSleeper(t, real, "xray.exe")
 	link := junction(t, filepath.Join(top, "link"), real)
-	for _, start := range []string{filepath.Join(link, "xray.exe"), RealPath(filepath.Join(link, "xray.exe"))} {
+	linked := filepath.Join(link, "xray.exe")
+	for _, start := range []string{linked, RealPath(linked)} {
 		cmd := exec.Command(start)
 		if err := cmd.Start(); err != nil {
 			t.Fatal(err)
@@ -41,8 +43,8 @@ func TestRealPathIsWhatARunningProgramIsCalled(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if want := RealPath(start); !strings.EqualFold(seen, want) {
-			t.Errorf("started as %s: Windows says %s, RealPath %s", start, seen, want)
+		if !SamePath(seen, linked) || start != linked && !strings.EqualFold(seen, start) {
+			t.Errorf("started as %s, seen as %s", start, seen)
 		}
 	}
 }

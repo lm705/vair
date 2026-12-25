@@ -54,7 +54,7 @@ func FindConflictingBypass(ownDir string) (string, error) {
 		if err != nil {
 			continue
 		}
-		if own != "" && strings.HasPrefix(strings.ToLower(path), own+`\`) {
+		if own != "" && strings.HasPrefix(strings.ToLower(RealPath(path)), own+`\`) {
 			continue
 		}
 		return windows.UTF16ToString(e.ExeFile[:]), nil
