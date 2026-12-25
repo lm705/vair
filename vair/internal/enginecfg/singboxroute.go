@@ -159,14 +159,45 @@ func coversDiscordVoice(domains []string) bool {
 	return false
 }
 
+// refusePublicIPv6 is the rule that keeps IPv6 on the machine when the user has
+// blocked it. It goes ahead of everything the user or the routing mode sends out
+// directly: the apps without VPN, the without-VPN list, the bypass's sites, a
+// bypassed country. It used to be the last rule, on the grounds that such
+// traffic was never going through the tunnel; but the setting promises that no
+// IPv6 leaves the computer, and to all of those it did, with the real address
+// on it. The through-VPN list does not open it either: blocked is blocked.
+//
+// After the engines' carve-out, so that a server that has only an IPv6 address
+// can still be connected to and tested, and after the tunnel check, which does
+// not leave the tunnel. Local addresses are not its business: they go on to the
+// rules below as they did.
+//
+// It sees addresses. A connection to a placeholder (FakeIP) is one to a name, and
+// what such a name is dialled at is up to directOutbound.
+//
+// A refusal rather than a silent drop: a browser races v4 and v6, and takes
+// hundreds of milliseconds to give up on silence but no time at all on an
+// answer. And a rule rather than a firewall block, so the engine's own
+// connection to a v6-only server is never caught by it.
+func refusePublicIPv6() map[string]interface{} {
+	return map[string]interface{}{
+		"type": "logical", "mode": "and",
+		"rules": []interface{}{
+			map[string]interface{}{"ip_version": 6},
+			map[string]interface{}{"ip_is_private": true, "invert": true},
+		},
+		"action": "reject",
+	}
+}
+
 // singboxRules builds the shared sing-box route.rules array. It is used both by
 // the hybrid TUN config (xray-backed protocols, where sing-box is only the TUN
 // front-end) and by the TUN and proxy configs of the servers sing-box carries
 // itself. The rules cover, in order: traffic
 // sniffing, DNS hijack, the refusal of the tunnel's own addresses, an
-// engine-process carve-out, LAN bypass, user direct-apps, RU geosite/geoip
-// bypass, and user direct-domains. The caller is responsible for appending
-// `final` separately.
+// engine-process carve-out, the refusal of blocked IPv6, LAN bypass, user
+// direct-apps, RU geosite/geoip bypass, and user direct-domains. The caller is
+// responsible for appending `final` separately.
 //
 // tun says which of the two the rules are for: a tunnel takes everything the
 // machine sends and needs the wider DNS hijack below; a local proxy listener
@@ -333,6 +364,9 @@ func (s *Session) singboxRules(tun bool) []interface{} {
 	if r := s.checkRouteRule(); r != nil {
 		rules = append(rules, r)
 	}
+	if s.IPv6 == IPv6Blocked {
+		rules = append(rules, refusePublicIPv6())
+	}
 	if s.JSON {
 		rules = append(rules, singboxJSONRules(s.JSONRules)...)
 		blockSlot()
@@ -393,16 +427,8 @@ func (s *Session) singboxRules(tun bool) []interface{} {
 			}
 		}
 	}
-	// Public IPv6 is refused here, at the end, when the user has asked for v6 to
-	// stay off the machine. Last on purpose: everything above it that says
-	// "direct" — the LAN, the apps without VPN, the bypassed countries — keeps
-	// working over v6, because that traffic was never going through the tunnel
-	// in the first place. What is refused is what WOULD have been tunnelled.
-	//
-	// A refusal rather than a silent drop: a browser races v4 and v6, and takes
-	// hundreds of milliseconds to give up on silence but no time at all on an
-	// answer. And a rule rather than a firewall block, so the engine's own
-	// connection to a v6-only server is never caught by it.
+	// What is left of IPv6 when it is blocked: local addresses, with the local
+	// network closed. The public ones were refused above (refusePublicIPv6).
 	//
 	// The same refusal is also the answer when the user asked for IPv6 and this
 	// machine cannot deliver it. In the modes that default to DIRECT, everything

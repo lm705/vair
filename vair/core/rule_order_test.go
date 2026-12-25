@@ -26,6 +26,10 @@ func rulePos(rules []interface{}, value string) int {
 	return -1
 }
 
+// sbLocalNetwork is how sing-box's rule for the local network begins. The refusal
+// of public IPv6 names private addresses too, to leave them out.
+const sbLocalNetwork = `ip_is_private":true,"outbound":"direct"`
+
 func TestRuleOrderInBothEngines(t *testing.T) {
 	block, direct, proxy := []string{"blocked.example"}, []string{"direct.example"}, []string{"proxied.example"}
 
@@ -51,7 +55,7 @@ func TestRuleOrderInBothEngines(t *testing.T) {
 	sb := singboxRoutingRules(true)
 	if !(rulePos(sb, "proxied.example") < rulePos(sb, "direct.example") &&
 		rulePos(sb, "direct.example") < rulePos(sb, "blocked.example") &&
-		rulePos(sb, "blocked.example") < rulePos(sb, "ip_is_private")) {
+		rulePos(sb, "blocked.example") < rulePos(sb, sbLocalNetwork)) {
 		t.Errorf("sing-box order proxy,direct,block: %s", e26ToJSON(sb))
 	}
 }

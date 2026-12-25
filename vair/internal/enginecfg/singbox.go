@@ -213,6 +213,11 @@ func (s *Session) SingboxTUN(nodes []*link.Node, iface string) map[string]interf
 	if outs == nil {
 		return nil
 	}
+	for i, raw := range outs {
+		if out := raw.(map[string]interface{}); out["type"] == "direct" {
+			outs[i] = s.directOutbound()
+		}
+	}
 	cfg := s.singboxTunnel(iface, nodes[0], s.singboxRules(true))
 	cfg["outbounds"] = outs
 	cfg["endpoints"] = eps
@@ -277,9 +282,32 @@ func (s *Session) HybridTUN(nodes []*link.Node, iface string, xraySOCKSPort int)
 			"username":    s.Hop.User,
 			"password":    s.Hop.Pass,
 		},
-		map[string]interface{}{"type": "direct", "tag": "direct"},
+		s.directOutbound(),
 	}
 	return cfg
+}
+
+// directOutbound is the way around a tunnel. What it is given by name — a
+// program on "Apps without VPN" under FakeIP, another device at the tunnel's
+// proxy — it looks up itself, and with IPv6 blocked it asks for IPv4 addresses
+// only: the rule that refuses IPv6 (refusePublicIPv6) has seen a name, and a site
+// with an IPv6 address alone would be dialled at it from here. Said here and not
+// in the default resolver, which also answers for the servers
+// (domainResolverBlock).
+func (s *Session) directOutbound() map[string]interface{} {
+	out := map[string]interface{}{"type": "direct", "tag": "direct"}
+	if s.IPv6 == IPv6Blocked {
+		out["domain_resolver"] = map[string]interface{}{"server": s.directResolver(), "strategy": "ipv4_only"}
+	}
+	return out
+}
+
+// directResolver is who a tunnel asks for the names it dials directly.
+func (s *Session) directResolver() string {
+	if s.LeakProtection {
+		return "dns-direct"
+	}
+	return "dns-local"
 }
 
 // refusesQUIC reports whether the way out of nodes does not carry UDP to port
@@ -368,13 +396,9 @@ func (s *Session) singboxTunnel(iface string, first *link.Node, rules []interfac
 	// to Quad9 instead of the chosen one, and the setting said it resolves the
 	// VPN server's name and nothing else. Never through the proxy, so this
 	// cannot loop. Without leak protection, the system resolver, as before.
-	resolver := "dns-local"
-	if s.LeakProtection {
-		resolver = "dns-direct"
-	}
 	route := map[string]interface{}{
 		"auto_detect_interface":   true,
-		"default_domain_resolver": domainResolverBlock(resolver),
+		"default_domain_resolver": domainResolverBlock(s.directResolver()),
 		// No find_process: it is not what makes the engines' carve-out work. A
 		// rule that names a process asks for the lookup itself; this option asks
 		// for it on every connection whether a rule needs the answer or not, and

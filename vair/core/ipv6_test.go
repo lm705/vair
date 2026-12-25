@@ -87,11 +87,17 @@ func hasV6(addrs []string) bool {
 	return false
 }
 
+// hasV6Reject finds a refusal of IPv6, of all of it or of the public addresses
+// (a logical rule).
 func hasV6Reject(rules []interface{}) bool {
 	for _, r := range rules {
 		m, _ := r.(map[string]interface{})
-		if m["action"] == "reject" {
-			if v, ok := m["ip_version"].(int); ok && v == 6 {
+		if m["action"] != "reject" {
+			continue
+		}
+		parts, _ := m["rules"].([]interface{})
+		for _, p := range append([]interface{}{m}, parts...) {
+			if c, _ := p.(map[string]interface{}); c["ip_version"] == 6 {
 				return true
 			}
 		}
