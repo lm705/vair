@@ -186,7 +186,7 @@ func (s *Session) SingboxProxy(nodes []*link.Node, httpPort, socksPort int) map[
 		resolveRemoteDNS(dns)
 	}
 	s.reconcileDNSRuleSets(route, dns)
-	return map[string]interface{}{
+	cfg := map[string]interface{}{
 		"log": s.singboxLogBlock(),
 		"dns": dns,
 		"inbounds": []interface{}{
@@ -197,6 +197,8 @@ func (s *Session) SingboxProxy(nodes []*link.Node, httpPort, socksPort int) map[
 		"endpoints": eps,
 		"route":     route,
 	}
+	s.relayDirectUDP(cfg)
+	return cfg
 }
 
 // SingboxTUN builds the tunnel of the servers sing-box carries itself, one or a
@@ -231,6 +233,7 @@ func (s *Session) SingboxTUN(nodes []*link.Node, iface string) map[string]interf
 		}
 		resolveRemoteDNS(dns)
 	}
+	s.relayDirectUDP(cfg)
 	return cfg
 }
 
@@ -299,6 +302,7 @@ func (s *Session) HybridTUN(nodes []*link.Node, iface string, xraySOCKSPort int)
 		},
 		s.directOutbound(),
 	}
+	s.relayDirectUDP(cfg)
 	return cfg
 }
 

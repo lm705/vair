@@ -338,6 +338,7 @@ func (s *Session) Xray(nodes []*link.Node, httpPort, socksPort int) map[string]i
 	}
 	cfg["routing"] = s.xrayRouting()
 	s.applyXrayDNS(cfg)
+	s.relayDirectUDPXray(cfg)
 	return cfg
 }
 

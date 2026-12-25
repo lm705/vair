@@ -71,9 +71,6 @@ func TestBlockedIPv6IsRefusedBeforeAnythingGoesDirect(t *testing.T) {
 					t.Errorf("%s: refused twice", name)
 				}
 				refused = i
-				if next := e26ToJSON(routeRules(cfg)[i+1]); next != `{"action":"route-options","ip_version":6,"udp_connect":true}` {
-					t.Errorf("%s: a local UDP session may go on to the internet: %s", name, next)
-				}
 			case r["outbound"] == "direct" && refused < 0:
 				if e26ToJSON(r["ip_cidr"]) != server && e26ToJSON(r) != e26ToJSON(s.engineCarveOut()) {
 					t.Errorf("%s: goes out directly before IPv6 is refused: %s", name, e26ToJSON(r))

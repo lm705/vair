@@ -116,6 +116,10 @@ type Session struct {
 	HTTPLogin, SOCKSLogin, Hop Login
 	// Share is set when a tunnel also serves the other devices of the network.
 	Share *Share
+	// DirectUDP is the relay that UDP around the VPN goes by (directudp.go); nil
+	// where the program runs none, and a socket's later addresses then go the
+	// way of its first.
+	DirectUDP *DirectUDP
 }
 
 // directNames and proxyNames are the names on the "without VPN" and "through

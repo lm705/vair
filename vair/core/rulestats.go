@@ -430,6 +430,10 @@ func noteEngineLine(src, line string) {
 	if src == "singbox" {
 		line = logbuf.StripANSI(line)
 	}
+	line, told := enginecfg.RuleOfLogLine(src, line)
+	if !told {
+		return
+	}
 	// The live connections panel reads the same lines, and it may be open while
 	// the rule counters are off.
 	if connectionsWatched() {

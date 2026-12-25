@@ -61,6 +61,10 @@ func (p *connPlan) startProxy(ctx context.Context, cm *connManager) error {
 		return err
 	}
 	session := proxySession(p.engine)
+	var parts sessionParts
+	if parts.directUDP, err = openDirectUDP(session); err != nil {
+		return err
+	}
 	facts := captureSessionFacts("xray")
 	within := xrayConnTimeout
 	var cfg map[string]interface{}
@@ -71,6 +75,7 @@ func (p *connPlan) startProxy(ctx context.Context, cm *connManager) error {
 		cfg = session.Xray(p.nodes, ports.engineHTTP, ports.engineSOCKS)
 	}
 	if cfg == nil {
+		parts.stop()
 		return fmt.Errorf("%s: this configuration cannot be built", facts.Engine)
 	}
 	exit := p.nodes[len(p.nodes)-1]
@@ -79,9 +84,10 @@ func (p *connPlan) startProxy(ctx context.Context, cm *connManager) error {
 	noteEngineConfig(p.engine+"-proxy", cfg)
 	engine, err := startEngine(p.engine, cfg, p.engine+"-proxy")
 	if err != nil {
+		parts.stop()
 		return err
 	}
-	parts := sessionParts{engines: []*engineProc{engine}}
+	parts.engines = []*engineProc{engine}
 	if err := engine.listening(ctx, ports.engineHTTP, within); err != nil {
 		parts.stop()
 		return err

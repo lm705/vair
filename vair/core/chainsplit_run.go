@@ -24,17 +24,21 @@ func (p *connPlan) startSplitChain(ctx context.Context, cm *connManager) error {
 	}
 	up, down := p.halves[0], p.halves[1]
 	session := proxySession(down.Engine) // the half with the user's routing
+	var parts sessionParts
+	if parts.directUDP, err = openDirectUDP(session); err != nil {
+		return err
+	}
 	facts := captureSessionFacts("xray + sing-box")
 	upCfg := session.ChainUpstream(up, bridge)
 	downCfg := session.ChainDownstream(down, ports.engineHTTP, ports.engineSOCKS, bridge)
 	if upCfg == nil || downCfg == nil {
+		parts.stop()
 		return errors.New("chain: this chain cannot be built")
 	}
 	exit := p.nodes[len(p.nodes)-1]
 	facts.SiteNames = siteNames(exit)
 	ports.addSourceFetch(down.Engine, downCfg, exit)
 
-	var parts sessionParts
 	// The first half listens before the second is pointed at it.
 	for _, half := range []struct {
 		what, engine, label string
