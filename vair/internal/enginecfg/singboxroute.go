@@ -190,6 +190,15 @@ func refusePublicIPv6() map[string]interface{} {
 	}
 }
 
+// localIPv6Alone comes after refusePublicIPv6 and holds what passed it, the
+// local network's addresses, to the one each UDP session began with. The rules
+// see a session's first packet only: a program that wrote to a local address and
+// then, from the same port, to one on the internet had the second packet follow
+// the first out directly.
+func localIPv6Alone() map[string]interface{} {
+	return map[string]interface{}{"ip_version": 6, "action": "route-options", "udp_connect": true}
+}
+
 // singboxRules builds the shared sing-box route.rules array. It is used both by
 // the hybrid TUN config (xray-backed protocols, where sing-box is only the TUN
 // front-end) and by the TUN and proxy configs of the servers sing-box carries
@@ -365,7 +374,7 @@ func (s *Session) singboxRules(tun bool) []interface{} {
 		rules = append(rules, r)
 	}
 	if s.IPv6 == IPv6Blocked {
-		rules = append(rules, refusePublicIPv6())
+		rules = append(rules, refusePublicIPv6(), localIPv6Alone())
 	}
 	if s.JSON {
 		rules = append(rules, singboxJSONRules(s.JSONRules)...)

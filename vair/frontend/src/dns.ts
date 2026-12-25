@@ -40,6 +40,23 @@ function hostName(v: string): boolean {
 // browser's own URL would read 010.0.0.1 as 8.0.0.1.
 const urlParts = (v: string) => /^([a-z0-9]+):\/\/([^/?#@\s]+)(?:[/?#]\S*)?$/i.exec(v)
 
+// publicIPv6: a server at an IPv6 address outside this computer and its local
+// network. With IPv6 blocked the program does not ask one past the tunnel
+// (PublicIPv6 in dnsaddr.go).
+export function publicIPv6(v: string): boolean {
+  const u = urlParts(v)
+  const h = u ? u[2] : v
+  const a = isIPAddress(h) ? h : (/^\[(.+)\](:\d+)?$/.exec(h)?.[1] ?? '')
+  if (!a.includes(':') || !isIPAddress(a)) return false
+  // The browser writes the address in its short form.
+  const s = new URL('http://[' + a + ']/').hostname.slice(1, -1)
+  return !/^(::1?$|::ffff:|f[cdf][0-9a-f]{2}:|fe[89ab][0-9a-f]:)/.test(s)
+}
+
+// refusedIPv6: such a server under the IPv6 setting as stored; empty is the
+// default, blocked.
+export const refusedIPv6 = (v: string, mode?: string) => (mode || 'blocked') === 'blocked' && publicIPv6(v)
+
 // dohAddress: an IP address, or an https URL whose host is one ("DNS for these
 // sites": BypassDoH).
 export function dohAddress(v: string): boolean {

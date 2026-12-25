@@ -126,7 +126,7 @@ func TestXray26BuilderWritesNoRemovedFields(t *testing.T) {
 			t.Errorf("xray config carries %s: %s", bad, s)
 		}
 	}
-	for _, want := range []string{`"serverName":"cdn.example.com"`, `"host":"cdn.example.com"`, `"sockopt":{"domainStrategy":"UseIP`} {
+	for _, want := range []string{`"serverName":"cdn.example.com"`, `"host":"cdn.example.com"`, `"sockopt":{"domainStrategy":"ForceIPv4"`} {
 		if !strings.Contains(s, want) {
 			t.Errorf("xray config lacks %s: %s", want, s)
 		}

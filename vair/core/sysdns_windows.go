@@ -16,8 +16,9 @@ import (
 const proxyBlockStopsSystemDNS = true
 
 // systemDNSAddrs are the resolvers the system itself asks: the DNS servers of
-// the adapters that have a gateway (leakcheck.PhysicalSources), IPv4 first.
-func systemDNSAddrs() []string {
+// the adapters that have a gateway (leakcheck.PhysicalSources), IPv4 first. A
+// variable for the tests.
+var systemDNSAddrs = func() []string {
 	srcs, err := leakcheck.PhysicalSources()
 	if err != nil {
 		return nil

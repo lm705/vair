@@ -36,6 +36,7 @@ func TestMain(m *testing.M) {
 	testWithoutService()
 	// Nor does the connection of the machine they run on change what they build.
 	uplinkForwards = func() (bool, bool) { return false, true }
+	systemDNSAddrs = func() []string { return nil }
 	tmp, err := os.MkdirTemp("", "vair-test-")
 	if err != nil {
 		// Without a folder of their own the tests would work in the program's.

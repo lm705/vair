@@ -4,6 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+
+	"vair/internal/enginecfg"
+	"vair/internal/killswitch"
 )
 
 // TUN mode. sing-box owns the adapter and the routing, run by the helper
@@ -100,6 +103,11 @@ func (p *connPlan) openTunnel(ctx context.Context, cm *connManager, iface string
 			parts.stop()
 			undoStartBlock()
 			return err
+		}
+		if ipv6Mode() == enginecfg.IPv6Blocked {
+			policy := currentBlockPolicy()
+			policy.Servers = serverIPsToAllow(cfg, p.nodes[0].Dials())
+			parts.openIPv6 = killswitch.BlockIPv6(iface, policy)
 		}
 	}
 

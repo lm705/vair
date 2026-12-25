@@ -20,8 +20,7 @@ export default function PresetField({
   value,
   onSave,
   placeholder,
-  usable,
-  why,
+  problem,
   tt,
 }: {
   label: ReactNode
@@ -29,19 +28,20 @@ export default function PresetField({
   value: string
   onSave: (v: string) => void
   placeholder: string
-  usable: (v: string) => boolean
-  why: string // what is wrong with an address that is not usable
+  problem: (v: string) => string // why an address cannot be used; '' when it can
   tt: (en: string) => string
 }) {
   const own = value !== '' && !presets.some((p) => p.url === value)
   const [open, setOpen] = useState(own)
   const [txt, setTxt] = useState(own ? value : '')
-  const [bad, setBad] = useState(own && !usable(value))
+  // The address the reason under the field is for: the one last left there.
+  const [left, setLeft] = useState(own ? value : '')
+  const why = left && problem(left)
   // Changed elsewhere — by the web interface, by an import.
   useEffect(() => {
     setOpen(own)
     setTxt(own ? value : '')
-    setBad(own && !usable(value))
+    setLeft(own ? value : '')
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [value])
   return (
@@ -57,7 +57,7 @@ export default function PresetField({
           onChange={(e) => {
             const v = e.target.value
             setOpen(v === OWN)
-            setBad(false)
+            setLeft('')
             if (v !== OWN) onSave(v)
           }}
         >
@@ -83,16 +83,15 @@ export default function PresetField({
             }}
             onBlur={() => {
               const v = txt.trim()
-              const wrong = v !== '' && !usable(v)
-              setBad(wrong)
-              if (wrong) return
+              setLeft(v)
+              if (v !== '' && problem(v)) return
               if (v === '') {
                 setOpen(false)
                 if (own) onSave('')
               } else if (v !== value) onSave(v)
             }}
           />
-          {bad && (
+          {why && (
             <div className="port-status" style={{ color: 'var(--red)', margin: '6px 0 0' }}>
               {why}
             </div>

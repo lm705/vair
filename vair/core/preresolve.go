@@ -398,7 +398,8 @@ func preResolveJSON(p *link.JSONParams) error {
 // "name+udp://…". A question over udp:// carries the name ECH is there to hide,
 // in the clear; and a resolver given by its name has to be looked up first, in
 // the system's DNS, which a tunnel sends into itself. Both are asked of the
-// Bootstrap DNS over HTTPS instead, as the server's own name is.
+// Bootstrap DNS over HTTPS instead, as the server's own name is; so is a
+// resolver at an IPv6 address while IPv6 is blocked.
 func privateECH(v string) string {
 	name, resolver := "", v
 	if i := strings.LastIndex(v, "+"); i >= 0 {
@@ -408,14 +409,20 @@ func privateECH(v string) string {
 	if err != nil || !strings.Contains(resolver, "://") {
 		return v // the keys themselves, not a place to ask for them
 	}
-	if ip := net.ParseIP(u.Hostname()); ip != nil && (u.Scheme == "https" || ip.IsLoopback() || ip.IsPrivate()) {
+	overIPv6 := ipv6Mode() == enginecfg.IPv6Blocked && enginecfg.PublicIPv6(u.Hostname())
+	if ip := net.ParseIP(u.Hostname()); ip != nil && !overIPv6 && (u.Scheme == "https" || ip.IsLoopback() || ip.IsPrivate()) {
 		return v
 	}
 	settingsMu.RLock()
 	strict := appSettings.BootstrapStrict
 	settingsMu.RUnlock()
 	server := bootstrapDNSIP()
-	if !speaksDoH(server) || !strict && time.Now().Before(bootstrapUnreachableUntil.Load().(time.Time)) {
+	switch {
+	case overIPv6:
+		if !speaksDoH(server) {
+			server = defaultBootstrapDNS
+		}
+	case !speaksDoH(server) || !strict && time.Now().Before(bootstrapUnreachableUntil.Load().(time.Time)):
 		return v
 	}
 	return name + enginecfg.DNSServer{Type: "https", Host: server, Path: "/dns-query"}.URL()

@@ -7,6 +7,7 @@ import (
 
 	"vair/helper/api"
 
+	"vair/internal/enginecfg"
 	"vair/internal/tunclient"
 )
 
@@ -36,13 +37,26 @@ func startTUNInHelper(cfg map[string]interface{}, block bool, dials []string) (t
 		h.Close()
 		return nil, fmt.Errorf("serialise config: %w", err)
 	}
-	st, err := h.StartTUN(raw, block, allowLANTraffic(), helperIPv6Around(), serverIPsToAllow(cfg, dials))
+	st, err := h.StartTUN(raw, tunnelBlocks(block), serverIPsToAllow(cfg, dials))
 	if err != nil {
 		h.Close()
 		return nil, err
 	}
 	vlog("info", "tunnel up on %s (pid %d, run by the helper)", st.Iface, st.PID)
 	return h, nil
+}
+
+// tunnelBlocks is what the helper keeps in with the tunnel, killSwitch being
+// whether the kill-switch goes up with it. With IPv6 sent around the tunnel the
+// system's DNS servers at IPv6 addresses are around it too: leak protection holds
+// the questions to them.
+func tunnelBlocks(killSwitch bool) tunclient.Blocks {
+	mode := ipv6Mode()
+	return tunclient.Blocks{
+		KillSwitch: killSwitch, AllowLAN: allowLANTraffic(), IPv6Around: helperIPv6Around(),
+		IPv6:    mode == enginecfg.IPv6Blocked,
+		IPv6DNS: mode == enginecfg.IPv6Direct && settingsNow().DNSLeakProtection,
+	}
 }
 
 // tunnelLost is called when the helper reports the tunnel gone without us

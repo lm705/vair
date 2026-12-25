@@ -113,9 +113,9 @@ VPN-клиент для Windows и Linux на **Wails v3** (Go) и **React 19 + 
 
 | Пакет | Назначение |
 |---|---|
-| `api/` | Протокол версии 8 (служба принимает клиентов начиная с версии 5): строки JSON поверх unix-сокета (Linux) или именованного канала `\\.\pipe\vair-helper` (Windows). Операции: туннель (`start_tun`, `stop`, `status`, `put_ruleset`), kill-switch и блокировки (`kill_switch`, `persistent_block`, `session_block`, `firewall`, `block_status`), обход DPI (`put_dpi_bundle`, `dpi_start`, `dpi_stop`, `dpi_status`, `dpi_manifest`, `dpi_lists`, `dpi_vpn_targets`), `diagnostics` |
+| `api/` | Протокол версии 9 (служба принимает клиентов начиная с версии 5): строки JSON поверх unix-сокета (Linux) или именованного канала `\\.\pipe\vair-helper` (Windows). Операции: туннель (`start_tun`, `stop`, `status`, `put_ruleset`), kill-switch и блокировки (`kill_switch`, `persistent_block`, `session_block`, `firewall`, `block_status`), обход DPI (`put_dpi_bundle`, `dpi_start`, `dpi_stop`, `dpi_status`, `dpi_manifest`, `dpi_lists`, `dpi_vpn_targets`), `diagnostics` |
 | `validate/` | Проверка конфигурации, присланной программой, по белому списку. На Windows — пути только в папках службы, без `\\?\`, UNC, потоков NTFS и коротких имён 8.3 |
-| `wfp/` | Windows Filtering Platform: постоянная и сеансовая блокировка |
+| `wfp/` | Windows Filtering Platform: постоянная и сеансовая блокировка, запрет IPv6 мимо туннеля («IPv6: Заблокирован») |
 | `winsys/` | Профили и правила брандмауэра Windows, уборка адаптеров, объект задания для движков |
 | `zapret/` | Пакет стратегий обхода DPI: проверка подписи манифеста и SHA-256 файлов, распаковка, проверка пресетов, сборка команды `winws2` / `nfqws2` |
 | `dpirun/` | Запуск и остановка движка обхода DPI; на Linux — ещё правила nftables для очереди NFQUEUE |

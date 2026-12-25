@@ -27,7 +27,7 @@ import (
 // strip it back to the host so sing-box's "udp" server type can use
 // it directly.
 func bootstrapDNSIP() string {
-	return enginecfg.PlainDNSAddress("bootstrap", currentBootstrapDNS(), defaultBootstrapDNS)
+	return enginecfg.PlainDNSAddress("bootstrap", currentBootstrapDNS(), defaultBootstrapDNS, ipv6Mode())
 }
 
 // ─────────────────────────── helpers ─────────────────────────────

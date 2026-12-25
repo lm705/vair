@@ -76,7 +76,7 @@ func (o *Options) xrayShell(httpPort, socksPort int, http, socks Login) map[stri
 			// freedom's own "domainStrategy" is deprecated in xray 26; the dial's
 			// sockopt is where it lives now.
 			map[string]interface{}{"tag": "direct", "protocol": "freedom",
-				"settings": map[string]interface{}{},
+				"settings": o.xrayDirectSettings(),
 				"streamSettings": map[string]interface{}{
 					"sockopt": map[string]interface{}{"domainStrategy": o.xrayDirectStrategy()}}},
 			map[string]interface{}{"tag": "block", "protocol": "freedom", "settings": map[string]interface{}{

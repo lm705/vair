@@ -91,7 +91,9 @@ type Session struct {
 	IndependentCache bool
 	// EngineResolves: a proxy session's engine asks for the names of what it
 	// sends out directly itself, and not through the system (xraydns.go).
-	// SystemDNS are the system's resolvers, for it to ask.
+	// SystemDNS are the system's resolvers, for it to ask, and for sing-box to be
+	// kept off some of them (systemDNSServer); nil where the program does not
+	// read them.
 	EngineResolves bool
 	SystemDNS      []string
 	// SearchDomains are the endings the system tries after a name it did not

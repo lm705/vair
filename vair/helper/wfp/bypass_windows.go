@@ -42,6 +42,25 @@ func (b Bypass) equal(o Bypass) bool {
 	return slices.Equal(b.TCP, o.TCP) && slices.Equal(b.UDP, o.UDP)
 }
 
+// each gives the filter for each protocol's re-sent packets: System's, on the
+// ports the bypass captures.
+func (b Bypass) each(add func(name string, conds []wfpCond)) {
+	for _, p := range []struct {
+		proto uint8
+		name  string
+		ports []PortRange
+	}{{6, "TCP", b.TCP}, {17, "UDP", b.UDP}} {
+		if len(p.ports) == 0 {
+			continue
+		}
+		conds := []wfpCond{condApp(systemApp), condProtocol(p.proto)}
+		for _, r := range p.ports {
+			conds = append(conds, condRemotePortRange(r.Lo, r.Hi))
+		}
+		add("the DPI bypass's re-sent packets, "+p.name, conds)
+	}
+}
+
 // liveSession is one OpenSession or OpenStanding block, as the registry
 // re-applies it.
 type liveSession struct {

@@ -195,6 +195,9 @@ type sessionParts struct {
 	// fwdCancel closes the listeners of the counting forwarders (one in TUN
 	// mode, HTTP and SOCKS in proxy mode).
 	fwdCancel context.CancelFunc
+	// openIPv6 ends the block that keeps IPv6 in while a tunnel of the program's
+	// own engine is up (killswitch.BlockIPv6); nil where there is none.
+	openIPv6 func()
 }
 
 // stop takes all of it down and returns when it is gone.
@@ -215,4 +218,7 @@ func (s sessionParts) stop() {
 		}()
 	}
 	wg.Wait()
+	if s.openIPv6 != nil {
+		s.openIPv6()
+	}
 }

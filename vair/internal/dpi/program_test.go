@@ -11,6 +11,7 @@ import (
 
 	"vair/helper/api"
 
+	"vair/internal/enginecfg"
 	"vair/internal/link"
 	"vair/internal/tunclient"
 )
@@ -61,6 +62,7 @@ func init() {
 	PingWidth = func() int { return 4 }
 	TestsRunning = func() bool { return false }
 	DirectDNS = func() string { return "" }
+	IPv6 = func() string { return enginecfg.IPv6Blocked }
 	ChannelClient = func(timeout time.Duration) *http.Client { return &http.Client{Timeout: timeout} }
 	Version = "3.2.0"
 	DataDir = func() string { panic("a test reads the program's data folder") }

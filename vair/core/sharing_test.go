@@ -2,8 +2,11 @@ package core
 
 import (
 	"net"
+	"sync/atomic"
 	"testing"
 	"time"
+
+	"vair/internal/enginecfg"
 )
 
 func shareConnection(t *testing.T, on bool) {
@@ -74,6 +77,44 @@ func TestATunnelIsMadeAgainWhenSharingStarts(t *testing.T) {
 		}
 		if time.Now().After(deadline) {
 			t.Fatalf("still the session from before the sharing: %+v", cs)
+		}
+	}
+}
+
+// The engine was given the address of a DNS server of the network's, for one of
+// the others is not to be asked over IPv6. In another network the session is made
+// again; while there is no network nothing is.
+func TestASessionIsMadeAgainInANetworkWithOtherDNS(t *testing.T) {
+	old, prev := tunWatchEvery, systemDNSAddrs
+	tunWatchEvery = 20 * time.Millisecond
+	var system atomic.Pointer[[]string]
+	in := func(addrs ...string) { system.Store(&addrs) }
+	systemDNSAddrs = func() []string { return *system.Load() }
+	t.Cleanup(func() { tunWatchEvery, systemDNSAddrs = old, prev })
+	withIPv6Mode(t, enginecfg.IPv6Blocked)
+
+	in("192.0.2.53", "2001:db8::53")
+	withFakeEngines(t, fakeLink(fakeWorks, "works"))
+	if !connectNow(plan(t, ModeProxy, 0)) {
+		t.Fatalf("not connected: %s", state.conn.snap().ErrMsg)
+	}
+	first := state.conn.snap().Session
+	for _, same := range [][]string{{"192.0.2.53", "2001:db8::54"}, {}} {
+		in(same...)
+		time.Sleep(120 * time.Millisecond)
+		if now := state.conn.snap().Session; now != first {
+			t.Fatalf("made again with %v", same)
+		}
+	}
+
+	in("198.51.100.53", "2001:db8::53")
+	for deadline := time.Now().Add(8 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		cs := state.conn.snap()
+		if cs.Session > first && cs.Status == ConnConnected && !cs.Checking {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("still the session from the other network: %+v", cs)
 		}
 	}
 }

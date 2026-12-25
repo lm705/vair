@@ -495,7 +495,7 @@ func setLabel(set string) string {
 // the physical adapter, names looked up over the bypass resolver.
 type directProber struct {
 	dial func(ctx context.Context, network, addr string) (net.Conn, error)
-	dns  []string // the adapter's own resolvers, for "Direct DNS: system"
+	dns  []string // the adapter's own IPv4 resolvers, for "Direct DNS: system"
 }
 
 func newDirectProber() (*directProber, error) {
@@ -554,7 +554,7 @@ func (p *directProber) open(rawURL string) (ok, resolved bool) {
 // lookup resolves host the way the bypass's sites are resolved: over DoH at
 // the bypass resolver, or at Direct DNS when the user chose that.
 func (p *directProber) lookup(ctx context.Context, host string) ([]net.IP, error) {
-	if addr, port, path, ok := enginecfg.BypassDoH(Load().DNS); ok {
+	if addr, port, path, ok := enginecfg.BypassDoH(Load().DNS, IPv6()); ok {
 		if port == 0 {
 			port = 443
 		}
@@ -562,7 +562,7 @@ func (p *directProber) lookup(ctx context.Context, host string) ([]net.IP, error
 	}
 	server := ""
 	if v := DirectDNS(); !strings.EqualFold(v, enginecfg.DirectDNSSystem) {
-		d := enginecfg.DirectDNS(v)
+		d := enginecfg.DirectDNS(v, IPv6())
 		if d.Type == "https" {
 			return p.doh(ctx, d.URL(), host)
 		}

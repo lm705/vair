@@ -229,3 +229,31 @@ func singboxPathForTest() string {
 	}
 	return ""
 }
+
+// What the service keeps in besides the tunnel's own traffic, by the settings.
+func TestWhatTheTunnelKeepsInOfIPv6(t *testing.T) {
+	for _, c := range []struct {
+		mode      string
+		protect   bool
+		ipv6, dns bool
+	}{
+		{enginecfg.IPv6Blocked, true, true, false},
+		{enginecfg.IPv6Blocked, false, true, false},
+		{enginecfg.IPv6Tunnel, true, false, false},
+		{enginecfg.IPv6Direct, true, false, true},
+		{enginecfg.IPv6Direct, false, false, false},
+	} {
+		withIPv6Mode(t, c.mode)
+		settingsMu.Lock()
+		before := appSettings.DNSLeakProtection
+		appSettings.DNSLeakProtection = c.protect
+		settingsMu.Unlock()
+		b := tunnelBlocks(true)
+		settingsMu.Lock()
+		appSettings.DNSLeakProtection = before
+		settingsMu.Unlock()
+		if b.IPv6 != c.ipv6 || b.IPv6DNS != c.dns || !b.KillSwitch {
+			t.Errorf("%s, leak protection %v: %+v", c.mode, c.protect, b)
+		}
+	}
+}

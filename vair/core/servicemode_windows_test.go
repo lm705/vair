@@ -185,7 +185,7 @@ func TestAServiceThatDiesEndsTheTunnel(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := h.StartTUN([]byte("{}"), true, false, false, nil); err != nil {
+		if _, err := h.StartTUN([]byte("{}"), tunclient.Blocks{KillSwitch: true}, nil); err != nil {
 			t.Fatal(err)
 		}
 		f.mu.Lock()

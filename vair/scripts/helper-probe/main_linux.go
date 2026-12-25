@@ -8,8 +8,10 @@
 //	sudo helper-probe hello bundle=/path/to/embed dpi=auto,svc=discord status wait=20 dpistop
 //	sudo helper-probe hello start=tun.json,ks,srv=203.0.113.10 wait=30 stop
 //
-// Steps: hello[=<protocol>], start=<sing-box config>[,ks][,lan][,srv=<ip>]…
-// (start_tun; srv are the server addresses the kill-switch lets through), stop,
+// Steps: hello[=<protocol>],
+// start=<sing-box config>[,ks][,lan][,noipv6][,noipv6dns][,srv=<ip>]…
+// (start_tun; noipv6 is "IPv6: Blocked", noipv6dns holds DNS over IPv6 alone,
+// srv are the server addresses the blocks let through), stop,
 // status (dpi_status), manifest, bundle=<dir with
 // zapret.json, zapret.json.sig, bundle.tar.gz>, dpi=<preset>[,svc=<id>]…
 // [,net=<id>]…[,dom=<host>]…[,game][,vpn=<strategy>,t=<ip>:<port>[:<sni>]…]
@@ -107,6 +109,10 @@ func run(steps []string) error {
 					req.KillSwitch = true
 				case "lan":
 					req.AllowLAN = true
+				case "noipv6":
+					req.BlockIPv6 = true
+				case "noipv6dns":
+					req.HoldIPv6DNS = true
 				case "srv":
 					req.ServerIPs = append(req.ServerIPs, v)
 				default:

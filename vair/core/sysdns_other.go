@@ -11,7 +11,10 @@ import (
 // holds the system resolver back from the proxy engine.
 const proxyBlockStopsSystemDNS = false
 
-func systemDNSAddrs() []string { return nil }
+// systemDNSAddrs: nothing to read here. The proxy engine leaves the names to the
+// system, and what a tunnel's engine asks over IPv6 the helper's guard refuses,
+// at once.
+var systemDNSAddrs = func() []string { return nil }
 
 // searchDomains are the endings the system tries after a name it did not find.
 func searchDomains() []string {

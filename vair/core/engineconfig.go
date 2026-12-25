@@ -103,12 +103,10 @@ func newSession(engine string, tun bool) *enginecfg.Session {
 	}
 	xray, singbox := engineBins()
 	s.Engines = []string{xray, singbox}
+	s.SystemDNS = systemDNSAddrs()
 
 	if !tun {
 		s.EngineResolves = proxyBlockStopsSystemDNS && set.ProxyKillSwitch
-		if s.EngineResolves {
-			s.SystemDNS = systemDNSAddrs()
-		}
 	} else {
 		s.SearchDomains = searchDomains()
 		s.TunnelIPv6 = tunTakesIPv6(s.IPv6)

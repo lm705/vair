@@ -76,7 +76,7 @@ func TestDNSServersAsTheEnginesGetThem(t *testing.T) {
 			t.Errorf("xray %q: %v, want %v", in, got, want)
 		}
 	}
-	if got := PlainDNSAddress("bootstrap", "https://[2620:fe::fe]/dns-query", "9.9.9.9"); got != "2620:fe::fe" {
+	if got := PlainDNSAddress("bootstrap", "https://[2620:fe::fe]/dns-query", "9.9.9.9", IPv6Tunnel); got != "2620:fe::fe" {
 		t.Errorf("bootstrap over IPv6: %q", got)
 	}
 }
@@ -95,10 +95,10 @@ func TestDNSFieldsAgreeWithTheInterface(t *testing.T) {
 	}
 	for v, want := range table {
 		got := []string{}
-		if addr, _, _, _ := BypassDoH(v); addr != bypassDoHPresets[""] {
+		if addr, _, _, _ := BypassDoH(v, IPv6Tunnel); addr != bypassDoHPresets[""] {
 			got = append(got, "doh")
 		}
-		if DirectDNS(v).Host != DefaultDirectDNS {
+		if DirectDNS(v, IPv6Tunnel).Host != DefaultDirectDNS {
 			got = append(got, "direct")
 		}
 		if _, ok := ParseDNSServer(v); ok {

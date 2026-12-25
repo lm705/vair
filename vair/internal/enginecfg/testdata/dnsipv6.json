@@ -1,0 +1,20 @@
+{
+  "2001:db8::1":                     true,
+  "[2001:db8::1]":                   true,
+  "[2001:db8::1]:5353":              true,
+  "2001:0DB8:0:0:0:0:0:1":           true,
+  "udp://[2001:db8::1]":             true,
+  "https://[2001:db8::1]/dns-query": true,
+  "https://[2001:db8::1]:8443/q":    true,
+  "fd::1":                           true,
+  "fe00::1":                         true,
+  "fd00::53":                        false,
+  "[fc00::53]:5353":                 false,
+  "fe80::1":                         false,
+  "febf::1":                         false,
+  "::1":                             false,
+  "::ffff:192.0.2.1":                false,
+  "192.0.2.1":                       false,
+  "192.0.2.1:5353":                  false,
+  "https://192.0.2.1/dns-query":     false
+}

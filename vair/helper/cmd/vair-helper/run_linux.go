@@ -667,7 +667,11 @@ func (srv *server) startTUN(s *session, req *api.Request) error {
 	// With every tunnel, whatever the settings (see guard_linux.go), and before
 	// the engine: its redirect of DNS queries is in force from the moment it
 	// runs.
-	if err := installGuard(iface, nets); err != nil {
+	var v6 *ipv6Block
+	if req.BlockIPv6 || req.HoldIPv6DNS {
+		v6 = &ipv6Block{servers: req.ServerIPs, dnsOnly: !req.BlockIPv6}
+	}
+	if err := installGuard(iface, nets, v6); err != nil {
 		return failed(fmt.Errorf("tunnel guard: %w", err))
 	}
 	if err := srv.tunnel.start(cfg, iface,
