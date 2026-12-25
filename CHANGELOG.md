@@ -12,6 +12,9 @@
 ### Исправлено
 - На запросы имён отвечает тот **TUN Remote DNS**, который вы выбрали, — и с включённым **FakeIP**, и с серверами на движке xray. Если он блокирует имя, соединение не устанавливается.
 - **TUN Remote DNS**, заданный именем, работает и с серверами WireGuard.
+#### Windows
+- В режиме TUN тесты серверов идут мимо VPN и тогда, когда папка с движками открыта через ссылку (junction) или диск, созданный командой `subst`.
+- Удаление закрывает запущенный Vair и тогда, когда его папка открыта через такую ссылку.
 
 ### Безопасность
 - **IPv6: Blocked / IPv6: Заблокирован** действует на всё, что идёт мимо VPN: сайты, страны и приложения без VPN, сайты обхода DPI, программы, привязанные к сетевому адаптеру, проверку сети Windows и серверы DNS с адресом IPv6. В режиме TUN — с kill-switch и без него.
@@ -27,6 +30,9 @@
 ### Fixed
 - Names are answered by the **TUN Remote DNS** you picked, with **FakeIP** on and with servers on the xray engine too. When it blocks a name, the connection is not made.
 - A **TUN Remote DNS** set by its name also works with WireGuard servers.
+#### Windows
+- In TUN mode the server tests go around the VPN also when the folder with the engines is opened through a link (a junction) or a drive made with `subst`.
+- Uninstalling closes a running Vair also when its folder is opened through such a link.
 
 ### Security
 - **IPv6: Blocked** covers everything that goes around the VPN: sites, countries and programs without VPN, the DPI bypass sites, programs bound to the network adapter, the network check of Windows and DNS servers at IPv6 addresses. In TUN mode, with the kill-switch and without it.
