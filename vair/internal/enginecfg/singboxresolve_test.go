@@ -23,6 +23,9 @@ func routeRules(cfg map[string]interface{}) []map[string]interface{} {
 	return out
 }
 
+// refusesNoAddress is the rule after a lookup, for a name the server blocks.
+const refusesNoAddress = `{"action":"reject","ip_cidr":["0.0.0.0/32","::/128"]}`
+
 // everySession is a session in every routing mode, by lists and by JSON rules,
 // with a site sent through the VPN by its port alone.
 func everySession(each func(name string, s *Session)) {
@@ -81,8 +84,11 @@ func TestSitesTheEngineLooksUpAreAskedThroughTheVPN(t *testing.T) {
 				if !c.want {
 					continue
 				}
+				if got := e26ToJSON(rules[i-1]); got != refusesNoAddress {
+					t.Errorf("%s, %s: ahead of %s there is %s", c.name, mode, e26ToJSON(r), got)
+				}
 				before := map[string]interface{}{}
-				for k, v := range rules[i-1] {
+				for k, v := range rules[i-2] {
 					before[k] = v
 				}
 				if before["action"] != "resolve" || before["server"] != "dns-remote" {
@@ -100,8 +106,8 @@ func TestSitesTheEngineLooksUpAreAskedThroughTheVPN(t *testing.T) {
 			}
 			if cfg["route"].(map[string]interface{})["final"] == "proxy" {
 				through++
-				if last := e26ToJSON(rules[len(rules)-1]); c.want && last != `{"action":"resolve","server":"dns-remote"}` {
-					t.Errorf("%s, %s: the last rule is %s", c.name, mode, last)
+				if last := e26ToJSON(rules[len(rules)-2:]); c.want && last != `[{"action":"resolve","server":"dns-remote"},`+refusesNoAddress+`]` {
+					t.Errorf("%s, %s: the last rules are %s", c.name, mode, last)
 				}
 			}
 			if want := map[bool]int{true: through}[c.want]; lookups != want {
@@ -144,6 +150,99 @@ func TestATunnelsProxyLooksNamesUpWhereTheyBelong(t *testing.T) {
 	}
 }
 
+// remoteServers are the DNS servers of cfg that are asked through the VPN, and
+// whom each asks for its own name.
+func remoteServers(cfg map[string]interface{}) string {
+	var out []string
+	for _, raw := range cfg["dns"].(map[string]interface{})["servers"].([]interface{}) {
+		if m := raw.(map[string]interface{}); m["detour"] == "proxy" {
+			by, _ := m["domain_resolver"].(string)
+			out = append(out, m["type"].(string)+"://"+m["server"].(string)+">"+by)
+		}
+	}
+	return strings.Join(out, " ")
+}
+
+// A server set by its name has to be found first. Where the engine does that
+// itself it came back to the server being looked for: "DNS query loopback", and
+// no site opened.
+func TestARemoteDNSSetByNameIsFoundThroughTheVPN(t *testing.T) {
+	const byName, byAddress = "https://dns.example/dns-query", "https://192.0.2.53/dns-query"
+	for _, c := range []struct{ raw, remote, want string }{
+		{rawWG, byName, "https://dns.example>dns-remote-name https://1.1.1.1>"},
+		{rawWG, byAddress, "https://192.0.2.53>"},
+		{rawHy2, byName, "https://dns.example>"}, // its server is sent the name
+	} {
+		s := &Session{Mode: "proxy_all", LeakProtection: true, DirectDNS: "77.88.8.8", MTU: 1500, Stack: "gvisor",
+			Options: Options{RemoteDNS: c.remote}}
+		nodes := []*link.Node{mustNode(t, c.raw)}
+		if got := remoteServers(s.SingboxTUN(nodes, "vair-1")); got != c.want {
+			t.Errorf("a tunnel over %.12s, %s: %s, want %s", c.raw, c.remote, got, c.want)
+		}
+		if c.raw != rawWG {
+			continue
+		}
+		if got := remoteServers(s.SingboxProxy(nodes, 10001, 10002)); got != c.want {
+			t.Errorf("a proxy session over %.12s, %s: %s, want %s", c.raw, c.remote, got, c.want)
+		}
+	}
+}
+
+// The Remote DNS the user picked gives the addresses that are connected to. With
+// FakeIP on it was asked for none: the name went on to the VPN server, and an
+// ad-blocking resolver blocked nothing. Without FakeIP xray read the name out of
+// the handshake and sent that on.
+func TestThePickedRemoteDNSAnswers(t *testing.T) {
+	const picked = "https://dns.example/dns-query"
+	for _, c := range []struct {
+		remote, mode string
+		protect      bool
+		want         bool
+	}{
+		{"", "proxy_all", true, false},
+		{DefaultRemoteDNS, "proxy_all", true, false},
+		{picked, "proxy_all", true, true},
+		{picked, "bypass_countries", true, true},
+		{picked, "proxy_all", false, false}, // the system is asked
+		{picked, "only_selected", false, true},
+	} {
+		for _, fake := range []bool{false, true} {
+			s := &Session{Mode: c.mode, Countries: []string{"ru"}, Proxy: []string{"vpn.example"}, LeakProtection: c.protect,
+				FakeIP: fake, DirectDNS: "77.88.8.8", MTU: 1500, Stack: "gvisor", Options: Options{RemoteDNS: c.remote}}
+			vless, hy2 := []*link.Node{mustNode(t, rawVless)}, []*link.Node{mustNode(t, rawHy2)}
+			for name, cfg := range map[string]map[string]interface{}{
+				"over xray": s.HybridTUN(vless, "vair-1", 10003), "over sing-box": s.SingboxTUN(hy2, "vair-1"),
+			} {
+				rules := routeRules(cfg)
+				asked := strings.Contains(e26ToJSON(rules), `"server":"dns-remote"},`+refusesNoAddress)
+				if asked != c.want {
+					t.Errorf("%s, %q, %s, protection %v, FakeIP %v: the names are looked up = %v", name, c.remote, c.mode, c.protect, fake, asked)
+				}
+			}
+			read := strings.Contains(e26ToJSON(s.XrayBehindTUN(vless, 10001, 10002)["inbounds"]), "sniffing")
+			if read == c.want {
+				t.Errorf("%q, %s, protection %v: xray reads the names = %v", c.remote, c.mode, c.protect, read)
+			}
+		}
+	}
+}
+
+// A server that refuses QUIC refuses the Remote DNS's too.
+func TestRemoteDNSOverHTTP3WhereQUICDoesNotPass(t *testing.T) {
+	vision := strings.Replace(rawVless, "#", "&flow=xtls-rprx-vision#", 1)
+	for _, c := range []struct{ raw, remote, want string }{
+		{vision, "h3://192.0.2.53/dns-query", "https://192.0.2.53>"},
+		{vision, "h3://192.0.2.53:8443/dns-query", "h3://192.0.2.53>"},
+		{rawVless, "h3://192.0.2.53/dns-query", "h3://192.0.2.53>"},
+	} {
+		s := &Session{Mode: "proxy_all", LeakProtection: true, DirectDNS: "77.88.8.8", MTU: 1500, Stack: "gvisor",
+			Options: Options{RemoteDNS: c.remote}}
+		if got := remoteServers(s.HybridTUN([]*link.Node{mustNode(t, c.raw)}, "vair-1", 10003)); got != c.want {
+			t.Errorf("%s: %s, want %s", c.remote, got, c.want)
+		}
+	}
+}
+
 // A test goes to the server it is a test of. sing-box took the first outbound,
 // and with WireGuard, an endpoint, that was the direct one: a server that is not
 // there answered in 56 ms.
@@ -166,7 +265,7 @@ func TestATestGoesToTheServer(t *testing.T) {
 				}
 				continue
 			}
-			if got := e26ToJSON(route["rules"]); got != `[{"action":"resolve","server":"dns-remote"}]` {
+			if got := e26ToJSON(route["rules"]); got != `[{"action":"resolve","server":"dns-remote"},`+refusesNoAddress+`]` {
 				t.Errorf("rules = %s", got)
 			}
 			servers := dns["servers"].([]interface{})

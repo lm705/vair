@@ -1912,7 +1912,7 @@ export default function SettingsModal({
                 <Toggle on={!stg.fakeip_disabled} onChange={(v) => apply({ fakeip_disabled: !v })} />
               </div>
               {hint('How Vair answers programs\' DNS queries. Works only with DNS leak protection on, and is not used in the modes that tunnel only listed sites. Takes effect on the next connection.', [
-                whenOn('a program gets a placeholder address at once, and Vair finds the real one inside the tunnel when the connection is made. This is faster, and no DNS query leaves before the tunnel exists. A placeholder is valid for a few seconds; addresses are handed out afresh with every connection. Programs that do their own DNS and expect real addresses may not work.'),
+                whenOn('a program gets a placeholder address at once, and the real one is found inside the tunnel when the connection is made: through the Remote DNS you picked or, if it is the default one, usually on the VPN server itself. This is faster, and no DNS query leaves before the tunnel exists. A placeholder is valid for a few seconds; addresses are handed out afresh with every connection. Programs that do their own DNS and expect real addresses may not work.'),
                 whenOff('the real address is resolved through the tunnel before the connection starts. Every program understands such an answer.', true),
               ])}
               </Dependent>

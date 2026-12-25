@@ -140,7 +140,7 @@ func TestInjectSourceFetchInbound(t *testing.T) {
 	key := strings.Repeat("A", 43) + "="
 	injectSourceFetchInboundSingbox(wg, 12345, mustNode(t, "wireguard://"+key+"@192.0.2.1:51820?publickey="+key+"&address=10.0.0.2/32"))
 	b, _ := json.Marshal(wg["route"])
-	if got, want := string(b), `{"rules":[{"action":"resolve","inbound":["src-fetch"],"server":"dns-remote"},{"inbound":["src-fetch"],"outbound":"proxy"}]}`; got != want {
+	if got, want := string(b), `{"rules":[{"action":"resolve","inbound":["src-fetch"],"server":"dns-remote"},{"action":"reject","ip_cidr":["0.0.0.0/32","::/128"]},{"inbound":["src-fetch"],"outbound":"proxy"}]}`; got != want {
 		t.Errorf("over WireGuard: %s, want %s", got, want)
 	}
 }

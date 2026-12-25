@@ -361,6 +361,14 @@ func (s *Session) XrayBehindTUN(nodes []*link.Node, httpPort, socksPort int) map
 			map[string]interface{}{"type": "field", "network": "tcp,udp", "outboundTag": "proxy"},
 		},
 	}
+	// The name in a connection's handshake would replace the address it was made
+	// to, and the VPN server's resolver the one the user picked
+	// (chosenDNSAnswers).
+	if s.chosenDNSAnswers() {
+		for _, in := range cfg["inbounds"].([]interface{}) {
+			delete(in.(map[string]interface{}), "sniffing")
+		}
+	}
 	return cfg
 }
 

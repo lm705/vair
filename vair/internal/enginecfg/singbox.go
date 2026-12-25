@@ -183,6 +183,7 @@ func (s *Session) SingboxProxy(nodes []*link.Node, httpPort, socksPort int) map[
 	dns := s.singboxDNS(false, false)
 	if ResolvesSites(nodes[len(nodes)-1]) {
 		s.resolveThroughVPN(route, dns)
+		resolveRemoteDNS(dns)
 	}
 	s.reconcileDNSRuleSets(route, dns)
 	return map[string]interface{}{
@@ -221,10 +222,14 @@ func (s *Session) SingboxTUN(nodes []*link.Node, iface string) map[string]interf
 	cfg := s.singboxTunnel(iface, nodes[0], s.singboxRules(true))
 	cfg["outbounds"] = outs
 	cfg["endpoints"] = eps
-	// The programs of this computer come with an address. The other devices, at
-	// the tunnel's proxy, come with a name.
-	if s.Share != nil && s.LeakProtection && ResolvesSites(nodes[len(nodes)-1]) {
-		s.resolveThroughVPN(cfg["route"].(map[string]interface{}), cfg["dns"].(map[string]interface{}))
+	if ResolvesSites(nodes[len(nodes)-1]) {
+		dns := cfg["dns"].(map[string]interface{})
+		// The programs of this computer come with an address. The other devices,
+		// at the tunnel's proxy, come with a name.
+		if s.Share != nil && s.LeakProtection && !s.chosenDNSAnswers() {
+			s.resolveThroughVPN(cfg["route"].(map[string]interface{}), dns)
+		}
+		resolveRemoteDNS(dns)
 	}
 	return cfg
 }
@@ -273,6 +278,16 @@ func (s *Session) HybridTUN(nodes []*link.Node, iface string, xraySOCKSPort int)
 	}
 
 	cfg := s.singboxTunnel(iface, nodes[0], rules)
+	if refusesQUIC(nodes) {
+		// Nor does it carry the Remote DNS's: the same server over HTTP/2.
+		servers, _ := cfg["dns"].(map[string]interface{})["servers"].([]interface{})
+		for _, raw := range servers {
+			m, _ := raw.(map[string]interface{})
+			if port, set := m["server_port"]; m["tag"] == "dns-remote" && m["type"] == "h3" && (!set || port == 443) {
+				m["type"] = "https"
+			}
+		}
+	}
 	cfg["outbounds"] = []interface{}{
 		map[string]interface{}{
 			"type":        "socks",
@@ -415,6 +430,9 @@ func (s *Session) singboxTunnel(iface string, first *link.Node, rules []interfac
 	}
 	s.applySingboxMode(route)
 	dns := s.singboxDNS(s.LeakProtection, s.FakeIP)
+	if s.chosenDNSAnswers() {
+		s.resolveThroughVPN(route, dns)
+	}
 	s.reconcileDNSRuleSets(route, dns)
 
 	return map[string]interface{}{
