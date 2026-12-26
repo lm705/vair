@@ -111,6 +111,24 @@
     <string name="why_closed">The file is not saved: Android closed Vair meanwhile. Check the password and save it again.</string>
     <string name="why_not_whole">The file was not written whole. Choose another place.</string>
     <string name="why_no_file">The file does not open.</string>
+    <string name="why_last_source">A tab with a subscription has at least one source.</string>
+    <string name="why_no_dns_server">the network has given no DNS server.</string>
+    <string name="why_status">The site answered with the error %s.</string>
+    <string name="why_stops_vair">Vair crashed more than once with this server, so it is left out. To try it again, test this server alone.</string>
+    <string name="why_no_engine">Neither xray nor sing-box can connect to this server.</string>
+    <string name="why_unreadable">%s cannot read this configuration.</string>
+    <string name="why_disguise">xray does not work with an HTTP disguise this long.</string>
+    <string name="why_send_through">sendThrough must be an IP address.</string>
+    <string name="why_download">downloadSettings has no server address.</string>
+    <string name="why_download_network">downloadSettings has a transport other than xhttp.</string>
+    <string name="why_through_another">The configuration connects through another outbound.</string>
+    <string name="why_mask">There is a negative number in Finalmask.</string>
+    <string name="why_insecure">xray no longer turns off the check of the certificate (allowInsecure). The certificate can be pinned: pinnedPeerCertSha256.</string>
+    <string name="why_plaintext">xray no longer connects to a public address without TLS, and sing-box does not have this transport.</string>
+    <string name="why_transport">xray no longer has the HTTP/2 and QUIC transports, and sing-box cannot run this configuration.</string>
+    <string name="why_xtls">Neither xray nor sing-box supports the old XTLS (security=xtls) any more.</string>
+    <string name="why_cipher">Neither xray nor sing-box supports this Shadowsocks cipher.</string>
+    <string name="why_hysteria">sing-box runs Hysteria v1 over UDP only, without faketcp and wechat-video.</string>
 
     <!-- ui/settings, ui/home/Overs.kt -->
     <string name="by_default">default</string>

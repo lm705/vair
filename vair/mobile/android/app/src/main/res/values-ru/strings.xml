@@ -102,6 +102,24 @@
     <string name="why_closed">Файл не сохранён: за это время Android закрыл Vair. Проверьте пароль и сохраните ещё раз.</string>
     <string name="why_not_whole">Файл записался не полностью. Выберите другое место.</string>
     <string name="why_no_file">Файл не открывается.</string>
+    <string name="why_last_source">У вкладки с подпиской должен остаться хотя бы один источник.</string>
+    <string name="why_no_dns_server">сеть не сообщила сервер DNS.</string>
+    <string name="why_status">Сайт ответил ошибкой %s.</string>
+    <string name="why_stops_vair">С этим сервером Vair несколько раз аварийно закрывался, поэтому он пропускается. Чтобы попробовать снова, проверьте его отдельно.</string>
+    <string name="why_no_engine">Ни xray, ни sing-box не могут подключиться к этому серверу.</string>
+    <string name="why_unreadable">%s не может прочитать эту конфигурацию.</string>
+    <string name="why_disguise">С такой длинной HTTP-маскировкой xray не работает.</string>
+    <string name="why_send_through">В sendThrough должен быть IP-адрес.</string>
+    <string name="why_download">В downloadSettings нет адреса сервера.</string>
+    <string name="why_download_network">В downloadSettings указан другой транспорт, не xhttp.</string>
+    <string name="why_through_another">Конфигурация подключается через другой outbound.</string>
+    <string name="why_mask">В Finalmask есть отрицательное число.</string>
+    <string name="why_insecure">xray больше не отключает проверку сертификата (allowInsecure). Сертификат можно закрепить: pinnedPeerCertSha256.</string>
+    <string name="why_plaintext">xray больше не подключается к публичному адресу без TLS, а в sing-box нет этого транспорта.</string>
+    <string name="why_transport">В xray больше нет транспортов HTTP/2 и QUIC, а sing-box не может запустить эту конфигурацию.</string>
+    <string name="why_xtls">Старый XTLS (security=xtls) больше не поддерживают ни xray, ни sing-box.</string>
+    <string name="why_cipher">Этот шифр Shadowsocks не поддерживают ни xray, ни sing-box.</string>
+    <string name="why_hysteria">sing-box запускает Hysteria v1 только поверх UDP, без faketcp и wechat-video.</string>
 
     <!-- ui/settings, ui/home/Overs.kt -->
     <string name="by_default">по умолчанию</string>

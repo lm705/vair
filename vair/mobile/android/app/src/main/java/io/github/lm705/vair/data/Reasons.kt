@@ -5,6 +5,9 @@ import io.github.lm705.vair.R
 
 /** The library says what is wrong in English. What it says often is said in the user's language. */
 object Reasons {
+    /** The app's own word to the library, which says it back. */
+    const val NOT_ALLOWED = "Android did not allow the VPN connection"
+
     private val known = mapOf(
         "no answer" to R.string.why_no_answer,
         "context deadline exceeded" to R.string.why_no_answer,
@@ -50,12 +53,34 @@ object Reasons {
         "Vair was closed meanwhile" to R.string.why_closed,
         "the file was not written whole" to R.string.why_not_whole,
         "the file could not be opened" to R.string.why_no_file,
+        "a subscription has one source at the least" to R.string.why_last_source,
+        "the network has no DNS server" to R.string.why_no_dns_server,
+        "the phone has no network" to R.string.no_network,
+        "Vair crashed more than once while it used this server" to R.string.why_stops_vair,
+        "xray does not carry this server" to R.string.why_no_engine,
+        "sing-box does not carry this server" to R.string.why_no_engine,
+        "no engine carries this server" to R.string.why_no_engine,
+        "the HTTP disguise is too long for xray" to R.string.why_disguise,
+        "sendThrough is not an IP address" to R.string.why_send_through,
+        "downloadSettings has no server address" to R.string.why_download,
+        "downloadSettings has another network than xhttp" to R.string.why_download_network,
+        "the configuration connects through another outbound" to R.string.why_through_another,
+        "finalmask has a negative number" to R.string.why_mask,
+        "xray no longer allows turning off the certificate check (allowInsecure) — pin the certificate instead: pinnedPeerCertSha256 in the configuration" to
+            R.string.why_insecure,
+        "xray no longer connects to a public address without TLS, and sing-box does not run this transport" to R.string.why_plaintext,
+        "xray no longer has the HTTP/2 and QUIC transports, and sing-box cannot run this configuration" to R.string.why_transport,
+        "legacy XTLS (security=xtls) is no longer supported by xray or sing-box" to R.string.why_xtls,
+        "neither xray nor sing-box supports this Shadowsocks cipher" to R.string.why_cipher,
+        "sing-box runs Hysteria v1 over UDP only, not faketcp or wechat-video" to R.string.why_hysteria,
     )
 
     private val name = Regex("(.+) was not found: (.+)")
     private val port = Regex("the port (\\d+) could not be opened")
     private val dns = Regex("(.+) does not answer")
     private val halfAddress = Regex("the address has an empty part: \"(.*)\"|\"(.*)\" looks like an incomplete IP address")
+    private val status = Regex("HTTP (\\d+)")
+    private val unreadable = Regex("(xray|sing-box): the engine cannot read the configuration: .*", RegexOption.DOT_MATCHES_ALL)
     private val notJson = Regex("(.+): expected a JSON object")
 
     fun text(context: Context, reason: String): String {
@@ -68,6 +93,9 @@ object Reasons {
             return if (server == "the network's DNS") context.getString(R.string.why_no_network_dns) else context.getString(R.string.why_no_dns, server)
         }
         halfAddress.matchEntire(reason)?.let { return context.getString(R.string.why_half_address, it.groupValues[1] + it.groupValues[2]) }
+        status.matchEntire(reason)?.destructured?.let { (code) -> return context.getString(R.string.why_status, code) }
+        unreadable.matchEntire(reason)?.destructured?.let { (engine) -> return context.getString(R.string.why_unreadable, engine) }
+        if (reason.endsWith(NOT_ALLOWED)) return context.getString(R.string.not_allowed)
         notJson.matchEntire(reason)?.destructured?.let { (what) -> return context.getString(R.string.why_not_object, what) }
         return reason
     }

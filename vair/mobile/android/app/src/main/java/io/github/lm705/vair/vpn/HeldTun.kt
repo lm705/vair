@@ -7,6 +7,7 @@ import android.os.Build
 import android.os.ParcelFileDescriptor
 import android.system.OsConstants
 import io.github.lm705.vair.R
+import io.github.lm705.vair.data.Reasons
 import io.github.lm705.vair.data.strings
 import org.json.JSONArray
 import org.json.JSONObject
@@ -54,7 +55,7 @@ class HeldTun(private val service: VpnService, private val settings: PendingInte
         if (inside.isEmpty()) each(outside, builder::addDisallowedApplication)
         else each(inside + service.packageName + DOWNLOADS, builder::addAllowedApplication)
         if (Build.VERSION.SDK_INT >= 29) builder.setMetered(false) // as the network under it is
-        val fresh = builder.establish() ?: throw IllegalStateException(service.getString(R.string.not_allowed))
+        val fresh = builder.establish() ?: throw IllegalStateException(Reasons.NOT_ALLOWED)
         // Android moves the traffic over to the new one at once, and then the old one can go.
         tun?.close()
         tun = fresh

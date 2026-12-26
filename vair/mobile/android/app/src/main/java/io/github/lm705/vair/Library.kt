@@ -1,6 +1,7 @@
 package io.github.lm705.vair
 
 import android.content.Context
+import io.github.lm705.vair.data.Reasons
 import io.github.lm705.vair.data.SavedLink
 import io.github.lm705.vair.libvair.Libvair
 import io.github.lm705.vair.libvair.Platform
@@ -70,7 +71,7 @@ object Library {
         override fun protect(fd: Int): Boolean = VairVpn.running?.protect(fd) ?: true
 
         override fun openTun(spec: String): Int =
-            VairVpn.running?.openTun(spec) ?: throw IllegalStateException(context.getString(R.string.not_allowed))
+            VairVpn.running?.openTun(spec) ?: throw IllegalStateException(Reasons.NOT_ALLOWED)
 
         override fun networks(): String = networks.describe()
 
