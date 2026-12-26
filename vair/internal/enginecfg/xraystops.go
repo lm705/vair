@@ -12,8 +12,9 @@ import (
 )
 
 // Some configurations xray starts with, and then stops altogether at the first
-// connection: it panics where nothing catches it. One such server in a list ends
-// the tests of the others and, on a phone, the app.
+// connection: it panics where nothing catches it, or goes round in a circle until it
+// has all the memory. One such server in a list ends the tests of the others and, on
+// a phone, the app.
 
 const (
 	disguiseTooLong = "the HTTP disguise is too long for xray"
@@ -21,6 +22,7 @@ const (
 	downloadNowhere = "downloadSettings has no server address"
 	downloadOther   = "downloadSettings has another network than xhttp"
 	maskNegative    = "finalmask has a negative number"
+	throughAnother  = "the configuration connects through another outbound"
 )
 
 // xrayBuffer is the piece of memory xray writes the disguise into, whole or not
@@ -55,6 +57,16 @@ func stopsOver(v interface{}, outbound bool) string {
 				if negative(value) {
 					why = maskNegative
 				}
+			case "dialerproxy":
+				// There is no outbound here for it but the server itself. The hops
+				// of a chain get theirs later, from Vair.
+				if link.JSONStr(value) != "" {
+					why = throughAnother
+				}
+			case "proxysettings":
+				if m, ok := value.(map[string]interface{}); ok && folded(m)["tag"] != "" {
+					why = throughAnother
+				}
 			}
 			if why == "" {
 				why = stopsOver(value, false)
@@ -75,10 +87,7 @@ func stopsOver(v interface{}, outbound bool) string {
 
 // downloads looks where xhttp is to download from: a server, over xhttp too.
 func downloads(m map[string]interface{}) string {
-	has := map[string]string{}
-	for key, value := range m {
-		has[strings.ToLower(key)] = strings.ToLower(link.JSONStr(value))
-	}
+	has := folded(m)
 	if has["address"] == "" {
 		return downloadNowhere
 	}
@@ -86,6 +95,15 @@ func downloads(m map[string]interface{}) string {
 		return downloadOther
 	}
 	return ""
+}
+
+// folded are the texts of m, whatever the case of their names: so xray reads them.
+func folded(m map[string]interface{}) map[string]string {
+	out := map[string]string{}
+	for key, value := range m {
+		out[strings.ToLower(key)] = strings.ToLower(link.JSONStr(value))
+	}
+	return out
 }
 
 // below is a number less than zero as xray reads one, alone or in a range.

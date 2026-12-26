@@ -79,6 +79,8 @@ export const RU: Record<string, string> = {
       "в downloadSettings нет адреса сервера",
     "downloadSettings has another network than xhttp":
       "в downloadSettings указан другой транспорт, не xhttp",
+    "the configuration connects through another outbound":
+      "конфигурация подключается через другой outbound",
     "finalmask has a negative number":
       "в finalmask отрицательное число",
     // The configuration form: what xray 26 reads from a link.

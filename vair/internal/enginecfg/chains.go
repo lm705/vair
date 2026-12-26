@@ -67,6 +67,11 @@ func SplitChain(nodes []*link.Node) ([]ChainSegment, string) {
 			}
 			return nil, fmt.Sprintf("%s can't be chained — no engine here can dial it", n.Kind)
 		}
+		if eng == "xray" {
+			if why := xrayStops(n); why != "" {
+				return nil, why
+			}
+		}
 		if len(segs) > 0 && segs[len(segs)-1].Engine == eng {
 			segs[len(segs)-1].Nodes = append(segs[len(segs)-1].Nodes, n)
 			continue

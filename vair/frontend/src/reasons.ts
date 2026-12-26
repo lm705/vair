@@ -110,6 +110,7 @@ export function endReasonText(r: string, tt: (s: string) => string): string {
     'sendThrough is not an IP address': tt('sendThrough is not an IP address'),
     'downloadSettings has no server address': tt('downloadSettings has no server address'),
     'downloadSettings has another network than xhttp': tt('downloadSettings has another network than xhttp'),
+    'the configuration connects through another outbound': tt('the configuration connects through another outbound'),
     'finalmask has a negative number': tt('finalmask has a negative number'),
   }
   return known[r] || r
