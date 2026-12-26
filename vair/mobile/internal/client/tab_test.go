@@ -335,3 +335,41 @@ func TestAnExcludedServerIsLeft(t *testing.T) {
 		t.Error("the user's own choice was left")
 	}
 }
+
+// With the list Auto was chosen in, the choice goes to one it takes for one with it.
+func TestAListIsRemoved(t *testing.T) {
+	p := newPanel(t, true)
+	p.says(200, serve(t))
+	c, _ := newClient(t)
+	added, err := c.Add(p.URL + "/sub")
+	ok(t, err)
+	id := added.Subscriptions[0]
+	until(t, "loaded", func() bool { return c.called(id) == "works" && !c.loading(id) })
+	_, err = c.Add(another(t, "two"))
+	ok(t, err)
+	c.auto(t, `{"lists":["own","`+id+`"]}`)
+	_, _ = c.lists.Choose(id, "")
+	used := c.session(&engine.Running{}, lists.Placed{Server: c.lists.Servers(id)[0], List: id})
+	c.opened.Store(used)
+	defer c.opened.Store(nil)
+	c.ask(id, 1)
+
+	ok(t, c.Remove(id))
+	if got := c.lists.Chosen(); got != (lists.Choice{List: lists.Own}) {
+		t.Errorf("chosen: %+v", got)
+	}
+	until(t, "left", func() bool { return len(used.over) == 1 })
+	if next := used.next.Load(); next == nil || next.Name != "two" {
+		t.Errorf("for %+v", next)
+	}
+	if len(c.asked) != 0 {
+		t.Error("it is still to be loaded")
+	}
+
+	// One chosen by hand is gone with its list.
+	_, _ = c.lists.Choose(lists.Own, c.key(t, lists.Own, "two"))
+	ok(t, c.Remove(lists.Own))
+	if got := c.lists.Chosen(); got != (lists.Choice{}) {
+		t.Errorf("chosen: %+v", got)
+	}
+}

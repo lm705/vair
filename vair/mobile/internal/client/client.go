@@ -9,7 +9,10 @@ package client
 
 import (
 	"context"
+	"errors"
+	"maps"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -205,7 +208,21 @@ func (c *Client) Choose(list, key string) error {
 
 func (c *Client) Remove(list string) error {
 	defer c.tell()
-	return c.lists.Remove(list)
+	was, chosen := c.usesAPick(), c.lists.Chosen()
+	rest := slices.DeleteFunc(c.pool(list), func(id string) bool { return id == list })
+	c.StopTest(list)
+	err := c.lists.Remove(list)
+	c.mu.Lock()
+	maps.DeleteFunc(c.asked, func(s source, _ bool) bool { return s.list == list })
+	c.mu.Unlock()
+	if chosen == (lists.Choice{List: list}) && len(rest) > 0 {
+		_, chose := c.lists.Choose(rest[0], "")
+		err = errors.Join(err, chose)
+	}
+	if was && !c.usesAPick() {
+		go c.goOver("removed with its list")
+	}
+	return err
 }
 
 // Star marks a server for the user, or takes the mark away.
