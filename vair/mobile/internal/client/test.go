@@ -65,6 +65,7 @@ func (c *Client) begin(ctx context.Context, list, key string, want Wanted) <-cha
 	servers := c.lists.Ranked(false, list)
 	if key != "" {
 		servers = slices.DeleteFunc(servers, func(s lists.Placed) bool { return s.Key != key })
+		c.blame.Retry(key)
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -236,6 +237,9 @@ func (c *Client) through(ctx context.Context, names *phone.Resolver, s lists.Pla
 		}
 		return err
 	}
+	if c.blame.Out(s.Key) {
+		return errStopsVair
+	}
 	n, err := server.Parse(s.Link)
 	if err != nil {
 		return err
@@ -243,5 +247,6 @@ func (c *Client) through(ctx context.Context, names *phone.Resolver, s lists.Pla
 	if err := server.Resolve(ctx, names, n); err != nil {
 		return err
 	}
+	defer c.blame.Test(s.Key)()
 	return engine.Probe(c.phone, n, engine.Wish{Settings: c.set.Load().Full()}, f)
 }

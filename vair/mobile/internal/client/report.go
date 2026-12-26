@@ -99,6 +99,9 @@ func (c *Client) Report() string {
 		line("leaks", "%s", verdicts(found.Found))
 	}
 	c.mu.Unlock()
+	if n := c.blame.Count(); n > 0 {
+		line("left alone", "%d servers Vair crashed with", n)
+	}
 	if text, when := crash.Last(c.dir); text != "" {
 		line("last crash of the library", "%s\n%s", when.Format(time.DateTime), text)
 	}

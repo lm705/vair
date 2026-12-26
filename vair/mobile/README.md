@@ -17,7 +17,7 @@ window of its own (`design/variants.html`, the seventh). Nothing here is release
       transfer/         seals a file with a password, for another phone
       engine/           xray and sing-box in one process, for one server; the proxy for other devices, the connections
       fetch/            a page over a connection somebody else opens
-      crash/            what the library said when it crashed, for the report
+      crash/            what the library said when it crashed, for the report, and which servers it was with
       phone/            the app and the phone's networks, as the packages above see them
       testworld/        an app, a VPN server and sites, for the tests
     android/app/src/main/java/io/github/lm705/vair/
@@ -78,6 +78,14 @@ minute. An answer to an app is proof enough and costs nothing, and while the
 phone is idle nothing is sent and no timer runs. When the screen comes on, a
 server not heard from for a minute is asked at once. The attempts to connect are
 5 seconds to a minute apart.
+
+An engine can panic over a server's configuration where nobody catches it, and in one
+process that is the end of the app, and of the tunnel until Android starts it again. The
+configurations known to do that are refused (`enginecfg/xraystops.go`). For the others the
+app keeps a journal of the servers the engines are running with (`crash/blame.go`), as
+hashes. After a crash those in it that had not answered yet are suspects, and are tested one
+at a time. A server that was there at two crashes within an hour is left alone, by Auto and
+by a test of its list, until the user tests it by itself or Vair is updated.
 
 ## Servers and subscriptions
 

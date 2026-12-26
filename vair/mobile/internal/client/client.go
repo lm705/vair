@@ -70,6 +70,8 @@ type Client struct {
 	names  *engine.Names // what the apps were told in the connections there were
 	forget *time.Timer   // the names, after a connection; under mu
 	clock  *time.Timer   // of the sources that are to be loaded anew (refresh.go)
+	blame *crash.Blame // the servers that stop Vair
+
 
 	opened atomic.Pointer[session]      // the engines there are for the connection
 	up     atomic.Pointer[fetch.Dial]   // the way through the server, while it answers
@@ -97,12 +99,16 @@ func Open(dir, version string, app App) (*Client, error) {
 	c.clock = time.AfterFunc(time.Hour, c.refreshDue)
 	c.clock.Stop()
 	c.errands, c.endErrands = context.WithCancel(context.Background())
-	if err := crash.Keep(c.dir); err != nil {
+	crashed, err := crash.Keep(c.dir)
+	if err != nil {
 		c.phone.Log("error", "a crash would not be kept: %v", err)
 	}
 	set, err := settings.Load(c.dir)
 	if err != nil {
 		c.phone.Log("error", "the settings are the usual ones again: %v", err)
+	if c.blame, err = crash.NewBlame(c.dir, version, crashed); err != nil {
+		c.phone.Log("error", "a server that stops Vair would not be known again: %v", err)
+	}
 	}
 	c.set.Store(&set)
 	c.phone.AskNamesOf(set.Full().DirectDNS)

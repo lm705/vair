@@ -31,6 +31,7 @@ func newClient(t *testing.T) (*Client, *testworld.Phone) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = debug.SetCrashOutput(nil, debug.CrashOptions{}) }) // or Windows does not let the folder go
+	t.Cleanup(func() { c.blame.Close() })
 	c.NetworkChanged(phone.Network{ID: 1, Name: "wlan0", Index: 7})
 	t.Cleanup(c.Disconnect)
 	return c, app

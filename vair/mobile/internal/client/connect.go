@@ -19,6 +19,7 @@ import (
 var (
 	errNothingChosen = errors.New("no server is chosen")
 	errNoneAnswers   = errors.New("none of the servers answers")
+	errStopsVair     = errors.New("Vair crashed more than once while it used this server")
 )
 
 // namesKept is how long the names of the sites are kept after a connection. An app
@@ -114,13 +115,14 @@ func (c *Client) wanted() bool {
 type session struct {
 	*engine.Running
 	client *Client
+	blamed string                       // the server's key, which stays while the user edits it
 	to     atomic.Pointer[lists.Placed] // the user may give it another name
 	over   keeper.Signal                // the user wants next in its place
 	next   atomic.Pointer[lists.Placed]
 }
 
 func (c *Client) session(r *engine.Running, to lists.Placed) *session {
-	s := &session{Running: r, client: c, over: keeper.NewSignal()}
+	s := &session{Running: r, client: c, blamed: to.Key, over: keeper.NewSignal()}
 	s.to.Store(&to)
 	return s
 }
@@ -139,6 +141,7 @@ func (s *session) Close() {
 	s.client.tally.add(s.Traffic())
 	s.client.mu.Unlock()
 	s.Running.Close()
+	s.client.blame.End(s.blamed)
 }
 
 // open connects to what is chosen now: the user, or a subscription loaded
@@ -147,6 +150,9 @@ func (c *Client) open(ctx context.Context) (keeper.Connection, error) {
 	s, err := c.pick(ctx)
 	if err != nil {
 		return nil, err
+	}
+	if c.blame.Out(s.Key) {
+		return nil, errStopsVair
 	}
 	n, err := server.Parse(s.Link)
 	if err != nil {
@@ -157,8 +163,10 @@ func (c *Client) open(ctx context.Context) (keeper.Connection, error) {
 	if err := server.Resolve(ctx, names, n); err != nil {
 		return nil, err
 	}
+	c.blame.Begin(s.Key)
 	r, err := engine.Start(c.phone, n, *c.wish.Load(), c.names)
 	if err != nil {
+		c.blame.End(s.Key)
 		return nil, err
 	}
 	opened := c.session(r, s)
@@ -204,6 +212,7 @@ func (c *Client) report(state string, ms int64, detail string) {
 		used := c.opened.Load()
 		through := fetch.Dial(used.Dial)
 		again := c.up.Swap(&through) != nil
+		c.blame.Proved(used.blamed)
 		if ms > 0 { // the window shows one number of a server, in its list and in the panel
 			to := used.to.Load()
 			c.lists.Measured(to.List, to.Key, ms, "", time.Now())

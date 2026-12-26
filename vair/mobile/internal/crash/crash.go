@@ -18,23 +18,24 @@ const (
 )
 
 // Keep has a crash written into a folder from here on. The one of the last start
-// is put aside for Last.
-func Keep(dir string) error {
+// is put aside for Last, and crashed says that there was one.
+func Keep(dir string) (crashed bool, err error) {
 	file := filepath.Join(dir, now)
 	if i, err := os.Stat(file); err == nil && i.Size() > 0 {
+		crashed = true
 		if err := os.Rename(file, filepath.Join(dir, last)); err != nil {
-			return err
+			return crashed, err
 		}
 	}
 	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return err
+		return crashed, err
 	}
 	f, err := os.OpenFile(file, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600)
 	if err != nil {
-		return err
+		return crashed, err
 	}
 	defer f.Close() // the runtime has a descriptor of its own
-	return debug.SetCrashOutput(f, debug.CrashOptions{})
+	return crashed, debug.SetCrashOutput(f, debug.CrashOptions{})
 }
 
 const most = 6000 // bytes of a crash
