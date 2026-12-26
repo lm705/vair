@@ -106,6 +106,11 @@ export function endReasonText(r: string, tt: (s: string) => string): string {
     'sing-box runs Hysteria v1 over UDP only, not faketcp or wechat-video': tt(
       'sing-box runs Hysteria v1 over UDP only, not faketcp or wechat-video',
     ),
+    'the HTTP disguise is too long for xray': tt('the HTTP disguise is too long for xray'),
+    'sendThrough is not an IP address': tt('sendThrough is not an IP address'),
+    'downloadSettings has no server address': tt('downloadSettings has no server address'),
+    'downloadSettings has another network than xhttp': tt('downloadSettings has another network than xhttp'),
+    'finalmask has a negative number': tt('finalmask has a negative number'),
   }
   return known[r] || r
 }

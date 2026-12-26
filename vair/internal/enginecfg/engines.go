@@ -139,5 +139,8 @@ func UnsupportedReason(n *link.Node) string {
 	if r := xrayRefusal(n); r != "" && !singboxRuns(n) {
 		return r
 	}
+	if EngineForNode(n) == "xray" {
+		return xrayStops(n)
+	}
 	return ""
 }

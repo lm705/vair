@@ -71,6 +71,16 @@ export const RU: Record<string, string> = {
       "старый XTLS (security=xtls) больше не поддерживают ни xray, ни sing-box",
     "neither xray nor sing-box supports this Shadowsocks cipher":
       "этот шифр Shadowsocks не поддерживают ни xray, ни sing-box",
+    "the HTTP disguise is too long for xray":
+      "HTTP-маскировка слишком длинная для xray",
+    "sendThrough is not an IP address":
+      "в sendThrough не IP-адрес",
+    "downloadSettings has no server address":
+      "в downloadSettings нет адреса сервера",
+    "downloadSettings has another network than xhttp":
+      "в downloadSettings указан другой транспорт, не xhttp",
+    "finalmask has a negative number":
+      "в finalmask отрицательное число",
     // The configuration form: what xray 26 reads from a link.
     "Authority": "Authority (gRPC)",
     "xhttp extra": "Параметры xhttp (extra)",

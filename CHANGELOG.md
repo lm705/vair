@@ -7,11 +7,13 @@
 ## [Unreleased]
 
 ### Исправлено
+- Конфигурации, от которых аварийно завершался xray, не запускаются, а строка показывает причину: слишком длинная HTTP-маскировка, **sendThrough** не с IP-адресом, **downloadSettings** без адреса сервера или с другим транспортом, не xhttp, отрицательные числа в **Finalmask**.
 - Срок подписки, который сервер подписки передаёт в миллисекундах, показывается верно.
 
 ---
 
 ### Fixed
+- Configurations that made xray crash are not started, and the row says why: an HTTP disguise that is too long, a **sendThrough** that is not an IP address, **downloadSettings** without a server address or with a transport other than xhttp, negative numbers in **Finalmask**.
 - The expiry date of a subscription is shown correctly when the subscription's server gives it in milliseconds.
 
 ## [3.1.4] - 2026-12-26
