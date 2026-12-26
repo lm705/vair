@@ -135,7 +135,7 @@ export function chainErrText(r: string, tt: (s: string) => string): string {
       'This chain changes engine more than once — reorder it so all the WireGuard/Hysteria2/TUIC configs sit together',
     ),
   }
-  return known[r] || r
+  return known[r] || endReasonText(r, tt) // what is wrong with a config by itself
 }
 
 export function srcErrText(r: string, tt: (s: string) => string): string {
