@@ -17,12 +17,14 @@ const (
 	ByCountry = "country"
 )
 
+var orders = []string{AsGiven, ByDelay, BySpeed, ByName, ByCountry}
+
 // Order is the one there is.
 func (c *Client) Order() string { return c.lists.Order() }
 
 // Sort chooses another one, for all the lists.
 func (c *Client) Sort(by string) error {
-	if !slices.Contains([]string{AsGiven, ByDelay, BySpeed, ByName, ByCountry}, by) {
+	if !slices.Contains(orders, by) {
 		return errors.New("no such order")
 	}
 	err := c.lists.SetOrder(by)

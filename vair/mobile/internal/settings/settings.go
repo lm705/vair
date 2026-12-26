@@ -221,7 +221,7 @@ func (s Settings) Brought() Settings {
 	for _, l := range []*[]string{&s.Block, &s.Direct, &s.Proxy} {
 		var known []string
 		for _, line := range *l {
-			if site, err := Check(line); err == nil {
+			if site, err := Check(line); err == nil && !slices.Contains(known, site) {
 				known = append(known, site)
 			}
 		}

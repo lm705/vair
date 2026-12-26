@@ -70,11 +70,11 @@ type Client struct {
 	watching atomic.Bool // the user looks at the connections
 	leaving  leaving     // the keeper's thread's
 
+	blame *crash.Blame // the servers that stop Vair
+
 	names  *engine.Names // what the apps were told in the connections there were
 	forget *time.Timer   // the names, after a connection; under mu
 	clock  *time.Timer   // of the sources that are to be loaded anew (refresh.go)
-	blame *crash.Blame // the servers that stop Vair
-
 
 	opened atomic.Pointer[session]      // the engines there are for the connection
 	up     atomic.Pointer[fetch.Dial]   // the way through the server, while it answers
@@ -106,12 +106,12 @@ func Open(dir, version string, app App) (*Client, error) {
 	if err != nil {
 		c.phone.Log("error", "a crash would not be kept: %v", err)
 	}
-	set, err := settings.Load(c.dir)
-	if err != nil {
-		c.phone.Log("error", "the settings are the usual ones again: %v", err)
 	if c.blame, err = crash.NewBlame(c.dir, version, crashed); err != nil {
 		c.phone.Log("error", "a server that stops Vair would not be known again: %v", err)
 	}
+	set, err := settings.Load(c.dir)
+	if err != nil {
+		c.phone.Log("error", "the settings are the usual ones again: %v", err)
 	}
 	c.set.Store(&set)
 	c.phone.AskNamesOf(set.Full().DirectDNS)
@@ -153,9 +153,9 @@ func (c *Client) Add(text string) (Added, error) {
 	var out Added
 	var rest strings.Builder
 	for line := range strings.Lines(strings.TrimPrefix(text, "\ufeff")) {
-		address := strings.TrimSpace(line)
+		address, ok := lists.Address(line)
 		// A proxy's link may be an http:// address too.
-		if !subscription.IsURL(address) || len(link.SplitConfigURLs(address)) > 0 {
+		if !ok || len(link.SplitConfigURLs(address)) > 0 {
 			rest.WriteString(line)
 			continue
 		}
@@ -206,6 +206,8 @@ func (c *Client) Choose(list, key string) error {
 	return nil
 }
 
+// Remove removes a list with its servers. Auto goes on in the others it takes for
+// one with it, and if it has picked one of the removed servers, that one is left.
 func (c *Client) Remove(list string) error {
 	defer c.tell()
 	was, chosen := c.usesAPick(), c.lists.Chosen()

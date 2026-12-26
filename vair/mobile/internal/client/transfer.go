@@ -2,6 +2,7 @@ package client
 
 import (
 	"encoding/json"
+	"slices"
 	"time"
 
 	"vair/mobile/internal/lists"
@@ -95,8 +96,10 @@ func (c *Client) Take(file []byte, password string, withLists, withSettings bool
 		if err := c.put(all.Settings); err != nil {
 			return err
 		}
-		if err := c.Sort(all.Order); err != nil {
-			return err
+		if slices.Contains(orders, all.Order) { // a newer Vair may have others
+			if err := c.Sort(all.Order); err != nil {
+				return err
+			}
 		}
 	}
 	c.tell()

@@ -108,3 +108,10 @@ func TestTheFile(t *testing.T) {
 		t.Error("the damaged file is gone")
 	}
 }
+
+func TestAFileHasEachSiteOnce(t *testing.T) {
+	s := Settings{Block: []string{"example.com", "EXAMPLE.com", "example.org", "geosite:ads", "example.com"}}.Brought()
+	if len(s.Block) != 2 || s.Block[0] != "example.com" || s.Block[1] != "example.org" {
+		t.Error(s.Block)
+	}
+}

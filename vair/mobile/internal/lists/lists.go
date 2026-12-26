@@ -99,8 +99,17 @@ type Lists struct {
 	order  string // the servers are shown in; what there is to choose from the client says
 }
 
-// Read is a server as its link says.
+// Read is a server as its link says. What the window shows of it is no longer than
+// a window has use for.
 func Read(raw string) Server {
+	s := read(raw)
+	for _, text := range []*string{&s.Name, &s.Host, &s.Network, &s.Security, &s.Broken} {
+		*text = link.CutText(*text, 300)
+	}
+	return s
+}
+
+func read(raw string) Server {
 	s := Server{Link: raw, Key: strconv.FormatUint(uint64(link.DedupHash(raw)), 36)}
 	n, err := server.Parse(raw)
 	if err != nil {

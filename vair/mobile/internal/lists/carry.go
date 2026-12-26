@@ -7,8 +7,6 @@ import (
 	"slices"
 	"strings"
 	"time"
-
-	"vair/internal/subscription"
 )
 
 // Carried is what goes to another phone of a list. What was measured does not: it
@@ -30,8 +28,17 @@ type CarriedServer struct {
 }
 
 // sources are the ones a carried list may be loaded from.
-func (c Carried) sources() []Source {
-	return slices.DeleteFunc(slices.Clone(c.Old.sources(c.Sources)), func(s Source) bool { return !subscription.IsURL(s.Address) })
+func (c Carried) sources() (out []Source) {
+	if c.ID == Own {
+		return nil
+	}
+	for _, s := range c.Old.sources(c.Sources) {
+		var ok bool
+		if s.Address, ok = Address(s.Address); ok {
+			out = append(out, s)
+		}
+	}
+	return out
 }
 
 // Carry gives all there is, and which server is chosen.
@@ -113,9 +120,11 @@ func (l *Lists) Bring(carried []Carried, chosen Choice) (err error) {
 			x = &List{ID: strings.ToLower(rand.Text())}
 			l.lists = append(l.lists, x)
 		}
-		x.Name = cmp.Or(x.Name, c.Name)
-		if x.Refresh == (Refresh{}) {
-			x.Refresh = c.Refresh.within()
+		if x.ID != Own {
+			x.Name = cmp.Or(x.Name, c.Name)
+			if x.Refresh == (Refresh{}) {
+				x.Refresh = c.Refresh.within()
+			}
 		}
 		if len(x.Exclude.Rules) == 0 {
 			x.Exclude = c.Exclude

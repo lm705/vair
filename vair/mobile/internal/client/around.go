@@ -2,6 +2,7 @@ package client
 
 import (
 	"net/netip"
+	"slices"
 
 	"vair/internal/enginecfg"
 	"vair/mobile/internal/engine"
@@ -45,7 +46,7 @@ func asView(x engine.Connection) usedView {
 	if x.Device {
 		v.Device = x.From.Addr().String()
 	}
-	if at := x.To.Addr(); at.IsValid() && !placeholders.Contains(at) {
+	if at := x.To.Addr(); at.IsValid() && !isPlaceholder(at) {
 		if v.Host == "" {
 			v.Host = at.String()
 		} else if v.Host != at.String() {
@@ -55,9 +56,13 @@ func asView(x engine.Connection) usedView {
 	return v
 }
 
-// placeholders are what an app is given for the address of a name that is not
-// looked up here.
-var placeholders = netip.MustParsePrefix(enginecfg.IPv4FakeRange)
+var placeholders = []netip.Prefix{netip.MustParsePrefix(enginecfg.IPv4FakeRange), netip.MustParsePrefix(enginecfg.IPv6FakeRange)}
+
+// isPlaceholder says whether an address is what an app is given for a name that is
+// not looked up here.
+func isPlaceholder(a netip.Addr) bool {
+	return slices.ContainsFunc(placeholders, func(p netip.Prefix) bool { return p.Contains(a) })
+}
 
 // WatchConnections says whether the user looks at the connections.
 func (c *Client) WatchConnections(on bool) {

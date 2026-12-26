@@ -94,6 +94,16 @@ func (l *Lists) Subscribe(address string) (id string, err error) {
 	return x.ID, l.save()
 }
 
+// Address reads the address of a source, and says whether it is one. A phone's
+// keyboard begins it with a capital letter.
+func Address(text string) (string, bool) {
+	text = strings.TrimSpace(text)
+	if i := strings.Index(text, "://"); i > 0 {
+		text = strings.ToLower(text[:i]) + text[i:]
+	}
+	return text, subscription.IsURL(text)
+}
+
 var (
 	ErrSourceThere = errors.New("this address is in the list already")
 	ErrNoAddress   = errors.New("the address of a source begins with https://")
@@ -104,12 +114,12 @@ var (
 func (l *Lists) AddSource(id, address string) (source int, err error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	address = strings.TrimSpace(address)
+	address, ok := Address(address)
 	x := l.find(id)
 	switch {
 	case x == nil || id == Own:
 		return 0, nil
-	case !subscription.IsURL(address):
+	case !ok:
 		return 0, ErrNoAddress
 	case x.at(address) >= 0:
 		return 0, ErrSourceThere

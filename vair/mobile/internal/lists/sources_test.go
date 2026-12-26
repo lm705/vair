@@ -102,11 +102,14 @@ func TestWhatIsASource(t *testing.T) {
 	id, _ := l.Subscribe(panel)
 	for address, want := range map[string]error{
 		panel: ErrSourceThere, "": ErrNoAddress, "panel.example.com": ErrNoAddress, trojan("192.0.2.1", "A"): ErrNoAddress,
-		"https://a.example.com b": ErrNoAddress, "http://plain.example.com/a": nil,
+		"https://a.example.com b": ErrNoAddress, "http://plain.example.com/a": nil, "Https://plain.example.com/b ": nil,
 	} {
 		if _, err := l.AddSource(id, address); !errors.Is(err, want) {
 			t.Errorf("%q: %v", address, err)
 		}
+	}
+	if x, _ := l.Get(id); x.at("https://plain.example.com/b") < 0 {
+		t.Errorf("%+v", x.Sources)
 	}
 	if again, _ := l.Subscribe("http://plain.example.com/a"); again != id {
 		t.Error("a second list of the same address")
@@ -289,5 +292,23 @@ func TestAFileOfBefore(t *testing.T) {
 	gives(t, l, lists[1].ID, 1, "B")
 	if got := names(l.Servers(lists[1].ID)); got != "B" {
 		t.Errorf("after it is loaded: %s", got)
+	}
+}
+
+// Nobody's file makes the user's own list a subscription.
+func TestTheOwnListIsNoSubscription(t *testing.T) {
+	l := open(t, t.TempDir())
+	c := Carried{ID: Own, Name: "Another", Sources: []Source{{ID: 1, Address: panel}}, Refresh: Refresh{Minutes: 30},
+		Servers: []CarriedServer{{Link: trojan("a.example.com", "A"), From: []int{1}}}}
+	must(t, l.Bring([]Carried{c}, Choice{}))
+	if x, _ := l.Get(Own); x.Name != "" || len(x.Sources) != 0 || x.Refresh != (Refresh{}) || names(l.Servers(Own)) != "A" {
+		t.Errorf("%+v", x)
+	}
+}
+
+func TestALongNameIsCut(t *testing.T) {
+	s := Read(trojan("a.example.com", strings.Repeat("я", 5000)))
+	if len(s.Name) != 300 || len(s.Link) < 5000 {
+		t.Errorf("%d of %d", len(s.Name), len(s.Link))
 	}
 }

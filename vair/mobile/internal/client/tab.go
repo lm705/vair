@@ -116,7 +116,7 @@ func (c *Client) Rename(list, name string) error {
 func (c *Client) AddSource(list, addresses string) error {
 	defer c.tell()
 	all := slices.DeleteFunc(strings.Split(addresses, "\n"), func(s string) bool { return strings.TrimSpace(s) == "" })
-	if len(all) == 0 || slices.ContainsFunc(all, func(s string) bool { return !subscription.IsURL(strings.TrimSpace(s)) }) {
+	if len(all) == 0 || slices.ContainsFunc(all, func(s string) bool { _, ok := lists.Address(s); return !ok }) {
 		return lists.ErrNoAddress
 	}
 	added := false

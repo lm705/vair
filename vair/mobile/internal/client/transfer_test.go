@@ -127,3 +127,18 @@ func TestAFileTakesNothingAway(t *testing.T) {
 		t.Errorf("chosen %+v, %+v", c.lists.Chosen(), c.set.Load())
 	}
 }
+
+// A file of a newer Vair may have an order this one does not know.
+func TestAnUnknownOrderIsPassedOver(t *testing.T) {
+	old, _ := newClient(t)
+	ok(t, old.lists.SetOrder("by the moon"))
+	ok(t, old.Set(`{"mode":"only_selected"}`))
+	file, err := old.Pack("a long password")
+	ok(t, err)
+	c, _ := newClient(t)
+	ok(t, c.Sort(ByName))
+	ok(t, c.Take(file, "a long password", true, true))
+	if c.Order() != ByName || c.set.Load().Mode != settings.Selected {
+		t.Error(c.Order(), c.set.Load().Mode)
+	}
+}

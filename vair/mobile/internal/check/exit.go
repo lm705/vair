@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/netip"
+	"time"
 
 	"vair/mobile/internal/fetch"
 )
@@ -20,12 +21,16 @@ type Exit struct {
 // ExitURL answers with the address it was asked from. It is the desktop's.
 var ExitURL = "https://ipwho.is/"
 
+const exitTime = 15 * time.Second
+
 var errNoExit = errors.New("the answer had no address in it")
 
 // AskExit finds out the address the sites see behind a server. The site asked
 // sees that address, as every other one does.
 func AskExit(ctx context.Context, through fetch.Dial) (Exit, error) {
 	var e Exit
+	ctx, cancel := context.WithTimeout(ctx, exitTime)
+	defer cancel()
 	data, err := fetch.Get(ctx, through, ExitURL, 64<<10)
 	if err != nil {
 		return e, plain(err)
