@@ -66,6 +66,8 @@ object Reasons {
         "downloadSettings has another network than xhttp" to R.string.why_download_network,
         "the configuration connects through another outbound" to R.string.why_through_another,
         "finalmask has a negative number" to R.string.why_mask,
+        "the xdrive transport goes to a folder or a storage service, not to the server" to R.string.why_xdrive,
+        "masterKeyLog is not allowed: it writes the keys of the connection to a file" to R.string.why_key_log,
         "xray no longer allows turning off the certificate check (allowInsecure) — pin the certificate instead: pinnedPeerCertSha256 in the configuration" to
             R.string.why_insecure,
         "xray no longer connects to a public address without TLS, and sing-box does not run this transport" to R.string.why_plaintext,
@@ -81,6 +83,7 @@ object Reasons {
     private val halfAddress = Regex("the address has an empty part: \"(.*)\"|\"(.*)\" looks like an incomplete IP address")
     private val status = Regex("HTTP (\\d+)")
     private val unreadable = Regex("(xray|sing-box): the engine cannot read the configuration: .*", RegexOption.DOT_MATCHES_ALL)
+    private val foreignFile = Regex("(.+) is not allowed to name a file on another computer")
     private val notJson = Regex("(.+): expected a JSON object")
 
     fun text(context: Context, reason: String): String {
@@ -96,6 +99,7 @@ object Reasons {
         status.matchEntire(reason)?.destructured?.let { (code) -> return context.getString(R.string.why_status, code) }
         unreadable.matchEntire(reason)?.destructured?.let { (engine) -> return context.getString(R.string.why_unreadable, engine) }
         if (reason.endsWith(NOT_ALLOWED)) return context.getString(R.string.not_allowed)
+        foreignFile.matchEntire(reason)?.destructured?.let { (what) -> return context.getString(R.string.why_foreign_file, what) }
         notJson.matchEntire(reason)?.destructured?.let { (what) -> return context.getString(R.string.why_not_object, what) }
         return reason
     }

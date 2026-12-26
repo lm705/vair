@@ -81,6 +81,12 @@ export const RU: Record<string, string> = {
       "в downloadSettings указан другой транспорт, не xhttp",
     "the configuration connects through another outbound":
       "конфигурация подключается через другой outbound",
+    "the xdrive transport goes to a folder or a storage service, not to the server":
+      "транспорт xdrive обращается к папке или облачному хранилищу, а не к серверу",
+    "masterKeyLog is not allowed: it writes the keys of the connection to a file":
+      "masterKeyLog не разрешён: он записывает ключи соединения в файл",
+    "a file on another computer is not allowed":
+      "файл на другом компьютере не разрешён",
     "finalmask has a negative number":
       "в finalmask отрицательное число",
     // The configuration form: what xray 26 reads from a link.

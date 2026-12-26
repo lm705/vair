@@ -114,6 +114,9 @@
     <string name="why_download_network">В downloadSettings указан другой транспорт, не xhttp.</string>
     <string name="why_through_another">Конфигурация подключается через другой outbound.</string>
     <string name="why_mask">В Finalmask есть отрицательное число.</string>
+    <string name="why_xdrive">Транспорт xdrive обращается к папке или облачному хранилищу, а не к серверу.</string>
+    <string name="why_key_log">masterKeyLog не разрешён: он записывает ключи соединения в файл.</string>
+    <string name="why_foreign_file">%s: файл на другом компьютере не разрешён.</string>
     <string name="why_insecure">xray больше не отключает проверку сертификата (allowInsecure). Сертификат можно закрепить: pinnedPeerCertSha256.</string>
     <string name="why_plaintext">xray больше не подключается к публичному адресу без TLS, а в sing-box нет этого транспорта.</string>
     <string name="why_transport">В xray больше нет транспортов HTTP/2 и QUIC, а sing-box не может запустить эту конфигурацию.</string>

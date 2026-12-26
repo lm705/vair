@@ -128,7 +128,15 @@ export function endReasonText(r: string, tt: (s: string) => string): string {
     'downloadSettings has another network than xhttp': tt('downloadSettings has another network than xhttp'),
     'the configuration connects through another outbound': tt('the configuration connects through another outbound'),
     'finalmask has a negative number': tt('finalmask has a negative number'),
+    'the xdrive transport goes to a folder or a storage service, not to the server': tt(
+      'the xdrive transport goes to a folder or a storage service, not to the server',
+    ),
+    'masterKeyLog is not allowed: it writes the keys of the connection to a file': tt(
+      'masterKeyLog is not allowed: it writes the keys of the connection to a file',
+    ),
   }
+  const foreign = /^(.+) is not allowed to name a file on another computer$/.exec(r)
+  if (foreign) return foreign[1] + ': ' + tt('a file on another computer is not allowed')
   return known[r] || r
 }
 
