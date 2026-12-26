@@ -64,3 +64,18 @@ func TestAnXrayOutboundIsWrittenTheNewWay(t *testing.T) {
 		}
 	}
 }
+
+func TestTheTransportByItsNewerName(t *testing.T) {
+	for stream, want := range map[string]string{
+		`{"method":"xhttp"}`:                  "xhttp",
+		`{"method":"ws","network":"raw"}`:     "ws",
+		`{"network":"grpc"}`:                  "grpc",
+		`{"network":"raw","security":"none"}`: "tcp",
+	} {
+		n, err := ParseNode(linkFor(t, `{"protocol":"vless","settings":{"address":"192.0.2.1","port":443,
+			"id":"b831381d-6324-4d53-ad4f-8cda48b30811","encryption":"none"},"streamSettings":`+stream+`}`))
+		if err != nil || n.Network != want {
+			t.Errorf("%s: %v %v", stream, n, err)
+		}
+	}
+}
