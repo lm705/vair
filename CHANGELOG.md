@@ -6,6 +6,14 @@
 
 ## [Unreleased]
 
+### Исправлено
+- Срок подписки, который сервер подписки передаёт в миллисекундах, показывается верно.
+
+---
+
+### Fixed
+- The expiry date of a subscription is shown correctly when the subscription's server gives it in milliseconds.
+
 ## [3.1.4] - 2026-12-26
 
 ### Изменено

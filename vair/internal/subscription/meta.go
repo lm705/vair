@@ -52,6 +52,7 @@ func Fetch(ctx context.Context, client *http.Client, u, userAgent string) (links
 	meta = &Meta{}
 	parseHeaders(headers, meta)
 	parseComments(text, meta)
+	meta.cut()
 
 	links = Links(text)
 	if meta.empty() {
@@ -84,7 +85,7 @@ func parseHeaders(headers http.Header, meta *Meta) {
 			case "total":
 				meta.Total = n
 			case "expire":
-				meta.Expire = n
+				meta.Expire = unixSeconds(n)
 			}
 		}
 	}
@@ -93,6 +94,28 @@ func parseHeaders(headers http.Header, meta *Meta) {
 	}
 	if iv := headers.Get("Profile-Update-Interval"); iv != "" && meta.UpdateInterval == "" {
 		meta.UpdateInterval = strings.TrimSpace(iv)
+	}
+}
+
+// lastSecond is the end of the year 9999: no calendar has a date beyond it.
+const lastSecond = 253402300799
+
+// unixSeconds is a moment in seconds: some panels give it in milliseconds. Zero is
+// one that is none.
+func unixSeconds(n int64) int64 {
+	if n > lastSecond {
+		n /= 1000
+	}
+	if n < 0 || n > lastSecond {
+		return 0
+	}
+	return n
+}
+
+// cut keeps what is one line in a window from being a book.
+func (m *Meta) cut() {
+	for _, s := range []*string{&m.Title, &m.UpdateInterval, &m.Updated} {
+		*s = link.CutText(*s, 300)
 	}
 }
 

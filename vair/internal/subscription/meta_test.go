@@ -1,6 +1,10 @@
 package subscription
 
-import "testing"
+import (
+	"net/http"
+	"strings"
+	"testing"
+)
 
 // Subscription titles arrive either as plain text or as "base64:<b64>" (in the
 // Profile-Title header AND in a #profile-title comment). The tagged form must be
@@ -45,5 +49,19 @@ func TestIsPlainText(t *testing.T) {
 	}
 	if isPlainText("") {
 		t.Errorf("empty is not plain text")
+	}
+}
+
+func TestWhatAPanelSaysIsShort(t *testing.T) {
+	for said, want := range map[string]int64{"1767225600": 1767225600, "1767225600000": 1767225600, "9223372036854775807": 0, "-5": 0, "0": 0} {
+		var m Meta
+		parseHeaders(http.Header{"Subscription-Userinfo": {"total=5; expire=" + said}}, &m)
+		if m.Expire != want || m.Total != 5 {
+			t.Errorf("%s: %d", said, m.Expire)
+		}
+	}
+	m := Meta{Title: strings.Repeat("я", 1000), Updated: "today"}
+	if m.cut(); len(m.Title) != 300 || m.Updated != "today" {
+		t.Errorf("%d %s", len(m.Title), m.Updated)
 	}
 }
