@@ -300,6 +300,9 @@ func ParseNode(raw string) (*Node, error) {
 	if n.Port < 1 || n.Port > 65535 {
 		return nil, fmt.Errorf("port %d is out of range", n.Port)
 	}
+	if err := n.filesRefused(); err != nil {
+		return nil, err
+	}
 	return n, nil
 }
 

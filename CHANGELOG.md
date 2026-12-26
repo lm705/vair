@@ -83,6 +83,13 @@
 - Windows, TUN mode, a portable copy without the service: the kill-switch's block goes up also when Windows takes more than three seconds to make the tunnel's network adapter.
 - Windows, TUN mode: at high speed the data is not corrupted and the tunnel does not hang.
 - Linux: a tab is refreshed on schedule after the computer has slept, too. Before, the time asleep was not counted, and the refresh was late by it.
+### Безопасность
+- Ссылка на сервер и готовая конфигурация JSON больше не могут заставить движок записать файл на компьютере (`masterKeyLog`, `xdrive`) или открыть файл с другого компьютера (путь вида `\\сервер\папка`), что в Windows передавало бы ему имя пользователя и хеш пароля. Такая конфигурация не запускается, строка показывает причину.
+
+---
+
+### Security
+- A server's link and a raw JSON configuration can no longer have the engine write a file on the computer (`masterKeyLog`, `xdrive`) or open one from another computer (a path like `\\server\folder`), which on Windows would give it the user's name and the hash of their password. Such a configuration is not started, and its row shows the reason.
 
 ## [3.1.4] - 2026-12-26
 
