@@ -7,13 +7,10 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
@@ -38,6 +35,7 @@ import io.github.lm705.vair.data.Used
 import io.github.lm705.vair.ui.Model
 import io.github.lm705.vair.ui.parts.Field
 import io.github.lm705.vair.ui.parts.Icon
+import io.github.lm705.vair.ui.parts.Listed
 import io.github.lm705.vair.ui.parts.Words
 import io.github.lm705.vair.ui.theme.Type
 import io.github.lm705.vair.ui.theme.colors
@@ -71,7 +69,7 @@ fun Connections(model: Model) {
     }
     val find = typed.text.trim().lowercase()
     val shown = all.orEmpty().filter { find in it.host.lowercase() || find in it.device || find in owners[it.app]?.name.orEmpty().lowercase() }
-    LazyColumn(Modifier.fillMaxSize().navigationBarsPadding()) {
+    Listed {
         item("about") {
             Column(Modifier.padding(16.dp, 14.dp, 16.dp, 8.dp), Arrangement.spacedBy(12.dp)) {
                 Words(stringResource(R.string.used_text), Type.small, c.dim)

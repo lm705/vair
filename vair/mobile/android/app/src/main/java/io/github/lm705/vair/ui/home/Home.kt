@@ -49,9 +49,12 @@ import io.github.lm705.vair.ui.theme.OnGold
 import io.github.lm705.vair.ui.theme.Type
 import io.github.lm705.vair.ui.theme.colors
 
-/** The main screen: the lists of servers, and the connection in a panel below them. In English in every language, as on the desktop. */
+/**
+ * The main screen: the lists of servers, and the connection in a panel below them, unless it is beside them. In English
+ * in every language, as on the desktop.
+ */
 @Composable
-fun Home(model: Model, actions: Actions) {
+fun Home(model: Model, actions: Actions, wide: Boolean) {
     val lists = model.lists
     Box(Modifier.fillMaxSize().background(colors.back)) {
         Column(Modifier.fillMaxSize().statusBarsPadding().imePadding()) {
@@ -65,10 +68,10 @@ fun Home(model: Model, actions: Actions) {
             } else {
                 Tabs(shown, list, model)
                 ListInfo(list)
-                Rows(list, model)
+                Rows(list, model, if (wide) 16.dp else BEHIND_PANEL)
             }
         }
-        Panel(model, actions, Modifier.align(Alignment.BottomCenter).navigationBarsPadding())
+        if (!wide) Panel(model, actions, Modifier.align(Alignment.BottomCenter).navigationBarsPadding())
     }
     BackHandler(model.search != null) { model.search = null }
 }

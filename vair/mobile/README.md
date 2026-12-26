@@ -24,7 +24,7 @@ window of its own (`design/variants.html`, the seventh). Nothing here is release
       Library.kt        the library, one for the process, and what it asks of the app
       vpn/              the VPN service, the tunnel's descriptor, the networks, the notification, the tile
       ui/               the window: MainActivity asks things of Android, Model and Transfer hold what is shown
-        home/           the main screen: the lists, the panel below, the path, the menus
+        home/           the main screen: the lists, the connection below or beside them, the path, the menus
         settings/       a file for each screen over the main one: the settings, the connections, a server
         scan/           QR codes: the camera, a picture, the reader
         parts/, theme/  buttons, rows, the sheet from below; colours and type

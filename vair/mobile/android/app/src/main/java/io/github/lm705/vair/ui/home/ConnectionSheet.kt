@@ -1,22 +1,32 @@
 package io.github.lm705.vair.ui.home
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.withFrameMillis
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
@@ -44,7 +54,7 @@ import io.github.lm705.vair.ui.theme.colors
 import io.github.lm705.vair.vpn.Phase
 import kotlinx.coroutines.delay
 
-/** The panel raised: the way the traffic takes, and who sees what of it. */
+/** The panel raised. */
 @Composable
 fun ConnectionSheet(model: Model, actions: Actions) {
     val c = colors
@@ -53,24 +63,47 @@ fun ConnectionSheet(model: Model, actions: Actions) {
     Sheet(
         Unit.takeIf { model.raised }, { model.raised = false }, "Close",
         fill = { if (on) Gold else c.raised }, ink = { ink }, whole = true,
-    ) {
-        LaunchedEffect(Unit) {
-            while (true) {
-                withFrameMillis { } // not while nobody looks
-                model.readConnection()
-                delay(1000)
-            }
-        }
-        Content(model, actions, ink, if (on) Gold else c.raised)
+    ) { Whole(model, actions, ink, if (on) Gold else c.raised) }
+}
+
+/** The same beside the servers, where the window has room for both. */
+@Composable
+fun ConnectionBeside(model: Model, actions: Actions, modifier: Modifier) {
+    val c = colors
+    val on = model.status.phase == Phase.ON
+    val fill by animateColorAsState(if (on) Gold else c.raised, tween(400), label = "fill")
+    val shape = RoundedCornerShape(24.dp)
+    Column(modifier.fillMaxHeight().clip(shape).background(fill).border(1.dp, if (on) Gold else c.line, shape).padding(top = 18.dp)) {
+        Whole(model, actions, if (on) OnGold else c.text, fill)
     }
 }
 
+/** The way the traffic takes, who sees what of it, and what can be done about it. */
 @Composable
-private fun ColumnScope.Content(model: Model, actions: Actions, ink: Color, under: Color) {
+private fun ColumnScope.Whole(model: Model, actions: Actions, ink: Color, under: Color) {
+    LaunchedEffect(Unit) {
+        while (true) {
+            withFrameMillis { } // not while nobody looks
+            model.readConnection()
+            delay(1000)
+        }
+    }
+    // In a low window all of it but the buttons is scrolled; in a high one the notices are down at the buttons.
+    BoxWithConstraints(Modifier.weight(1f)) {
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).heightIn(min = maxHeight).padding(horizontal = 22.dp), Arrangement.SpaceBetween) {
+            Top(model, actions, ink, under)
+            Notices(model, actions, ink)
+        }
+    }
+    Buttons(model, actions, ink)
+}
+
+@Composable
+private fun Top(model: Model, actions: Actions, ink: Color, under: Color) {
     val c = colors
     val phase = model.status.phase
     val connection = model.connection
-    Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 22.dp)) {
+    Column {
         Row(Modifier.fillMaxWidth().heightIn(min = 92.dp).padding(bottom = 24.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 val name = when (phase) {
@@ -100,15 +133,23 @@ private fun ColumnScope.Content(model: Model, actions: Actions, ink: Color, unde
         Path(stops(model, actions), way(phase, if (model.status.lockdown == true) connection.past.held() else connection.past), ink, under, c.red)
         model.status.problem?.let { Words(it, Type.body, c.red, Modifier.padding(top = 16.dp)) }
     }
-    Column(Modifier.padding(22.dp, 10.dp, 22.dp, 16.dp), Arrangement.spacedBy(10.dp)) {
+}
+
+@Composable
+private fun Notices(model: Model, actions: Actions, ink: Color) {
+    val phase = model.status.phase
+    val connection = model.connection
+    // Beside the servers this can be pressed with the screen open already.
+    fun open(screen: Screen) {
+        if (model.screens.lastOrNull() != screen) model.screens.add(screen)
+    }
+    Column(Modifier.padding(top = 10.dp), Arrangement.spacedBy(10.dp)) {
         if (phase == Phase.ON) {
             connection.sharing?.let { sharing ->
                 val at = sharing.addresses.firstOrNull()
-                Notice(if (at == null) "Shared, but the phone is in no Wi-Fi. " else "Shared at $at:${sharing.port}. ", "Sharing", ink, Icon.SHARE) {
-                    model.screens.add(Screen.Share)
-                }
+                Notice(if (at == null) "Shared, but the phone is in no Wi-Fi. " else "Shared at $at:${sharing.port}. ", "Sharing", ink, Icon.SHARE) { open(Screen.Share) }
             }
-            Notice("Which app goes where. ", "Connections", ink, Icon.FLOW) { model.screens.add(Screen.Connections) }
+            Notice("Which app goes where. ", "Connections", ink, Icon.FLOW) { open(Screen.Connections) }
             val leaks = connection.leaks
             Notice(
                 when {
@@ -118,7 +159,7 @@ private fun ColumnScope.Content(model: Model, actions: Actions, ink: Color, unde
                     else -> "Not everything could be checked for leaks. "
                 },
                 "Leak check", ink, if (leaks?.some == true) Icon.WARN else Icon.SHIELD,
-            ) { model.screens.add(Screen.Leaks) }
+            ) { open(Screen.Leaks) }
         }
         if (phase != Phase.OFF && connection.outdated) {
             Notice("The settings were changed after you connected. ", "Connect again", ink) { actions.connect() }
@@ -126,10 +167,18 @@ private fun ColumnScope.Content(model: Model, actions: Actions, ink: Color, unde
         if (phase != Phase.OFF && model.status.lockdown != true) {
             Notice(if (model.status.lockdown == null) "Apps may be able to go around the VPN. " else "Android lets apps go around the VPN. ", "Open VPN settings", ink) { actions.vpnSettings() }
         }
+    }
+}
+
+@Composable
+private fun Buttons(model: Model, actions: Actions, ink: Color) {
+    val c = colors
+    val phase = model.status.phase
+    Box(Modifier.padding(22.dp, 10.dp, 22.dp, 16.dp)) {
         when (phase) {
             Phase.OFF -> Button("Connect", Gold, OnGold, Modifier.fillMaxWidth()) { model.raised = false; actions.connect() }
             Phase.ON -> Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                if (connection.auto) QuietButton(if (model.switching) "Switching…" else "Switch now", ink, Modifier.weight(1f)) { model.switchServer() }
+                if (model.connection.auto) QuietButton(if (model.switching) "Switching…" else "Switch now", ink, Modifier.weight(1f)) { model.switchServer() }
                 Button("Disconnect", OnGold, Gold, Modifier.weight(1f)) { model.raised = false; actions.disconnect() }
             }
             else -> Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {

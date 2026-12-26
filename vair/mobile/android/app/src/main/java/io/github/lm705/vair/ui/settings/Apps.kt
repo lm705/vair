@@ -8,10 +8,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
@@ -34,6 +32,7 @@ import io.github.lm705.vair.data.VpnSettings
 import io.github.lm705.vair.ui.Model
 import io.github.lm705.vair.ui.parts.ActionRow
 import io.github.lm705.vair.ui.parts.Field
+import io.github.lm705.vair.ui.parts.Listed
 import io.github.lm705.vair.ui.parts.Toggle
 import io.github.lm705.vair.ui.parts.Words
 import io.github.lm705.vair.ui.theme.Type
@@ -69,7 +68,7 @@ fun Apps(settings: VpnSettings, model: Model, explain: (Explanation) -> Unit) {
     val apps by produceState<List<App>?>(null, listed) { value = withContext(Dispatchers.IO) { installed(context, listed) } }
     var typed by remember { mutableStateOf(TextFieldValue()) }
     val shown = apps?.filter { typed.text.trim().lowercase() in it.name.lowercase() }.orEmpty()
-    LazyColumn(Modifier.fillMaxSize().navigationBarsPadding()) {
+    Listed {
         item("which") {
             Column {
                 Group(R.string.apps_which, aboutApps, explain)

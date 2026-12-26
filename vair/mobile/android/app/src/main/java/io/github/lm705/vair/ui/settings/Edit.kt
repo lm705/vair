@@ -32,6 +32,7 @@ import io.github.lm705.vair.ui.parts.ActionRow
 import io.github.lm705.vair.ui.parts.Button
 import io.github.lm705.vair.ui.parts.Field
 import io.github.lm705.vair.ui.parts.Icon
+import io.github.lm705.vair.ui.parts.LocalSides
 import io.github.lm705.vair.ui.parts.QuietButton
 import io.github.lm705.vair.ui.parts.Sheet
 import io.github.lm705.vair.ui.parts.Words
@@ -80,7 +81,8 @@ fun ColumnScope.Edit(model: Model) {
     val c = colors
     val editing = model.editing ?: return
     val form = editing.form
-    Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(bottom = 16.dp)) {
+    val sides = LocalSides.current
+    Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = sides).padding(bottom = 16.dp)) {
         if (editing.subscription.isNotEmpty()) {
             Words(stringResource(R.string.edit_copy, editing.subscription), Type.small, c.dim, Modifier.padding(16.dp, 14.dp, 16.dp, 0.dp))
         }
@@ -100,7 +102,7 @@ fun ColumnScope.Edit(model: Model) {
         }
     }
     val wrong = form.problem.ifEmpty { form.useless }
-    Column(Modifier.navigationBarsPadding().padding(16.dp, 10.dp), Arrangement.spacedBy(8.dp)) {
+    Column(Modifier.navigationBarsPadding().padding(horizontal = sides).padding(16.dp, 10.dp), Arrangement.spacedBy(8.dp)) {
         if (wrong.isNotEmpty()) Words(Reasons.text(LocalContext.current, wrong), Type.small, c.red, lines = 3)
         val ready = editing.changed && form.problem.isEmpty()
         Button(stringResource(R.string.save), if (ready) Gold else c.panel, if (ready) OnGold else c.dim, Modifier.fillMaxWidth(), ready) { model.saveServer() }

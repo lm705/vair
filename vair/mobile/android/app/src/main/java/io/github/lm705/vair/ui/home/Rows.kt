@@ -39,6 +39,7 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.github.lm705.vair.data.Reasons
 import io.github.lm705.vair.data.Server
@@ -55,7 +56,7 @@ import io.github.lm705.vair.ui.theme.colors
 import java.util.Locale
 
 /** Under this the panel lies: the last row can be scrolled out from behind it. */
-private val behindPanel = 150.dp
+val BEHIND_PANEL = 150.dp
 
 /** The lists, each a tab; a press on the one that is open shows what can be done with it. */
 @Composable
@@ -120,7 +121,7 @@ fun ListInfo(list: ServerList) {
 }
 
 @Composable
-fun Rows(list: ServerList, model: Model) {
+fun Rows(list: ServerList, model: Model, below: Dp) {
     val search = model.search.orEmpty().trim()
     val servers = remember(list, search) { if (search.isEmpty()) list.servers else list.servers.filter { it.matches(search) } }
     if (servers.isEmpty()) {
@@ -134,7 +135,7 @@ fun Rows(list: ServerList, model: Model) {
         return
     }
     key(list.id, model.order) { // another order is looked at from its beginning
-        LazyColumn(Modifier.fillMaxSize(), rememberLazyListState(), PaddingValues(bottom = behindPanel)) {
+        LazyColumn(Modifier.fillMaxSize(), rememberLazyListState(), PaddingValues(bottom = below)) {
             if (search.isEmpty() && list.pool > 1) {
                 item("auto") {
                     ServerRow(

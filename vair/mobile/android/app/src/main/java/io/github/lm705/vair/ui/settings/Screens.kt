@@ -3,7 +3,7 @@ package io.github.lm705.vair.ui.settings
 import androidx.annotation.StringRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -31,15 +32,19 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.coerceAtLeast
 import androidx.compose.ui.unit.dp
 import io.github.lm705.vair.R
 import io.github.lm705.vair.data.TabSettings
+import io.github.lm705.vair.data.VpnSettings
 import io.github.lm705.vair.ui.Actions
 import io.github.lm705.vair.ui.Model
 import io.github.lm705.vair.ui.parts.ActionRow
 import io.github.lm705.vair.ui.parts.Dot
 import io.github.lm705.vair.ui.parts.Icon
 import io.github.lm705.vair.ui.parts.IconButton
+import io.github.lm705.vair.ui.parts.LocalSides
+import io.github.lm705.vair.ui.parts.Readable
 import io.github.lm705.vair.ui.parts.Sheet
 import io.github.lm705.vair.ui.parts.Toggle
 import io.github.lm705.vair.ui.parts.Words
@@ -93,7 +98,8 @@ fun Page(screen: Screen, model: Model, actions: Actions) {
     var explained by remember { mutableStateOf<Explanation?>(null) }
     val explain = { it: Explanation -> explained = it }
     val c = colors
-    Box(Modifier.fillMaxSize().background(c.back)) {
+    BoxWithConstraints(Modifier.fillMaxSize().background(c.back)) {
+        val sides = ((maxWidth - Readable) / 2).coerceAtLeast(0.dp)
         Column(Modifier.fillMaxSize().statusBarsPadding().imePadding()) {
             Row(
                 Modifier.fillMaxWidth().heightIn(min = 50.dp)
@@ -105,31 +111,7 @@ fun Page(screen: Screen, model: Model, actions: Actions) {
                 if (screen == Screen.Log) LogActions(actions)
             }
             val settings = model.settings ?: return@Column // for a moment
-            when (screen) {
-                Screen.Root -> Scrolled { Root(settings, model, actions) }
-                Screen.Routing -> Scrolled { Routing(settings, model, explain) }
-                is Screen.OwnSites -> OwnSites(screen.sites, settings, model)
-                Screen.Apps -> Apps(settings, model, explain)
-                Screen.Dns -> Scrolled { Dns(settings, model, explain) }
-                Screen.Network -> Scrolled { Network(settings, model, explain) }
-                Screen.Guard -> Scrolled { Guard(model, actions) }
-                Screen.Auto -> Scrolled { Auto(settings, model, explain) }
-                Screen.Tls -> Scrolled { Tls(settings, model, explain) }
-                Screen.Share -> Scrolled { Share(settings, model, actions, explain) }
-                Screen.Connections -> Connections(model)
-                Screen.Leaks -> Scrolled { Leaks(model, actions) }
-                is Screen.Tab -> OfTab(screen.list, model) { Scrolled { Tab(it, model, explain) } }
-                is Screen.Exclusions -> OfTab(screen.list, model) { Scrolled { Exclusions(it, model, explain) } }
-                Screen.Edit -> Edit(model)
-                Screen.Transfer -> Scrolled { Transfer(model.transfer, actions) }
-                Screen.Brought -> Scrolled { Brought(model) }
-                Screen.Theme -> Scrolled { Theme(actions) }
-                Screen.Language -> Scrolled { Language(actions) }
-                Screen.Log -> Log()
-                Screen.Report -> Scrolled { Report(model, actions) }
-                Screen.About -> Scrolled { About(actions) { model.screens.add(Screen.Licences) } }
-                Screen.Licences -> Licences()
-            }
+            CompositionLocalProvider(LocalSides provides sides) { On(screen, settings, model, actions, explain) }
         }
         if (screen == Screen.Edit) EditSheets(model)
         if (screen is Screen.Tab) model.tabSettings?.takeIf { it.id == screen.list }?.let { TabSheets(it, model, actions) }
@@ -152,6 +134,34 @@ fun Page(screen: Screen, model: Model, actions: Actions) {
     }
 }
 
+/** What is on a screen, below its title. */
+@Composable
+private fun ColumnScope.On(screen: Screen, settings: VpnSettings, model: Model, actions: Actions, explain: (Explanation) -> Unit) = when (screen) {
+    Screen.Root -> Scrolled { Root(settings, model, actions) }
+    Screen.Routing -> Scrolled { Routing(settings, model, explain) }
+    is Screen.OwnSites -> OwnSites(screen.sites, settings, model)
+    Screen.Apps -> Apps(settings, model, explain)
+    Screen.Dns -> Scrolled { Dns(settings, model, explain) }
+    Screen.Network -> Scrolled { Network(settings, model, explain) }
+    Screen.Guard -> Scrolled { Guard(model, actions) }
+    Screen.Auto -> Scrolled { Auto(settings, model, explain) }
+    Screen.Tls -> Scrolled { Tls(settings, model, explain) }
+    Screen.Share -> Scrolled { Share(settings, model, actions, explain) }
+    Screen.Connections -> Connections(model)
+    Screen.Leaks -> Scrolled { Leaks(model, actions) }
+    is Screen.Tab -> OfTab(screen.list, model) { Scrolled { Tab(it, model, explain) } }
+    is Screen.Exclusions -> OfTab(screen.list, model) { Scrolled { Exclusions(it, model, explain) } }
+    Screen.Edit -> Edit(model)
+    Screen.Transfer -> Scrolled { Transfer(model.transfer, actions) }
+    Screen.Brought -> Scrolled { Brought(model) }
+    Screen.Theme -> Scrolled { Theme(actions) }
+    Screen.Language -> Scrolled { Language(actions) }
+    Screen.Log -> Log()
+    Screen.Report -> Scrolled { Report(model, actions) }
+    Screen.About -> Scrolled { About(actions) { model.screens.add(Screen.Licences) } }
+    Screen.Licences -> Licences()
+}
+
 /** Shows the settings of a list, and has them read anew with every change of the lists. */
 @Composable
 private fun OfTab(list: String, model: Model, content: @Composable (TabSettings) -> Unit) {
@@ -161,7 +171,7 @@ private fun OfTab(list: String, model: Model, content: @Composable (TabSettings)
 
 @Composable
 private fun ColumnScope.Scrolled(content: @Composable ColumnScope.() -> Unit) =
-    Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).navigationBarsPadding().padding(bottom = 16.dp), content = content)
+    Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).navigationBarsPadding().padding(horizontal = LocalSides.current).padding(bottom = 16.dp), content = content)
 
 /** The name of a group of settings, with a way to their explanation. */
 @Composable

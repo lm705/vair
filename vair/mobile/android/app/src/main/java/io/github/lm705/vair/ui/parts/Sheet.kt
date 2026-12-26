@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -110,7 +111,7 @@ fun <T : Any> Sheet(
                 .clickable(remember { MutableInteractionSource() }, null, enabled = open, onClick = close),
         )
         Column(
-            Modifier.fillMaxWidth().statusBarsPadding().then(if (whole) Modifier.fillMaxSize() else Modifier.imePadding())
+            Modifier.widthIn(max = Readable).fillMaxWidth().statusBarsPadding().then(if (whole) Modifier.fillMaxSize() else Modifier.imePadding())
                 .onSizeChanged { height = it.height.coerceAtLeast(1) }
                 .graphicsLayer { translationY = (1 - out.value) * height }
                 .clip(RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp))

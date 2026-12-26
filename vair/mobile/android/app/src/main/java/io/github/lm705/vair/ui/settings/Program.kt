@@ -7,12 +7,9 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.runtime.Composable
@@ -35,6 +32,7 @@ import io.github.lm705.vair.ui.Actions
 import io.github.lm705.vair.ui.Model
 import io.github.lm705.vair.ui.home.Bird
 import io.github.lm705.vair.ui.parts.Button
+import io.github.lm705.vair.ui.parts.Listed
 import io.github.lm705.vair.ui.parts.QuietButton
 import io.github.lm705.vair.ui.parts.Words
 import io.github.lm705.vair.ui.theme.Gold
@@ -85,7 +83,7 @@ fun Log() {
     val lines by EventLog.lines.collectAsState()
     if (lines.isEmpty()) return Words(stringResource(R.string.journal_empty), Type.body, colors.dim, Modifier.padding(16.dp, 20.dp))
     SelectionContainer {
-        LazyColumn(Modifier.fillMaxSize().navigationBarsPadding().padding(16.dp, 0.dp)) {
+        Listed(16.dp) {
             items(lines.asReversed()) { Words(it, Type.small, colors.text, Modifier.padding(vertical = 5.dp)) } // the last one first
         }
     }
@@ -144,7 +142,7 @@ fun Licences() {
         value = withContext(Dispatchers.IO) { assets.open("licences.txt").bufferedReader().use { it.readText() }.split(Regex("\n{2,}")) }
     }
     SelectionContainer {
-        LazyColumn(Modifier.fillMaxSize().navigationBarsPadding().padding(16.dp, 0.dp)) {
+        Listed(16.dp) {
             items(parts) { part ->
                 if (part.startsWith("====")) Line() else Words(part, Type.small, colors.text, Modifier.padding(vertical = 5.dp))
             }

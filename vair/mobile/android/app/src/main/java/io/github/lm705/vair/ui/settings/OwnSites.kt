@@ -3,12 +3,9 @@ package io.github.lm705.vair.ui.settings
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -34,6 +31,7 @@ import io.github.lm705.vair.ui.parts.Button
 import io.github.lm705.vair.ui.parts.Field
 import io.github.lm705.vair.ui.parts.Icon
 import io.github.lm705.vair.ui.parts.IconButton
+import io.github.lm705.vair.ui.parts.Listed
 import io.github.lm705.vair.ui.parts.Words
 import io.github.lm705.vair.ui.theme.Gold
 import io.github.lm705.vair.ui.theme.OnGold
@@ -59,7 +57,7 @@ fun OwnSites(sites: Sites, settings: VpnSettings, model: Model) {
         typed = TextFieldValue(bad.joinToString("\n") { it.first })
         wrong = bad.joinToString("\n") { (line, why) -> "$line: ${Reasons.text(context, why)}" }
     }
-    LazyColumn(Modifier.fillMaxSize().navigationBarsPadding()) {
+    Listed {
         item("field") {
             Column(Modifier.padding(16.dp, 14.dp), Arrangement.spacedBy(10.dp)) {
                 Words(stringResource(about.getValue(sites)), Type.small, c.dim)

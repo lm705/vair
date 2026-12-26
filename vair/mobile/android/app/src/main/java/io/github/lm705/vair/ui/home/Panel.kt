@@ -36,6 +36,7 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -44,6 +45,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.util.lerp
 import io.github.lm705.vair.R
 import io.github.lm705.vair.data.Connection
 import io.github.lm705.vair.ui.Actions
@@ -70,7 +72,7 @@ fun Panel(model: Model, actions: Actions, modifier: Modifier) {
     val spread = spread(phase)
     Box(
         modifier.padding(8.dp, 0.dp, 8.dp, 10.dp).fillMaxWidth().height(88.dp).clip(shape).background(c.panel)
-            .drawBehind { drawCircle(Gold, spread().toPx(), Offset(size.width - 45.dp.toPx(), size.height / 2)) }
+            .drawBehind { drawCircle(Gold, spread(), Offset(size.width - 45.dp.toPx(), size.height / 2)) }
             .border(1.dp, if (on) Gold else c.line, shape)
             .draggable(rememberDraggableState {}, Orientation.Vertical, onDragStopped = { if (it < -300) model.raised = true }),
     ) {
@@ -101,16 +103,16 @@ fun Panel(model: Model, actions: Actions, modifier: Modifier) {
     }
 }
 
-/** How far the gold reaches. While connecting it breathes. */
+/** How far the gold reaches: over the button, or over the whole panel. While connecting it breathes. */
 @Composable
-private fun spread(phase: Phase): () -> Dp {
+private fun spread(phase: Phase): DrawScope.() -> Float {
     if (phase == Phase.CONNECTING) {
         val breath by rememberInfiniteTransition("breath")
             .animateFloat(29f, 74f, infiniteRepeatable(tween(1000), RepeatMode.Reverse), "breath")
-        return { breath.dp }
+        return { breath.dp.toPx() }
     }
-    val reach by animateFloatAsState(if (phase == Phase.ON) 460f else 29f, tween(750, easing = Glide), label = "spread")
-    return { reach.dp }
+    val reach by animateFloatAsState(if (phase == Phase.ON) 1f else 0f, tween(750, easing = Glide), label = "spread")
+    return { lerp(29.dp.toPx(), size.width, reach) }
 }
 
 @Composable
