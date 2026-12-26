@@ -5,7 +5,6 @@ package lists
 
 import (
 	"cmp"
-	"crypto/rand"
 	"errors"
 	"slices"
 	"strconv"
@@ -14,7 +13,6 @@ import (
 	"time"
 
 	"vair/internal/link"
-	"vair/internal/subscription"
 	"vair/mobile/internal/check"
 	"vair/mobile/internal/server"
 )
@@ -25,28 +23,29 @@ const Own = "own"
 // atMost is how many servers of one list are kept.
 const atMost = 10000
 
-// List is a list of servers.
+// List is a list of servers. All of them but Own are subscriptions, of one source
+// or several.
 type List struct {
-	ID      string            `json:"id"`
-	Name    string            `json:"name,omitempty"`    // the user's; Title says what to show
-	Address string            `json:"address,omitempty"` // a subscription's
-	About   subscription.Meta `json:"about,omitzero"`    // what the subscription says of itself
-	Updated time.Time         `json:"updated,omitzero"`  // when it was last loaded
-	Tried   time.Time         `json:"tried,omitzero"`    // when it was last asked, loaded or not
-	Problem string            `json:"problem,omitempty"` // why it did not load the last time
+	ID      string     `json:"id"`
+	Name    string     `json:"name,omitempty"`    // the user's; Title says what to show
+	Sources []Source   `json:"sources,omitempty"` // in the order their servers are in
+	Refresh Refresh    `json:"refresh,omitzero"`
+	Exclude Exclusions `json:"exclude,omitzero"`
 
-	servers []Server
+	servers []Server // the hidden ones too: Servers gives those that are shown
 }
 
 // Server is a server of a list.
 type Server struct {
 	Link string `json:"link"`
+	From []int  `json:"from,omitempty"` // the sources that have it; none in Own
 	Known
 
 	// What the link says.
 	Key      string `json:"-"` // which server it is, whatever it is called
 	Name     string `json:"-"`
 	Protocol string `json:"-"`
+	Host     string `json:"-"`
 	Network  string `json:"-"` // the transport under it
 	Security string `json:"-"` // what encrypts it: "none", "tls", "reality", or a cipher
 	Open     bool   `json:"-"` // it encrypts nothing: whoever carries the traffic can read it
@@ -108,7 +107,7 @@ func Read(raw string) Server {
 		s.Name, s.Protocol, s.Broken = link.BrokenName(raw), link.SchemeProtocol(raw), err.Error()
 		return s
 	}
-	s.Name, s.Protocol = n.Name, string(n.Kind)
+	s.Name, s.Protocol, s.Host = n.Name, string(n.Kind), n.Host
 	s.Network, s.Security = link.ShownNetwork(n.Network), strings.ToLower(n.Security)
 	s.Open = !server.Encrypts(n)
 	if n.SS != nil && n.SS.IsSS2022 {
@@ -118,29 +117,6 @@ func Read(raw string) Server {
 		s.Name = link.HostPort(n.Host, n.Port)
 	}
 	return s
-}
-
-// How often a subscription is loaded anew when it does not say itself, and the
-// limits of what it may say.
-const (
-	usual    = 24 * time.Hour
-	oftenest = time.Hour
-	seldom   = 7 * 24 * time.Hour
-)
-
-// Due says whether it is time to load a subscription again.
-func (l List) Due(now time.Time) bool {
-	every := usual
-	if hours, err := strconv.ParseFloat(strings.TrimSpace(l.About.UpdateInterval), 64); err == nil && hours > 0 {
-		every = min(max(time.Duration(hours*float64(time.Hour)), oftenest), seldom)
-	}
-	return l.Address != "" && passed(l.Updated, every, now) && passed(l.Tried, oftenest, now)
-}
-
-// passed says whether so long has passed since then. A time to come is of a
-// clock that has been put back.
-func passed(then time.Time, long time.Duration, now time.Time) bool {
-	return now.Sub(then) >= long || then.After(now)
 }
 
 func (l *Lists) find(id string) *List {
@@ -157,7 +133,11 @@ func (l *Lists) All() (lists []List, counts []int) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	for _, x := range l.lists {
-		lists, counts = append(lists, *x), append(counts, len(x.servers))
+		n := 0
+		for range x.shown() {
+			n++
+		}
+		lists, counts = append(lists, *x), append(counts, n)
 	}
 	return lists, counts
 }
@@ -172,12 +152,13 @@ func (l *Lists) Get(id string) (List, bool) {
 	return List{}, false
 }
 
-// Servers are the servers of a list.
+// Servers are the servers of a list, without the hidden ones: neither the window,
+// nor Auto, nor a test has anything to do with those.
 func (l *Lists) Servers(id string) []Server {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if x := l.find(id); x != nil {
-		return slices.Clone(x.servers)
+		return slices.Collect(x.shown())
 	}
 	return nil
 }
@@ -255,95 +236,6 @@ func (l *Lists) Add(links []string) (found, added int, err error) {
 		l.choose(Own, first)
 	}
 	return found, added, errors.Join(l.saveServers(own), l.save())
-}
-
-// Subscribe adds a subscription, and returns its list: the one there is when
-// the address is not new.
-func (l *Lists) Subscribe(address string) (id string, err error) {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	for _, x := range l.lists {
-		if x.Address == address {
-			return x.ID, nil
-		}
-	}
-	x := &List{ID: strings.ToLower(rand.Text()), Address: address}
-	l.lists = append(l.lists, x)
-	if l.chosen == (Choice{}) {
-		l.choose(x.ID, "")
-	}
-	return x.ID, l.save()
-}
-
-// Loaded puts what a subscription gave in place of its servers. One that was
-// there before keeps what was measured. False when the list is not there any
-// more.
-func (l *Lists) Loaded(id string, links []string, about *subscription.Meta, now time.Time) (bool, error) {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	x := l.find(id)
-	if x == nil {
-		return false, nil
-	}
-	was := map[string]Server{}
-	for _, s := range x.servers {
-		was[s.Key] = s
-	}
-	servers, seen := []Server{}, map[string]bool{}
-	for _, raw := range links {
-		s := Read(raw)
-		if seen[s.Key] || len(servers) >= atMost {
-			continue
-		}
-		seen[s.Key] = true
-		if old, ok := was[s.Key]; ok {
-			s.Known = old.Known
-		}
-		servers = append(servers, s)
-	}
-	x.servers, x.Updated, x.Tried, x.Problem, x.About = servers, now, now, "", subscription.Meta{}
-	if about != nil {
-		x.About = *about
-		x.About.URL = "" // it is Address
-	}
-	l.follow(x)
-	return true, errors.Join(l.saveServers(x), l.save())
-}
-
-// follow keeps the chosen server chosen in a list just loaded. Panels change
-// addresses and keys and leave the names: with the server itself gone, the only
-// one of the same name is it. Otherwise the choice stays, with the link it was
-// made with.
-func (l *Lists) follow(x *List) {
-	if l.chosen.List != x.ID || l.chosen.Key == "" {
-		return
-	}
-	name := Read(l.chosen.Link).Name
-	var same []Server
-	for _, s := range x.servers {
-		if s.Key == l.chosen.Key {
-			l.chosen.Link = s.Link
-			return
-		}
-		if s.Name == name && s.Broken == "" {
-			same = append(same, s)
-		}
-	}
-	if len(same) == 1 {
-		l.chosen.Key, l.chosen.Link = same[0].Key, same[0].Link
-	}
-}
-
-// NotLoaded notes why a subscription did not load. Its servers stay.
-func (l *Lists) NotLoaded(id, why string, now time.Time) error {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	x := l.find(id)
-	if x == nil {
-		return nil
-	}
-	x.Problem, x.Tried = why, now
-	return l.save()
 }
 
 // Measured notes how long a server took to answer, or why it did not. It is
@@ -472,7 +364,7 @@ func (l *Lists) Dead(id string) (n int) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if x := l.find(id); x != nil {
-		for _, s := range x.servers {
+		for s := range x.shown() {
 			if s.dead() && !l.spared(id, s) {
 				n++
 			}
@@ -491,7 +383,8 @@ func (l *Lists) RemoveDead(id string) error {
 	if x == nil {
 		return nil
 	}
-	x.servers = slices.DeleteFunc(slices.Clone(x.servers), func(s Server) bool { return s.dead() && !l.spared(id, s) })
+	shows := x.shows()
+	x.servers = slices.DeleteFunc(slices.Clone(x.servers), func(s Server) bool { return shows(s) && s.dead() && !l.spared(id, s) })
 	return l.saveServers(x)
 }
 

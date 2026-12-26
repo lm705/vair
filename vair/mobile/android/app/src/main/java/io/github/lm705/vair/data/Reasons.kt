@@ -17,6 +17,8 @@ object Reasons {
         "the server redirects to an address without encryption (http)" to R.string.why_plain_redirect,
         "there is no such name" to R.string.why_no_name,
         "no servers found" to R.string.why_no_servers,
+        "this address is in the list already" to R.string.why_source_there,
+        "the address of a source begins with https://" to R.string.why_no_source,
         "not a site or an address" to R.string.why_not_a_site,
         "not a regular expression" to R.string.why_not_a_regexp,
         "a category does not work on a phone" to R.string.why_category,

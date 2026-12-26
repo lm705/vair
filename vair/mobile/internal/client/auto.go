@@ -130,6 +130,36 @@ func (c *Client) leave(ctx context.Context, ms int64) bool {
 	return true
 }
 
+// leaveHidden goes over to another server when the one Auto has picked is hidden in
+// its list now: the user has left it out, or put its source off.
+func (c *Client) leaveHidden() {
+	used := c.opened.Load()
+	if used == nil {
+		return
+	}
+	if to := used.to.Load(); c.lists.Hides(to.List, to.Key) && !c.usesAPick() {
+		c.goOver("hidden in its list now")
+	}
+}
+
+// usesAPick says whether the server in use is one that Auto may pick now.
+func (c *Client) usesAPick() bool {
+	used := c.opened.Load()
+	return used != nil && slices.ContainsFunc(c.ranked(c.lists.Chosen().List, false), func(s lists.Placed) bool { return s.Key == used.to.Load().Key })
+}
+
+// goOver goes to another server after what the user has done to the lists. One
+// chosen by hand stays.
+func (c *Client) goOver(why string) {
+	if c.lists.Chosen().Key != "" {
+		return
+	}
+	c.phone.Log("info", "the server in use is %s", why)
+	if err := c.SwitchServer(); err != nil {
+		c.phone.Log("info", "it stays: %v", err)
+	}
+}
+
 // passedOver are the servers the user has left with SwitchServer.
 func (c *Client) passedOver() []string {
 	c.mu.Lock()
@@ -166,7 +196,7 @@ func (c *Client) SwitchServer() error {
 	if len(others)+len(again) == 0 {
 		return errNoOther
 	}
-	c.phone.Log("info", "looking for another server, as the user has asked")
+	c.phone.Log("info", "looking for another server")
 	best, err := c.best(ctx, others, bySpeed)
 	if err != nil && len(again) > 0 && ctx.Err() == nil {
 		passed = nil

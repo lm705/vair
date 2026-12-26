@@ -51,7 +51,7 @@ func TestHowAutoPicks(t *testing.T) {
 		t.Fatal(err)
 	}
 	sub, _ := c.lists.Subscribe("https://panel.example.com/a")
-	_, _ = c.lists.Loaded(sub, []string{two}, nil, time.Now())
+	_, _ = c.lists.Loaded(sub, 1, []string{two}, nil, time.Now())
 	_, _ = c.lists.Choose(lists.Own, "")
 	picks := func(want string) lists.Placed {
 		t.Helper()

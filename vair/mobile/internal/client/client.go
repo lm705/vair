@@ -56,7 +56,7 @@ type Client struct {
 	errands    context.Context
 	endErrands context.CancelFunc
 	busy       map[string]work // by list
-	asked      map[string]bool // subscriptions the user wants loaded, until they are
+	asked      map[source]bool // what the user wants loaded, until it is
 	telling    bool
 	tally      tally
 	passed     []string // the servers the user has left in this connection (SwitchServer)
@@ -69,6 +69,7 @@ type Client struct {
 
 	names  *engine.Names // what the apps were told in the connections there were
 	forget *time.Timer   // the names, after a connection; under mu
+	clock  *time.Timer   // of the sources that are to be loaded anew (refresh.go)
 
 	opened atomic.Pointer[session]      // the engines there are for the connection
 	up     atomic.Pointer[fetch.Dial]   // the way through the server, while it answers
@@ -90,9 +91,11 @@ func Open(dir, version string, app App) (*Client, error) {
 	c := &Client{
 		app: app, phone: phone.New(app), dir: filepath.Join(dir, "vair"), agent: "Vair/" + version,
 		moved: keeper.NewSignal(), woken: keeper.NewSignal(),
-		busy: map[string]work{}, asked: map[string]bool{}, names: engine.NewNames(),
+		busy: map[string]work{}, asked: map[source]bool{}, names: engine.NewNames(),
 	}
 	c.forget = time.AfterFunc(namesKept, c.names.Forget)
+	c.clock = time.AfterFunc(time.Hour, c.refreshDue)
+	c.clock.Stop()
 	c.errands, c.endErrands = context.WithCancel(context.Background())
 	if err := crash.Keep(c.dir); err != nil {
 		c.phone.Log("error", "a crash would not be kept: %v", err)
@@ -192,11 +195,6 @@ func (c *Client) Choose(list, key string) error {
 		c.Connect()
 	}
 	return nil
-}
-
-func (c *Client) Rename(list, name string) error {
-	defer c.tell()
-	return c.lists.Rename(list, name)
 }
 
 func (c *Client) Remove(list string) error {

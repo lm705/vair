@@ -64,14 +64,10 @@ func (c *Client) Report() string {
 		switch {
 		case l.ID == lists.Own:
 			kind = "own"
-		case l.Address == VairList:
+		case l.Sources[0].Address == VairList:
 			kind = "Vair's"
 		}
-		problem := ""
-		if l.Problem != "" {
-			problem = ", " + phone.Nameless(l.Problem)
-		}
-		line("list", "%s, %d servers%s", kind, counts[i], problem)
+		line("list", "%s, %d servers%s", kind, counts[i], c.more(l))
 	}
 
 	s := c.set.Load().Full()
@@ -105,6 +101,37 @@ func (c *Client) Report() string {
 	c.mu.Unlock()
 	if text, when := crash.Last(c.dir); text != "" {
 		line("last crash of the library", "%s\n%s", when.Format(time.DateTime), text)
+	}
+	return out.String()
+}
+
+// more is what the user has set for a list, and what is wrong with it.
+func (c *Client) more(l lists.List) string {
+	var out strings.Builder
+	if n := len(l.Sources); n > 1 {
+		off := 0
+		for _, s := range l.Sources {
+			if s.Off {
+				off++
+			}
+		}
+		fmt.Fprintf(&out, ", %d sources, %d of them off", n, off)
+	}
+	if n := len(l.Exclude.Rules); n > 0 && !l.Exclude.Off {
+		_, hidden := c.lists.Unfiltered(l.ID)
+		fmt.Fprintf(&out, ", %d exclusions hide %d more", n, hidden)
+	}
+	switch {
+	case l.Refresh.Off:
+		out.WriteString(", is not loaded anew by itself")
+	case l.Refresh.Minutes > 0:
+		fmt.Fprintf(&out, ", loaded anew every %d minutes", l.Refresh.Minutes)
+	}
+	if l.Refresh.Test != "" {
+		out.WriteString(", then tested: " + l.Refresh.Test)
+	}
+	if s, ok := l.Problem(); ok {
+		out.WriteString(", " + phone.Nameless(s.Problem))
 	}
 	return out.String()
 }

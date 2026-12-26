@@ -7,8 +7,10 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"time"
 
 	"vair/internal/osutil"
+	"vair/internal/subscription"
 )
 
 // On the disk: lists.json has the lists, the choice and the order the servers are
@@ -17,9 +19,32 @@ import (
 // app's own, and no backup takes it.
 
 type index struct {
-	Lists  []*List `json:"lists"`
+	Lists  []*kept `json:"lists"`
 	Chosen Choice  `json:"chosen,omitzero"`
 	Order  string  `json:"order,omitempty"`
+}
+
+// kept is a list in the file. Before 0.10 a list had one source, and what is now of
+// the source stood beside the rest of it.
+type kept struct {
+	List
+	Old
+}
+
+// Old is the only source of a list as it was kept before 0.10, and carried to
+// another phone.
+type Old struct {
+	Address string            `json:"address,omitempty"`
+	About   subscription.Meta `json:"about,omitzero"`
+	Updated time.Time         `json:"updated,omitzero"`
+}
+
+// sources are the ones of a list, whenever it was written.
+func (o Old) sources(now []Source) []Source {
+	if len(now) > 0 || o.Address == "" {
+		return now
+	}
+	return []Source{{ID: 1, Address: o.Address, About: o.About, Updated: o.Updated}}
 }
 
 const indexFile = "lists.json"
@@ -38,16 +63,23 @@ func Open(dir string) (*Lists, error) {
 	l := &Lists{dir: dir}
 	var x index
 	problems := load(filepath.Join(dir, indexFile), &x)
-	l.lists, l.chosen, l.order = x.Lists, x.Chosen, x.Order
+	for _, k := range x.Lists {
+		k.List.Sources = k.sources(k.List.Sources)
+		l.lists = append(l.lists, &k.List)
+	}
+	l.chosen, l.order = x.Chosen, x.Order
 	if l.find(Own) == nil {
 		l.lists = append([]*List{{ID: Own}}, l.lists...)
 	}
 	for _, y := range l.lists {
-		var kept []Server
-		problems = errors.Join(problems, load(l.serversFile(y.ID), &kept))
-		for _, k := range kept {
+		var servers []Server
+		problems = errors.Join(problems, load(l.serversFile(y.ID), &servers))
+		for _, k := range servers {
 			s := Read(k.Link)
-			s.Known = k.Known
+			s.Known, s.From = k.Known, k.From
+			if s.From == nil && len(y.Sources) > 0 {
+				s.From = []int{y.Sources[0].ID}
+			}
 			y.servers = append(y.servers, s)
 		}
 	}
@@ -77,7 +109,11 @@ func write(path string, what any) error {
 }
 
 func (l *Lists) save() error {
-	return write(filepath.Join(l.dir, indexFile), index{l.lists, l.chosen, l.order})
+	x := index{Chosen: l.chosen, Order: l.order}
+	for _, y := range l.lists {
+		x.Lists = append(x.Lists, &kept{List: *y})
+	}
+	return write(filepath.Join(l.dir, indexFile), x)
 }
 
 func (l *Lists) saveServers(x *List) error { return write(l.serversFile(x.ID), x.servers) }

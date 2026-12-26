@@ -33,7 +33,7 @@ func TestAFileForAnotherPhone(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := old.lists.Loaded(id, []string{trojan("192.0.2.1", "A"), trojan("192.0.2.2", "B")}, &subscription.Meta{Title: "Panel"}, time.Now()); err != nil {
+	if _, err := old.lists.Loaded(id, 1, []string{trojan("192.0.2.1", "A"), trojan("192.0.2.2", "B")}, &subscription.Meta{Title: "Panel"}, time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := old.Add(trojan("192.0.2.3", "own") + "\n" + trojan("192.0.2.4", "both")); err != nil {
@@ -70,7 +70,7 @@ func TestAFileForAnotherPhone(t *testing.T) {
 		t.Fatal(err)
 	}
 	all, counts := c.lists.All()
-	if len(all) != 2 || counts[0] != 2 || counts[1] != 2 || all[1].Title() != "Mine" || all[1].Address != address || all[1].ID == id {
+	if len(all) != 2 || counts[0] != 2 || counts[1] != 2 || all[1].Title() != "Mine" || all[1].Sources[0].Address != address || all[1].ID == id {
 		t.Fatalf("%+v %v", all, counts)
 	}
 	servers := c.lists.Servers(all[1].ID)
@@ -99,7 +99,7 @@ func TestAFileTakesNothingAway(t *testing.T) {
 	old, _ := newClient(t)
 	const address = "https://panel.example.com/key"
 	id, _ := old.lists.Subscribe(address)
-	_, _ = old.lists.Loaded(id, []string{trojan("192.0.2.1", "old")}, nil, time.Now())
+	_, _ = old.lists.Loaded(id, 1, []string{trojan("192.0.2.1", "old")}, nil, time.Now())
 	_, _ = old.Add(trojan("192.0.2.3", "theirs"))
 	file, err := old.Pack("a long password")
 	if err != nil {
@@ -110,7 +110,7 @@ func TestAFileTakesNothingAway(t *testing.T) {
 	_, _ = c.Add(trojan("192.0.2.9", "mine"))
 	mine := c.lists.Chosen()
 	here, _ := c.lists.Subscribe(address)
-	_, _ = c.lists.Loaded(here, []string{trojan("192.0.2.1", "old"), trojan("192.0.2.2", "newer")}, nil, time.Now())
+	_, _ = c.lists.Loaded(here, 1, []string{trojan("192.0.2.1", "old"), trojan("192.0.2.2", "newer")}, nil, time.Now())
 	if err := c.Set(`{"mode":"bypass_countries"}`); err != nil {
 		t.Fatal(err)
 	}

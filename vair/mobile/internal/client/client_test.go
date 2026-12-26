@@ -157,7 +157,7 @@ func TestHowASubscriptionIsAskedFor(t *testing.T) {
 	if app.Protected.Load() == 0 {
 		t.Error("the direct request was not kept out of the tunnel")
 	}
-	if l := c.state(id); l.About.Total != 10 || l.Title() != "Panel" || l.Problem != "" {
+	if l := c.state(id); l.About().Total != 10 || l.Title() != "Panel" || l.Sources[0].Problem != "" {
 		t.Errorf("%+v", l)
 	}
 	if shown := c.Lists(); strings.Contains(shown, "secret-token") || !strings.Contains(shown, `"used":3`) {
@@ -168,7 +168,7 @@ func TestHowASubscriptionIsAskedFor(t *testing.T) {
 	asked, protected := p.asked.Load(), app.Protected.Load()
 	c.connected(t, false)
 	c.Refresh(id)
-	until(t, "refused", func() bool { return c.state(id).Problem == errNotConnected.Error() && !c.loading(id) })
+	until(t, "refused", func() bool { return c.state(id).Sources[0].Problem == errNotConnected.Error() && !c.loading(id) })
 	if p.asked.Load() != asked || app.Protected.Load() != protected {
 		t.Error("asked around the tunnel")
 	}
@@ -190,10 +190,10 @@ func TestHowASubscriptionIsAskedFor(t *testing.T) {
 	// A failure keeps the servers.
 	p.says(502, "")
 	c.Refresh(id)
-	until(t, "failed", func() bool { return c.state(id).Problem == "HTTP 502" && !c.loading(id) })
+	until(t, "failed", func() bool { return c.state(id).Sources[0].Problem == "HTTP 502" && !c.loading(id) })
 	p.says(200, "<html>sign in</html>")
 	c.Refresh(id)
-	until(t, "a page", func() bool { return c.state(id).Problem == errNoServers.Error() && !c.loading(id) })
+	until(t, "a page", func() bool { return c.state(id).Sources[0].Problem == errNoServers.Error() && !c.loading(id) })
 	if len(c.lists.Servers(id)) != 1 {
 		t.Error("the servers are gone")
 	}
@@ -212,7 +212,7 @@ func TestAPlainAddressGoesOnlyThroughTheServer(t *testing.T) {
 		t.Fatal(err)
 	}
 	id := added.Subscriptions[0]
-	until(t, "refused", func() bool { return c.state(id).Problem == errPlainAddress.Error() })
+	until(t, "refused", func() bool { return c.state(id).Sources[0].Problem == errPlainAddress.Error() })
 	if p.asked.Load() != 0 {
 		t.Fatal("asked in the clear")
 	}
@@ -237,7 +237,7 @@ func TestConnectEndsWhatWentAround(t *testing.T) {
 	until(t, "asked", func() bool { return p.asked.Load() == 1 })
 	c.Connect() // the app has no tunnel to give: it goes no further
 	until(t, "ended", func() bool { return !strings.Contains(c.Lists(), `"loading":true`) })
-	if l := c.state(id); l.Problem != "" || !l.Tried.IsZero() {
+	if l := c.state(id); l.Sources[0].Problem != "" || !l.Sources[0].Tried.IsZero() {
 		t.Errorf("held against the subscription: %+v", l)
 	}
 	until(t, "told", func() bool { app.Mu.Lock(); defer app.Mu.Unlock(); return len(app.States) > 0 })

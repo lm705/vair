@@ -30,10 +30,13 @@ type listView struct {
 	Dead    int    `json:"dead,omitempty"` // servers RemoveDead would remove
 	Pool    int    `json:"pool"`           // servers Auto picks from here, and the lists they are in
 	Pools   int    `json:"pools"`
-	Problem string `json:"problem,omitempty"`
+	Hidden  int    `json:"hidden,omitempty"`  // servers the exclusions hide
+	Sources int    `json:"sources,omitempty"` // of a subscription
+	Problem string `json:"problem,omitempty"` // why a source did not load, and which one of several
+	Whose   string `json:"whose,omitempty"`
 	Updated int64  `json:"updated,omitempty"` // Unix time, here and below
 
-	// What the subscription says of itself.
+	// What a subscription of one source says of itself.
 	Used    int64    `json:"used,omitempty"`  // bytes
 	Total   int64    `json:"total,omitempty"` // bytes, 0 for no limit
 	Expires int64    `json:"expires,omitempty"`
@@ -75,13 +78,22 @@ func (c *Client) Lists() string {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	for i, l := range all {
-		w := c.busy[l.ID]
+		w, about := c.busy[l.ID], l.About()
 		v := listView{
-			ID: l.ID, Own: l.ID == lists.Own, Servers: counts[i],
+			ID: l.ID, Own: l.ID == lists.Own, Servers: counts[i], Sources: len(l.Sources),
 			Fastest: chosen.Key == "" && slices.Contains(inUse, l.ID),
-			Loading: w.loading, Testing: w.testing != nil, Problem: l.Problem, Updated: unix(l.Updated),
+			Loading: w.loading, Testing: w.testing != nil, Updated: unix(l.Updated()),
 			Dead: c.lists.Dead(l.ID),
-			Used: l.About.Upload + l.About.Download, Total: l.About.Total, Expires: l.About.Expire, Notes: l.About.Notes,
+			Used: about.Upload + about.Download, Total: about.Total, Expires: about.Expire, Notes: about.Notes,
+		}
+		if len(l.Exclude.Rules) > 0 && !l.Exclude.Off {
+			_, v.Hidden = c.lists.Unfiltered(l.ID)
+		}
+		if s, ok := l.Problem(); ok {
+			v.Problem = s.Problem
+			if len(l.Sources) > 1 {
+				v.Whose = sourceTitle(s)
+			}
 		}
 		if w.progress != nil {
 			v.Step, v.Done, v.Of = w.progress.step, w.progress.done.Load(), w.progress.of
@@ -92,14 +104,28 @@ func (c *Client) Lists() string {
 			v.Pool += size[id]
 		}
 		if !v.Own {
-			v.Title, v.Site = l.Title(), subscription.ForLog(l.Address)
-			if l.Address == VairList && l.Name == "" {
-				v.Title = "Vair"
+			v.Title = listTitle(l)
+			if len(l.Sources) == 1 {
+				v.Site = subscription.ForLog(l.Sources[0].Address)
 			}
 		}
 		out[i] = v
 	}
 	return text(out)
+}
+
+func listTitle(l lists.List) string {
+	if l.Name == "" && len(l.Sources) > 0 {
+		return sourceTitle(l.Sources[0])
+	}
+	return l.Title()
+}
+
+func sourceTitle(s lists.Source) string {
+	if s.Address == VairList {
+		return "Vair"
+	}
+	return s.Title()
 }
 
 func unix(t time.Time) int64 {
@@ -165,12 +191,6 @@ func (c *Client) Link(list, key string) string {
 		}
 	}
 	return ""
-}
-
-// Address is the address of a subscription, for the user to copy.
-func (c *Client) Address(list string) string {
-	l, _ := c.lists.Get(list)
-	return l.Address
 }
 
 func text(what any) string {

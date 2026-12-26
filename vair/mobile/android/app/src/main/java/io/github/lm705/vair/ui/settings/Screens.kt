@@ -33,6 +33,7 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import io.github.lm705.vair.R
+import io.github.lm705.vair.data.TabSettings
 import io.github.lm705.vair.ui.Actions
 import io.github.lm705.vair.ui.Model
 import io.github.lm705.vair.ui.parts.ActionRow
@@ -64,6 +65,10 @@ sealed class Screen(@StringRes val title: Int) {
     data object Share : Screen(R.string.share)
     data object Connections : Screen(R.string.connections)
     data object Leaks : Screen(R.string.leaks)
+
+    /** Of a list, which is in [Model.tabSettings]. */
+    data class Tab(val list: String) : Screen(R.string.tab_settings)
+    data class Exclusions(val list: String) : Screen(R.string.exclusions)
 
     /** Of the server in [Model.editing]. */
     data object Edit : Screen(R.string.edit)
@@ -113,6 +118,8 @@ fun Page(screen: Screen, model: Model, actions: Actions) {
                 Screen.Share -> Scrolled { Share(settings, model, actions, explain) }
                 Screen.Connections -> Connections(model)
                 Screen.Leaks -> Scrolled { Leaks(model, actions) }
+                is Screen.Tab -> OfTab(screen.list, model) { Scrolled { Tab(it, model, explain) } }
+                is Screen.Exclusions -> OfTab(screen.list, model) { Scrolled { Exclusions(it, model, explain) } }
                 Screen.Edit -> Edit(model)
                 Screen.Transfer -> Scrolled { Transfer(model.transfer, actions) }
                 Screen.Brought -> Scrolled { Brought(model) }
@@ -125,6 +132,7 @@ fun Page(screen: Screen, model: Model, actions: Actions) {
             }
         }
         if (screen == Screen.Edit) EditSheets(model)
+        if (screen is Screen.Tab) model.tabSettings?.takeIf { it.id == screen.list }?.let { TabSheets(it, model, actions) }
         Sheet(explained, { explained = null }, stringResource(R.string.close), { c.raised }, { c.dim }) { what ->
             Column(Modifier.padding(20.dp, 0.dp, 20.dp, 22.dp), Arrangement.spacedBy(10.dp)) {
                 Words(stringResource(what.title), Type.title, c.text)
@@ -142,6 +150,13 @@ fun Page(screen: Screen, model: Model, actions: Actions) {
             }
         }
     }
+}
+
+/** Shows the settings of a list, and has them read anew with every change of the lists. */
+@Composable
+private fun OfTab(list: String, model: Model, content: @Composable (TabSettings) -> Unit) {
+    LaunchedEffect(model.lists) { model.readTab(list) }
+    model.tabSettings?.takeIf { it.id == list }?.let { content(it) }
 }
 
 @Composable

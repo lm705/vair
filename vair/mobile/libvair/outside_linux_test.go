@@ -334,7 +334,11 @@ func theWorld(t *testing.T) {
 		t.Fatal(err)
 	}
 	go func() {
-		_ = http.Serve(panel, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_ = http.Serve(panel, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path == "/sub/more" {
+				fmt.Fprintln(w, nobody.Hysteria2Link("dead too"))
+				return
+			}
 			fmt.Fprintf(w, "#profile-title: Panel\n%s\n%s\n%s\n", nobody.ShadowsocksLink("dead"), server.ShadowsocksLink("xray"), server.Hysteria2Link("sing-box"))
 		}))
 	}()
@@ -866,7 +870,8 @@ func overWireGuard(t *testing.T, a *apps) {
 
 // aSubscription: its site is known only to the server, so it can be loaded in no
 // other way, and nothing of that shows on the wire. Then the fastest of its
-// servers, and the other one when that dies.
+// servers, the other one when the user leaves that out, and the first again when
+// the other one dies.
 func aSubscription(t *testing.T, a *apps) {
 	a.connect(server.ShadowsocksLink("by hand"))
 	a.state(StateConnected, soon)
@@ -917,6 +922,18 @@ func aSubscription(t *testing.T, a *apps) {
 		a.works("after a switch")
 		first = next
 	}
+	// Another source of the list, and then the user leaves out the server in use.
+	a.must("another source", a.vair.AddSource(id, fmt.Sprintf("http://%s:%d/sub/more", siteName, panelPort)))
+	until("loaded from both", func() bool { return strings.Count(a.vair.Servers(id), `"key"`) == 4 })
+	a.works("with two sources")
+	a.must("to leave a server out", a.vair.Exclude(id, true, "name:"+first))
+	next := a.state(StateConnected, 15*time.Second)
+	if port[next] == 0 || next == first {
+		t.Errorf("%q is left out, and it is connected to %q", first, next)
+	}
+	a.works("after a server was left out")
+	a.must("to have them all", a.vair.Exclude(id, true, ""))
+	first = next
 	a.world(fmt.Sprintf("%s th dport %d drop", silent, port[first]))
 	a.mustNot("a silent server", a.get(site, sitePort))
 	second := a.state(StateConnected, 60*time.Second)

@@ -27,7 +27,13 @@ class ServerList(json: JSONObject, val servers: List<Server>) {
     /** Auto picks from so many servers, in so many lists. */
     val pool = json.getInt("pool")
     val pools = json.getInt("pools")
+
+    /** Servers that the user has left out. */
+    val hidden = json.optInt("hidden")
+
+    /** Why it did not load, and which of its sources, when there are several. */
     val problem: String = json.optString("problem")
+    val whose: String = json.optString("whose")
 
     /** Unix time; 0 is never. */
     val updated = json.optLong("updated")

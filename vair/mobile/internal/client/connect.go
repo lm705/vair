@@ -83,6 +83,7 @@ func (c *Client) disconnect() {
 	}
 	stop()
 	<-done
+	c.clock.Stop()
 	c.mu.Lock()
 	c.stop = nil
 	c.tally = tally{}
@@ -181,7 +182,7 @@ func (c *Client) pick(ctx context.Context) (lists.Placed, error) {
 		return s, errNothingChosen
 	case chosen.Key != "":
 		s = lists.Placed{Server: lists.Read(chosen.Link), List: chosen.List}
-	case found != nil && slices.Contains(c.pool(chosen.List), found.List):
+	case found != nil && slices.Contains(c.pool(chosen.List), found.List) && !c.lists.Hides(found.List, found.Key):
 		s = *found
 	default:
 		bySpeed := c.set.Load().Auto.BySpeed
@@ -216,6 +217,9 @@ func (c *Client) report(state string, ms int64, detail string) {
 			c.tally.exit, c.tally.leaks = nil, nil // of the server before
 		}
 		c.mu.Unlock()
+		if !again {
+			go c.leaveHidden() // it may have been hidden while it was being connected to
+		}
 		go func() { c.refreshDue(); c.refreshRules() }()
 	} else {
 		c.up.Store(nil)

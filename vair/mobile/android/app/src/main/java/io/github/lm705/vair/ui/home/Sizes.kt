@@ -1,15 +1,18 @@
 package io.github.lm705.vair.ui.home
 
-import android.text.format.DateUtils
+import android.text.format.DateFormat
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.withFrameMillis
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import io.github.lm705.vair.data.ServerList
+import java.text.SimpleDateFormat
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import java.util.Date
 import java.util.Locale
 import kotlinx.coroutines.delay
 
@@ -29,15 +32,23 @@ private val day = DateTimeFormatter.ofPattern("d MMM yyyy", Locale.ENGLISH)
 
 private fun date(at: Long): String = day.format(Instant.ofEpochSecond(at).atZone(ZoneId.systemDefault()))
 
-/** The day and the time, in the language of the window. */
+/** The day and the time, in the language of the window; the year only if it is another one. */
 @Composable
-fun moment(at: Long): String =
-    DateUtils.formatDateTime(LocalContext.current, at * 1000, DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_SHOW_TIME or DateUtils.FORMAT_ABBREV_MONTH)
+fun moment(at: Long): String {
+    val years = listOf(Instant.ofEpochSecond(at), Instant.now()).map { it.atZone(ZoneId.systemDefault()).year }.distinct()
+    return written(at, (if (years.size > 1) "yMMMd" else "MMMd") + if (DateFormat.is24HourFormat(LocalContext.current)) "Hm" else "hm")
+}
 
 /** The day alone, in the language of the window. */
 @Composable
-fun dayOf(at: Long): String =
-    DateUtils.formatDateTime(LocalContext.current, at * 1000, DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_SHOW_YEAR or DateUtils.FORMAT_ABBREV_MONTH)
+fun dayOf(at: Long): String = written(at, "yMMMd")
+
+/** DateUtils would write it in the language of the phone, which the app may not be in. */
+@Composable
+private fun written(at: Long, parts: String): String {
+    val language = LocalConfiguration.current.locales[0]
+    return SimpleDateFormat(DateFormat.getBestDateTimePattern(language, parts), language).format(Date(at * 1000))
+}
 
 /** What a subscription says of itself: "12 GB of 100 GB used, until 5 Jan 2027". */
 fun limits(list: ServerList) = listOfNotNull(

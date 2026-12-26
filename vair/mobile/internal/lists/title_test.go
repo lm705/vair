@@ -22,11 +22,11 @@ func TestWhatAListIsCalled(t *testing.T) {
 		"https://panel.example.com/sub/key/key.txt": "panel.example.com",
 		"https://panel.example.com":                 "panel.example.com",
 	} {
-		if got := (List{Address: address}).Title(); got != want {
+		if got := (List{Sources: []Source{{Address: address}, {Address: "https://second.example.com"}}}).Title(); got != want {
 			t.Errorf("%s: %q", address, got)
 		}
 	}
-	l := List{Address: raw + "main/a.txt#Mine", About: subscription.Meta{Title: "Its own"}}
+	l := List{Sources: []Source{{Address: raw + "main/a.txt#Mine", About: subscription.Meta{Title: "Its own"}}}}
 	if l.Title() != "Its own" {
 		t.Error(l.Title())
 	}

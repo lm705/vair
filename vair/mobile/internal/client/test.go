@@ -53,6 +53,15 @@ type progress struct {
 // Check asks the servers of a list, or the one with the key. It returns at once.
 // While it runs another call for the same list does nothing.
 func (c *Client) Check(list, key string, want Wanted) {
+	c.mu.Lock()
+	ctx := c.errands
+	c.mu.Unlock()
+	c.begin(ctx, list, key, want)
+}
+
+// begin is Check until ctx ends, and what it returns is closed when it is over.
+func (c *Client) begin(ctx context.Context, list, key string, want Wanted) <-chan struct{} {
+	over := make(chan struct{})
 	servers := c.lists.Ranked(false, list)
 	if key != "" {
 		servers = slices.DeleteFunc(servers, func(s lists.Placed) bool { return s.Key != key })
@@ -60,13 +69,15 @@ func (c *Client) Check(list, key string, want Wanted) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	w := c.busy[list]
-	if w.testing != nil || len(servers) == 0 {
-		return
+	if w.testing != nil || len(servers) == 0 || ctx.Err() != nil {
+		close(over)
+		return over
 	}
-	ctx, cancel := context.WithCancel(c.errands)
+	ctx, cancel := context.WithCancel(ctx)
 	w.testing, w.places = cancel, standing(c.sorted(list))
 	c.busy[list] = w
 	go func() {
+		defer close(over)
 		defer func() {
 			cancel()
 			c.mu.Lock()
@@ -79,6 +90,7 @@ func (c *Client) Check(list, key string, want Wanted) {
 		c.check(ctx, list, servers, want)
 		c.save(c.lists.Save(list))
 	}()
+	return over
 }
 
 // StopTest ends a check. What was found out stays.

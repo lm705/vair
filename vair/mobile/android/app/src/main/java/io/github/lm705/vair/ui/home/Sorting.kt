@@ -8,6 +8,7 @@ import androidx.compose.ui.unit.dp
 import io.github.lm705.vair.R
 import io.github.lm705.vair.data.Order
 import io.github.lm705.vair.ui.Model
+import io.github.lm705.vair.ui.parts.Title
 import io.github.lm705.vair.ui.parts.Words
 import io.github.lm705.vair.ui.settings.Option
 import io.github.lm705.vair.ui.theme.Type

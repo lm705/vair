@@ -9,10 +9,18 @@ import (
 	"vair/internal/subscription"
 )
 
-// Title is what a list is called: by the user, by the subscription itself, by its
-// address, or by its site when there is no more to go by.
+// Title is what a list is called: by the user, or as the first of its sources.
 func (l List) Title() string {
-	return cmp.Or(l.Name, l.About.Title, named(l.Address), strings.TrimPrefix(strings.TrimSuffix(subscription.ForLog(l.Address), "/…"), "https://"))
+	if l.Name != "" || len(l.Sources) == 0 {
+		return l.Name
+	}
+	return l.Sources[0].Title()
+}
+
+// Title is what a source is called: by itself, by its address, or by its site when
+// there is no more to go by.
+func (s Source) Title() string {
+	return cmp.Or(s.About.Title, named(s.Address), strings.TrimPrefix(strings.TrimSuffix(subscription.ForLog(s.Address), "/…"), "https://"))
 }
 
 // files are the sites whose addresses end with the name of a file, and how many

@@ -38,6 +38,7 @@ import io.github.lm705.vair.ui.parts.Button
 import io.github.lm705.vair.ui.parts.Fact
 import io.github.lm705.vair.ui.parts.Icon
 import io.github.lm705.vair.ui.parts.Tick
+import io.github.lm705.vair.ui.parts.Title
 import io.github.lm705.vair.ui.parts.Words
 import io.github.lm705.vair.ui.theme.Gold
 import io.github.lm705.vair.ui.theme.OnGold

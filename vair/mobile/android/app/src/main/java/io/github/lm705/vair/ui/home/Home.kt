@@ -58,7 +58,7 @@ fun Home(model: Model, actions: Actions) {
             Header(model)
             if (lists == null) return@Column // for a moment
             // The user's own list is there once there is something in it.
-            val shown = lists.filter { !it.own || it.servers.isNotEmpty() }
+            val shown = lists.filter { !it.own || it.servers.isNotEmpty() || it.hidden > 0 }
             val list = shown.find { it.id == model.tab } ?: shown.lastOrNull()
             if (list == null) {
                 Empty(model, actions)

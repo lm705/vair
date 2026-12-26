@@ -177,10 +177,10 @@ const (
 	LargestFile      = transfer.Most
 )
 
-// Link and Address are a server's link and a subscription's address, to be
-// copied.
-func (v *Vair) Link(list, key string) string { return v.c.Link(list, key) }
-func (v *Vair) Address(list string) string   { return v.c.Address(list) }
+// Link and Address are a server's link and the address of a subscription's source,
+// to be copied.
+func (v *Vair) Link(list, key string) string           { return v.c.Link(list, key) }
+func (v *Vair) Address(list string, source int) string { return v.c.Address(list, source) }
 
 // Form is a server as the user edits it: link.ConfigForm, in JSON. FormFields says
 // which fields it has with what is in it now, and what is wrong with that
@@ -210,9 +210,28 @@ func (v *Vair) Choose(list, key string) error { return v.c.Choose(list, key) }
 // (client/auto.go). It returns when one has answered, or with why there is none.
 func (v *Vair) SwitchServer() error { return v.c.SwitchServer() }
 
-// Rename and Remove are for a subscription; the user's own list is only emptied.
-func (v *Vair) Rename(list, name string) error { return v.c.Rename(list, name) }
-func (v *Vair) Remove(list string) error       { return v.c.Remove(list) }
+// Tab is a list with its settings (client/tab.go), which the rest of these change.
+// Rename gives it a name, and with an empty one its own back. AddSource takes
+// addresses, one a line. SetRefresh says whether the list is loaded anew by itself,
+// how often (0 is as often as its sources say) and what is measured afterwards
+// ("delay", "speed" or nothing). Exclude leaves out the servers that the rules are
+// about, one a line, as internal/exclude has them.
+func (v *Vair) Tab(list string) string                     { return v.c.Tab(list) }
+func (v *Vair) Rename(list, name string) error             { return v.c.Rename(list, name) }
+func (v *Vair) AddSource(list, addresses string) error     { return v.c.AddSource(list, addresses) }
+func (v *Vair) RemoveSource(list string, source int) error { return v.c.RemoveSource(list, source) }
+func (v *Vair) SwitchSource(list string, source int, on bool) error {
+	return v.c.SwitchSource(list, source, on)
+}
+func (v *Vair) SetRefresh(list string, on bool, minutes int, test string) error {
+	return v.c.SetRefresh(list, lists.Refresh{Off: !on, Minutes: minutes, Test: test})
+}
+func (v *Vair) Exclude(list string, on bool, rules string) error {
+	return v.c.Exclude(list, lists.Exclusions{Off: !on, Rules: strings.Split(rules, "\n")})
+}
+
+// Remove removes a subscription; the user's own list is only emptied.
+func (v *Vair) Remove(list string) error { return v.c.Remove(list) }
 
 // RemoveServer removes a server of the user's own list.
 func (v *Vair) RemoveServer(key string) error { return v.c.RemoveServer(key) }

@@ -19,6 +19,7 @@ import io.github.lm705.vair.data.Report
 import io.github.lm705.vair.data.Server
 import io.github.lm705.vair.data.ServerForm
 import io.github.lm705.vair.data.ServerList
+import io.github.lm705.vair.data.TabSettings
 import io.github.lm705.vair.data.Used
 import io.github.lm705.vair.data.VpnSettings
 import io.github.lm705.vair.data.readConnection
@@ -26,10 +27,12 @@ import io.github.lm705.vair.data.readConnections
 import io.github.lm705.vair.data.readLists
 import io.github.lm705.vair.data.readOrder
 import io.github.lm705.vair.data.readSettings
+import io.github.lm705.vair.data.readTab
 import io.github.lm705.vair.libvair.Libvair
 import io.github.lm705.vair.libvair.Vair
 import io.github.lm705.vair.ui.scan.QrCode
 import io.github.lm705.vair.ui.settings.Screen
+import io.github.lm705.vair.ui.settings.TabQuestion
 import io.github.lm705.vair.vpn.EventLog
 import io.github.lm705.vair.vpn.Status
 import java.io.IOException
@@ -60,7 +63,6 @@ sealed interface Over {
 
     /** A server's link as a QR code, for another phone. */
     data class Code(val name: String, val link: String) : Over
-    data class Rename(val id: String, val name: String) : Over
 
     /** A question before something that cannot be undone. */
     data class Sure(val question: (Context) -> String, val what: (Vair) -> Unit) : Over
@@ -144,6 +146,12 @@ class Model : ViewModel() {
 
     /** The file for another phone, or from it. */
     val transfer by lazy { Transfer(this) }
+
+    /** The settings of a list that the screen for them shows, and what is asked over it. */
+    var tabSettings by mutableStateOf<TabSettings?>(null)
+        private set
+    var asking by mutableStateOf<TabQuestion?>(null)
+    private var changes = 0 // of tabSettings by the user
 
     /** The server that the screen for it shows. */
     var editing by mutableStateOf<Editing?>(null)
@@ -249,6 +257,39 @@ class Model : ViewModel() {
     /** Shows the link of a server as a QR code. */
     fun showCode(list: String, server: Server) {
         viewModelScope.launch { over = Over.Code(server.name, asked { it.link(list, server.key) } ?: return@launch) }
+    }
+
+    /** Reads the settings of a list. With the list gone their screens are left. */
+    suspend fun readTab(list: String) {
+        val before = changes
+        val read = try {
+            Library.ask { it.readTab(list) }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            EventLog.add("error ${e.message}")
+            return
+        }
+        if (read == null) screens.removeAll { it is Screen.Tab || it is Screen.Exclusions }
+        if (before == changes) tabSettings = read // or the user is ahead of what was read
+    }
+
+    /** Shows the settings of a list as they will be, and has them so. */
+    fun change(now: TabSettings, what: (Vair) -> Unit) {
+        changes++
+        tabSettings = now
+        ask(what)
+    }
+
+    /** Adds the addresses to a list. What cannot be added stays in its place, to be corrected. */
+    fun addSource(list: String, addresses: String) = ask {
+        it.addSource(list, addresses)
+        viewModelScope.launch { asking = null }
+    }
+
+    /** Shows the address of a source as a QR code. */
+    fun showCode(list: String, source: TabSettings.Source) {
+        viewModelScope.launch { asking = TabQuestion.Code(source.title, asked { it.address(list, source.id) } ?: return@launch) }
     }
 
     /** The connections there are, for as long as somebody looks at them: what has ended is forgotten afterwards. */

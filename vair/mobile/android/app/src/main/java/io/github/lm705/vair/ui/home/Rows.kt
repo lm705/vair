@@ -98,6 +98,11 @@ private fun progress(list: ServerList) = when (list.step) {
     else -> "Testing"
 } + if (list.of > 0) ": ${list.done} of ${list.of}" else "…"
 
+/** Why a list did not load, and which of its sources, when there are several. */
+@Composable
+fun problem(list: ServerList) =
+    (if (list.whose.isEmpty()) "" else list.whose + ": ") + Reasons.text(LocalContext.current, list.problem)
+
 /** What there is to know of a list before its servers: how far a test is, that it is loading or did not load, what is left of it. */
 @Composable
 fun ListInfo(list: ServerList) {
@@ -106,7 +111,7 @@ fun ListInfo(list: ServerList) {
         list.testing -> progress(list)
         else -> limits(list)
     }
-    val problem = if (list.problem.isEmpty()) "" else Reasons.text(LocalContext.current, list.problem)
+    val problem = if (list.problem.isEmpty()) "" else problem(list)
     if (left.isEmpty() && problem.isEmpty()) return
     Column(Modifier.padding(16.dp, 9.dp)) {
         if (problem.isNotEmpty() && !list.loading) Words(problem, Type.small, colors.red)
@@ -122,7 +127,8 @@ fun Rows(list: ServerList, model: Model) {
         val none = when {
             search.isNotEmpty() -> "No server here matches “$search”. Search looks at the name, the protocol and the transport."
             list.loading -> return
-            else -> "There are no servers in this list."
+            list.hidden > 0 -> "The exclusions of this tab hide all of its servers: ${list.hidden}."
+            else -> "There are no servers in this tab."
         }
         Words(none, Type.body, colors.dim, Modifier.padding(22.dp, 28.dp))
         return
@@ -132,7 +138,7 @@ fun Rows(list: ServerList, model: Model) {
             if (search.isEmpty() && list.pool > 1) {
                 item("auto") {
                     ServerRow(
-                        list.fastest, "Auto", AnnotatedString(if (list.pools > 1) "picks from ${list.pool} servers in ${list.pools} lists" else "picks from ${list.pool} servers"),
+                        list.fastest, "Auto", AnnotatedString(if (list.pools > 1) "picks from ${list.pool} servers in ${list.pools} tabs" else "picks from ${list.pool} servers"),
                         sign = { Icon(Icon.BOLT, colors.accent, size = 28.dp) },
                         hold = { model.screens.add(Screen.Auto) }, click = { model.ask { it.choose(list.id, "") } },
                     )

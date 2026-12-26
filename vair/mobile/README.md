@@ -40,7 +40,8 @@ it to the app. `engine` knows of `keeper`, `phone`, `check` and `leaks`, `server
 `form` of `server`, `leaks` of `fetch`, `lists` of `server` and `check`, and `settings`,
 `keeper`, `phone` and `transfer` of nobody here. Links, subscriptions and
 configurations are read and made by the desktop program's own `internal/link`,
-`internal/subscription` and `internal/enginecfg`. The app is in Jetpack Compose, of
+`internal/subscription` and `internal/enginecfg`, and servers are left out by its
+`internal/exclude`. The app is in Jetpack Compose, of
 which it takes `foundation` and `activity-compose` alone: no Material, no icons.
 QR codes are read by ZXing (`com.google.zxing:core`), on the phone.
 
@@ -89,9 +90,21 @@ the site it is on. So:
 - with the VPN off it is loaded only when the user asks for it, over HTTPS, with
   the site's name looked up over HTTPS too. The site sees the phone's own address;
 - an `http://` address is loaded only through the server;
-- loading by itself happens through the server too: when it has just answered, and
-  when the user takes the phone, if the time the subscription names has passed (a
-  day when it names none). There is no timer.
+- loading by itself happens through the server too, while there is a connection: when
+  the time has passed that the user has set or the subscription names (a day when it
+  names none). The clock for it does not wake a phone that sleeps: what was missed is
+  loaded when the user takes the phone.
+
+A list may have several sources (`lists/sources.go`), each with its own time and its own
+failures: one that does not load keeps the servers it gave the last time and takes nothing
+from the others. A server that two of them have is there once. The servers may be tested
+after a loading by the clock, never after one the user has asked for.
+
+A server that a source gave and the user does not want is hidden, not removed, or the next
+loading would bring it back (`lists/exclude.go`). What is hidden is not in the list for
+anything: not shown, not tested, not picked. When Auto's own server is hidden, or its source
+is off or removed, Vair goes over to another one, once that one has answered; when none
+does, the connection stays.
 
 A test starts an engine for each server, eight at a time, and has it fetch a page.
 That takes a connection to every one of them around the tunnel, so the provider
@@ -270,7 +283,7 @@ the release, and not for use: over USB debugging it gives out the servers' links
 GitHub Actions runs these for every commit on `dev`, and `go vet` with the same tags.
 
 The tests `…FromOutside` capture what leaves the "phone" with tcpdump: a server
-chosen by hand on either engine, a subscription with "Auto", WireGuard, the
+chosen by hand on either engine, a list of two sources with "Auto", WireGuard, the
 settings that let something past the VPN or refuse it, a port that writes to two
 places, a device that uses the phone's proxy, and the search for leaks, in a tunnel
 that holds and in one with holes. They change the network of the
