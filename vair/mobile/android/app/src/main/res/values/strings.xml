@@ -12,6 +12,7 @@
     <string name="exposed" translatable="false">Not connected, traffic is not protected</string>
 
     <string name="not_allowed">Android did not allow the VPN connection.</string>
+    <string name="unlock_first">Unlock the phone to turn the VPN off.</string>
     <string name="no_answer">The server does not answer. Vair keeps trying.</string>
     <string name="no_answer_why">The server does not answer: %s</string>
     <string name="no_network">The phone has no network.</string>

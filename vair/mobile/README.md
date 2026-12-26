@@ -256,7 +256,8 @@ A link of a server, a text shared with Vair, or what a QR code says is only show
 it is added when the user says so. The camera is asked for when a code is to be
 scanned, and is open for as long as the scanner is on the screen; its pictures are
 looked at and dropped. A picture with a code is chosen in Android's own window, so
-Vair needs no access to the photos. The tile disconnects a locked phone only after it is unlocked.
+Vair needs no access to the photos. The tile and the
+notification disconnect a locked phone only after it is unlocked.
 
 ## What Android does not let an app do
 

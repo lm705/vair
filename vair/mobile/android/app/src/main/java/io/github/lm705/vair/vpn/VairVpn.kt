@@ -1,5 +1,6 @@
 package io.github.lm705.vair.vpn
 
+import android.app.KeyguardManager
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
@@ -7,6 +8,7 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.net.VpnService
 import android.os.Build
+import android.widget.Toast
 import io.github.lm705.vair.Library
 import io.github.lm705.vair.R
 import io.github.lm705.vair.data.Look
@@ -35,7 +37,7 @@ class VairVpn : VpnService() {
     override fun onCreate() {
         super.onCreate()
         val window = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
-        val stop = PendingIntent.getService(this, 0, intent(this, DISCONNECT), PendingIntent.FLAG_IMMUTABLE)
+        val stop = PendingIntent.getService(this, 0, intent(this, DISCONNECT_UNLOCKED), PendingIntent.FLAG_IMMUTABLE)
         notification = VpnNotification(this, window, stop)
         tun = HeldTun(this, window)
         registerReceiver(screen, IntentFilter(Intent.ACTION_SCREEN_ON)) // only the system can send this one
@@ -46,7 +48,11 @@ class VairVpn : VpnService() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         order = startId
         notification.show(Status.now)
-        if (intent?.action == DISCONNECT) {
+        if (intent?.action == DISCONNECT_UNLOCKED && getSystemService(KeyguardManager::class.java).isDeviceLocked) {
+            Toast.makeText(this, Look.speaking(this).getString(R.string.unlock_first), Toast.LENGTH_LONG).show()
+            return START_STICKY
+        }
+        if (intent?.action == DISCONNECT || intent?.action == DISCONNECT_UNLOCKED) {
             disconnect(startId)
             return START_NOT_STICKY
         }
@@ -102,6 +108,9 @@ class VairVpn : VpnService() {
 
     companion object {
         private const val DISCONNECT = "disconnect"
+
+        /** From the notification, which is on the locked screen too. */
+        private const val DISCONNECT_UNLOCKED = "disconnect if unlocked"
 
         @Volatile
         var running: VairVpn? = null

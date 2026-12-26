@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="not_allowed">Android не разрешил VPN-подключение.</string>
+    <string name="unlock_first">Чтобы отключить VPN, разблокируйте телефон.</string>
     <string name="no_answer">Сервер не отвечает. Vair продолжает попытки.</string>
     <string name="no_answer_why">Сервер не отвечает: %s</string>
     <string name="no_network">У телефона нет сети.</string>
