@@ -69,6 +69,30 @@ jobs:
             exit 1
           fi
 
+  mobile:
+    name: Vair for Android, Go tests and vet (Linux)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: vair/mobile
+    env:
+      TAGS: with_gvisor,with_quic,with_wireguard,with_utls,with_low_memory,badlinkname,tfogo_checklinkname0
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # A module of its own, with a newer Go. It builds on vair/internal, so a
+      # change there can break it.
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: vair/mobile/go.mod
+          cache-dependency-path: vair/mobile/go.sum
+      - run: go vet -tags "$TAGS" ./...
+      # The tests that capture traffic need root and a network of their own, and
+      # skip themselves, as do those of the lists from vair/bin.
+      - run: go test -tags "$TAGS" -ldflags -checklinkname=0 ./...
+
   frontend:
     name: Frontend types and translations
     # Windows: the bindings come out as the release build makes them (their

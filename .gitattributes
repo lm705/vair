@@ -5,6 +5,7 @@
 
 # Shell scripts: "#!/bin/sh\r" fails with "bad interpreter".
 *.sh text eol=lf
+vair/mobile/android/gradlew text eol=lf
 
 # What the Linux packages install, and what builds them. The packages can be
 # built from a Windows working copy, so the checked-out bytes are the bytes that

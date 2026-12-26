@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools">
+    <application>
+        <!-- DUMP is a permission adb has, and no app. -->
+        <receiver
+            android:name=".Remote"
+            android:exported="true"
+            android:permission="android.permission.DUMP"
+            tools:targetApi="29" />
+    </application>
+</manifest>
