@@ -266,7 +266,10 @@ Without "Always-on VPN" and "Block connections without VPN" in Android's
 settings:
 
 - a program that ties its socket to Wi-Fi goes around the VPN;
-- if Vair is killed, traffic goes out directly. HyperOS did not start it again.
+- if Vair fails or is killed, traffic goes out directly until Android has started it
+  again, which takes some two seconds (`VairVpn.hold` says why it would not do so by
+  itself). HyperOS and MIUI do it only when "Autostart" is on for Vair, and the app says
+  when it is off. Android 8 gives up when an engine fails twice within a minute.
 
 With both on, the connections of apps are blocked in both cases. Some of the
 system's own services, Google Play services among them, still get out while the

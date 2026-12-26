@@ -1,7 +1,10 @@
 package io.github.lm705.vair.data
 
 import android.content.Context
+import android.os.Process
 import io.github.lm705.vair.libvair.Libvair
+import io.github.lm705.vair.vpn.Phase
+import io.github.lm705.vair.vpn.Status
 import java.io.File
 import java.io.IOException
 
@@ -19,6 +22,9 @@ object Crash {
             } catch (_: IOException) {
                 // then there is no telling
             }
+            // Android's window "Vair has stopped" would hold the process, with a tunnel that nobody can turn off, and there
+            // would be no VPN once it is closed. A process that is just gone is started again, each time after a longer wait.
+            if (Status.now.phase != Phase.OFF) Process.killProcess(Process.myPid())
             android?.uncaughtException(thread, e)
         }
     }

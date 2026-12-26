@@ -7,6 +7,7 @@ import android.os.Build
 import android.os.PowerManager
 import io.github.lm705.vair.libvair.Libvair
 import io.github.lm705.vair.libvair.Vair
+import io.github.lm705.vair.vpn.Autostart
 import io.github.lm705.vair.vpn.EventLog
 import io.github.lm705.vair.vpn.Status
 import java.time.Instant
@@ -31,7 +32,7 @@ object Report {
         appendLine("VPN service: ${status.phase}, Android's own block ${status.lockdown ?: "unknown"}")
         val power = context.getSystemService(PowerManager::class.java)
         val limited = Build.VERSION.SDK_INT >= 28 && context.getSystemService(ActivityManager::class.java).isBackgroundRestricted
-        appendLine("battery: saver ${power.isPowerSaveMode}, Vair spared ${power.isIgnoringBatteryOptimizations(context.packageName)}, limited in the background $limited")
+        appendLine("battery: saver ${power.isPowerSaveMode}, Vair spared ${power.isIgnoringBatteryOptimizations(context.packageName)}, limited in the background $limited, autostart ${Autostart.allowed(context) ?: "unknown"}")
         append(vair.report())
         for (line in ends(context)) appendLine(line)
         Crash.last(context)?.let { (at, text) -> appendLine("last crash of the app: ${at(at)}\n$text") }

@@ -162,6 +162,9 @@
     <string name="guard_off">Off</string>
     <string name="guard_later">Seen once the VPN is on</string>
     <string name="guard_unknown">This Android does not say</string>
+    <string name="autostart_off">Autostart is off</string>
+    <string name="autostart_text">HyperOS and MIUI do not start an app again after a failure while its “Autostart” is off. If Vair fails, there is no VPN from then on: traffic goes around it, or is blocked if “Block connections without VPN” is on. Turn Vair on in the list of autostart.</string>
+    <string name="autostart_open">Open autostart</string>
     <string name="theme">Theme</string>
     <string name="theme_dark">Dark</string>
     <string name="theme_light">Light</string>

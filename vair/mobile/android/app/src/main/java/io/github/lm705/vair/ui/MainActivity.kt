@@ -35,6 +35,7 @@ import io.github.lm705.vair.R
 import io.github.lm705.vair.data.Look
 import io.github.lm705.vair.libvair.Vair
 import io.github.lm705.vair.ui.theme.isDark
+import io.github.lm705.vair.vpn.Autostart
 import io.github.lm705.vair.vpn.EventLog
 import io.github.lm705.vair.vpn.VairVpn
 import java.io.File
@@ -97,6 +98,7 @@ class MainActivity : ComponentActivity(), Actions {
                 launch { model.follow() }
                 launch { model.sayings.collect { Toast.makeText(this@MainActivity, it(this@MainActivity), Toast.LENGTH_LONG).show() } }
                 VairVpn.wake()
+                model.autostart = Autostart.allowed(this@MainActivity) // the user may come from where it is turned on
             }
         }
     }
@@ -140,6 +142,8 @@ class MainActivity : ComponentActivity(), Actions {
     override fun askExit() = model.askExit()
 
     override fun vpnSettings() = open(Intent(Settings.ACTION_VPN_SETTINGS))
+
+    override fun autostart() = open(Autostart.settings)
 
     override fun browse(address: String) = open(Intent(Intent.ACTION_VIEW, address.toUri()))
 

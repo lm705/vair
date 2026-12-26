@@ -46,5 +46,10 @@ fun ColumnScope.Guard(model: Model, actions: Actions) {
         Words(stringResource(if (state == true) R.string.lockdown_on else R.string.lockdown_off), Type.body, c.text)
         Words(stringResource(R.string.lockdown_apps), Type.body, c.text)
         Button(stringResource(R.string.vpn_settings), Gold, OnGold, Modifier.fillMaxWidth()) { actions.vpnSettings() }
+        if (model.autostart == false) {
+            Words(stringResource(R.string.autostart_off), Type.title, c.red, Modifier.padding(top = 14.dp))
+            Words(stringResource(R.string.autostart_text), Type.body, c.text)
+            Button(stringResource(R.string.autostart_open), Gold, OnGold, Modifier.fillMaxWidth()) { actions.autostart() }
+        }
     }
 }

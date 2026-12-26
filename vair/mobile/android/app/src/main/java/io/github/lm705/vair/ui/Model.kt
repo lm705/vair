@@ -122,6 +122,9 @@ class Model : ViewModel() {
     /** What the user had checked the last time. */
     var wanted by mutableStateOf(Wanted())
 
+    /** Whether the phone starts Vair again after a failure, where it says so ([Autostart]). */
+    var autostart by mutableStateOf<Boolean?>(null)
+
     /** The panel below is raised. */
     var raised by mutableStateOf(false)
     var over by mutableStateOf<Over?>(null)

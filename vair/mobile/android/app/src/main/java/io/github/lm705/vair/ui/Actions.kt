@@ -10,6 +10,7 @@ interface Actions {
     /** Makes the try that was put off. */
     fun tryAgain()
     fun vpnSettings()
+    fun autostart()
 
     /** Adds what is in the clipboard. */
     fun paste()

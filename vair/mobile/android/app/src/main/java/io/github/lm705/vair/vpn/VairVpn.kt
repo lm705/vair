@@ -3,11 +3,14 @@ package io.github.lm705.vair.vpn
 import android.app.KeyguardManager
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.ServiceConnection
 import android.net.VpnService
 import android.os.Build
+import android.os.IBinder
 import android.widget.Toast
 import io.github.lm705.vair.Library
 import io.github.lm705.vair.R
@@ -34,8 +37,19 @@ class VairVpn : VpnService() {
         override fun onReceive(context: Context, intent: Intent) = wake()
     }
 
+    /**
+     * Android binds to the service while there is a tunnel. When the process dies, the tunnel goes first: Android lets go
+     * of the service, cannot reach it, and does not start it again, though it is to (START_STICKY). It does if somebody
+     * else is bound with the same intent, and that is the service itself.
+     */
+    private val hold = object : ServiceConnection {
+        override fun onServiceConnected(name: ComponentName, binder: IBinder) = Unit
+        override fun onServiceDisconnected(name: ComponentName) = Unit
+    }
+
     override fun onCreate() {
         super.onCreate()
+        bindService(Intent(SERVICE_INTERFACE).setClass(this, VairVpn::class.java), hold, 0) // which does not keep it running
         val window = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
         val stop = PendingIntent.getService(this, 0, intent(this, DISCONNECT_UNLOCKED), PendingIntent.FLAG_IMMUTABLE)
         notification = VpnNotification(this, window, stop)
@@ -71,6 +85,7 @@ class VairVpn : VpnService() {
     override fun onRevoke() = disconnect(order)
 
     override fun onDestroy() {
+        unbindService(hold)
         unregisterReceiver(screen)
         running = null // from here on nobody connects
         // First the engines and then the tunnel, so that nothing they had open goes on without it.
