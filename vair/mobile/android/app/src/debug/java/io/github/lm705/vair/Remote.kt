@@ -1,17 +1,18 @@
 package io.github.lm705.vair
 
+import android.annotation.SuppressLint
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.res.Configuration
 import android.net.Uri
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.view.View
 import android.view.ViewGroup
 import android.view.inspector.WindowInspector
 import androidx.activity.ComponentActivity
-import androidx.annotation.RequiresApi
 import androidx.compose.ui.node.RootForTest
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
@@ -36,10 +37,9 @@ import java.io.File
  * shows (show) or the log (log). Of two things with one text the upper one is meant, which is composed last. Only
  * in the debug build.
  */
-@RequiresApi(29)
 class Remote : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        val nodes = WindowInspector.getGlobalWindowViews().flatMap(::roots).flatMap { all(it.semanticsOwner.rootSemanticsNode) }
+        val nodes = windows().flatMap(::roots).flatMap { all(it.semanticsOwner.rootSemanticsNode) }
             .filter { !it.boundsInWindow.isEmpty }
         fun find(text: String) = if (text.isEmpty()) null else nodes.findLast { text in words(it) } ?: nodes.findLast { node -> words(node).any { text in it } }
         resultData = intent.getStringExtra("press")?.let { act(find(it)) { n -> n.config.getOrNull(SemanticsActions.OnClick)?.action } }
@@ -68,7 +68,7 @@ class Remote : BroadcastReceiver() {
             ?: intent.getStringExtra("save")?.let { name -> transfer { it.asked = true; it.save(context.contentResolver, of(context, name)) } }
             ?: intent.getStringExtra("bring")?.let { name -> transfer { it.bring(context.contentResolver, of(context, name)) } }
             ?: intent.getStringExtra("font")?.let { scale ->
-                for (view in WindowInspector.getGlobalWindowViews()) with(view.context.resources) {
+                for (view in windows()) with(view.context.resources) {
                     val larger = Configuration(configuration).apply { fontScale = scale.toFloat() }
                     @Suppress("DEPRECATION") // for a look at it, until the window is made anew
                     updateConfiguration(larger, displayMetrics)
@@ -84,11 +84,20 @@ class Remote : BroadcastReceiver() {
                 nodes.map { words(it).joinToString(" | ") }.filter { it.isNotBlank() }.joinToString("\n")
     }
 
+    /** The windows of the app. Before Android 10 there was no asking for them. */
+    @SuppressLint("PrivateApi", "DiscouragedPrivateApi")
+    private fun windows(): List<View> {
+        if (Build.VERSION.SDK_INT >= 29) return WindowInspector.getGlobalWindowViews()
+        val all = Class.forName("android.view.WindowManagerGlobal")
+        @Suppress("UNCHECKED_CAST")
+        return all.getDeclaredField("mViews").apply { isAccessible = true }.get(all.getMethod("getInstance").invoke(null)) as List<View>
+    }
+
     private fun of(context: Context, name: String) = Uri.fromFile(File(context.filesDir, name))
 
     /** Does with a file of the app's what is done with one the user has chosen in Android's window. */
     private fun transfer(what: (Transfer) -> Unit): String {
-        val window = WindowInspector.getGlobalWindowViews().firstNotNullOfOrNull { it.findViewById<View>(android.R.id.content)?.context as? ComponentActivity } ?: return "no window"
+        val window = windows().firstNotNullOfOrNull { it.findViewById<View>(android.R.id.content)?.context as? ComponentActivity } ?: return "no window"
         what(ViewModelProvider(window)[Model::class.java].transfer)
         return "done"
     }
