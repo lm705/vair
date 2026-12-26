@@ -87,6 +87,9 @@ class MainActivity : ComponentActivity(), Actions {
                 val bars = if (darkBars) SystemBarStyle.dark(clear) else SystemBarStyle.light(clear, clear)
                 enableEdgeToEdge(bars, bars)
             }
+            // What is a secret is not kept in the pictures of the last apps.
+            val secret = model.hasSecrets
+            LaunchedEffect(secret) { if (Build.VERSION.SDK_INT >= 33) setRecentsScreenshotEnabled(!secret) }
             App(model, this, dark)
         }
         lifecycleScope.launch {

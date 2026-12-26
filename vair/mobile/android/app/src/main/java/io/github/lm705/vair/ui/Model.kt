@@ -132,6 +132,11 @@ class Model : ViewModel() {
     /** The screens of the settings, one over another. */
     val screens = mutableStateListOf<Screen>()
 
+    /** A link, a key or a password can be read in the window. */
+    val hasSecrets
+        get() = over is Over.Code || over is Over.Enter || asking is TabQuestion.Code ||
+            screens.any { it == Screen.Edit || it == Screen.Share || it == Screen.Transfer }
+
     /** The server is being asked for its address. */
     var askingExit by mutableStateOf(false)
         private set
@@ -215,9 +220,23 @@ class Model : ViewModel() {
     /** A text came from another app or a QR code: it is shown on the main screen, to be added or not. */
     fun offer(text: String) {
         scanning = false
+        editing?.takeIf { it.changed && Screen.Edit in screens }?.let {
+            offered = text // it is shown when the server is saved or left
+            it.leaving = true
+            return
+        }
         screens.clear()
         raised = false
         over = Over.Enter(text)
+    }
+
+    /** What came while a server was being edited. */
+    private var offered: String? = null
+
+    private fun leaveEditing() {
+        screens.remove(Screen.Edit)
+        offered?.let(::offer)
+        offered = null
     }
 
     /** Reads the QR code in a picture. */
@@ -363,7 +382,7 @@ class Model : ViewModel() {
             val list = vair.edit(it.list, it.key, it.form.json)
             viewModelScope.launch {
                 tab = list
-                if (editing === it) screens.remove(Screen.Edit)
+                if (editing === it) leaveEditing()
             }
         }
     }
@@ -371,7 +390,11 @@ class Model : ViewModel() {
     /** One screen back. A server that was changed and not saved is asked about first. */
     fun back() {
         val it = editing.takeIf { screens.lastOrNull() == Screen.Edit }
-        if (it != null && it.changed && !it.leaving) it.leaving = true else screens.removeLastOrNull()
+        when {
+            it == null -> screens.removeLastOrNull()
+            it.changed && !it.leaving -> it.leaving = true
+            else -> leaveEditing()
+        }
     }
 
     suspend fun readSettings() {
@@ -386,7 +409,14 @@ class Model : ViewModel() {
         settings = now
         viewModelScope.launch {
             // As the library keeps them: it makes up a password, and corrects what cannot be.
-            val kept = asked { it.set(now.json()); it.readSettings() }
+            val kept = asked { vair ->
+                try {
+                    vair.set(now.json())
+                } catch (e: Exception) {
+                    say { Reasons.text(it, e.message.orEmpty()) }
+                }
+                vair.readSettings()
+            }
             if (kept != null && settings === now) settings = kept
             readConnection()
         }

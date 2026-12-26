@@ -124,7 +124,7 @@ private fun ColumnScope.Content(model: Model, actions: Actions, ink: Color, unde
             Notice("The settings were changed after you connected. ", "Connect again", ink) { actions.connect() }
         }
         if (phase != Phase.OFF && model.status.lockdown != true) {
-            Notice("Android lets apps go around the VPN. ", "Open VPN settings", ink) { actions.vpnSettings() }
+            Notice(if (model.status.lockdown == null) "Apps may be able to go around the VPN. " else "Android lets apps go around the VPN. ", "Open VPN settings", ink) { actions.vpnSettings() }
         }
         when (phase) {
             Phase.OFF -> Button("Connect", Gold, OnGold, Modifier.fillMaxWidth()) { model.raised = false; actions.connect() }

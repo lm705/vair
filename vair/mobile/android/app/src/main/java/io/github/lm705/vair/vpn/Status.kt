@@ -5,6 +5,7 @@ import io.github.lm705.vair.R
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 
 enum class Phase {
     OFF, CONNECTING, ON,
@@ -47,5 +48,8 @@ data class Status(
             set(value) {
                 current.value = value
             }
+
+        /** The same status with something else in it, whoever sets another one meanwhile. */
+        fun change(what: (Status) -> Status) = current.update(what)
     }
 }

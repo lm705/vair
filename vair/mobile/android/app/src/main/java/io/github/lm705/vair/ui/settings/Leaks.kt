@@ -89,7 +89,7 @@ private fun name(what: String) = when (what) {
 /** What it means, in a sentence; unblocked is that Android says it does not block connections without the VPN. */
 @Composable
 private fun says(it: Finding, unblocked: Boolean): String {
-    val country = Locale.Builder().setRegion(it.country.takeIf { code -> code.length == 2 }.orEmpty()).build()
+    val country = Locale.Builder().setRegion(it.country.takeIf { code -> code.length == 2 && code.all { c -> c in 'A'..'Z' } }.orEmpty()).build()
         .getDisplayCountry(LocalConfiguration.current.locales[0])
     val at = listOf(it.address, country).filter { part -> part.isNotEmpty() }.joinToString(", ")
     return when (it.verdict) {

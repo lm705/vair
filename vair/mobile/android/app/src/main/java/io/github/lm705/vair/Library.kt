@@ -9,7 +9,10 @@ import io.github.lm705.vair.libvair.Vair
 import io.github.lm705.vair.vpn.EventLog
 import io.github.lm705.vair.vpn.PhoneNetworks
 import io.github.lm705.vair.vpn.VairVpn
+import java.util.concurrent.ExecutionException
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -21,6 +24,8 @@ import kotlinx.coroutines.withContext
  * library asks of the app is answered here, by the VPN service while it runs.
  */
 object Library {
+    private const val PATIENCE = 4L
+
     private lateinit var context: Context
     private lateinit var networks: PhoneNetworks
     private val work = Executors.newSingleThreadExecutor()
@@ -53,9 +58,15 @@ object Library {
     /** The same, and gives what comes of it. */
     suspend fun <T> ask(what: (Vair) -> T): T = withContext(turn) { what(vair) }
 
-    /** Does something after all that was asked for before, and waits for it. */
+    /** Does something after all that was asked for before, and waits for it, but not until Android takes the app for a stuck one. */
     fun finish(what: (Vair) -> Unit) {
-        work.submit { what(vair) }.get()
+        try {
+            work.submit { what(vair) }.get(PATIENCE, TimeUnit.SECONDS)
+        } catch (e: ExecutionException) {
+            EventLog.add("error ${e.cause?.message}")
+        } catch (_: TimeoutException) {
+            EventLog.add("error the engines are still being stopped")
+        }
     }
 
     private fun open(): Vair {

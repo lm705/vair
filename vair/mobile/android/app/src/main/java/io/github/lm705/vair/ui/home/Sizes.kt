@@ -28,14 +28,17 @@ fun size(bytes: Long): String {
     return "%.1f TB".format(Locale.ENGLISH, left)
 }
 
+/** The end of the year 9999: java.time throws at what is far beyond it. */
+private const val LAST = 253402300799L
+
 private val day = DateTimeFormatter.ofPattern("d MMM yyyy", Locale.ENGLISH)
 
-private fun date(at: Long): String = day.format(Instant.ofEpochSecond(at).atZone(ZoneId.systemDefault()))
+private fun date(at: Long): String = day.format(Instant.ofEpochSecond(at.coerceIn(0, LAST)).atZone(ZoneId.systemDefault()))
 
 /** The day and the time, in the language of the window; the year only if it is another one. */
 @Composable
 fun moment(at: Long): String {
-    val years = listOf(Instant.ofEpochSecond(at), Instant.now()).map { it.atZone(ZoneId.systemDefault()).year }.distinct()
+    val years = listOf(Instant.ofEpochSecond(at.coerceIn(0, LAST)), Instant.now()).map { it.atZone(ZoneId.systemDefault()).year }.distinct()
     return written(at, (if (years.size > 1) "yMMMd" else "MMMd") + if (DateFormat.is24HourFormat(LocalContext.current)) "Hm" else "hm")
 }
 

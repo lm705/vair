@@ -131,8 +131,9 @@ class VairVpn : VpnService() {
             val service = running ?: return
             Library.later { it.wake() }
             // Android tells nobody when the user changes this, and they may come from its settings.
-            if (Status.now.phase != Phase.OFF) Status.now = Status.now.copy(lockdown = service.lockdown, partly = service.tun.partly && service.lockdown != true)
+            val lockdown = service.lockdown
+            val partly = service.tun.partly && lockdown != true
+            Status.change { if (it.phase == Phase.OFF) it else it.copy(lockdown = lockdown, partly = partly) }
         }
-
     }
 }
