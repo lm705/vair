@@ -65,7 +65,11 @@ func (p *platform) OpenInterface(o *tun.Options, _ option.TunPlatformOptions) (t
 	for _, a := range addresses {
 		p.addr = append(p.addr, a.Addr())
 	}
-	return tun.New(*o)
+	t, err := tun.New(*o)
+	if err != nil {
+		closeTun(o.FileDescriptor)
+	}
+	return t, err
 }
 
 func (p *platform) ProcessPlatformOptions(option.TunPlatformOptions) error { return nil }
@@ -122,6 +126,8 @@ type monitor struct {
 	platform *platform
 	log      logger.Logger
 
+	turn sync.Mutex // of update: the older of two must not be the one that stays
+
 	mu        sync.Mutex
 	now       *control.Interface
 	id        int64 // the network's own number
@@ -147,6 +153,8 @@ func (m *monitor) Close() error {
 }
 
 func (m *monitor) update() {
+	m.turn.Lock()
+	defer m.turn.Unlock()
 	if err := m.platform.net.UpdateInterfaces(); err != nil {
 		m.log.Error("the phone's networks: ", err)
 	}
