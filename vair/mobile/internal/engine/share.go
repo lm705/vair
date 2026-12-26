@@ -2,11 +2,13 @@ package engine
 
 import (
 	"context"
+	"errors"
 	"net"
 	"net/netip"
 	"slices"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"vair/internal/enginecfg"
@@ -40,6 +42,8 @@ const (
 const (
 	shareLook    = 15 * time.Second // Android says nothing of a hotspot that was turned on
 	shareWait    = 10 * time.Second // for a device to say what it wants
+	shareUnknown = 256              // devices that have not said it yet; more are turned away
+	shareRest    = time.Second      // after a device that could not be let in
 	shareSilence = 5 * time.Minute  // before a UDP conversation is over
 )
 
@@ -56,6 +60,8 @@ type share struct {
 	phone  *phone.Phone
 	port   int
 	login  *auth.Authenticator // nil lets anybody in
+
+	unknown atomic.Int32 // the devices that have not said what they want
 
 	mu      sync.Mutex
 	at      map[netip.Addr]net.Listener // nil when it is over
@@ -161,8 +167,17 @@ func (s *share) where() (at []string, problem string) {
 func (s *share) accept(l net.Listener) {
 	for {
 		c, err := l.Accept()
-		if err != nil {
+		switch {
+		case errors.Is(err, net.ErrClosed):
 			return
+		case err != nil: // no descriptors for now: the next may get one
+			time.Sleep(shareRest)
+			continue
+		}
+		if s.unknown.Add(1) > shareUnknown {
+			s.unknown.Add(-1)
+			_ = c.Close()
+			continue
 		}
 		go s.serve(c)
 	}
@@ -171,6 +186,8 @@ func (s *share) accept(l net.Listener) {
 // serve finds out what a device wants. Why one is refused is said to nobody:
 // sing's error has the password in it that was tried.
 func (s *share) serve(c net.Conn) {
+	named := sync.OnceFunc(func() { s.unknown.Add(-1) })
+	defer named()
 	from := M.SocksaddrFromNet(c.RemoteAddr()).Unwrap()
 	if !phone.Near(from.Addr) {
 		_ = c.Close()
@@ -178,7 +195,10 @@ func (s *share) serve(c net.Conn) {
 	}
 	ctx := log.ContextWithNewID(s.ctx)
 	_ = c.SetDeadline(time.Now().Add(shareWait))
-	known := func() { _ = c.SetDeadline(time.Time{}) }
+	known := func() {
+		_ = c.SetDeadline(time.Time{})
+		named()
+	}
 	about := adapter.InboundContext{Inbound: s.Tag(), InboundType: s.Type(), Source: from}
 	handler := adapter.NewUpstreamHandler(about,
 		func(ctx context.Context, conn net.Conn, m adapter.InboundContext, onClose N.CloseHandlerFunc) {

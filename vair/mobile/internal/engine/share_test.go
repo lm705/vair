@@ -3,13 +3,16 @@ package engine
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net"
 	"net/http"
 	"net/netip"
 	"net/url"
+	"os"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -287,5 +290,77 @@ func TestWhyAConnectionGoesItsWay(t *testing.T) {
 				t.Errorf("%v: %.200s: %s, not %s", w, text, why, want)
 			}
 		}
+	}
+}
+
+// refusing is a listener that has no descriptors left at first.
+type refusing struct {
+	net.Listener
+	times atomic.Int32
+}
+
+func (r *refusing) Accept() (net.Conn, error) {
+	if r.times.Add(1) == 1 {
+		return nil, errors.New("too many open files")
+	}
+	return r.Listener.Accept()
+}
+
+// Devices that say nothing do not take the phone's memory, and an error with one of
+// them does not close the port to the others.
+func TestThePortStaysOpen(t *testing.T) {
+	near := phone.Near
+	phone.Near = func(netip.Addr) bool { return true }
+	t.Cleanup(func() { phone.Near = near })
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := &share{ctx: t.Context()}
+	over := make(chan struct{})
+	go func() { s.accept(&refusing{Listener: l}); close(over) }()
+	waits := func(n int32) bool {
+		for range 300 {
+			if s.unknown.Load() == n {
+				return true
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+		return false
+	}
+	var all []net.Conn
+	defer func() {
+		for _, c := range all {
+			_ = c.Close()
+		}
+		waits(0) // they look at phone.Near
+	}()
+	for i := range shareUnknown + 1 {
+		c, err := net.Dial("tcp", l.Addr().String())
+		if err != nil {
+			t.Fatal(err)
+		}
+		all = append(all, c)
+		if i == 0 && !waits(1) { // the system keeps only so many until they are let in
+			t.Fatal("the port is closed after an error")
+		}
+	}
+	last := all[shareUnknown]
+	_ = last.SetReadDeadline(time.Now().Add(5 * time.Second))
+	if _, err := last.Read(make([]byte, 1)); err == nil || errors.Is(err, os.ErrDeadlineExceeded) {
+		t.Errorf("one too many: %v", err)
+	}
+	if !waits(shareUnknown) {
+		t.Errorf("%d wait", s.unknown.Load())
+	}
+	_ = all[0].Close()
+	if !waits(shareUnknown - 1) {
+		t.Errorf("%d wait after one has gone", s.unknown.Load())
+	}
+	_ = l.Close()
+	select {
+	case <-over:
+	case <-time.After(3 * time.Second):
+		t.Error("it listens on")
 	}
 }
