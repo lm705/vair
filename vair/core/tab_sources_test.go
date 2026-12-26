@@ -151,30 +151,3 @@ func TestTheGitHubAddressIsEscaped(t *testing.T) {
 		t.Errorf("got  %s\nwant %s", got, want)
 	}
 }
-
-// Type, Transport and Security match whole values: "ss" hid VLESS and VMess.
-func TestExcludeMatchesShortCodesWhole(t *testing.T) {
-	cases := []struct {
-		kind, net, sec string
-		rule           string
-		hide           bool
-	}{
-		{"vless", "tcp", "none", "type:ss", false},
-		{"vmess", "ws", "tls", "type:ss", false},
-		{"ss", "tcp", "none", "type:ss", true},
-		{"vless", "httpupgrade", "tls", "transport:http", false},
-		{"vless", "http", "tls", "transport:http", true},
-		{"vless", "tcp", "reality", "security:tls", false},
-		{"vless", "tcp", "TLS", "security:tls", true},
-	}
-	for _, c := range cases {
-		if got := shouldSkip("Some node", c.kind, "example.com", c.net, c.sec, []string{c.rule}); got != c.hide {
-			t.Errorf("%s on %s/%s/%s: hidden %v, want %v", c.rule, c.kind, c.net, c.sec, got, c.hide)
-		}
-	}
-	// Name and Host still match a part of the text.
-	if !shouldSkip("Germany 1", "vless", "de.example.com", "tcp", "none", []string{"name:germ"}) ||
-		!shouldSkip("x", "vless", "de.example.com", "tcp", "none", []string{"host:example"}) {
-		t.Error("name/host no longer match a part of the text")
-	}
-}

@@ -6,6 +6,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"time"
+	"vair/internal/exclude"
 	"vair/internal/history"
 	"vair/internal/link"
 )
@@ -126,7 +127,7 @@ func autoEntryExcluded(es EntryData, rules []string) bool {
 	if len(rules) == 0 {
 		return false
 	}
-	return shouldSkip(es.Name, es.Protocol, es.Host, es.Network, es.Security, rules)
+	return exclude.Hides(es.Name, es.Protocol, es.Host, es.Network, es.Security, rules)
 }
 
 // unmeasuredScore is where a candidate nothing is known about sorts: behind

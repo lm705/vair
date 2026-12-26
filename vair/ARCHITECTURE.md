@@ -23,6 +23,7 @@ VPN-клиент для Windows и Linux на **Wails v3** (Go) и **React 19 + 
 │ internal/directudp/  UDP мимо VPN: свой маршрут каждому      │
 │                      адресу одного порта программы           │
 │ internal/history/    история измерений серверов              │
+│ internal/exclude/    правила, скрывающие серверы вкладки     │
 │ internal/dpi/        обход DPI: пакет стратегий, их подбор,  │
 │                      запасной путь; работает через службу    │
 ├──────────────────────────────────────────────────────────────┤
@@ -103,7 +104,7 @@ VPN-клиент для Windows и Linux на **Wails v3** (Go) и **React 19 + 
 | TUN и служба | `servicehooks.go` (что клиент службы сообщает программе; сам клиент — в `internal/tunclient`), `tunstart_*`, `tunconfig_*`, `tunroute*`, `tunremote.go`, `killswitch.go` (когда ставить и снимать блокировку; сами блокировки — в `internal/killswitch`), `leakcheck.go` (когда проверять утечки и что показать; сами пробы — в `internal/leakcheck`), `bypasslist.go` (соединения мимо VPN), `caps*.go` (что доступно на этой машине), `privilege_*`, `ipv6reach.go` |
 | Маршрутизация и DNS | `ruleset.go` (обновление списков), `rulestats.go`, `bootstrapdoh.go`, `sysdns_*` |
 | Обход DPI | `dpihooks.go` (что обход получает от программы: настройки, состояние подключения, серверы открытой вкладки). Сам обход — в `internal/dpi`: `dpi.go` (пакет стратегий, выбор сайтов, запуск через службу), `vpn.go` (обход для самих VPN-серверов), `pick*.go` (подбор стратегии), `fallback*.go` (запасной путь через VPN), `local_windows.go` (портативная версия без службы) |
-| Хранилище и таблица | `configstore.go` (что и когда записывается в базу; сама база — в `internal/configdb`), `memstore.go` (сортировка, фильтр, окно выдачи), `entry_move.go`, `entry_undo.go`, `tab_undo.go`, `excludefilter.go`, `tablecols.go`, `types.go`, `rows.go` (строки вкладки и их номера), `tab_api.go`, `tab_settings.go`, `tabsfile.go`, `importfiles.go`, `export_api.go` |
+| Хранилище и таблица | `configstore.go` (что и когда записывается в базу; сама база — в `internal/configdb`), `memstore.go` (сортировка, фильтр, окно выдачи), `entry_move.go`, `entry_undo.go`, `tab_undo.go`, `tablecols.go`, `types.go`, `rows.go` (строки вкладки и их номера), `tab_api.go`, `tab_settings.go`, `tabsfile.go`, `importfiles.go`, `export_api.go`; правила исключений — в `internal/exclude` |
 | Настройки | `settings.go` (поля, чтение и запись), `settings_api.go` (изменение из окна), `settings_network.go`, `settings_proxy.go`, `settings_testing.go`, `settings_auto.go` (значения по темам), `statefile.go` (файл, который не удалось прочитать, не перезаписывается) |
 | Источники | `tabfetch.go` (загрузка источников вкладки), `fetch.go` (встроенный список SOURCES, импорт из GitHub, строки из текста и файлов; сами подписки читает `internal/subscription`), `srcfetch.go`, `revname.go` |
 | Тесты и АВТО | `testing.go` (пинг и скорость), `autoconnect.go` (выбор и переключение сервера), `history_api.go` (история измерений для окна; сама история — в `internal/history`), `unlock.go` (открывает ли сервер нужный сайт) |
