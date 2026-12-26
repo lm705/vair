@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"net/http"
+	"net/http/httptest"
 	"net/netip"
 	"slices"
 	"strings"
@@ -31,7 +33,7 @@ func from(address string) fetch.Dial {
 func notDirect(string, netip.AddrPort, netip.AddrPort) bool { return false }
 
 func TestAnAppIsSeenAtTheServersAddressOrNot(t *testing.T) {
-	n := 0
+	n, times := 0, 0
 	for name, c := range map[string]struct {
 		as     func(string) string
 		server fetch.Dial
@@ -52,6 +54,12 @@ func TestAnAppIsSeenAtTheServersAddressOrNot(t *testing.T) {
 		}, from("127.0.0.2"), false, false, Finding{"", Unknown, "127.0.0.1", "NL", Varies}},
 		"a server that is silent": {nil, func(context.Context, string, string) (net.Conn, error) { return nil, errors.New("no") }, false, false,
 			Finding{"", Unknown, "127.0.0.1", "NL", Silent}},
+		"a server that says it once": {nil, func(ctx context.Context, network, addr string) (net.Conn, error) {
+			if times++; times > 1 {
+				return nil, errors.New("no")
+			}
+			return from("127.0.0.2")(ctx, network, addr)
+		}, false, false, Finding{"", Unknown, "127.0.0.1", "NL", Silent}},
 		"one network of IPv6": {func(ip string) string {
 			return map[string]string{"127.0.0.1": "2001:db8:1:2::5", "127.0.0.2": "2001:db8:1:2:ffff::9"}[ip]
 		}, from("127.0.0.2"), false, false, Finding{"", Held, "2001:db8:1:2::5", "NL", ""}},
@@ -213,6 +221,19 @@ func TestAndroidsOwnBlockIsTakenAtItsWord(t *testing.T) {
 	}
 	if got := (Ways{}).around(t.Context()); got.Verdict != Unknown {
 		t.Errorf("without a network: %+v", got)
+	}
+}
+
+// Tor is no country, and the window would look for its name.
+func TestACountryIsOne(t *testing.T) {
+	for said, want := range map[string]string{"NL": "NL", "T1": "", "XX": "XX", "nonsense": "", "": ""} {
+		s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			fmt.Fprintf(w, "ip=192.0.2.1\nloc=%s\n", said)
+		}))
+		if _, country, err := see(t.Context(), new(net.Dialer).DialContext, s.URL); err != nil || country != want {
+			t.Errorf("%q: %q %v", said, country, err)
+		}
+		s.Close()
 	}
 }
 

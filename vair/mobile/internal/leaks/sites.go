@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/netip"
 	"net/url"
+	"regexp"
 	"strings"
 
 	"vair/mobile/internal/fetch"
@@ -19,6 +20,8 @@ var (
 	Page4 = "https://1.1.1.1/cdn-cgi/trace"
 	Page6 = "https://[2606:4700:4700::1111]/cdn-cgi/trace"
 )
+
+var isCountry = regexp.MustCompile(`^[A-Z]{2}$`)
 
 var errNoAddress = errors.New("the answer had no address in it")
 
@@ -95,7 +98,9 @@ func see(ctx context.Context, through fetch.Dial, page string) (at netip.Addr, c
 		case "ip":
 			at, _ = netip.ParseAddr(value)
 		case "loc":
-			country = value
+			if isCountry.MatchString(value) { // Tor is "T1" to Cloudflare
+				country = value
+			}
 		}
 	}
 	if !at.IsValid() {

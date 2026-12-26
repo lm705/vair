@@ -104,11 +104,13 @@ func (w Ways) judge(f Finding, direct bool, seen func() (netip.Addr, error)) Fin
 	}
 	was, _ := netip.ParseAddr(f.Address)
 	others := map[netip.Addr]bool{}
+	answers := 0
 	for range askTimes {
 		at, err := seen()
 		if err != nil {
 			break
 		}
+		answers++
 		if same(at, was) {
 			f.Verdict = Held
 			return f
@@ -117,9 +119,9 @@ func (w Ways) judge(f Finding, direct bool, seen func() (netip.Addr, error)) Fin
 	}
 	mine := slices.ContainsFunc(w.Own, func(a netip.Addr) bool { return same(a, was) })
 	switch {
-	case mine, len(others) == 1:
+	case mine, len(others) == 1 && answers == askTimes:
 		f.Verdict = Leak
-	case len(others) == 0:
+	case len(others) < 2:
 		f.Verdict, f.Why = Unknown, Silent
 	default:
 		f.Verdict, f.Why = Unknown, Varies
