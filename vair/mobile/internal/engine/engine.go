@@ -79,7 +79,9 @@ func startWith(p *phone.Phone, boxConfig, xrayConfig []byte, tun *phone.Tun, nam
 	ctx = box.Context(ctx, inbounds, outbounds, include.EndpointRegistry(), resolvers,
 		include.ServiceRegistry(), include.CertificateProviderRegistry())
 
-	options, err := singjson.UnmarshalExtendedContext[option.Options](ctx, boxConfig)
+	options, err := caught(func() (option.Options, error) {
+		return singjson.UnmarshalExtendedContext[option.Options](ctx, boxConfig)
+	})
 	if err != nil {
 		return r, fmt.Errorf("sing-box: %w", err)
 	}
@@ -95,7 +97,7 @@ func startWith(p *phone.Phone, boxConfig, xrayConfig []byte, tun *phone.Tun, nam
 		options.Log = &option.LogOptions{}
 	}
 	options.Log.Output = os.DevNull
-	if r.box, err = box.New(box.Options{Context: ctx, Options: options}); err != nil {
+	if r.box, err = caught(func() (*box.Box, error) { return box.New(box.Options{Context: ctx, Options: options}) }); err != nil {
 		return r, fmt.Errorf("sing-box: %w", err)
 	}
 	// Not PlatformLogWriter: with that sing-box keeps a cache file on the disk.
@@ -108,10 +110,22 @@ func startWith(p *phone.Phone, boxConfig, xrayConfig []byte, tun *phone.Tun, nam
 			r.table.reasons[rule] = reasons[i]
 		}
 	}
-	if err = r.box.Start(); err != nil {
+	if _, err = caught(func() (struct{}, error) { return struct{}{}, r.box.Start() }); err != nil {
 		return r, fmt.Errorf("sing-box: %w", err)
 	}
 	return r, nil
+}
+
+// caught is what f gives. An engine panics over some configurations, and a server
+// comes from somebody else's list: that is a reason not to use it, and not the end
+// of the app.
+func caught[T any](f func() (T, error)) (v T, err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			err = fmt.Errorf("the engine cannot read the configuration: %v", r)
+		}
+	}()
+	return f()
 }
 
 func (r *Running) Close() {

@@ -75,7 +75,7 @@ func (x *xrayCore) restart() error {
 		_ = x.inst.Close()
 		x.inst = nil
 	}
-	inst, err := core.StartInstance("json", x.config)
+	inst, err := caught(func() (*core.Instance, error) { return core.StartInstance("json", x.config) })
 	// Each instance makes its own log the whole process's, and takes it along
 	// when it is closed.
 	xlog.RegisterHandler(xrayLog{})
