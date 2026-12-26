@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"testing/synctest"
@@ -65,6 +66,7 @@ type kept struct {
 	server *fakeServer
 	net    atomic.Bool
 	began  time.Time
+	said   sync.Mutex
 	states []string // "seconds state"
 	holds  int
 	minds  bool    // how fast the server is
@@ -87,6 +89,8 @@ func keepWith(t *testing.T, server *fakeServer, f func(k *kept)) {
 			Hold:   func() error { k.holds++; return nil },
 			Online: k.net.Load,
 			Report: func(state string, _ int64, _ string) {
+				k.said.Lock()
+				defer k.said.Unlock()
 				k.states = append(k.states, fmt.Sprintf("%d %s", int(time.Since(began).Seconds()), state))
 			},
 			Log:   func(string, string, ...interface{}) {},
@@ -116,6 +120,8 @@ func keepWith(t *testing.T, server *fakeServer, f func(k *kept)) {
 func (k *kept) after(d time.Duration) string {
 	time.Sleep(d)
 	synctest.Wait()
+	k.said.Lock()
+	defer k.said.Unlock()
 	out := strings.Join(k.states, ", ")
 	k.states = nil
 	return out
@@ -269,7 +275,9 @@ func TestNoNetworkAtTheStart(t *testing.T) {
 		k.after(11 * time.Second) // given up, waiting to try again
 		k.net.Store(false)
 		k.Moved.Send()
+		k.said.Lock()
 		k.states = nil
+		k.said.Unlock()
 		opened := k.server.opened.Load()
 		if got := k.after(time.Hour); !strings.HasSuffix(got, "offline") || k.server.opened.Load() > opened+1 {
 			t.Errorf("%q, %d attempts with no network", got, k.server.opened.Load()-opened)

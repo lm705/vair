@@ -288,7 +288,11 @@ the release, and not for use: over USB debugging it gives out the servers' links
     go test -tags with_gvisor,with_quic,with_wireguard,with_utls,with_low_memory,badlinkname,tfogo_checklinkname0 \
         -ldflags -checklinkname=0 ./...
 
-GitHub Actions runs these for every commit on `dev`, and `go vet` with the same tags.
+GitHub Actions runs these for every commit on `dev`, and `go vet` with the same tags. It
+runs them with `-race` too, but for `client` and `engine`: there the detector stops at two
+variables that each instance of xray writes when it starts (`internet.InitSystemDialer`).
+They serve a configuration that has xray itself look up a name, or connect through another
+outbound; none does here.
 
 The tests `…FromOutside` capture what leaves the "phone" with tcpdump: a server
 chosen by hand on either engine, a list of two sources with "Auto", WireGuard, the

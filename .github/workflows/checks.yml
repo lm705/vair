@@ -92,6 +92,9 @@ jobs:
       # The tests that capture traffic need root and a network of their own, and
       # skip themselves, as do those of the lists from vair/bin.
       - run: go test -tags "$TAGS" -ldflags -checklinkname=0 ./...
+      # What several goroutines share. Not client and engine: xray itself writes
+      # two variables of the process at the start of each instance.
+      - run: go test -race -tags "$TAGS" -ldflags -checklinkname=0 $(go list -tags "$TAGS" ./internal/... | grep -vE '/(client|engine)$')
 
   frontend:
     name: Frontend types and translations
