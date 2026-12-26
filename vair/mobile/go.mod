@@ -2,13 +2,15 @@ module vair/mobile
 
 go 1.27
 
+toolchain go1.27.5
+
 require (
 	github.com/miekg/dns v1.1.74
 	github.com/sagernet/sing v0.9.7-0.20261215065025-7151e5119da6
 	github.com/sagernet/sing-box v1.14.11
 	github.com/sagernet/sing-tun v0.9.7-0.20261215065133-72d5a0b1f096
 	github.com/xtls/xray-core v1.260327.1-0.20261222153708-cb0b20ee851d
-	golang.org/x/crypto v0.61.0
+	golang.org/x/crypto v0.62.0
 	golang.org/x/sys v0.51.0
 	vair v0.0.0
 )
@@ -20,7 +22,7 @@ require (
 	github.com/akutz/memconn v0.1.0 // indirect
 	github.com/alexbrainman/sspi v0.0.0-20231016080023-1a75b4708caa // indirect
 	github.com/anchore/go-lzo v0.1.0 // indirect
-	github.com/andybalholm/brotli v1.2.3 // indirect
+	github.com/andybalholm/brotli v1.2.8 // indirect
 	github.com/anmitsu/go-shlex v0.0.0-20200514113438-38f4b401e2be // indirect
 	github.com/anytls/sing-anytls v0.0.11 // indirect
 	github.com/apernet/quic-go v0.65.1-0.20261109005002-2895f039137a // indirect
