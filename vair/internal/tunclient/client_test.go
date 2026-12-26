@@ -52,7 +52,7 @@ func TestAPingWithoutAnAnswerIsNotTheLast(t *testing.T) {
 		}
 		return &api.Response{OK: true}
 	})
-	if _, err := h.StartTUN([]byte("{}"), false, false, false, nil); err != nil {
+	if _, err := h.StartTUN([]byte("{}"), Blocks{}, nil); err != nil {
 		t.Fatal(err)
 	}
 	for end := time.Now().Add(5 * time.Second); pings.Load() < 3; time.Sleep(5 * time.Millisecond) {
@@ -117,7 +117,7 @@ func TestALostConnectionIsTold(t *testing.T) {
 	ConnectionLost = func(h *Client) { got <- h }
 	up := func() (*Client, *api.Conn) {
 		h, far := dialled(t, func(*api.Request) *api.Response { return &api.Response{OK: true} })
-		if _, err := h.StartTUN([]byte("{}"), true, false, false, nil); err != nil {
+		if _, err := h.StartTUN([]byte("{}"), Blocks{KillSwitch: true}, nil); err != nil {
 			t.Fatal(err)
 		}
 		return h, far

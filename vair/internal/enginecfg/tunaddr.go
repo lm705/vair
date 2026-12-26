@@ -109,11 +109,6 @@ func nextIP(ip net.IP) net.IP {
 	return nil
 }
 
-// IPv6FakeRange is the FakeIP pool for AAAA answers, from the same unique-local
-// space. Only used when v6 is in the tunnel: a fake address the tunnel does not
-// route is an address nothing can connect to.
-const IPv6FakeRange = "fc00::/18"
-
 // dnsStrategy is what the DNS block answers with. ipv4_only is not used
 // for the bootstrap server — the address of a v6-only VPN server has to be
 // resolvable whatever this setting says, or the tunnel cannot be built at all.
@@ -127,11 +122,37 @@ func (o *Options) dnsStrategy() string {
 // xrayDirectStrategy is how xray resolves the destinations it sends out
 // directly. In proxy mode this is the only half of the IPv6 choice that has
 // anywhere to apply: there is no tunnel to hold a route, and traffic that
-// ignores the system proxy was never ours to route. UseIPv4 asks for A records
-// only; UseIP takes whatever the resolver gives.
+// ignores the system proxy was never ours to route. ForceIPv4 asks for A records
+// and gives up on a name that has none, where UseIPv4 would hand the name to the
+// system and go out over IPv6 after all; UseIP takes whatever the resolver gives.
 func (o *Options) xrayDirectStrategy() string {
 	if o.IPv6 == IPv6Blocked {
-		return "UseIPv4"
+		return "ForceIPv4"
 	}
 	return "UseIP"
+}
+
+// localIPv6 are the IPv6 addresses of this computer and its local network, which
+// no choice of the IPv6 setting is about.
+var localIPv6 = []string{"::1/128", "fc00::/7", "fe80::/10", "ff00::/8"}
+
+// xrayDirectSettings are the settings of xray's direct outbound. While IPv6 is
+// blocked it opens nothing over IPv6 but the local network, whichever rule sent
+// the connection there. The outbound judges every datagram of a UDP session,
+// where the routing sees only the first one's address.
+func (o *Options) xrayDirectSettings() map[string]interface{} {
+	if o.IPv6 != IPv6Blocked {
+		return map[string]interface{}{}
+	}
+	return map[string]interface{}{"firewall": []interface{}{
+		map[string]interface{}{"action": "allow", "ip": localIPv6},
+		map[string]interface{}{"action": "block", "ip": []string{"::/0"}, "delay": 0},
+	}}
+}
+
+// refusePublicIPv6Xray is refusePublicIPv6 for xray's routing, in the same place.
+// The ranges are the ones addresses on the internet come from, NAT64's included:
+// xray has no "not private" for a rule.
+func refusePublicIPv6Xray() map[string]interface{} {
+	return map[string]interface{}{"type": "field", "ip": []string{"2000::/3", "64:ff9b::/96"}, "outboundTag": "block"}
 }

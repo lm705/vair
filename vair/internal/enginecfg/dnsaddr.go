@@ -93,12 +93,36 @@ func (d DNSServer) singbox(tag string) map[string]interface{} {
 	return m
 }
 
+// PublicIPv6 reports whether host is an IPv6 address outside this computer and
+// its local network. With IPv6 blocked nothing is sent to one: a DNS server the
+// program asks past the tunnel is no exception.
+func PublicIPv6(host string) bool {
+	a, err := netip.ParseAddr(host)
+	return err == nil && a.Is6() && !a.Is4In6() && !a.IsPrivate() && !a.IsLoopback() &&
+		!a.IsLinkLocalUnicast() && !a.IsMulticast() && !a.IsUnspecified()
+}
+
+// overBlockedIPv6 reports whether a server asked past the tunnel is out of reach
+// under the IPv6 setting, and says so in the log; slot is whose server it is and
+// def the one asked instead.
+func overBlockedIPv6(slot, host, ipv6, def string) bool {
+	if ipv6 != IPv6Blocked || !PublicIPv6(host) {
+		return false
+	}
+	Logf("warning", "DNS: the %s server %s has an IPv6 address and IPv6 is blocked — using %s", slot, host, def)
+	return true
+}
+
 // DirectDNS is the server a Direct DNS setting names: asked in plain DNS or over
 // DoH, and by its address — a name would need a resolver of its own first, and
 // sing-box refuses to start on it. Anything else falls back to the default, and
-// the log says so, rather than the connection failing to come up.
-func DirectDNS(setting string) DNSServer {
+// the log says so, rather than the connection failing to come up. So does an
+// IPv6 address while ipv6, the IPv6 setting, is IPv6Blocked.
+func DirectDNS(setting, ipv6 string) DNSServer {
 	if d, ok := ParseDNSServer(setting); ok && d.byAddress() && (d.Type == "udp" || d.Type == "https") {
+		if overBlockedIPv6("direct", d.Host, ipv6, DefaultDirectDNS) {
+			return DNSServer{Type: "udp", Host: DefaultDirectDNS}
+		}
 		return d
 	}
 	if strings.TrimSpace(setting) != "" {
@@ -109,12 +133,15 @@ func DirectDNS(setting string) DNSServer {
 
 // PlainDNSAddress is the IP address a DNS setting names, out of a URL if one was
 // written; what is not an address falls back to def, and the log says which
-// setting was ignored.
-func PlainDNSAddress(slot, v, def string) string {
+// setting was ignored. So does an IPv6 address while ipv6 is IPv6Blocked.
+func PlainDNSAddress(slot, v, def, ipv6 string) string {
 	if strings.TrimSpace(v) == "" {
 		return def
 	}
 	if d, ok := ParseDNSServer(v); ok && d.byAddress() {
+		if overBlockedIPv6(slot, d.Host, ipv6, def) {
+			return def
+		}
 		return d.Host
 	}
 	Logf("warning", "DNS: the %s server %q is not an IP address — using %s", slot, v, def)

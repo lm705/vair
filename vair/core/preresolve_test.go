@@ -254,6 +254,8 @@ func TestECHKeysAreAskedForEncrypted(t *testing.T) {
 		"example.com+h2c://192.0.2.1/dns-query":     "example.com+" + quad9,
 		"example.com+https://1.1.1.1/dns-query":     "example.com+https://1.1.1.1/dns-query",
 		"example.com+udp://127.0.0.1":               "example.com+udp://127.0.0.1",
+		"example.com+https://[2001:db8::1]/q":       "example.com+" + quad9, // IPv6 is blocked
+		"example.com+https://[fd00::1]/q":           "example.com+https://[fd00::1]/q",
 		"AEX+DQBB/w==":                              "AEX+DQBB/w==",
 	} {
 		if got := privateECH(v); got != want {

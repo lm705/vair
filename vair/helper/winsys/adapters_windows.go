@@ -185,13 +185,13 @@ func nameIsOneOf(exe string, paths []string) bool {
 }
 
 // isEngine is the test that decides: the process runs from one of these very
-// files. Compared the way PowerShell's -eq compared it, without regard to case.
+// files.
 func isEngine(path string, paths []string) bool {
 	if path == "" {
 		return false
 	}
 	for _, p := range paths {
-		if p != "" && strings.EqualFold(filepath.Clean(path), filepath.Clean(p)) {
+		if SamePath(path, p) {
 			return true
 		}
 	}

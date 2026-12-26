@@ -6,6 +6,54 @@
 
 ## [Unreleased]
 
+## [3.1.4] - 2026-12-26
+
+### Изменено
+- Если у своего сервера DNS адрес IPv6, а для IPv6 выбрано **Blocked / Заблокирован**, поле сообщает, что такой сервер не опрашивается.
+
+### Исправлено
+- На запросы имён отвечает тот **TUN Remote DNS**, который вы выбрали, — и с включённым **FakeIP**, и с серверами на движке xray. Если он блокирует имя, соединение не устанавливается.
+- **TUN Remote DNS**, заданный именем, работает и с серверами WireGuard.
+#### Windows
+- В режиме TUN тесты серверов идут мимо VPN и тогда, когда папка с движками открыта через ссылку (junction) или диск, созданный командой `subst`.
+- Удаление закрывает запущенный Vair и тогда, когда его папка открыта через такую ссылку.
+#### Linux
+- В режиме TUN с включённым kill-switch программы работают и по UDP. Серверы Hysteria2 проходят тесты при подключённом VPN.
+
+### Безопасность
+- **IPv6: Blocked / IPv6: Заблокирован** действует на всё, что идёт мимо VPN: сайты, страны и приложения без VPN, сайты обхода DPI, программы, привязанные к сетевому адаптеру, проверку сети Windows и серверы DNS с адресом IPv6. В режиме TUN — с kill-switch и без него.
+- Режим PROXY на движке xray: с IPv6 **Blocked / Заблокирован** сайты без VPN не открываются по IPv6.
+- UDP: маршрут выбирается для каждого адреса отдельно. Если программа с одного порта обращается к адресу без VPN и к другим адресам, мимо VPN уходит только то, что предназначено первому.
+- Режим TUN с включённым **TUN FakeIP**: после смены сервера или нового подключения адреса, полученные программами до этого, не ведут на другой сайт и не выходят мимо VPN.
+#### Windows
+- Kill-switch в режиме TUN и постоянная блокировка не выпускают через сетевой адаптер пакеты с адресом туннеля, в том числе во время смены сервера.
+#### Linux
+- С IPv6 **Direct / Напрямую** и включённой защитой от утечек DNS запросы имён не уходят провайдеру по IPv6.
+
+---
+
+### Changed
+- When your own DNS server has an IPv6 address and IPv6 is set to **Blocked**, the field says that such a server is not asked.
+
+### Fixed
+- Names are answered by the **TUN Remote DNS** you picked, with **FakeIP** on and with servers on the xray engine too. When it blocks a name, the connection is not made.
+- A **TUN Remote DNS** set by its name also works with WireGuard servers.
+#### Windows
+- In TUN mode the server tests go around the VPN also when the folder with the engines is opened through a link (a junction) or a drive made with `subst`.
+- Uninstalling closes a running Vair also when its folder is opened through such a link.
+#### Linux
+- In TUN mode with the kill-switch on, programs work over UDP too. Hysteria2 servers pass the tests while the VPN is connected.
+
+### Security
+- **IPv6: Blocked** covers everything that goes around the VPN: sites, countries and programs without VPN, the DPI bypass sites, programs bound to the network adapter, the network check of Windows and DNS servers at IPv6 addresses. In TUN mode, with the kill-switch and without it.
+- PROXY mode on the xray engine: with IPv6 set to **Blocked**, sites without VPN are not opened over IPv6.
+- UDP: the route is chosen for each address separately. When a program uses one port for an address without VPN and for others, only what is meant for the first one goes around the VPN.
+- TUN mode with **TUN FakeIP** on: after a change of server or a new connection, the addresses that programs got before it do not lead to another site and do not go around the VPN.
+#### Windows
+- The kill-switch in TUN mode and the persistent block let no packets with the tunnel's address out by the network adapter, also while the server is being changed.
+#### Linux
+- With IPv6 set to **Direct** and DNS leak protection on, name queries do not go to the provider over IPv6.
+
 ## [3.1.3] - 2026-12-25
 
 ### Изменено

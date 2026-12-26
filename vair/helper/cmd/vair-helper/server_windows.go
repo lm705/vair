@@ -7,6 +7,7 @@ import (
 	"io"
 	"log"
 	"net"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"strings"
@@ -97,6 +98,7 @@ type server struct {
 	iface    string   // the running tunnel's adapter
 	stack    string   // its TCP/IP stack: gvisor needs no inbound rule
 	starting string   // the adapter of a tunnel being started
+	openIPv6 func()   // ends the running tunnel's IPv6 block; nil when it has none
 
 	// adapterMu is held while a start names its adapter and around each
 	// hidden adapter's removal (removeHiddenAdapters). Taken before mu.
@@ -529,7 +531,7 @@ func (srv *server) startTUN(s *session, req *api.Request) error {
 	hadBlock := srv.hasBlock()
 	startBlock := false
 	if req.KillSwitch {
-		o := wfp.BlockOptions{Apps: srv.p.blockApps(), LAN: req.AllowLAN, V6Around: req.IPv6Around}
+		o := wfp.BlockOptions{Starting: true, Apps: srv.p.blockApps(), LAN: req.AllowLAN, V6Around: req.IPv6Around}
 		if err := srv.setBlock(s, o); err != nil {
 			log.Printf("block before the engine for %s: %v", iface, err)
 			s.logf(api.LogLine{Src: "helper", Lvl: "warn",
@@ -567,6 +569,13 @@ func (srv *server) startTUN(s *session, req *api.Request) error {
 	srv.owner, srv.iface, srv.stack = s, iface, stack
 	srv.mu.Unlock()
 
+	if req.BlockIPv6 {
+		if err := srv.blockIPv6(iface, req.ServerIPs); err != nil {
+			log.Printf("IPv6 block for %s: %v", iface, err)
+			s.logf(api.LogLine{Src: "helper", Lvl: "error",
+				Text: "IPv6 could not be blocked outside the tunnel — " + err.Error() + ". Programs that bind to the physical adapter can use it"})
+		}
+	}
 	if req.KillSwitch {
 		// Never fatal, as in the app: a tunnel without its block is the tunnel
 		// as it was, and the log and the leak check both say what it lacks.
@@ -626,13 +635,16 @@ func (srv *server) engineDied(s *session, run int) {
 // by itself as well, when nobody has yet.
 func (srv *server) stopTunnel() {
 	srv.mu.Lock()
-	had, stack := srv.owner != nil, srv.stack
-	srv.owner, srv.iface, srv.stack = nil, "", ""
+	had, stack, openIPv6 := srv.owner != nil, srv.stack, srv.openIPv6
+	srv.owner, srv.iface, srv.stack, srv.openIPv6 = nil, "", "", nil
 	srv.mu.Unlock()
 	if !had && !srv.eng.running() {
 		return
 	}
 	srv.eng.stop()
+	if openIPv6 != nil {
+		openIPv6()
+	}
 	srv.afterEngine(stack)
 }
 
@@ -720,6 +732,36 @@ func (srv *server) tunnelBlock(s *session, iface string, lan, v6Around bool) err
 	}
 	o := wfp.BlockOptions{Tunnel: luid, Apps: srv.p.blockApps(), LAN: lan, V6Around: v6Around}
 	return srv.setBlock(s, o)
+}
+
+// blockIPv6 keeps IPv6 from leaving around the tunnel on iface until it is
+// stopped (wfp's ipv6Policy). Apart from the kill-switch's block: no setting of
+// that one lets IPv6 out, and it is not one the user is shown or can release.
+func (srv *server) blockIPv6(iface string, servers []string) error {
+	luid, err := srv.waitLUID(iface)
+	if err != nil {
+		return err
+	}
+	o := wfp.BlockOptions{Tunnel: luid, Apps: srv.p.blockApps(), OnlyIPv6: true}
+	for _, s := range servers[:min(len(servers), api.MaxServerIPs)] {
+		if a, err := netip.ParseAddr(s); err == nil {
+			o.Servers = append(o.Servers, a)
+		}
+	}
+	end, err := srv.sys.openIPv6Block(o)
+	if err != nil {
+		return err
+	}
+	srv.mu.Lock()
+	stopped := srv.iface != iface // the engine died meanwhile
+	if !stopped {
+		srv.openIPv6 = end
+	}
+	srv.mu.Unlock()
+	if stopped {
+		end()
+	}
+	return nil
 }
 
 // waitLUID finds the tunnel's adapter, which the engine creates a moment after

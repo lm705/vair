@@ -1,9 +1,11 @@
 package core
 
 import (
+	"math/rand/v2"
 	"net"
 	"sort"
 	"strings"
+	"sync/atomic"
 
 	"vair/internal/dpi"
 	"vair/internal/link"
@@ -51,6 +53,13 @@ func (s *AppSettings) dialOptions() *enginecfg.Options {
 // told apart from "edited since this connection started, not loaded yet".
 func proxySession(engine string) *enginecfg.Session { return newSession(engine, false) }
 func tunSession() *enginecfg.Session                { return newSession("singbox", true) }
+
+// lastFakeIPPart numbers the tunnels for FakeIPPart. In memory alone; it begins
+// anywhere, so that a program started again is not likely to begin with the part
+// it had ended with.
+var lastFakeIPPart atomic.Uint32
+
+func init() { lastFakeIPPart.Store(rand.Uint32()) }
 
 func newSession(engine string, tun bool) *enginecfg.Session {
 	set := settingsNow()
@@ -103,14 +112,13 @@ func newSession(engine string, tun bool) *enginecfg.Session {
 	}
 	xray, singbox := engineBins()
 	s.Engines = []string{xray, singbox}
+	s.SystemDNS = systemDNSAddrs()
 
 	if !tun {
 		s.EngineResolves = proxyBlockStopsSystemDNS && set.ProxyKillSwitch
-		if s.EngineResolves {
-			s.SystemDNS = systemDNSAddrs()
-		}
 	} else {
 		s.SearchDomains = searchDomains()
+		s.FakeIPPart = lastFakeIPPart.Add(1)
 		s.TunnelIPv6 = tunTakesIPv6(s.IPv6)
 		if set.TunShareProxy {
 			s.Share = &enginecfg.Share{Bind: set.proxyBind()}

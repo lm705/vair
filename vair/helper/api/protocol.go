@@ -24,7 +24,7 @@ import (
 // keeps running the old code until it is reinstalled. Without a version, that
 // mismatch shows up as a request the helper half-understands. With one, it
 // shows up as a message telling the user to reinstall the helper.
-const ProtocolVersion = 8
+const ProtocolVersion = 9
 
 // Protocol 4: the kill-switch follows the session on Linux as it does on
 // Windows — kill_switch turns it on or off for the running tunnel, and a stop
@@ -67,6 +67,11 @@ const ProtocolVersion = 8
 // the engine. An app must send UDP servers only to a helper that speaks 8 — a
 // helper of 7 would take them for TLS servers. And diagnostics: what the
 // service alone can see, for the diagnostics report.
+//
+// Protocol 9: start_tun may ask that no IPv6 leaves around the tunnel
+// (Request.BlockIPv6), with the kill-switch or without it, or that no DNS does
+// over IPv6 (Request.HoldIPv6DNS). An older helper would take the request and
+// leave that out without a word.
 
 // SocketPath is where the helper listens, and DirPath the directory systemd
 // creates for it (RuntimeDirectory=vair, mode 0750, group = the installing
@@ -278,6 +283,19 @@ type Request struct {
 	// session block: the user sent IPv6 around the tunnel, and blocking it
 	// would take away what they chose to keep. DNS on port 53 stays held in.
 	IPv6Around bool `json:"ipv6_around,omitempty"`
+
+	// BlockIPv6, on start_tun (protocol 9), keeps IPv6 from leaving around the
+	// tunnel for as long as it is up, whatever KillSwitch says: the tunnel
+	// refuses what comes into it, and this is for programs bound to a physical
+	// interface and for the engine's questions to the system's DNS servers. The
+	// local network and ServerIPs stay reachable.
+	BlockIPv6 bool `json:"block_ipv6,omitempty"`
+
+	// HoldIPv6DNS, on start_tun (protocol 9, Linux), refuses DNS on port 53 over
+	// IPv6 to everything but the engine: with IPv6 sent around the tunnel, a
+	// question asked over it does not come in to be answered there. On Windows
+	// the engine's own filters refuse it.
+	HoldIPv6DNS bool `json:"hold_ipv6_dns,omitempty"`
 
 	// Enable turns persistent_block and session_block on or off.
 	Enable bool `json:"enable,omitempty"`
@@ -759,7 +777,7 @@ func (c *Conn) readLine() ([]byte, error) {
 }
 
 // MinProtocolVersion is the oldest protocol a helper still answers an app in.
-// Protocols 6 to 8 only added requests and fields: nothing an app speaking 5
+// Protocols 6 to 9 only added requests and fields: nothing an app speaking 5
 // sends means anything else now. And 2.7.x, which speaks 5, accepts only a
 // helper that answers exactly that — so once a newer Vair had installed its
 // service, an older copy could not use TUN at all, and its "Repair" could not

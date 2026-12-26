@@ -6,8 +6,9 @@
 //	helper-probe hello start=C:\vair\tun.json,ks wait=5 status stop
 //	helper-probe -anon hello            (must be refused: no identity)
 //
-// Steps: hello, status, blockstatus, ping, start=<config file>[,ks][,lan],
-// stop, stopkeep, ks=on|off, session=on|off, persist=on|off,
+// Steps: hello[=<protocol>], status, blockstatus, ping,
+// start=<config file>[,ks][,lan][,noipv6][,srv=<ip>]… (noipv6 is "IPv6:
+// Blocked"), stop, stopkeep, ks=on|off, session=on|off, persist=on|off,
 // firewall=<remote>,<http>,<socks>, ruleset=<file>, wait=<seconds>.
 package main
 
@@ -122,7 +123,12 @@ func run(anon, noCheck bool, steps []string) error {
 		var req *api.Request
 		switch name {
 		case "hello":
-			req = &api.Request{Op: api.OpHello, Protocol: api.ProtocolVersion}
+			// hello=<n> speaks an older app's protocol.
+			p := api.ProtocolVersion
+			if n, err := strconv.Atoi(arg); err == nil && n > 0 {
+				p = n
+			}
+			req = &api.Request{Op: api.OpHello, Protocol: p}
 		case "status":
 			req = &api.Request{Op: api.OpStatus}
 		case "blockstatus":
@@ -137,11 +143,16 @@ func run(anon, noCheck bool, steps []string) error {
 			}
 			req = &api.Request{Op: api.OpStartTUN, Config: cfg, LeaseSec: 60}
 			for _, p := range parts[1:] {
-				switch p {
+				k, v, _ := strings.Cut(p, "=")
+				switch k {
 				case "ks":
 					req.KillSwitch = true
 				case "lan":
 					req.AllowLAN = true
+				case "noipv6":
+					req.BlockIPv6 = true
+				case "srv":
+					req.ServerIPs = append(req.ServerIPs, v)
 				default:
 					return fmt.Errorf("start: unknown option %q", p)
 				}

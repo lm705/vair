@@ -70,7 +70,7 @@ func TestTheProxyBlockIsTheSessionsOwn(t *testing.T) {
 	set(false)
 	conn(ConnConnected)
 	engageProxyKillSwitch()
-	if len(opened) != 1 || opened[0].Tunnel != 0 || !killswitch.SessionHeld() {
+	if len(opened) != 1 || opened[0].Tunnel != 0 || opened[0].Starting || !killswitch.SessionHeld() {
 		t.Fatalf("the proxy session's block did not go up as the session's own: %+v", opened)
 	}
 	if killswitch.Held() {

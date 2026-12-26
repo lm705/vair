@@ -23,7 +23,7 @@ import ConfirmDiscard from './confirm'
 import { pressable } from './press'
 import Group from './setgroup'
 import { supportURL } from './support'
-import { directDNS, dohAddress, isIPAddress, remoteDNS } from './dns'
+import { directDNS, dohAddress, isIPAddress, refusedIPv6, remoteDNS } from './dns'
 import PresetField from './PresetField'
 import type { Preset } from './PresetField'
 import RulesJSON from './RulesJSON'
@@ -1091,6 +1091,18 @@ export default function SettingsModal({
       tt('— or with a routing mode that sends only listed sites through the tunnel'),
     target: 'dns_leak_protection',
   }
+  // What is wrong with an address typed into a field of this window; '' when
+  // nothing is.
+  const testURLProblem = (v: string) =>
+    validTestURL(v) ? '' : tt('Not saved — enter an address that starts with http:// or https://.')
+  // The servers asked past the tunnel. The Remote DNS is asked inside it, where
+  // an IPv6 address goes no further than the VPN server.
+  const outsideDNSProblem = (ok: (v: string) => boolean) => (v: string) =>
+    !ok(v)
+      ? tt('Enter an IP address or an https address with an IP')
+      : refusedIPv6(v, stg.ipv6_mode)
+        ? tt('The server has an IPv6 address, and IPv6 is set to “Blocked”: it is not asked. Enter an IPv4 address')
+        : ''
   const reqAutoOff = (why: string): Req => ({ ok: !stg.auto_connect, text: why })
 
   return (
@@ -1889,8 +1901,8 @@ export default function SettingsModal({
                 <option value="direct">{tt('Direct — outside the VPN')}</option>
               </Select>
             </div>
-            {hint('What happens to IPv6 traffic while connected. Local addresses are not affected. Takes effect on the next connection.', [
-              opt('Blocked', 'IPv6 connections are refused and names resolve to IPv4 addresses only. No IPv6 traffic leaves this computer.', true),
+            {hint('What happens to IPv6 traffic while connected. Local addresses are not affected. The connection to the VPN server itself uses IPv6 only when the server has no other address. In PROXY mode the choice applies to what programs send through the proxy, not to programs that do not use it or to queries to the system DNS. Takes effect on the next connection.', [
+              opt('Blocked', 'IPv6 connections are refused and names resolve to IPv4 addresses only. No IPv6 traffic leaves this computer. DNS servers with an IPv6 address are not asked outside the tunnel: another of the system’s servers or the default one is asked instead.', true),
               opt('Through the VPN', 'IPv6 goes through the server, if the server supports it. If it does not, the log says so and IPv4 keeps working.'),
               opt('Direct — outside the VPN', 'IPv6 bypasses the tunnel and uses your real address. Choose it only if you need resources reachable over IPv6 alone.'),
             ])}
@@ -1912,7 +1924,7 @@ export default function SettingsModal({
                 <Toggle on={!stg.fakeip_disabled} onChange={(v) => apply({ fakeip_disabled: !v })} />
               </div>
               {hint('How Vair answers programs\' DNS queries. Works only with DNS leak protection on, and is not used in the modes that tunnel only listed sites. Takes effect on the next connection.', [
-                whenOn('a program gets a placeholder address at once, and Vair finds the real one inside the tunnel when the connection is made. This is faster, and no DNS query leaves before the tunnel exists. A placeholder is valid for a few seconds; addresses are handed out afresh with every connection. Programs that do their own DNS and expect real addresses may not work.'),
+                whenOn('a program gets a placeholder address at once, and the real one is found inside the tunnel when the connection is made: through the Remote DNS you picked or, if it is the default one, usually on the VPN server itself. This is faster, and no DNS query leaves before the tunnel exists. A placeholder is valid for a few seconds; addresses are handed out afresh with every connection. Programs that do their own DNS and expect real addresses may not work.'),
                 whenOff('the real address is resolved through the tunnel before the connection starts. Every program understands such an answer.', true),
               ])}
               </Dependent>
@@ -1927,8 +1939,7 @@ export default function SettingsModal({
                 value={stg.bootstrap_dns || ''}
                 onSave={(v) => apply({ bootstrap_dns: v })}
                 placeholder="9.9.9.9"
-                usable={dohAddress}
-                why={tt('Enter an IP address or an https address with an IP')}
+                problem={outsideDNSProblem(dohAddress)}
                 tt={tt}
               />
               {hint('The DNS server Vair asks for the address of the VPN server itself. The address is needed before the tunnel is up, so the query goes outside it. If the server does not answer, Vair asks the system DNS (unless the next setting forbids it) and says so in the log. Configurations with an IP address instead of a name need no query. Takes effect on the next connection and the next server check.', [
@@ -1949,8 +1960,7 @@ export default function SettingsModal({
                 value={stg.direct_dns || ''}
                 onSave={(v) => apply({ direct_dns: v })}
                 placeholder="77.88.8.8 · https://IP/dns-query"
-                usable={directDNS}
-                why={tt('Enter an IP address or an https address with an IP')}
+                problem={outsideDNSProblem(directDNS)}
                 tt={tt}
               />
               {hint('The DNS server for sites that open outside the tunnel: the sites of countries left direct in “Everything except selected countries”, the without-VPN rules, and, in the modes that tunnel only listed sites, every site not on those lists. In “All traffic through VPN” it is used only for names on the without-VPN list. In PROXY mode it answers for the sites outside the proxy while the PROXY kill-switch is on. Local names (.lan, .local, .home, .internal) always go to the system DNS. Takes effect on the next connection.', [
@@ -1965,8 +1975,7 @@ export default function SettingsModal({
                 value={stg.remote_dns || ''}
                 onSave={(v) => apply({ remote_dns: v })}
                 placeholder="https://1.1.1.1/dns-query"
-                usable={remoteDNS}
-                why={tt('Enter a DoH address (https://…) or an IP address')}
+                problem={(v) => (remoteDNS(v) ? '' : tt('Enter a DoH address (https://…) or an IP address'))}
                 tt={tt}
               />
               {hint('The DNS server for sites that open through the tunnel — in most modes, nearly all traffic. Queries travel inside the tunnel and your provider does not see them. Without DNS leak protection it is used only in the modes that tunnel only listed sites, and only for the names on those lists. In PROXY mode it answers for WireGuard configurations, which cannot pass a site\'s name to the server. Takes effect on the next connection.', [
@@ -2105,8 +2114,7 @@ export default function SettingsModal({
               value={stg.ping_test_url || ''}
               onSave={(v) => apply({ ping_test_url: v })}
               placeholder="https://..."
-              usable={validTestURL}
-              why={tt('Not saved — enter an address that starts with http:// or https://.')}
+              problem={testURLProblem}
               tt={tt}
             />
             {hint('The address the ping test requests. Any HTTP response counts, including an error — only the time until it arrives is measured.', [
@@ -2119,8 +2127,7 @@ export default function SettingsModal({
               value={stg.check_ip_url || ''}
               onSave={(v) => apply({ check_ip_url: v })}
               placeholder="https://..."
-              usable={validTestURL}
-              why={tt('Not saved — enter an address that starts with http:// or https://.')}
+              problem={testURLProblem}
               tt={tt}
             />
             {hint('The service the check IP button uses to find your public address. In bypass routing modes this host always goes through the tunnel, so the result reflects the VPN connection.', [
@@ -2135,8 +2142,7 @@ export default function SettingsModal({
               value={stg.speed_test_url || ''}
               onSave={(v) => apply({ speed_test_url: v })}
               placeholder="https://..."
-              usable={validTestURL}
-              why={tt('Not saved — enter an address that starts with http:// or https://.')}
+              problem={testURLProblem}
               tt={tt}
             />
             {hint('The file the speed test downloads. The test runs for the number of seconds set above however large the file is, so any big enough file will do — what matters is that the host itself is fast.', [
@@ -2150,8 +2156,7 @@ export default function SettingsModal({
               value={stg.speed_test_url_fallback || CACHEFLY}
               onSave={(v) => apply({ speed_test_url_fallback: v })}
               placeholder="https://..."
-              usable={validTestURL}
-              why={tt('Not saved — enter an address that starts with http:// or https://.')}
+              problem={testURLProblem}
               tt={tt}
             />
             {hint('A second file for the speed test, used when the main one answers with one of the HTTP codes set below. Public test files rate-limit a whole tab being measured one configuration after another.', [
@@ -2210,8 +2215,7 @@ export default function SettingsModal({
               value={stg.tunnel_check_url || ''}
               onSave={(v) => apply({ tunnel_check_url: v })}
               placeholder="https://..."
-              usable={validTestURL}
-              why={tt('Not saved — enter an address that starts with http:// or https://.')}
+              problem={testURLProblem}
               tt={tt}
             />
             {hint('The address Vair requests to make sure traffic goes through the server: right after connecting, in the checks of AUTO and of "Disconnect when the server stops answering", and for the ping in the connection bar. This request always goes through the VPN, whatever the rules and the DPI bypass do with the address. Any answer but a server error (5xx) counts. Takes effect on the next connection.', [

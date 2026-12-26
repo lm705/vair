@@ -2,6 +2,7 @@ package killswitch
 
 import (
 	"fmt"
+	"net/netip"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -110,6 +111,27 @@ func EngageProxy(p Policy) (bool, error) {
 	return true, nil
 }
 
+// BlockIPv6 keeps IPv6 from leaving around the tunnel on iface ("IPv6:
+// Blocked"), with the kill-switch or without it, until the function it returns is
+// called; the service does the same for its tunnel. Not one of the blocks this
+// package shows and releases: no setting of the kill-switch lets IPv6 out.
+func BlockIPv6(iface string, p Policy) (end func()) {
+	o, err := blockOptions(iface, p)
+	if err == nil {
+		o.OnlyIPv6 = true
+		for _, s := range p.Servers {
+			if a, err := netip.ParseAddr(s); err == nil {
+				o.Servers = append(o.Servers, a)
+			}
+		}
+		if end, err = machine.Open(o); err == nil {
+			return end
+		}
+	}
+	Logf("error", "IPv6 could not be blocked outside the tunnel — %v. Programs that bind to the physical adapter can use it", err)
+	return func() {}
+}
+
 // engageSession puts the block for the session on iface up — iface ""
 // for a proxy session, which has no tunnel — replacing the one standing, if
 // any, in a single step.
@@ -150,7 +172,7 @@ func EngageStart(p Policy) (undo func()) {
 	session.Unlock()
 	o, err := blockOptions("", p)
 	if err == nil {
-		o.V6Around = p.V6Around
+		o.Starting, o.V6Around = true, p.V6Around
 		err = replaceSession(o)
 	}
 	if err != nil {

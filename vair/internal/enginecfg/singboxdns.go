@@ -2,6 +2,7 @@ package enginecfg
 
 import (
 	"fmt"
+	"net"
 	"net/netip"
 	"net/url"
 	"strconv"
@@ -33,8 +34,8 @@ import (
 //     the tunnel. FakeIP cannot be `final` — sing-box 1.13+ rejects
 //     that with "default server cannot be fakeip".
 //   - dns-fakeip (FakeIP, optional) — used only via a rule that
-//     matches `query_type` A/AAAA. Returns 198.18.0.0/15 pseudo-
-//     addresses immediately; real resolution happens once the
+//     matches `query_type` A/AAAA. Returns pseudo-addresses of
+//     198.18.0.0/15 immediately; real resolution happens once the
 //     connection is dialled through the proxy.
 //
 // Rule ordering (matters) — the order routing applies the same lists in:
@@ -73,7 +74,7 @@ func (s *Session) singboxDNS(leakProtect, useFakeIP bool) map[string]interface{}
 	// mid-handshake (curl: SSL connect error on every dual-stack site).
 	if !leakProtect {
 		servers := []interface{}{
-			map[string]interface{}{"tag": "dns-local", "type": "local"},
+			s.systemDNSServer("dns-local"),
 			s.directDNSServer(),
 		}
 		m := map[string]interface{}{
@@ -90,7 +91,7 @@ func (s *Session) singboxDNS(leakProtect, useFakeIP bool) map[string]interface{}
 	servers := []interface{}{
 		// The system resolver, for the names only the local network knows
 		// (dnsLocalNames) and for nothing else.
-		map[string]interface{}{"tag": "dns-local", "type": "local"},
+		s.systemDNSServer("dns-local"),
 		// No bootstrap server: the VPN server's name is resolved by Vair
 		// before the engine starts (lookupBootstrap, over DoH), and the
 		// engine's own direct lookups go to Direct DNS.
@@ -105,12 +106,12 @@ func (s *Session) singboxDNS(leakProtect, useFakeIP bool) map[string]interface{}
 		fake := map[string]interface{}{
 			"tag":         "dns-fakeip",
 			"type":        "fakeip",
-			"inet4_range": "198.18.0.0/15",
+			"inet4_range": s.fakeIPPart(IPv4FakeRange),
 		}
 		// A v6 pool only when the tunnel carries v6: a fake address nothing
 		// routes is an address nothing can connect to.
 		if s.IPv6 == IPv6Tunnel {
-			fake["inet6_range"] = IPv6FakeRange
+			fake["inet6_range"] = s.fakeIPPart(IPv6FakeRange)
 		}
 		servers = append(servers, fake)
 	}
@@ -207,7 +208,7 @@ func (s *Session) dnsDirectRules(servers *[]interface{}, tunnelled string) []int
 	if tunnelled != "dns-local" {
 		rules = append(rules, s.dnsSearchedSiteRules(tunnelled)...)
 	}
-	rules = append(rules, dnsLocalRules()...)
+	rules = append(rules, s.dnsLocalRules(servers)...)
 
 	// 1b. The tunnel check's name, the way tunnelled names resolve: the route
 	// takes it through the tunnel ahead of every list below (CheckTarget).
@@ -288,11 +289,18 @@ func LocalName(host string) bool {
 // every module has) — but not the reverse lookups of the tunnel's own addresses.
 // Those have no names, and the router that was asked for one learned from it
 // that this computer has a VPN up, and which program's.
-func dnsLocalRules() []interface{} {
-	return []interface{}{
+//
+// The names in .local are asked of the devices themselves (mDNS), which "local"
+// does and a server named in its place (systemDNSServer) does not.
+func (s *Session) dnsLocalRules(servers *[]interface{}) []interface{} {
+	rules := []interface{}{
 		map[string]interface{}{"domain_suffix": tunReverseNames, "action": "predefined", "rcode": "NXDOMAIN"},
-		map[string]interface{}{"domain_suffix": dnsLocalNames, "server": "dns-local"},
 	}
+	if s.NamedSystemDNS() != "" {
+		*servers = append(*servers, map[string]interface{}{"tag": "dns-mdns", "type": "local"})
+		rules = append(rules, map[string]interface{}{"domain_suffix": []string{"local"}, "server": "dns-mdns"})
+	}
+	return append(rules, map[string]interface{}{"domain_suffix": dnsLocalNames, "server": "dns-local"})
 }
 
 // dnsListRules turns one of the user's rule lists into DNS rules that send its
@@ -365,7 +373,7 @@ func (s *Session) withIndependentCache(m map[string]interface{}) {
 // (sniff + the same lists, attached to the route by applySingboxMode).
 func (s *Session) singboxDNSDirect(tunnelled, tunnelledSets []string) map[string]interface{} {
 	servers := []interface{}{
-		map[string]interface{}{"tag": "dns-local", "type": "local"},
+		s.systemDNSServer("dns-local"),
 		s.directDNSServer(),
 		s.remoteDNSServer(), // dns-remote (DoH through the proxy outbound)
 	}
@@ -390,7 +398,7 @@ func (s *Session) singboxDNSDirect(tunnelled, tunnelledSets []string) map[string
 	// the public one that is this module's default. Not a site's with the
 	// network's ending after it.
 	rules = append(rules, s.dnsSearchedSiteRules(tunServer)...)
-	rules = append(rules, dnsLocalRules()...)
+	rules = append(rules, s.dnsLocalRules(&servers)...)
 	// The tunnel check's name through the tunnel, as its route goes, ahead of
 	// the direct lists and the DPI sites (CheckTarget).
 	if r := s.checkDNSRule(tunServer); r != nil {
@@ -500,21 +508,6 @@ var fakeIPExcluded = []string{
 	"time.nist.gov", "time.cloudflare.com", "time.google.com",
 }
 
-// fakeIPTTL is how long a placeholder answer may be kept, in seconds.
-//
-// The placeholders are handed out afresh by every engine — every connection,
-// every switch AUTO makes — and the same address soon stands for another name.
-// With the default ten minutes, a name a program had cached went on pointing at
-// the address it had in the last session: harmless for the web, where the
-// engine reads the real name from TLS or the Host header, but a connection
-// that carries no name — SSH, RDP, a game over UDP — went to whatever the
-// address now stands for. A few seconds make that window as short. The
-// lookups it costs are answered by the engine itself, on this machine.
-//
-// Not by keeping the table on disk across sessions, which sing-box can do:
-// that file would be a list of the sites visited.
-const fakeIPTTL = 5
-
 // The Direct and Remote DNS a session has when nothing else is set.
 const (
 	DefaultDirectDNS = "77.88.8.8"
@@ -533,9 +526,42 @@ const DirectDNSSystem = "system"
 // chosen.
 func (s *Session) directDNSServer() map[string]interface{} {
 	if strings.EqualFold(s.DirectDNS, DirectDNSSystem) {
-		return map[string]interface{}{"tag": "dns-direct", "type": "local"}
+		if len(s.SystemDNS) > 0 && len(s.systemDNS()) == 0 {
+			overBlockedIPv6("system's", s.SystemDNS[0], s.IPv6, DefaultDirectDNS)
+			return DirectDNS("", s.IPv6).singbox("dns-direct")
+		}
+		return s.systemDNSServer("dns-direct")
 	}
-	return DirectDNS(s.DirectDNS).singbox("dns-direct")
+	return DirectDNS(s.DirectDNS, s.IPv6).singbox("dns-direct")
+}
+
+// systemDNSServer is the system's resolver as a server of sing-box's. "local"
+// asks the servers of the network the computer is in, at IPv6 addresses too, and
+// on Windows nothing outside sing-box can stop that at once: its own filters let
+// its packets out ahead of ours (see wfp's ipv6Policy). So where one of them is
+// not to be asked, another is named.
+func (s *Session) systemDNSServer(tag string) map[string]interface{} {
+	if addr := s.NamedSystemDNS(); addr != "" {
+		return map[string]interface{}{"tag": tag, "type": "udp", "server": addr}
+	}
+	return map[string]interface{}{"tag": tag, "type": "local"}
+}
+
+// NamedSystemDNS is the one of the system's resolvers that sing-box is told to
+// ask, or "" when it is left to find them itself: IPv6 is not blocked, none of
+// them is out on the internet at an IPv6 address, or there is no other.
+func (s *Session) NamedSystemDNS() string {
+	rest := s.systemDNS()
+	if len(rest) == len(s.SystemDNS) {
+		return ""
+	}
+	for _, a := range rest {
+		// A link-local address means nothing without its interface.
+		if ip := net.ParseIP(a); ip != nil && !ip.IsLinkLocalUnicast() {
+			return a
+		}
+	}
+	return ""
 }
 
 // bypassDNSServer is the resolver for the DPI-bypass sites' names: DoH to
@@ -543,7 +569,7 @@ func (s *Session) directDNSServer() map[string]interface{} {
 // of each covers the address — with no detour, so the query leaves directly,
 // like the sites themselves. Nil when the user chose Direct DNS instead.
 func (s *Session) bypassDNSServer() map[string]interface{} {
-	addr, port, path, ok := BypassDoH(s.BypassDNS)
+	addr, port, path, ok := BypassDoH(s.BypassDNS, s.IPv6)
 	if !ok {
 		return nil
 	}
@@ -574,8 +600,17 @@ var bypassDoHPresets = map[string]string{
 // address, its port (0 for 443) and the path of its DoH endpoint; ok is false
 // for Direct DNS. An own value is an address ("9.9.9.9", "[2620:fe::fe]") or an
 // https URL whose host is an address; anything else — a name would need a
-// resolver of its own first — falls back to the default, and the log says so.
-func BypassDoH(setting string) (addr string, port int, path string, ok bool) {
+// resolver of its own first — falls back to the default, and the log says so. So
+// does an IPv6 address while ipv6, the IPv6 setting, is IPv6Blocked.
+func BypassDoH(setting, ipv6 string) (addr string, port int, path string, ok bool) {
+	addr, port, path, ok = bypassDoH(setting)
+	if ok && overBlockedIPv6("DPI-bypass sites'", addr, ipv6, bypassDoHPresets[""]) {
+		return bypassDoH("")
+	}
+	return addr, port, path, ok
+}
+
+func bypassDoH(setting string) (addr string, port int, path string, ok bool) {
 	v := setting
 	if v == "direct" {
 		return "", 0, "", false

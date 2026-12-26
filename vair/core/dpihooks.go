@@ -38,6 +38,7 @@ func init() {
 	dpi.TestsRunning = func() bool { return testsRun(ofKind(testPing, testSpeed, testExit, testSites)) }
 
 	dpi.DirectDNS = currentDirectDNS
+	dpi.IPv6 = ipv6Mode
 	dpi.ChannelClient = ownHTTPClient
 	dpi.Version = appVersion
 	dpi.DataDir = DataDir

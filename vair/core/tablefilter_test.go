@@ -1,6 +1,10 @@
 package core
 
-import "testing"
+import (
+	"testing"
+
+	"vair/internal/subscription"
+)
 
 // Codes are compared whole: ss does not find vless, tls is a security and not a
 // word in a name, hy2 and wg are the protocols they abbreviate.
@@ -42,7 +46,7 @@ func TestTheTabListSaysWhatTheTableCannotSee(t *testing.T) {
 	PasteChunk(tab, configLines("AAA", "BBB"))
 	state.mu.Lock()
 	state.tabs[1].ExcludeFilter = []string{"name:a", "name:b"}
-	state.tabs[1].Subs = []subMeta{{URL: "https://example.invalid/x", Error: "HTTP 404"}}
+	state.tabs[1].Subs = []subscription.Meta{{URL: "https://example.invalid/x", Error: "HTTP 404"}}
 	state.mu.Unlock()
 	var dto TabDTO
 	for _, d := range Tabs() {

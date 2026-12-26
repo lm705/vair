@@ -1,6 +1,7 @@
 package enginecfg
 
 import (
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -31,7 +32,7 @@ func (s *Session) xrayDNS() map[string]interface{} {
 		return nil
 	}
 	var servers []interface{}
-	if doh := bypassDoHURL(s.BypassDNS); doh != "" {
+	if doh := bypassDoHURL(s.BypassDNS, s.IPv6); doh != "" {
 		var domains []string
 		for _, r := range xrayRules(classifyRules(s.BypassSites), "direct") {
 			if m, ok := r.(map[string]interface{}); ok {
@@ -54,7 +55,7 @@ func (s *Session) xrayDNS() map[string]interface{} {
 	// The names only the local network knows, of its own resolvers alone: the
 	// Direct DNS cannot answer them and has no business being asked.
 	if !strings.EqualFold(s.DirectDNS, DirectDNSSystem) {
-		for _, a := range s.SystemDNS {
+		for _, a := range s.systemDNS() {
 			servers = append(servers, map[string]interface{}{
 				"address": a, "domains": xrayLocalNames(), "skipFallback": true,
 			})
@@ -88,8 +89,8 @@ func (s *Session) applyXrayDNS(cfg map[string]interface{}) {
 
 // bypassDoHURL is bypassDNSServer's resolver in xray's form, sent from this machine
 // without the routing ("+local"). Empty when the user chose Direct DNS.
-func bypassDoHURL(setting string) string {
-	addr, port, path, ok := BypassDoH(setting)
+func bypassDoHURL(setting, ipv6 string) string {
+	addr, port, path, ok := BypassDoH(setting, ipv6)
 	if !ok {
 		return ""
 	}
@@ -108,9 +109,9 @@ func bypassDoHURL(setting string) string {
 // default, which the log names.
 func (s *Session) xrayDirectDNS() []interface{} {
 	if strings.EqualFold(s.DirectDNS, DirectDNSSystem) {
-		if len(s.SystemDNS) > 0 {
+		if addrs := s.systemDNS(); len(addrs) > 0 {
 			var out []interface{}
-			for _, a := range s.SystemDNS {
+			for _, a := range addrs {
 				out = append(out, a)
 			}
 			return out
@@ -118,7 +119,7 @@ func (s *Session) xrayDirectDNS() []interface{} {
 		Logf("warning", "DNS: the system's resolvers could not be read — the proxy engine asks %s for the sites it sends out directly", DefaultDirectDNS)
 		return []interface{}{DefaultDirectDNS}
 	}
-	d := DirectDNS(s.DirectDNS)
+	d := DirectDNS(s.DirectDNS, s.IPv6)
 	switch {
 	case d.Type == "https":
 		return []interface{}{strings.Replace(d.URL(), "https://", "https+local://", 1)}
@@ -126,6 +127,15 @@ func (s *Session) xrayDirectDNS() []interface{} {
 		return []interface{}{map[string]interface{}{"address": d.Host, "port": d.Port}}
 	}
 	return []interface{}{d.Host}
+}
+
+// systemDNS are the system's own resolvers, without the ones out on the internet
+// at an IPv6 address while IPv6 is blocked.
+func (s *Session) systemDNS() []string {
+	if s.IPv6 != IPv6Blocked {
+		return s.SystemDNS
+	}
+	return slices.DeleteFunc(slices.Clone(s.SystemDNS), PublicIPv6)
 }
 
 // xrayLocalNames are the local names as xray matches a domain with its

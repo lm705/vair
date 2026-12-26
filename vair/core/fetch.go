@@ -4,7 +4,6 @@ import (
 	"bufio"
 	"bytes"
 	"context"
-	"encoding/base64"
 	"errors"
 	"fmt"
 	"io"
@@ -12,12 +11,11 @@ import (
 	neturl "net/url"
 	"os"
 	"runtime/debug"
-	"strconv"
 	"strings"
 	"time"
-	"unicode/utf8"
 
 	"vair/internal/link"
+	"vair/internal/subscription"
 
 	"vair/internal/netprobe"
 )
@@ -108,7 +106,7 @@ func fetchSources(kind fetchKind) {
 		state.broadcast(SSEEvent{Type: "loading", Payload: nil, Tab: "main"})
 	}
 	var raws []string
-	var subs []subMeta
+	var subs []subscription.Meta
 
 	// Fetch from sources (with fallback — only skip rest if vless configs were received)
 	// failed records why a source didn't yield configs. The built-in sources are
@@ -116,17 +114,17 @@ func fetchSources(kind fetchKind) {
 	// they ALL fail these records are the only explanation the user gets (the
 	// toast and the SOURCES settings modal read them), and previously they were
 	// dropped, leaving a bare "source unavailable" with no reason.
-	var failed []subMeta
+	var failed []subscription.Meta
 	prevSubs := tabSubs("main")
 	for _, src := range sourceDefs {
 		lines, meta, err := fetchURLMeta(src.URL)
 		if err != nil {
-			fmt.Fprintf(os.Stderr, "⚠  fetch %s: %s\n", sourceForLog(src.URL), fetchErrText(err))
-			failed = append(failed, failedMeta(prevSubs, src.URL, netprobe.Short(fetchErrText(err))))
+			fmt.Fprintf(os.Stderr, "⚠  fetch %s: %s\n", subscription.ForLog(src.URL), subscription.ErrText(err))
+			failed = append(failed, failedMeta(prevSubs, src.URL, netprobe.Short(subscription.ErrText(err))))
 			continue
 		}
 		if len(lines) == 0 {
-			fmt.Fprintf(os.Stderr, "⚠  fetch %s: no configurations in the answer\n", sourceForLog(src.URL))
+			fmt.Fprintf(os.Stderr, "⚠  fetch %s: no configurations in the answer\n", subscription.ForLog(src.URL))
 			failed = append(failed, failedMeta(prevSubs, src.URL, noConfigsFound))
 			continue
 		}
@@ -134,7 +132,7 @@ func fetchSources(kind fetchKind) {
 			subs = append(subs, *meta)
 		}
 		raws = append(raws, lines...)
-		fmt.Printf("ℹ  fetched %d lines from %s\n", len(lines), sourceForLog(src.URL))
+		fmt.Printf("ℹ  fetched %d lines from %s\n", len(lines), subscription.ForLog(src.URL))
 		break
 	}
 
@@ -237,85 +235,31 @@ func fetchSources(kind fetchKind) {
 	debug.FreeOSMemory()
 }
 
-// subMeta holds optional subscription metadata: traffic quota / expiry (from the
-// Subscription-Userinfo response header used by Marzban/3x-ui/Remnawave panels)
-// and title / update-interval / date / count (from those response headers OR the
-// leading "#"-comment lines static raw files embed, since a static file can't set
-// its own HTTP headers). All fields are best-effort — anything missing stays zero.
-type subMeta struct {
-	Title          string   `json:"title,omitempty"`
-	URL            string   `json:"url,omitempty"`   // source URL this metadata came from
-	Error          string   `json:"error,omitempty"` // set by the caller when the source failed to load
-	Upload         int64    `json:"upload,omitempty"`
-	Download       int64    `json:"download,omitempty"`
-	Total          int64    `json:"total,omitempty"`
-	Expire         int64    `json:"expire,omitempty"`
-	UpdateInterval string   `json:"update_interval,omitempty"`
-	Updated        string   `json:"updated,omitempty"`
-	Count          int      `json:"count,omitempty"`
-	Info           string   `json:"info,omitempty"`
-	Notes          []string `json:"notes,omitempty"` // any other leading "#"-comment lines, verbatim
-}
-
-// sourceForLog is a source's address as it may be printed: scheme and host.
-// The rest of a subscription link — path and query — is usually the
-// credential itself, the panel's token for this user, and what is printed to
-// stderr does not stay on screen: on Linux a desktop session sends it to the
-// journal.
-func sourceForLog(raw string) string {
-	u, err := neturl.Parse(raw)
-	if err != nil || u.Host == "" {
-		return "(source)"
-	}
-	if (u.Path == "" || u.Path == "/") && u.RawQuery == "" {
-		return u.Scheme + "://" + u.Host
-	}
-	return u.Scheme + "://" + u.Host + "/…"
-}
-
-// fetchErrText is a fetch error without the address in it. Go's HTTP client
-// puts the whole URL into its errors — Get "https://…/sub/<token>": … — and this
-// text is shown in the tab's list of sources and in its notices, which people
-// copy into a bug report or a screenshot. What went wrong is the part after.
-func fetchErrText(err error) string {
-	var ue *neturl.Error
-	if errors.As(err, &ue) && ue.Err != nil {
-		return ue.Err.Error()
-	}
-	return err.Error()
-}
-
 // failedMeta is the record of a source that did not load this time. It keeps
 // what the source said about itself the last time it did — its title, traffic,
 // expiry — with the error added: the configurations from that fetch stay in
 // the tab, and the description above the table used to vanish while they were
 // still there.
-func failedMeta(prev []subMeta, url, errText string) subMeta {
+func failedMeta(prev []subscription.Meta, url, errText string) subscription.Meta {
 	for _, p := range prev {
 		if p.URL == url {
 			p.Error = errText
 			return p
 		}
 	}
-	return subMeta{URL: url, Error: errText}
+	return subscription.Meta{URL: url, Error: errText}
 }
 
 // tabSubs is a copy of a tab's current source records.
-func tabSubs(tabID string) []subMeta {
+func tabSubs(tabID string) []subscription.Meta {
 	state.mu.RLock()
 	defer state.mu.RUnlock()
 	for _, t := range state.tabs {
 		if t.ID == tabID {
-			return append([]subMeta(nil), t.Subs...)
+			return append([]subscription.Meta(nil), t.Subs...)
 		}
 	}
 	return nil
-}
-
-func (m *subMeta) isEmpty() bool {
-	return m.Title == "" && m.Total == 0 && m.Expire == 0 && m.Upload == 0 &&
-		m.Download == 0 && m.UpdateInterval == "" && m.Updated == "" && m.Count == 0 &&
-		m.Info == "" && len(m.Notes) == 0
 }
 
 // subFetchUserAgent is sent on every subscription fetch. Some panels / hosts
@@ -326,170 +270,10 @@ func (m *subMeta) isEmpty() bool {
 // impersonate another product.
 const subFetchUserAgent = "Vair/" + appVersion
 
-// fetchURLMeta fetches a subscription URL and returns both its config lines and
-// any subscription metadata found in the response headers or the body's leading
-// "#"-comments. meta is nil when nothing was found.
-func fetchURLMeta(u string) ([]string, *subMeta, error) {
-	text, headers, err := readSource(u, map[string]string{"User-Agent": subFetchUserAgent})
-	if err != nil {
-		return nil, nil, err
-	}
-
-	// Metadata: response headers first (panels), then the leading "#"-comments
-	// (static files). Parse comments from the RAW text — for a base64 body there
-	// are none, and a plaintext body keeps them at the very top.
-	meta := &subMeta{}
-	parseSubHeaders(headers, meta)
-	parseCommentMeta(text, meta)
-
-	lines := configLinks(text)
-	if meta.isEmpty() {
-		meta = nil
-	} else {
-		meta.URL = u
-		if meta.Count == 0 { // panels don't send a count — show how many we got
-			meta.Count = len(lines)
-		}
-	}
-	return lines, meta, nil
-}
-
-// parseSubHeaders fills meta from the subscription HTTP response headers.
-func parseSubHeaders(headers http.Header, meta *subMeta) {
-	if ui := headers.Get("Subscription-Userinfo"); ui != "" {
-		// "upload=…; download=…; total=…; expire=…" (bytes; expire is unix seconds)
-		for _, kv := range strings.Split(ui, ";") {
-			kv = strings.TrimSpace(kv)
-			eq := strings.IndexByte(kv, '=')
-			if eq < 0 {
-				continue
-			}
-			key := strings.ToLower(strings.TrimSpace(kv[:eq]))
-			n, _ := strconv.ParseInt(strings.TrimSpace(kv[eq+1:]), 10, 64)
-			switch key {
-			case "upload":
-				meta.Upload = n
-			case "download":
-				meta.Download = n
-			case "total":
-				meta.Total = n
-			case "expire":
-				meta.Expire = n
-			}
-		}
-	}
-	if t := headers.Get("Profile-Title"); t != "" && meta.Title == "" {
-		meta.Title = decodeProfileTitle(t)
-	}
-	if iv := headers.Get("Profile-Update-Interval"); iv != "" && meta.UpdateInterval == "" {
-		meta.UpdateInterval = strings.TrimSpace(iv)
-	}
-}
-
-// decodeProfileTitle handles the "base64:<b64>" form (and bare base64) some
-// panels use for Profile-Title; falls back to the raw value.
-//
-// A BARE value is only decoded when the result is sane text (valid UTF-8, no
-// control characters): plenty of ordinary titles are accidentally valid base64
-// ("VairVPN1"), and blindly decoding those turned a readable name into binary
-// noise. An explicit "base64:" prefix is always honoured.
-func decodeProfileTitle(s string) string {
-	s = strings.TrimSpace(s)
-	tagged := strings.HasPrefix(s, "base64:")
-	raw := strings.TrimSpace(strings.TrimPrefix(s, "base64:"))
-	for _, enc := range []*base64.Encoding{base64.StdEncoding, base64.RawStdEncoding,
-		base64.URLEncoding, base64.RawURLEncoding} {
-		dec, err := enc.DecodeString(raw)
-		if err != nil || len(dec) == 0 {
-			continue
-		}
-		out := strings.TrimSpace(string(dec))
-		if tagged || isPlainText(out) {
-			return out
-		}
-	}
-	if tagged {
-		return raw // tagged but undecodable — at least drop the marker
-	}
-	return s
-}
-
-// isPlainText reports whether s is valid UTF-8 without control characters —
-// the guard that keeps a coincidentally-base64 title from being "decoded".
-func isPlainText(s string) bool {
-	if s == "" || !utf8.ValidString(s) {
-		return false
-	}
-	for _, r := range s {
-		if r < 0x20 && r != '\t' {
-			return false
-		}
-		if r == 0xFFFD {
-			return false // replacement char = mis-decoded bytes
-		}
-	}
-	return true
-}
-
-// parseCommentMeta scans the leading "#"-comment block of a static subscription
-// file. It recognises a few well-known fields (title / update-interval / date /
-// count) across English and Russian wording, filling only what a header didn't
-// already provide, and collects EVERY other comment line verbatim into Notes —
-// so any description the author wrote is shown, not just hard-coded keys. Stops
-// at the first config line (or after a small cap) so it never walks a huge body.
-func parseCommentMeta(text string, meta *subMeta) {
-	lines := strings.Split(text, "\n")
-	for i, l := range lines {
-		if i > 100 {
-			break
-		}
-		l = strings.TrimSpace(l)
-		if l == "" {
-			continue
-		}
-		if !strings.HasPrefix(l, "#") {
-			if link.LooksLikeNodeURL(l) {
-				break // reached the configs — no more metadata above
-			}
-			continue
-		}
-		// Strip ALL leading '#', then drop pure separator lines ("######",
-		// "# ====", "# ----") which carry no description.
-		body := strings.TrimSpace(strings.TrimLeft(l, "#"))
-		if body == "" || strings.Trim(body, "=-*_~ \t") == "" {
-			continue
-		}
-		key, val := "", body
-		if colon := strings.IndexByte(body, ':'); colon >= 0 {
-			key = strings.ToLower(strings.TrimSpace(body[:colon]))
-			val = strings.TrimSpace(body[colon+1:])
-		}
-		consumed := false
-		switch {
-		case (strings.HasPrefix(key, "profile-title") || key == "title" || key == "название") && val != "" && meta.Title == "":
-			// Same "base64:<b64>" form as the HTTP header (feeds put the encoded
-			// title in a #profile-title comment too) — decode it, else the raw
-			// "base64:8J+Gky…" string would be shown as the subscription name.
-			meta.Title, consumed = decodeProfileTitle(val), true
-		case strings.HasPrefix(key, "profile-update-interval") && val != "" && meta.UpdateInterval == "":
-			meta.UpdateInterval, consumed = val, true
-		case (strings.HasPrefix(key, "date") || strings.Contains(key, "updated") || strings.Contains(key, "обнов") || key == "дата") && val != "" && meta.Updated == "":
-			meta.Updated, consumed = val, true
-		case (key == "count" || strings.Contains(key, "конфиг") || strings.Contains(key, "config") ||
-			strings.Contains(key, "количеств") || strings.Contains(key, "nodes") ||
-			strings.Contains(key, "servers") || strings.Contains(key, "серверов")) && meta.Count == 0:
-			if f := strings.Fields(val); len(f) > 0 {
-				if n, err := strconv.Atoi(strings.Trim(f[0], ",.")); err == nil {
-					meta.Count, consumed = n, true
-				}
-			}
-		}
-		// Anything not pulled into a structured field is a free-form description
-		// (announcements, usage rules, contacts, …) — keep it so it's shown.
-		if !consumed && len(meta.Notes) < 8 {
-			meta.Notes = append(meta.Notes, cutText(body, 300))
-		}
-	}
+// fetchURLMeta asks a source for its configurations, through the proxy when
+// connected.
+func fetchURLMeta(u string) ([]string, *subscription.Meta, error) {
+	return subscription.Fetch(context.Background(), sourceHTTPClient(0), u, subFetchUserAgent)
 }
 
 var githubAPI = "https://api.github.com"
@@ -520,152 +304,19 @@ func fetchGitHubPATContent(owner, repo, file, pat string) ([]string, error) {
 	if owner == "" || repo == "" || file == "" || pat == "" {
 		return nil, fmt.Errorf("incomplete GitHub config")
 	}
-	text, _, err := readSource(githubContentsURL(owner, repo, file), map[string]string{
+	text, _, err := subscription.Read(context.Background(), sourceHTTPClient(0), githubContentsURL(owner, repo, file), map[string]string{
 		"Authorization":        "Bearer " + pat,
 		"Accept":               "application/vnd.github.raw+json",
 		"X-GitHub-Api-Version": "2022-11-28",
 	})
-	var status httpStatus
+	var status subscription.Status
 	if errors.As(err, &status) {
 		return nil, fmt.Errorf("GitHub API: %d %s", status, http.StatusText(int(status)))
 	}
 	if err != nil {
 		return nil, err
 	}
-	return configLinks(text), nil
-}
-
-// httpStatus is an answer other than 200.
-type httpStatus int
-
-func (s httpStatus) Error() string { return fmt.Sprintf("HTTP %d", int(s)) }
-
-// sourceSilence is how long a source may say nothing. A limit on the whole
-// download cut off a long list on a slow connection every time.
-var sourceSilence = 15 * time.Second
-
-const (
-	sourceAtMost  = 10 * time.Minute
-	maxSourceSize = 64 << 20 // about 250 thousand configurations
-)
-
-// readSource is what a source answers, through the proxy when connected.
-func readSource(u string, headers map[string]string) (string, http.Header, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), sourceAtMost)
-	defer cancel()
-	silent := time.AfterFunc(sourceSilence, cancel)
-	defer silent.Stop()
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
-	if err != nil {
-		return "", nil, err
-	}
-	for k, v := range headers {
-		req.Header.Set(k, v)
-	}
-	tell := func(err error) error {
-		if ctx.Err() != nil {
-			return context.DeadlineExceeded
-		}
-		return err
-	}
-	resp, err := sourceHTTPClient(0).Do(req)
-	if err != nil {
-		return "", nil, tell(err)
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return "", nil, httpStatus(resp.StatusCode)
-	}
-	var b strings.Builder
-	part := make([]byte, 64<<10)
-	for {
-		n, err := resp.Body.Read(part)
-		silent.Reset(sourceSilence)
-		b.Write(part[:min(n, maxSourceSize-b.Len())])
-		if err == io.EOF {
-			break
-		}
-		if err != nil {
-			return "", nil, tell(err)
-		}
-		if b.Len() == maxSourceSize {
-			vlog("warning", "%s holds more than %d MB, the rest is left out", sourceForLog(u), maxSourceSize>>20)
-			break
-		}
-	}
-	return strings.TrimPrefix(b.String(), "\ufeff"), resp.Header, nil
-}
-
-// configLinks are the configurations in what a source answered, a link each: a
-// list of links, the same in base64, or a document (linksFromDocument).
-func configLinks(text string) []string {
-	var links []string
-	for _, l := range strings.Split(linksFromDocument(maybeDecodeBase64Blob(text)), "\n") {
-		if l = strings.TrimSpace(l); link.LooksLikeNodeURL(l) {
-			links = append(links, l)
-		}
-	}
-	return links
-}
-
-// maybeDecodeBase64Blob is the text inside a base64 one: a subscription is often
-// a list of links in base64, sometimes a whole document. Anything else is
-// returned as it was.
-func maybeDecodeBase64Blob(text string) string {
-	sample := text
-	if len(sample) > 500 {
-		sample = sample[:500]
-	}
-	if strings.Contains(sample, "://") {
-		return text // already config URLs
-	}
-	cleaned := strings.Map(func(r rune) rune {
-		switch r {
-		case '\n', '\r', ' ', '\t':
-			return -1
-		}
-		return r
-	}, strings.TrimSpace(text))
-	if cleaned == "" {
-		return text
-	}
-	for _, dec := range []func(string) ([]byte, error){
-		base64.StdEncoding.DecodeString,
-		base64.RawStdEncoding.DecodeString,
-		base64.URLEncoding.DecodeString,
-		base64.RawURLEncoding.DecodeString,
-	} {
-		decoded, err := dec(cleaned)
-		if err != nil {
-			continue
-		}
-		if t := string(decoded); strings.Contains(t, "://") || linksFromDocument(t) != t {
-			return t
-		}
-	}
-	return text
-}
-
-// brokenConfigName is what a config that did not parse is called in the table:
-// the name it carries, when its link has one, and the start of the link when
-// not. A JSON config the checks refused is a long run of base64 otherwise.
-func brokenConfigName(raw string) string {
-	if _, name := link.SplitFragment(raw); strings.TrimSpace(name) != "" {
-		return name
-	}
-	return cutText(raw, 40)
-}
-
-// cutText is the start of a text, at most n bytes of it, never a part of a
-// character.
-func cutText(s string, n int) string {
-	if len(s) <= n {
-		return s
-	}
-	for n > 0 && !utf8.RuneStart(s[n]) {
-		n--
-	}
-	return s[:n]
+	return subscription.Links(text), nil
 }
 
 // parseConfigLines parses node URLs from a single in-memory text blob. Used for
@@ -673,21 +324,7 @@ func cutText(s string, n int) string {
 // parseConfigReader. A whole-blob base64 paste (a subscription body) is decoded
 // first.
 func parseConfigLines(text string) []*ConfigEntry {
-	return parseConfigReader(strings.NewReader(linksFromDocument(maybeDecodeBase64Blob(text))))
-}
-
-// linksFromDocument turns a document that describes configurations without a
-// link on any line into links, one a line: a JSON outbound, a whole xray or
-// sing-box configuration or an array of them (vair-json:// links), or a Clash
-// document's proxies (internal/link/clash.go). Anything else is returned as it was.
-func linksFromDocument(text string) string {
-	if links, ok := link.JSONConfigsInText(text); ok {
-		return strings.Join(links, "\n")
-	}
-	if links, ok := link.ClashConfigsInText(text); ok {
-		return strings.Join(links, "\n")
-	}
-	return text
+	return parseConfigReader(strings.NewReader(subscription.Text(text)))
 }
 
 // parseConfigFile streams a file from disk a line at a time. This is the

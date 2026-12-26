@@ -123,6 +123,7 @@ func (s *Session) ChainUpstream(seg ChainSegment, socksPort int) map[string]inte
 	case "singbox":
 		own := *s
 		own.HTTPLogin, own.SOCKSLogin = s.Hop, s.Hop
+		own.DirectUDP = nil // nothing goes directly from here
 		cfg := withoutIdleInbound(own.SingboxProxy(seg.Nodes, 0, socksPort), "http-in")
 		if cfg == nil {
 			return nil

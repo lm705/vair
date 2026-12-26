@@ -83,6 +83,9 @@ type Session struct {
 	// answers them with placeholders.
 	LeakProtection bool
 	FakeIP         bool
+	// FakeIPPart numbers the sessions: which part of the placeholders this one
+	// hands out (fakeIPPart).
+	FakeIPPart uint32
 	// DirectDNS and BypassDNS are the settings as written.
 	DirectDNS, BypassDNS string
 	StaticHosts          map[string]string
@@ -91,7 +94,9 @@ type Session struct {
 	IndependentCache bool
 	// EngineResolves: a proxy session's engine asks for the names of what it
 	// sends out directly itself, and not through the system (xraydns.go).
-	// SystemDNS are the system's resolvers, for it to ask.
+	// SystemDNS are the system's resolvers, for it to ask, and for sing-box to be
+	// kept off some of them (systemDNSServer); nil where the program does not
+	// read them.
 	EngineResolves bool
 	SystemDNS      []string
 	// SearchDomains are the endings the system tries after a name it did not
@@ -114,6 +119,10 @@ type Session struct {
 	HTTPLogin, SOCKSLogin, Hop Login
 	// Share is set when a tunnel also serves the other devices of the network.
 	Share *Share
+	// DirectUDP is the relay that UDP around the VPN goes by (directudp.go); nil
+	// where the program runs none, and a socket's later addresses then go the
+	// way of its first.
+	DirectUDP *DirectUDP
 }
 
 // directNames and proxyNames are the names on the "without VPN" and "through

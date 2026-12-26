@@ -38,7 +38,7 @@ func TestRulesJSONReplaceTheLists(t *testing.T) {
 		if strings.Contains(j, "listed-") {
 			t.Errorf("a list was applied with the JSON rules on: %s", j)
 		}
-		if p, l := ruleContains(rules, "json-proxy.example"), max(ruleContains(rules, "geoip:private"), ruleContains(rules, "ip_is_private")); p < 0 || p > l {
+		if p, l := ruleContains(rules, "json-proxy.example"), max(ruleContains(rules, "geoip:private"), ruleContains(rules, sbLocalNetwork)); p < 0 || p > l {
 			t.Errorf("the JSON rules do not come first: %s", j)
 		}
 	}

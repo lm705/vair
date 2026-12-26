@@ -6,7 +6,7 @@ import Check from './Check'
 import Select from './Select'
 import { t10 } from './i18n'
 import { Hint, opt, whenOn, whenOff } from './hints'
-import { dohAddress, isIPAddress } from './dns'
+import { dohAddress, isIPAddress, refusedIPv6 } from './dns'
 import { callError } from './callerr'
 import { SettingsService } from '../bindings/vair/internal/services'
 
@@ -386,6 +386,12 @@ export default function DpiPanel({
   // "DNS for these sites": a preset, or the user's own DoH address.
   const [dnsCustom, setDnsCustom] = useState(!DNS_PRESETS.includes(stg?.dpi_dns || ''))
   const [dnsErr, setDnsErr] = useState('')
+  // Said of a stored address too: IPv6 may have been blocked after it was typed.
+  const ipv6Problem = (v: string) =>
+    refusedIPv6(v, stg?.ipv6_mode)
+      ? tt('The server has an IPv6 address, and IPv6 is set to “Blocked”: it is not asked. Enter an IPv4 address')
+      : ''
+  const dnsOverIPv6 = ipv6Problem(stg?.dpi_dns || '')
 
   // ── the pickers ──
   // Their result is shown against each strategy in the list — which ones opened
@@ -1017,12 +1023,16 @@ export default function DpiPanel({
                         setDnsErr(tt('Enter an IP address or an https address with an IP'))
                         return
                       }
+                      if (ipv6Problem(v)) {
+                        setDnsErr(ipv6Problem(v))
+                        return
+                      }
                       setDnsErr('')
                       apply({ dpi_dns: v })
                     }}
                   />
                 )}
-                {dnsErr && <div className="dpi-pop-state warn">{dnsErr}</div>}
+                {(dnsErr || dnsOverIPv6) && <div className="dpi-pop-state warn">{dnsErr || dnsOverIPv6}</div>}
               </div>
               <Hint
                 en="Which DNS server resolves these sites while they go around the tunnel in TUN mode, or around the proxy with PROXY Kill-switch on. Over DoH the answer comes encrypted, and the provider cannot replace it with its block page. The VPN connection does not depend on this choice: if the server does not answer, only these sites do not open."

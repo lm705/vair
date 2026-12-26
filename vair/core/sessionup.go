@@ -1,11 +1,12 @@
 package core
 
 import (
-	"errors"
 	"net/http"
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"vair/internal/subscription"
 )
 
 // The program's own downloads, and when they happen.
@@ -37,27 +38,7 @@ func ownHTTPClient(timeout time.Duration) *http.Client {
 	if pu := ownProxyURL(state.conn.snap()); pu != nil {
 		tr.Proxy = http.ProxyURL(pu)
 	}
-	return &http.Client{Timeout: timeout, Transport: tr, CheckRedirect: ownRedirect}
-}
-
-// errPlainRedirect is shown under the source, in the interface language (see
-// srcErrText in reasons.ts).
-var errPlainRedirect = errors.New("the server redirects to an address without encryption (http)")
-
-// ownRedirect follows a redirect of one of those downloads as a browser would,
-// with two differences. From https to http it does not: whoever is on the way
-// would read the list and could answer with servers of their own. And the next
-// server is not told the address it was reached from — in a subscription that
-// is the access key, and Go puts it whole into Referer.
-func ownRedirect(req *http.Request, via []*http.Request) error {
-	if len(via) >= 10 {
-		return errors.New("stopped after 10 redirects")
-	}
-	if via[len(via)-1].URL.Scheme == "https" && req.URL.Scheme != "https" {
-		return errPlainRedirect
-	}
-	req.Header.Del("Referer")
-	return nil
+	return &http.Client{Timeout: timeout, Transport: tr, CheckRedirect: subscription.Redirect}
 }
 
 // ownTrafficTunnelled reports whether a request of this program's would ride a

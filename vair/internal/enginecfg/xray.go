@@ -76,7 +76,7 @@ func (o *Options) xrayShell(httpPort, socksPort int, http, socks Login) map[stri
 			// freedom's own "domainStrategy" is deprecated in xray 26; the dial's
 			// sockopt is where it lives now.
 			map[string]interface{}{"tag": "direct", "protocol": "freedom",
-				"settings": map[string]interface{}{},
+				"settings": o.xrayDirectSettings(),
 				"streamSettings": map[string]interface{}{
 					"sockopt": map[string]interface{}{"domainStrategy": o.xrayDirectStrategy()}}},
 			map[string]interface{}{"tag": "block", "protocol": "freedom", "settings": map[string]interface{}{
@@ -338,6 +338,7 @@ func (s *Session) Xray(nodes []*link.Node, httpPort, socksPort int) map[string]i
 	}
 	cfg["routing"] = s.xrayRouting()
 	s.applyXrayDNS(cfg)
+	s.relayDirectUDPXray(cfg)
 	return cfg
 }
 
@@ -360,6 +361,14 @@ func (s *Session) XrayBehindTUN(nodes []*link.Node, httpPort, socksPort int) map
 		"rules": []interface{}{
 			map[string]interface{}{"type": "field", "network": "tcp,udp", "outboundTag": "proxy"},
 		},
+	}
+	// The name in a connection's handshake would replace the address it was made
+	// to, and the VPN server's resolver the one the user picked
+	// (chosenDNSAnswers).
+	if s.chosenDNSAnswers() {
+		for _, in := range cfg["inbounds"].([]interface{}) {
+			delete(in.(map[string]interface{}), "sniffing")
+		}
 	}
 	return cfg
 }

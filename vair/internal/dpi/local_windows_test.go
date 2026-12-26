@@ -72,7 +72,7 @@ func TestLocalDPIServesTheHelperProtocol(t *testing.T) {
 	if _, err := h.DPIStart("general", []string{"discord"}, nil, nil, false, nil, nil); err == nil || !strings.Contains(err.Error(), "no DPI bundle") {
 		t.Errorf("a start with no bundle: %v", err)
 	}
-	if _, err := h.StartTUN(nil, false, false, false, nil); err == nil {
+	if _, err := h.StartTUN(nil, tunclient.Blocks{}, nil); err == nil {
 		t.Error("a request only the service can answer was accepted")
 	}
 	h.Close()

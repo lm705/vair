@@ -38,8 +38,9 @@ var (
 	// TestsRunning is whether a test of a whole list runs.
 	TestsRunning func() bool
 
-	// DirectDNS is the "TUN Direct DNS" setting.
+	// DirectDNS is the "TUN Direct DNS" setting, IPv6 the IPv6 one.
 	DirectDNS func() string
+	IPv6      func() string
 	// ChannelClient fetches the sets' channel, through the VPN while one is up.
 	ChannelClient func(timeout time.Duration) *http.Client
 

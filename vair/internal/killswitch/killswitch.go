@@ -43,6 +43,8 @@ type Policy struct {
 	// tunnel". The block that stays after the tunnel has nothing to say
 	// "around" of and ignores it.
 	V6Around bool
+	// Servers are the VPN server's addresses, for BlockIPv6.
+	Servers []string
 }
 
 // stray is the case the marker cannot describe: the firewall is

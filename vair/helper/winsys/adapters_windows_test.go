@@ -157,3 +157,31 @@ func TestStopEnginesTakesOnlyTheProcessFromOurPath(t *testing.T) {
 	StopEngines(nil)          // nothing to do, and no harm
 	StopEngines([]string{""}) // an engine not on disk yet
 }
+
+// An engine left running is ours whichever name its folder was opened by.
+func TestStopEnginesThroughALinkedFolder(t *testing.T) {
+	if testing.Short() {
+		t.Skip("builds and runs a program")
+	}
+	top := t.TempDir()
+	real := filepath.Join(top, "real")
+	if err := os.Mkdir(real, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	buildSleeper(t, real, "sing-box.exe")
+	link := filepath.Join(junction(t, filepath.Join(top, "link"), real), "sing-box.exe")
+	cmd := exec.Command(link)
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer cmd.Process.Kill() //nolint:errcheck
+	done := make(chan struct{})
+	go func() { cmd.Wait(); close(done) }() //nolint:errcheck
+	time.Sleep(300 * time.Millisecond)
+	StopEngines([]string{link})
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the engine is still running")
+	}
+}

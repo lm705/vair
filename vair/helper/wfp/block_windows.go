@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 	"unsafe"
+	"vair/helper/api"
 	"vair/helper/winsys"
 
 	"golang.org/x/sys/windows"
@@ -32,7 +33,7 @@ var (
 )
 
 // MaxFilters bounds the key space. The largest policy — three programs, the
-// tunnel, the DPI bypass and the local network — uses 44 of it. An older build
+// tunnel, the DPI bypass and the local network — uses 46 of it. An older build
 // takes a newer one's block down by the same keys, so it does not grow.
 const MaxFilters = 48
 
@@ -48,6 +49,9 @@ type BlockOptions struct {
 	// Tunnel is the LUID of the TUN interface, or 0 for the proxy kill-switch,
 	// which has no tunnel to let through.
 	Tunnel uint64
+	// Starting says a tunnel is on its way, for the block that goes up before
+	// its engine and has no interface to name yet.
+	Starting bool
 	// Apps are the programs allowed out on their own: the engines, which have
 	// to reach the servers (and test configurations) while the block stands,
 	// and the program itself.
@@ -60,6 +64,11 @@ type BlockOptions struct {
 	// tunnel's own block honours it — the block that stays after the tunnel
 	// has no tunnel to say "around" of.
 	V6Around bool
+	// OnlyIPv6 makes it another policy: IPv6 alone, kept in with the kill-switch
+	// or without it, for "IPv6: Blocked" (see ipv6Policy). Servers are the VPN
+	// server's addresses, which may be IPv6 ones; it alone looks at them.
+	OnlyIPv6 bool
+	Servers  []netip.Addr
 	// Bypass is what the DPI bypass captures while it runs (see SetBypass).
 	// Filled in by OpenSession and InstallPersistent; a caller's value is
 	// replaced.
@@ -111,6 +120,13 @@ var lanPrefixes = []netip.Prefix{
 // the forward layer to itself: into the tunnel and back, and nowhere else. Not
 // to the local network either, whatever o.LAN says: this layer does not see
 // ports, and a question to the router's DNS could not be told from the rest.
+//
+// All of that decides about connections. One let into the tunnel stays let when
+// Windows moves it to another interface: after a few refusals in the tunnel
+// (sites blocked by a rule) it takes the way through it for a dead one and sends
+// the next attempts by the physical adapter, to the site's real address. They
+// keep the tunnel's own address as their source, which nothing else has, so
+// packets from it are held to the tunnel one by one.
 func blockPolicy(o BlockOptions) []wfpFilterSpec {
 	type layer struct {
 		key  windows.GUID
@@ -142,23 +158,11 @@ func blockPolicy(o BlockOptions) []wfpFilterSpec {
 		if o.Tunnel != 0 {
 			add(l, "the tunnel", fwpActionPermit, wfpWeightTunnel, condInterface(o.Tunnel))
 		}
-		// The DPI bypass's packets, handed back as System's (see SetBypass): on
-		// the ports it captures and nowhere else, at the programs' weight — they
-		// are the allowed programs' packets.
-		for _, p := range []struct {
-			proto uint8
-			name  string
-			ports []PortRange
-		}{{6, "TCP", o.Bypass.TCP}, {17, "UDP", o.Bypass.UDP}} {
-			if len(p.ports) == 0 {
-				continue
-			}
-			conds := []wfpCond{condApp(systemApp), condProtocol(p.proto)}
-			for _, r := range p.ports {
-				conds = append(conds, condRemotePortRange(r.Lo, r.Hi))
-			}
-			add(l, "the DPI bypass's re-sent packets, "+p.name, fwpActionPermit, wfpWeightApps, conds...)
-		}
+		// The DPI bypass's packets, at the programs' weight: they are the allowed
+		// programs' packets.
+		o.Bypass.each(func(name string, conds []wfpCond) {
+			add(l, name, fwpActionPermit, wfpWeightApps, conds...)
+		})
 		add(l, "no DNS outside the tunnel", fwpActionBlock, wfpWeightNoDNS, condRemotePort(53))
 		if l.v6 {
 			add(l, "DHCPv6", fwpActionPermit, wfpWeightDHCP, condProtocol(17), condLocalPort(546), condRemotePort(547))
@@ -166,15 +170,7 @@ func blockPolicy(o BlockOptions) []wfpFilterSpec {
 			add(l, "DHCP", fwpActionPermit, wfpWeightDHCP, condProtocol(17), condLocalPort(68), condRemotePort(67))
 		}
 		if o.LAN {
-			var conds []wfpCond
-			for _, p := range lanPrefixes {
-				if p.Addr().Is6() == l.v6 {
-					conds = append(conds, condRemotePrefix(p))
-				}
-			}
-			// Conditions on the same field are alternatives in WFP: one filter
-			// with every range is "any of these".
-			add(l, "local network", fwpActionPermit, wfpWeightLAN, conds...)
+			add(l, "local network", fwpActionPermit, wfpWeightLAN, condLAN(l.v6)...)
 		}
 	}
 	// And the same doors the other way. The block was one-way: a connection
@@ -202,13 +198,7 @@ func blockPolicy(o BlockOptions) []wfpFilterSpec {
 			add(l, "inbound: DHCP", fwpActionPermit, wfpWeightDHCP, condProtocol(17), condLocalPort(68), condRemotePort(67))
 		}
 		if o.LAN {
-			var conds []wfpCond
-			for _, p := range lanPrefixes {
-				if p.Addr().Is6() == l.v6 {
-					conds = append(conds, condRemotePrefix(p))
-				}
-			}
-			add(l, "inbound: local network", fwpActionPermit, wfpWeightLAN, conds...)
+			add(l, "inbound: local network", fwpActionPermit, wfpWeightLAN, condLAN(l.v6)...)
 		}
 	}
 	for _, l := range []layer{{fwpmLayerIPForwardV4, false, "IPv4"}, {fwpmLayerIPForwardV6, true, "IPv6"}} {
@@ -221,6 +211,96 @@ func blockPolicy(o BlockOptions) []wfpFilterSpec {
 			add(l, "forwarded: out of the tunnel", fwpActionPermit, wfpWeightTunnel, condInterface(o.Tunnel))
 		}
 	}
+	for _, l := range []layer{{fwpmLayerOutboundIPPacketV4, false, "IPv4"}, {fwpmLayerOutboundIPPacketV6, true, "IPv6"}} {
+		if l.v6 && o.V6Around || o.Tunnel == 0 && !o.Starting {
+			continue
+		}
+		own := api.TUNPrefix4
+		if l.v6 {
+			own = api.TUNPrefix6
+		}
+		conds := []wfpCond{condLocalPrefix(netip.MustParsePrefix(own)), condNotLoopback()}
+		if o.Tunnel != 0 {
+			conds = append(conds, condNotInterface(o.Tunnel))
+		}
+		add(l, "packets: the tunnel's address outside the tunnel", fwpActionBlock, wfpWeightTunnel, conds...)
+	}
+	return out
+}
+
+// condLAN is "any address of the local network". Conditions on the same field
+// are alternatives in WFP: one filter with every range is "any of these".
+func condLAN(v6 bool) (conds []wfpCond) {
+	for _, p := range lanPrefixes {
+		if p.Addr().Is6() == v6 {
+			conds = append(conds, condRemotePrefix(p))
+		}
+	}
+	return conds
+}
+
+// Weights of ipv6Policy: DNS is refused to the allowed programs too.
+const (
+	wfpWeightV6Inside  = 13
+	wfpWeightV6NoDNS   = 12
+	wfpWeightV6Engines = 11
+)
+
+// ipv6Policy keeps IPv6 on the machine while a tunnel with "IPv6: Blocked" is
+// up, whatever the kill-switch is set to. The tunnel refuses the IPv6 that comes
+// into it; this is for what does not: a program bound to the physical adapter,
+// Windows' own connectivity check, which is one, and the engine's questions to
+// the system's DNS servers, for "system resolver" and for local names.
+//
+//   - loopback, the tunnel, the local network and the VPN server pass;
+//   - DNS on port 53 to anything else does not, not even the engine's. The next
+//     server is tried when this one has not answered; the engine is told of one
+//     with an IPv4 address to begin with (enginecfg's systemDNSServer);
+//   - the engines and the program pass: a server being tested may have no IPv4
+//     address;
+//   - nothing else goes out, comes in or is passed on.
+//
+// In a sublayer of its own, next to the kill-switch's: what either refuses is
+// refused.
+func ipv6Policy(o BlockOptions) (out []wfpFilterSpec) {
+	add := func(layer windows.GUID, name string, action uint32, weight uint8, conds ...wfpCond) {
+		out = append(out, wfpFilterSpec{name: "Vair: " + name + " (IPv6)", layer: layer, action: action, weight: weight, conds: conds})
+	}
+	inside := condLAN(true)
+	for _, a := range o.Servers {
+		if a.Is6() && !a.Is4In6() {
+			inside = append(inside, condRemotePrefix(netip.PrefixFrom(a.WithZone(""), 128)))
+		}
+	}
+	for _, l := range []struct {
+		layer windows.GUID
+		way   string
+	}{{fwpmLayerALEAuthConnectV6, ""}, {fwpmLayerALEAuthRecvAcceptV6, "inbound: "}} {
+		add(l.layer, l.way+"block everything else", fwpActionBlock, wfpWeightBlockAll)
+		add(l.layer, l.way+"loopback", fwpActionPermit, wfpWeightLoopback, condLoopback())
+		add(l.layer, l.way+"the tunnel", fwpActionPermit, wfpWeightV6Inside, condInterface(o.Tunnel))
+		add(l.layer, l.way+"local network and the VPN server", fwpActionPermit, wfpWeightV6Inside, inside...)
+	}
+	connect := fwpmLayerALEAuthConnectV6
+	add(connect, "no DNS outside the tunnel", fwpActionBlock, wfpWeightV6NoDNS, condRemotePort(53))
+	for _, app := range o.Apps {
+		add(connect, "program "+appBaseName(app), fwpActionPermit, wfpWeightV6Engines, condApp(app))
+	}
+	o.Bypass.each(func(name string, conds []wfpCond) {
+		add(connect, name, fwpActionPermit, wfpWeightV6Engines, conds...)
+	})
+	// The engine's questions once more, where its packets pass: sing-box allows
+	// its own connections in filters of its own, and Windows takes such an
+	// allowance (strict route's) over another sublayer's refusal.
+	packets := fwpmLayerOutboundTransportV6
+	add(packets, "packets: no DNS outside the tunnel", fwpActionBlock, wfpWeightV6NoDNS, condProtocol(6), condProtocol(17), condRemotePort(53))
+	add(packets, "packets: loopback", fwpActionPermit, wfpWeightLoopback, condLoopback())
+	add(packets, "packets: the tunnel", fwpActionPermit, wfpWeightV6Inside, condInterface(o.Tunnel))
+	add(packets, "packets: local network and the VPN server", fwpActionPermit, wfpWeightV6Inside, inside...)
+	forward := fwpmLayerIPForwardV6
+	add(forward, "forwarded: block everything else", fwpActionBlock, wfpWeightBlockAll)
+	add(forward, "forwarded: into the tunnel", fwpActionPermit, wfpWeightV6Inside, condForwardedTo(o.Tunnel))
+	add(forward, "forwarded: out of the tunnel", fwpActionPermit, wfpWeightV6Inside, condInterface(o.Tunnel))
 	return out
 }
 
@@ -390,10 +470,14 @@ func openSession(o BlockOptions) (func(), error) {
 // addTunnelBlock adds a sublayer and the policy for o in it, the filters under
 // the keys key gives them.
 func (e wfpEngine) addTunnelBlock(o BlockOptions, sublayer windows.GUID, key func(i int) windows.GUID) error {
-	if err := e.addSublayer(sublayer, nil, "Vair kill-switch (tunnel)", 0); err != nil {
+	name, policy := "Vair kill-switch (tunnel)", blockPolicy
+	if o.OnlyIPv6 {
+		name, policy = "Vair IPv6 block", ipv6Policy
+	}
+	if err := e.addSublayer(sublayer, nil, name, 0); err != nil {
 		return err
 	}
-	for i, s := range blockPolicy(o) {
+	for i, s := range policy(o) {
 		s.key = key(i)
 		s.name = strings.Replace(s.name, "Vair: ", "Vair tunnel: ", 1)
 		if err := e.addFilter(s, nil, sublayer, 0); err != nil {

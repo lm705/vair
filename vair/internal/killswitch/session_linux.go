@@ -10,6 +10,10 @@ func SessionHeld() bool               { return helperHeld() || keptRecently() }
 // the helper to keep the block (StopForHandover), and the helper runs the grace.
 func HandOver() {}
 
+// BlockIPv6 has nothing to do here, for the same reason as EngageStart: the
+// helper's guard keeps IPv6 in.
+func BlockIPv6(string, Policy) func() { return func() {} }
+
 // EngageStart has nothing to do here: the engine always runs in the
 // helper, which puts its block up before it (see the helper's startTUN).
 func EngageStart(Policy) func() { return func() {} }

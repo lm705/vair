@@ -4,6 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+
+	"vair/internal/enginecfg"
+	"vair/internal/killswitch"
 )
 
 // TUN mode. sing-box owns the adapter and the routing, run by the helper
@@ -19,11 +22,17 @@ func (p *connPlan) startTUN(ctx context.Context, cm *connManager) error {
 		// One process has the adapter and the protocol. With no local hop there
 		// is nothing to count bytes on, and the window says so.
 		session := tunSession()
+		relay, err := openDirectUDP(session)
+		if err != nil {
+			return err
+		}
+		parts := sessionParts{directUDP: relay}
 		cfg := singboxTUNConfig(session, p.nodes, iface)
 		if cfg == nil {
+			parts.stop()
 			return errors.New("sing-box: this configuration cannot be built")
 		}
-		return p.openTunnel(ctx, cm, iface, cfg, "singbox-tun", sessionParts{}, tunFacts(session, "sing-box"))
+		return p.openTunnel(ctx, cm, iface, cfg, "singbox-tun", parts, tunFacts(session, "sing-box"))
 	}
 	return p.startHybridTUN(ctx, cm, iface)
 }
@@ -70,6 +79,10 @@ func (p *connPlan) startHybridTUN(ctx context.Context, cm *connManager, iface st
 		return fmt.Errorf("tun counter: %w", err)
 	}
 	vlog("info", "hybrid TUN: xray on :%d/%d for %s", httpPort, socksPort, p.nodes[0].Network)
+	if parts.directUDP, err = openDirectUDP(session); err != nil {
+		parts.stop()
+		return err
+	}
 	return p.openTunnel(ctx, cm, iface, hybridTUNConfig(session, p.nodes, iface, counted), "singbox-hybrid", parts, facts)
 }
 
@@ -100,6 +113,11 @@ func (p *connPlan) openTunnel(ctx context.Context, cm *connManager, iface string
 			parts.stop()
 			undoStartBlock()
 			return err
+		}
+		if ipv6Mode() == enginecfg.IPv6Blocked {
+			policy := currentBlockPolicy()
+			policy.Servers = serverIPsToAllow(cfg, p.nodes[0].Dials())
+			parts.openIPv6 = killswitch.BlockIPv6(iface, policy)
 		}
 	}
 

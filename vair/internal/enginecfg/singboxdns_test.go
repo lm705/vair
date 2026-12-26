@@ -80,11 +80,11 @@ func TestDPIDoHEndpoint(t *testing.T) {
 	}
 	for _, c := range cases {
 		v := strings.TrimSpace(c.v) // as the settings give it
-		addr, port, path, ok := BypassDoH(v)
+		addr, port, path, ok := BypassDoH(v, IPv6Tunnel)
 		if addr != c.addr || port != c.port || path != c.path || ok != c.ok {
 			t.Errorf("%q: %s %d %s %v, want %s %d %s %v", c.v, addr, port, path, ok, c.addr, c.port, c.path, c.ok)
 		}
-		if got := bypassDoHURL(v); got != c.xray {
+		if got := bypassDoHURL(v, IPv6Tunnel); got != c.xray {
 			t.Errorf("%q: xray %q, want %q", c.v, got, c.xray)
 		}
 		s := (&Session{BypassDNS: v}).bypassDNSServer()
@@ -97,5 +97,55 @@ func TestDPIDoHEndpoint(t *testing.T) {
 		if s["server"] != c.addr || (c.port != 0 && s["server_port"] != c.port) || (c.path != "/dns-query" && s["path"] != c.path) {
 			t.Errorf("%q: sing-box server %v", c.v, s)
 		}
+	}
+}
+
+// While IPv6 is blocked, a resolver of the system out on the internet at an IPv6
+// address is not left for sing-box to find: it asks it, whatever filters there
+// are around it.
+func TestTheSystemsIPv6ResolverIsNotLeftToSingBox(t *testing.T) {
+	const v4, v6, router = "192.0.2.53", "2001:db8::53", "fd00::53"
+	for _, c := range []struct {
+		name, ipv6 string
+		system     []string
+		want       string // the resolver named; "" for "local"
+		direct     string // what "Direct DNS: system" asks, when it is another
+	}{
+		{name: "one of each", ipv6: IPv6Blocked, system: []string{v4, v6}, want: v4},
+		{name: "the router's at an IPv6 address", ipv6: IPv6Blocked, system: []string{"fe80::1%7", router, v6}, want: router},
+		{name: "none on the internet over IPv6", ipv6: IPv6Blocked, system: []string{v4, router}},
+		{name: "no other", ipv6: IPv6Blocked, system: []string{v6}, direct: DefaultDirectDNS},
+		{name: "not known", ipv6: IPv6Blocked},
+		{name: "IPv6 in the tunnel", ipv6: IPv6Tunnel, system: []string{v4, v6}},
+		{name: "IPv6 direct", ipv6: IPv6Direct, system: []string{v4, v6}},
+	} {
+		server := func(tag, addr string) string {
+			if addr == "" {
+				return `{"tag":"` + tag + `","type":"local"}`
+			}
+			return `{"server":"` + addr + `","tag":"` + tag + `","type":"udp"}`
+		}
+		everySession(func(mode string, s *Session) {
+			for _, protect := range []bool{true, false} {
+				s.IPv6, s.SystemDNS, s.DirectDNS, s.LeakProtection = c.ipv6, c.system, DirectDNSSystem, protect
+				dns := s.singboxDNS(protect, false)
+				got := e26ToJSON(dns["servers"])
+				direct := c.want
+				if c.direct != "" {
+					direct = c.direct
+				}
+				for _, want := range []string{server("dns-local", c.want), server("dns-direct", direct)} {
+					if !strings.Contains(got, want) {
+						t.Errorf("%s, %s: no %s in %s", c.name, mode, want, got)
+					}
+				}
+				// The devices that answer for themselves still do.
+				rules := e26ToJSON(dns["rules"])
+				mdns := strings.Index(rules, `{"domain_suffix":["local"],"server":"dns-mdns"}`)
+				if named := c.want != ""; named != (mdns >= 0) || named != strings.Contains(got, server("dns-mdns", "")) || mdns > strings.Index(rules, `"server":"dns-local"`) {
+					t.Errorf("%s, %s: the .local names: %s, %s", c.name, mode, rules, got)
+				}
+			}
+		})
 	}
 }

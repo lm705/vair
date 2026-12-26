@@ -12,6 +12,7 @@ import (
 
 	"vair/internal/dpi"
 	"vair/internal/osutil"
+	"vair/internal/subscription"
 
 	"vair/internal/killswitch"
 )
@@ -291,7 +292,7 @@ type Tab struct {
 	// the last fetch from the response headers / "#"-comments — one entry per
 	// source URL that carried any. Empty when none. Persisted so it shows
 	// immediately on startup before the next re-fetch.
-	Subs []subMeta `json:"subs,omitempty"`
+	Subs []subscription.Meta `json:"subs,omitempty"`
 	// GitHub private-repo import (per-tab). When GitHubEnabled and owner/repo/
 	// file/PAT are all set, the tab additionally pulls a config file from a
 	// private GitHub repository via the Contents API on every fetch/refresh,

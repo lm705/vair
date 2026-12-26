@@ -252,27 +252,36 @@ func (h *Client) PutRuleSet(name string, data []byte) (string, error) {
 	return api.RuleSetPath(name), nil
 }
 
+// Blocks is what a tunnel keeps in besides what comes into it, as the user's
+// settings have it; the fields are api.Request's.
+type Blocks struct {
+	KillSwitch, AllowLAN, IPv6Around bool
+	IPv6, IPv6DNS                    bool // BlockIPv6, HoldIPv6DNS
+}
+
 // StartTUN hands a configuration over and starts pinging.
 //
 // The ping is not a health check for us; it is the lease the helper uses to
 // decide we are still here. Stopping it — because this process was killed, or
 // wedged — is what tears the tunnel down, so the goroutine deliberately has no
 // error path that quietly gives up while the process lives.
-func (h *Client) StartTUN(cfg []byte, killSwitch, allowLAN, ipv6Around bool, serverIPs []string) (api.Status, error) {
+func (h *Client) StartTUN(cfg []byte, b Blocks, serverIPs []string) (api.Status, error) {
 	resp, err := h.call(&api.Request{
-		Op:         api.OpStartTUN,
-		Config:     cfg,
-		LeaseSec:   api.DefaultLeaseSec,
-		KillSwitch: killSwitch,
-		AllowLAN:   allowLAN,
-		IPv6Around: ipv6Around,
-		ServerIPs:  serverIPs,
+		Op:          api.OpStartTUN,
+		Config:      cfg,
+		LeaseSec:    api.DefaultLeaseSec,
+		KillSwitch:  b.KillSwitch,
+		AllowLAN:    b.AllowLAN,
+		IPv6Around:  b.IPv6Around,
+		BlockIPv6:   b.IPv6,
+		HoldIPv6DNS: b.IPv6DNS,
+		ServerIPs:   serverIPs,
 	}, 30*time.Second)
 	if err != nil {
 		return api.Status{}, err
 	}
 	h.blockMu.Lock()
-	h.block, h.serverIPs = killSwitch, serverIPs
+	h.block, h.serverIPs = b.KillSwitch, serverIPs
 	h.blockMu.Unlock()
 	go h.keepAlive()
 	if resp.Status != nil {

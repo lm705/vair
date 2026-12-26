@@ -6,6 +6,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -79,7 +80,9 @@ type fakeSystem struct {
 	persistent bool
 	legacy     bool
 	openErr    error
-	left       bool // a block of a service that died
+	asked      []wfp.BlockOptions // every session block put up
+	ipv6       []wfp.BlockOptions // the IPv6 blocks standing
+	left       bool               // a block of a service that died
 	ports      []string
 
 	hiddenGuard  *winsys.Guard
@@ -99,6 +102,7 @@ func (f *fakeSystem) openSessionBlock(o wfp.BlockOptions) (func(), error) {
 	f.next++
 	id := f.next
 	f.open[id] = true
+	f.asked = append(f.asked, o)
 	f.events = append(f.events, "open:"+itoa(int(o.Tunnel)))
 	var once sync.Once
 	return func() {
@@ -109,6 +113,24 @@ func (f *fakeSystem) openSessionBlock(o wfp.BlockOptions) (func(), error) {
 			f.mu.Unlock()
 		})
 	}, nil
+}
+func (f *fakeSystem) openIPv6Block(o wfp.BlockOptions) (func(), error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.openErr != nil {
+		return nil, f.openErr
+	}
+	f.ipv6 = append(f.ipv6, o)
+	return func() {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		f.ipv6 = slices.DeleteFunc(f.ipv6, func(b wfp.BlockOptions) bool { return b.Tunnel == o.Tunnel })
+	}, nil
+}
+func (f *fakeSystem) ipv6Blocks() []wfp.BlockOptions {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Clone(f.ipv6)
 }
 func (f *fakeSystem) wfpInventory() (*api.WFPInventory, error) {
 	return &api.WFPInventory{Sublayers: []api.WFPSublayer{{Name: "Vair kill-switch", Weight: 0xffff, Filters: 3}}}, nil
@@ -470,8 +492,11 @@ func TestTheBlockIsUpBeforeTheEngine(t *testing.T) {
 		t.Errorf("blocks standing while the engine started: %d, want 1", n)
 	}
 	sys.mu.Lock()
-	last := sys.events[len(sys.events)-1]
+	last, asked := sys.events[len(sys.events)-1], slices.Clone(sys.asked)
 	sys.mu.Unlock()
+	if len(asked) != 2 || !asked[0].Starting || asked[1].Starting || asked[1].Tunnel != 51 {
+		t.Errorf("the blocks put up: %+v", asked)
+	}
 	if sys.standing() != 1 || last != "close:0" {
 		t.Errorf("after the start: %d blocks, last event %q — want only the tunnel's, the first one closed", sys.standing(), last)
 	}
@@ -936,4 +961,53 @@ func TestAppPathOfTakesOnlyVairExe(t *testing.T) {
 			t.Errorf("appPathOf(%q) = %q, want %q", in, got, want)
 		}
 	}
+}
+
+// "IPv6: Blocked" keeps IPv6 in with the kill-switch off too: a block of its own
+// that stands exactly as long as the tunnel it names, is no kill-switch to show
+// or release, and is not there for the other two choices.
+func TestIPv6IsKeptInForAsLongAsTheTunnel(t *testing.T) {
+	srv, eng, sys := testServer(t)
+	a := connect(t, srv, alice)
+	start := func(iface string, block bool) {
+		t.Helper()
+		r := a.do(t, srv, &api.Request{Op: api.OpStartTUN, Config: tunConfig(iface), BlockIPv6: block,
+			ServerIPs: []string{"192.0.2.1", "2001:db8::1", "not an address"}})
+		if !r.OK {
+			t.Fatalf("start %s: %s", iface, r.Error)
+		}
+	}
+	start("vair-21", true)
+	b := sys.ipv6Blocks()
+	if len(b) != 1 || b[0].Tunnel != 21 || !b[0].OnlyIPv6 || len(b[0].Servers) != 2 {
+		t.Fatalf("with the tunnel up: %+v", b)
+	}
+	if sys.standing() != 0 || srv.hasBlock() {
+		t.Error("it is taken for the kill-switch's block")
+	}
+	start("vair-22", true)
+	if b := sys.ipv6Blocks(); len(b) != 1 || b[0].Tunnel != 22 {
+		t.Errorf("after a switch: %+v", b)
+	}
+	if r := a.do(t, srv, &api.Request{Op: api.OpKillSwitch}); !r.OK || len(sys.ipv6Blocks()) != 1 {
+		t.Errorf("the kill-switch turned off: %v, %+v", r.Error, sys.ipv6Blocks())
+	}
+	a.do(t, srv, &api.Request{Op: api.OpStop})
+	if b := sys.ipv6Blocks(); len(b) != 0 {
+		t.Errorf("after a stop: %+v", b)
+	}
+	start("vair-23", true)
+	eng.die()
+	if b := sys.ipv6Blocks(); len(b) != 0 {
+		t.Errorf("after the engine's end: %+v", b)
+	}
+	start("vair-24", false)
+	if b := sys.ipv6Blocks(); len(b) != 0 {
+		t.Errorf("not asked for: %+v", b)
+	}
+	// One that cannot be put up is said, not fatal: the tunnel is as it was.
+	sys.mu.Lock()
+	sys.openErr = errors.New("refused")
+	sys.mu.Unlock()
+	start("vair-25", true)
 }

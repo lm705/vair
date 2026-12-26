@@ -43,6 +43,9 @@ func (s *Session) xrayRouting() map[string]interface{} {
 	if r := s.checkXrayRule(); r != nil {
 		rules = append(rules, r)
 	}
+	if s.IPv6 == IPv6Blocked {
+		rules = append(rules, refusePublicIPv6Xray())
+	}
 	if s.JSON {
 		rules = append(rules, xrayJSONRules(s.JSONRules)...)
 		afterBlock()

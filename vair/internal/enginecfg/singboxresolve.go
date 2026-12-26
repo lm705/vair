@@ -2,6 +2,7 @@ package enginecfg
 
 import (
 	"maps"
+	"net"
 
 	"vair/internal/link"
 )
@@ -34,12 +35,12 @@ func (o *Options) resolveThroughVPN(route, dns map[string]interface{}) {
 	out := make([]interface{}, 0, 2*len(rules)+1)
 	for _, raw := range rules {
 		if r, _ := raw.(map[string]interface{}); r["outbound"] == "proxy" {
-			out = append(out, remoteLookup(r))
+			out = append(out, remoteLookup(r)...)
 		}
 		out = append(out, raw)
 	}
 	if route["final"] == "proxy" {
-		out = append(out, resolveWith("dns-remote", map[string]interface{}{}))
+		out = append(out, remoteLookup(map[string]interface{}{})...)
 	}
 	route["rules"] = out
 
@@ -52,11 +53,57 @@ func (o *Options) resolveThroughVPN(route, dns map[string]interface{}) {
 	dns["servers"] = append(servers, o.remoteDNSServer())
 }
 
-// remoteLookup is the lookup ahead of a rule that sends something to the VPN.
-func remoteLookup(rule map[string]interface{}) map[string]interface{} {
+// chosenDNSAnswers reports whether the names behind the tunnel are asked of a
+// Remote DNS the user picked in the default's place. Then its answers are what
+// is connected to: a server that filters, or that gives addresses of its own, is
+// picked for them. Two shortcuts would put the VPN server's resolver in its
+// place: a placeholder address (FakeIP), which sends the name on, and xray
+// reading the name out of the traffic (XrayBehindTUN).
+func (s *Session) chosenDNSAnswers() bool {
+	d, ok := ParseDNSServer(s.RemoteDNS)
+	def, _ := ParseDNSServer(DefaultRemoteDNS)
+	if !ok || d == def {
+		return false
+	}
+	switch s.Mode {
+	case "only_blocked", "only_blocked_cn", "only_selected":
+		return true
+	}
+	return s.LeakProtection
+}
+
+// resolveRemoteDNS has the Remote DNS, when it is set by its name, looked up by
+// the default one, through the VPN too. Needed where the way out cannot send a
+// name on (ResolvesSites): the lookup came back to the very server being looked
+// up, sing-box refused the loop, and no name was found at all; in a proxy
+// session the system was asked instead.
+func resolveRemoteDNS(dns map[string]interface{}) {
+	servers, _ := dns["servers"].([]interface{})
+	for _, raw := range servers {
+		m, _ := raw.(map[string]interface{})
+		if host, _ := m["server"].(string); m["tag"] != "dns-remote" || net.ParseIP(host) != nil {
+			continue
+		}
+		m["domain_resolver"] = "dns-remote-name"
+		d, _ := ParseDNSServer(DefaultRemoteDNS)
+		first := d.singbox("dns-remote-name")
+		first["detour"] = "proxy"
+		dns["servers"] = append(servers, first)
+		return
+	}
+}
+
+// remoteLookup is what goes ahead of a rule that sends something to the VPN: the
+// lookup, and a refusal of what the server answered with "no address", which is
+// how filtering servers block a name. That connection would be made to the VPN
+// server itself.
+func remoteLookup(rule map[string]interface{}) []interface{} {
 	conditions := maps.Clone(rule)
 	delete(conditions, "outbound")
-	return resolveWith("dns-remote", conditions)
+	return []interface{}{
+		resolveWith("dns-remote", conditions),
+		map[string]interface{}{"ip_cidr": []string{"0.0.0.0/32", "::/128"}, "action": "reject"},
+	}
 }
 
 // PinInbound sends what comes in at a listener of a sing-box proxy session to
@@ -70,7 +117,7 @@ func PinInbound(cfg map[string]interface{}, inbound string, exit *link.Node) {
 	rule := map[string]interface{}{"inbound": []string{inbound}, "outbound": "proxy"}
 	pinned := []interface{}{rule}
 	if ResolvesSites(exit) {
-		pinned = []interface{}{remoteLookup(rule), rule}
+		pinned = append(remoteLookup(rule), rule)
 	}
 	route["rules"] = append(pinned, rules...)
 }

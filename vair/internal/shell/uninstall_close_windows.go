@@ -13,6 +13,8 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/wailsapp/wails/v3/pkg/w32"
 	"golang.org/x/sys/windows"
+
+	"vair/helper/winsys"
 )
 
 // Closing the copy that is about to be removed.
@@ -41,7 +43,7 @@ func IsQuitForUninstall(args []string) bool {
 	for i, a := range args {
 		if a == quitForUninstallFlag && i+1 < len(args) {
 			self, err := ownExe()
-			return err == nil && samePath(args[i+1], self)
+			return err == nil && winsys.SamePath(args[i+1], self)
 		}
 	}
 	return false
@@ -56,10 +58,6 @@ func ownExe() (string, error) {
 		exe = p
 	}
 	return exe, nil
-}
-
-func samePath(a, b string) bool {
-	return strings.EqualFold(filepath.Clean(a), filepath.Clean(b))
 }
 
 // vairProcesses lists the running processes with this exe's file name: the
@@ -84,7 +82,7 @@ func vairProcesses(self string) (ours []uint32, others []string) {
 		switch {
 		case path == "":
 			// Gone already, or not ours to look at.
-		case samePath(path, self):
+		case winsys.SamePath(path, self):
 			ours = append(ours, e.ProcessID)
 		default:
 			if major, product, ok := fileVersion(path); ok && major >= 2 && strings.EqualFold(strings.TrimSpace(product), "Vair") {

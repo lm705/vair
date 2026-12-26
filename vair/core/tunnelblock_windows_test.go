@@ -168,11 +168,11 @@ func TestTheBlockGoesUpBeforeTheEngine(t *testing.T) {
 
 	// A start that succeeds: the block first, then the tunnel's in its place.
 	engageStartBlock()
-	if len(opened) != 1 || opened[0].Tunnel != 0 || !opened[0].V6Around || !killswitch.SessionHeld() {
+	if len(opened) != 1 || opened[0].Tunnel != 0 || !opened[0].Starting || !opened[0].V6Around || !killswitch.SessionHeld() {
 		t.Fatalf("no block before the engine: %+v", opened)
 	}
 	engageTunnelBlock("vair-5")
-	if len(opened) != 2 || opened[1].Tunnel != 5 || closed[0] != 1 || closed[1] != 0 {
+	if len(opened) != 2 || opened[1].Tunnel != 5 || opened[1].Starting || closed[0] != 1 || closed[1] != 0 {
 		t.Fatalf("the tunnel's block did not replace it: opened %+v, closed %v", opened, closed)
 	}
 	killswitch.ReleaseSession()

@@ -39,6 +39,23 @@ func TestKillSwitchScript(t *testing.T) {
 	}
 }
 
+// What the engine has marked for the tunnel passes the output hook, where it
+// still names the old interface, and leaves by the tunnel or not at all. Without
+// a tunnel the mark opens nothing.
+func TestKillSwitchHoldsTheMarkToTheTunnel(t *testing.T) {
+	s := killSwitchScript("vair0", nil, nil, true, "", 0)
+	out, post, ok := strings.Cut(s, "chain postrouting {")
+	if !ok || strings.Count(out, "meta mark & 0x2023 == 0x2023 accept") != 1 {
+		t.Fatalf("a program's UDP does not reach the tunnel:\n%s", s)
+	}
+	if !strings.Contains(post, "oifname { \"lo\", \"vair0\" } accept\n    meta mark & 0x2023 == 0x2023 drop\n") {
+		t.Errorf("marked packets may leave by any interface:\n%s", post)
+	}
+	if s := killSwitchScript("", nil, nil, true, "", 0); strings.Contains(s, "mark") {
+		t.Errorf("the mark is let through with no tunnel:\n%s", s)
+	}
+}
+
 // The table that goes up before the engine: there is no interface yet, so the
 // only one it names is loopback — and it still lets out everything else the
 // full table does, under the same drop policy.
@@ -70,6 +87,7 @@ func TestKillSwitchHoldsWhatIsForwarded(t *testing.T) {
 		if !ok {
 			t.Fatalf("no forward chain:\n%s", s)
 		}
+		after, _, _ = strings.Cut(after, "chain postrouting {")
 		return after
 	}
 	s := chain(killSwitchScript("vair0", []string{"172.19.0.0/30"}, []string{"203.0.113.139"}, true, "system.slice/vair-helper.service", 2))
@@ -153,7 +171,7 @@ func TestKillSwitchIgnoresNonAddresses(t *testing.T) {
 // The guard drops what is addressed to the tunnel's own prefixes on any other
 // interface, and lets the tunnel and loopback through.
 func TestGuardScript(t *testing.T) {
-	s := guardScript("vair0", []string{"172.19.0.0/30", "fdfe:dcba:9876::/126", "not a prefix"})
+	s := guardScript("vair0", []string{"172.19.0.0/30", "fdfe:dcba:9876::/126", "not a prefix"}, nil)
 	for _, want := range []string{
 		"type filter hook postrouting priority 0; policy accept;",
 		`oifname "lo" accept`,
@@ -170,6 +188,74 @@ func TestGuardScript(t *testing.T) {
 	}
 	if strings.Index(s, `oifname "vair0" accept`) > strings.Index(s, "drop") {
 		t.Error("the tunnel's own interface is not let through before the drops")
+	}
+}
+
+// With IPv6 blocked the guard holds it as well, and only it. The order is the
+// policy: DNS is refused after the tunnel, the local network and the VPN server,
+// and before what the engine opens.
+func TestGuardKeepsIPv6In(t *testing.T) {
+	v6 := &ipv6Block{servers: []string{"192.0.2.5", "2001:db8::5", "example.org; nft flush ruleset"}, cgroup: "system.slice/vair-helper.service", cgroupLevel: 2}
+	s := guardScript("vair0", []string{"172.19.0.0/30", "fdfe:dcba:9876::/126"}, v6)
+	_, chains, _ := strings.Cut(s, "chain output {")
+	out, fwd, ok := strings.Cut(chains, "chain forward {")
+	if !ok {
+		t.Fatalf("no chains for IPv6:\n%s", s)
+	}
+	for name, c := range map[string]struct {
+		chain string
+		rules []string
+	}{
+		"output": {out, []string{
+			"hook output priority 0; policy accept;", "meta nfproto != ipv6 accept", `oifname "lo" accept`, `oifname "vair0" accept`,
+			"ip6 daddr { ::1, fc00::/7, fe80::/10, ff00::/8 } accept", "ip6 daddr fdfe:dcba:9876::/126 accept", "ip6 daddr 2001:db8::5 accept",
+			"th dport 53 reject with icmpv6 type admin-prohibited", `socket cgroupv2 level 2 "system.slice/vair-helper.service" accept`,
+			"\n    reject with icmpv6 type admin-prohibited\n  }",
+		}},
+		"forward": {fwd, []string{
+			"hook forward priority 0; policy accept;", "meta nfproto != ipv6 accept", `oifname "vair0" accept`, `iifname "vair0" accept`,
+			"ip6 daddr { ::1, fc00::/7, fe80::/10, ff00::/8 } accept", "\n    reject with icmpv6 type admin-prohibited\n  }",
+		}},
+	} {
+		at := 0
+		for _, r := range c.rules {
+			i := strings.Index(c.chain[at:], r)
+			if i < 0 {
+				t.Fatalf("%s: %q is missing or out of order:\n%s", name, r, c.chain)
+			}
+			at += i
+		}
+	}
+	for _, not := range []string{"2001:db8::5", "cgroupv2"} {
+		if strings.Contains(fwd, not) {
+			t.Errorf("what is let out for the engine is let through for other devices: %s\n%s", not, fwd)
+		}
+	}
+	if strings.Contains(s, "flush") || strings.Contains(s, "192.0.2.5") {
+		t.Errorf("an address that is not an IPv6 one reached the guard:\n%s", s)
+	}
+}
+
+// IPv6 sent around the tunnel takes its DNS along: a question asked of an IPv6
+// server, the router's local address included, was answered by the provider with
+// leak protection on.
+func TestGuardHoldsDNSOverIPv6(t *testing.T) {
+	v6 := &ipv6Block{cgroup: "system.slice/vair-helper.service", cgroupLevel: 2, dnsOnly: true}
+	_, out, ok := strings.Cut(guardScript("vair0", []string{"172.19.0.0/30"}, v6), "chain output {")
+	if !ok {
+		t.Fatal("no chain for it")
+	}
+	at := 0
+	for _, r := range []string{"meta nfproto != ipv6 accept", `oifname { "lo", "vair0" } accept`,
+		`socket cgroupv2 level 2 "system.slice/vair-helper.service" accept`, "meta l4proto { tcp, udp } th dport 53 reject with icmpv6 type admin-prohibited\n  }"} {
+		i := strings.Index(out[at:], r)
+		if i < 0 {
+			t.Fatalf("%q is missing or out of order:\n%s", r, out)
+		}
+		at += i
+	}
+	if strings.Contains(out, "fe80") {
+		t.Errorf("a router may be asked:\n%s", out)
 	}
 }
 
