@@ -25,6 +25,7 @@ type Blame struct {
 	mu      sync.Mutex
 	journal *os.File          // what is running, for the next start; nil if there is no writing it
 	running map[string]int    // by server
+	proved  map[string]bool   // of the running ones, those that have answered
 	strikes map[string]strike // by server
 	file    string            // of the strikes
 	version string
@@ -57,7 +58,7 @@ type struck struct {
 
 // NewBlame reads what the last start has left in a folder. Crashed is how it ended.
 func NewBlame(dir, version string, crashed bool) (*Blame, error) {
-	b := &Blame{running: map[string]int{}, strikes: map[string]strike{}, file: filepath.Join(dir, suspects), version: version}
+	b := &Blame{running: map[string]int{}, proved: map[string]bool{}, strikes: map[string]strike{}, file: filepath.Join(dir, suspects), version: version}
 	if text, err := os.ReadFile(b.file); err == nil {
 		var was struck
 		if json.Unmarshal(text, &was) == nil && was.Version == version && was.Strikes != nil {
@@ -189,11 +190,15 @@ func (b *Blame) Begin(server string) {
 	b.note("+" + s)
 }
 
-// Proved notes that a server that is running has answered.
+// Proved notes that a server that is running has answered. Once is enough: a
+// connection says so for as long as it lasts.
 func (b *Blame) Proved(server string) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	b.note("=" + name(server))
+	if s := name(server); b.running[s] > 0 && !b.proved[s] {
+		b.proved[s] = true
+		b.note("=" + s)
+	}
 }
 
 // End is the end of what Begin has noted, and no crash.
@@ -204,6 +209,7 @@ func (b *Blame) End(server string) {
 	b.note("-" + s)
 	if b.running[s]--; b.running[s] <= 0 {
 		delete(b.running, s)
+		delete(b.proved, s)
 	}
 	if b.strikes[s].Times > 0 {
 		delete(b.strikes, s)

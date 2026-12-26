@@ -1,6 +1,9 @@
 package crash
 
 import (
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -124,5 +127,26 @@ func TestTheJournalDoesNotGrow(t *testing.T) {
 	}
 	if i, err := b.journal.Stat(); err != nil || i.Size() > journalKept+100 {
 		t.Error(i.Size(), err)
+	}
+}
+
+// A connection says all the time that its server answers. The journal has it once.
+func TestAnAnswerIsNotedOnce(t *testing.T) {
+	dir := t.TempDir()
+	b := started(t, dir, "1", false)
+	for range 2 {
+		b.Begin("connected")
+		for range 100 {
+			b.Proved("connected")
+		}
+		b.End("connected")
+	}
+	b.Proved("connected") // a word that came late
+	text, err := os.ReadFile(filepath.Join(dir, journal))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := strings.Count(string(text), "\n"); n != 6 {
+		t.Errorf("%d lines:\n%s", n, text)
 	}
 }
