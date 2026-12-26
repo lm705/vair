@@ -319,7 +319,7 @@
     <string name="auto_by_delay">picks a server by delay</string>
     <string name="auto_by_speed">picks a server by speed</string>
     <string name="auto_best">Which server is the best</string>
-    <string name="auto_best_text">What Auto goes by. Vair tests the servers eight at a time: first the best ones of the last test, then the ones not tested yet. If any of the eight answers, Auto picks from those that did and does not test the rest. The Test button tests the whole tab. Takes effect the next time a server is picked.</string>
+    <string name="auto_best_text">What Auto goes by. Vair tests up to 40 servers: first the best ones of the last test, then the ones not tested yet. Eight are tested at a time, and one that keeps silent for two seconds makes room for the next. A second after the first answer the test ends, and Auto picks from the servers that have answered. The Test button tests the whole tab. Takes effect the next time a server is picked.</string>
     <string name="auto_delay_about">who answers sooner, default</string>
     <string name="auto_delay_text">of the servers that answered, the one with the least delay is picked.</string>
     <string name="auto_speed_about">by the last speed test</string>
