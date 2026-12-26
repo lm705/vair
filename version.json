@@ -1,24 +1,24 @@
 {
-  "version": "3.1.3",
-  "url": "https://github.com/lm705/vair/releases/download/v3.1.3/Vair.exe",
-  "sha256": "b8860cead5851a2ddddabe04cd8cbe7cb039bbf0b753ab437940ca85a6ded1bd",
-  "notes": "Закрыты утечки DNS мимо VPN, Kill-switch держит блокировку и при сбое службы Vair. Исправлены подключение, цепочки, AUTO и импорт ссылок. Обход DPI включается меньше чем за секунду. Повреждённая база конфигураций восстанавливается при запуске. В Linux TUN и обход DPI работают в Fedora и других системах с SELinux. Движки: xray 26.12.22, sing-box 1.14.11.",
+  "version": "3.1.4",
+  "url": "https://github.com/lm705/vair/releases/download/v3.1.4/Vair.exe",
+  "sha256": "ac006b8b5b1805ecf67f8e289b658f66cc8a7a8b6569dbcc45611df047ba2b9f",
+  "notes": "Закрыты утечки мимо VPN: по UDP, по IPv6 (когда он заблокирован в настройках) и с включённым TUN FakeIP после смены сервера. В Windows Kill-switch не выпускает и пакеты с адресом туннеля. На запросы имён отвечает тот TUN Remote DNS, который вы выбрали. В Linux с включённым Kill-switch программы работают и по UDP, а серверы Hysteria2 проходят тесты при подключённом VPN.",
   "assets": {
     "linux/amd64/deb": {
-      "url": "https://github.com/lm705/vair/releases/download/v3.1.3/vair_3.1.3-1_amd64.deb",
-      "sha256": "9eff8dfcd40a57a4a808009e01bf97e720486e435ae87f18d406162d078d5df8"
+      "url": "https://github.com/lm705/vair/releases/download/v3.1.4/vair_3.1.4-1_amd64.deb",
+      "sha256": "899a71c777cc9a0d729e66509b1fc9835a174abe2d50aa5af40457d6d95f2e50"
     },
     "linux/amd64/rpm": {
-      "url": "https://github.com/lm705/vair/releases/download/v3.1.3/vair-3.1.3-1.x86_64.rpm",
-      "sha256": "7bf21cf2af4b04da336d3e0842a8b4f8b5be59b0d4006a14eb1423e8735aa2bd"
+      "url": "https://github.com/lm705/vair/releases/download/v3.1.4/vair-3.1.4-1.x86_64.rpm",
+      "sha256": "6797e3850ae2a255ffb37c64c812d8faf1591b1d221f4584c24ebe3e5d9d20a0"
     },
     "linux/amd64/archlinux": {
-      "url": "https://github.com/lm705/vair/releases/download/v3.1.3/vair-3.1.3-1-x86_64.pkg.tar.zst",
-      "sha256": "cf7beff08bd167f5b2cdc051db53fee26d044a4b9944c22cd956881f16770dbc"
+      "url": "https://github.com/lm705/vair/releases/download/v3.1.4/vair-3.1.4-1-x86_64.pkg.tar.zst",
+      "sha256": "ac3741f3c266723fa59decb5edb659c90d5079c09cfb038bb9b4ae3f2edb10fa"
     },
     "windows/amd64/installer": {
-      "url": "https://github.com/lm705/vair/releases/download/v3.1.3/Vair_3.1.3_setup.exe",
-      "sha256": "09c49db52bb21b8024496ef098aa85008e53f294e551c007a952f42ce8adc75d"
+      "url": "https://github.com/lm705/vair/releases/download/v3.1.4/Vair_3.1.4_setup.exe",
+      "sha256": "5b0d8661123e2185ef4f9c8f81032db3f6441e59d10a6f7878322e0d69b2315a"
     }
   }
 }
