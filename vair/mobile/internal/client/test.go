@@ -23,13 +23,17 @@ import (
 // the server.
 
 const (
-	atOnce = 8 // servers measured at a time
-	places = 4 // servers asked at a time where they come out and what opens from there
-
 	// Choosing the fastest: how long the others are waited for after the first
 	// answer, and how many are asked in one attempt to connect.
 	grace    = time.Second
-	perRound = 5 * atOnce
+	perRound = 40
+)
+
+// How many servers are asked at a time.
+var (
+	measuring = pace{some: 8, late: 2 * time.Second, most: 40}
+	looking   = pace{some: 4} // where they come out, and what opens from there
+	loading   = pace{some: 1} // how fast they are
 )
 
 // Wanted is what a check is to find out besides the round trip.
@@ -127,7 +131,7 @@ func (c *Client) check(ctx context.Context, list string, servers []lists.Placed,
 	names := c.phone.Resolver()
 	defer names.Close()
 	if (want.Exit || want.Services) && len(alive) > 0 {
-		c.each(ctx, places, alive, began(stepExit, len(alive)), func(s lists.Placed) {
+		c.each(ctx, looking, alive, began(stepExit, len(alive)), func(s lists.Placed) {
 			_ = c.through(ctx, names, s, func(through fetch.Dial) error {
 				var all sync.WaitGroup
 				if want.Exit {
@@ -150,7 +154,7 @@ func (c *Client) check(ctx context.Context, list string, servers []lists.Placed,
 		})
 	}
 	if want.Speed && len(alive) > 0 {
-		c.each(ctx, 1, alive, began(stepSpeed, len(alive)), func(s lists.Placed) {
+		c.each(ctx, loading, alive, began(stepSpeed, len(alive)), func(s lists.Placed) {
 			_ = c.through(ctx, names, s, func(through fetch.Dial) error {
 				speed, err := check.Speed(ctx, through)
 				if err != nil {
@@ -167,38 +171,22 @@ func (c *Client) check(ctx context.Context, list string, servers []lists.Placed,
 }
 
 // each does something with servers, some at a time, until ctx ends.
-func (c *Client) each(ctx context.Context, some int, servers []lists.Placed, p *progress, f func(lists.Placed)) {
-	next := make(chan lists.Placed)
-	var all sync.WaitGroup
-	for range min(some, len(servers)) {
-		all.Go(func() {
-			for s := range next {
-				f(s)
-				if p != nil {
-					p.done.Add(1)
-				}
-				c.tell()
-			}
-		})
-	}
-	for _, s := range servers {
-		select {
-		case next <- s:
-			continue
-		case <-ctx.Done():
+func (c *Client) each(ctx context.Context, at pace, servers []lists.Placed, p *progress, f func(lists.Placed)) {
+	at.run(ctx, len(servers), func(i int) {
+		f(servers[i])
+		if p != nil {
+			p.done.Add(1)
 		}
-		break
-	}
-	close(next)
-	all.Wait()
+		c.tell()
+	})
 }
 
-// measure finds out the round trip of servers, atOnce at a time, notes the results
-// and hands the answers to answered as they come.
+// measure finds out the round trip of servers, notes the results and hands the
+// answers to answered as they come.
 func (c *Client) measure(ctx context.Context, servers []lists.Placed, p *progress, answered func(lists.Placed)) {
 	names := c.phone.Resolver()
 	defer names.Close()
-	c.each(ctx, atOnce, servers, p, func(s lists.Placed) {
+	c.each(ctx, measuring, servers, p, func(s lists.Placed) {
 		var ms int64
 		err := c.through(ctx, names, s, func(through fetch.Dial) (err error) {
 			ms, err = check.Delay(ctx, through)

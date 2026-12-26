@@ -292,7 +292,7 @@ func TestTheFastestIsPicked(t *testing.T) {
 	works := serve(t)
 	c, _ := newClient(t)
 	var links []string
-	for i := range atOnce + 2 { // the one that works is in the second lot
+	for i := range measuring.some + 2 { // the one that works is not among the first
 		links = append(links, testworld.Server{Addr: "127.0.0.1", Shadowsocks: testworld.FreePort(t)}.ShadowsocksLink(fmt.Sprint("dead", i)))
 	}
 	if _, err := c.Add(strings.Join(append(links, works, "trojan://nothing"), "\n")); err != nil {

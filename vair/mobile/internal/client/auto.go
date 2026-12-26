@@ -55,8 +55,8 @@ func (c *Client) ranked(list string, bySpeed bool) []lists.Placed {
 }
 
 // best is the one of the servers that is the best of those that answer now. They
-// are asked in their order, a few at a time: when one of the few answers, the rest
-// is not asked. The servers that did not answer go to the end of their list, so the
+// are asked in their order, a few at a time: once one has answered, the rest is not
+// asked. The servers that did not answer go to the end of their list, so the
 // next attempt begins with others.
 func (c *Client) best(ctx context.Context, servers []lists.Placed, bySpeed bool) (lists.Placed, error) {
 	if len(servers) == 0 {
@@ -77,29 +77,27 @@ func (c *Client) best(ctx context.Context, servers []lists.Placed, bySpeed bool)
 		}
 		return a.Ms < b.Ms
 	}
-	for some := range slices.Chunk(servers[:min(len(servers), perRound)], atOnce) {
-		var mu sync.Mutex
-		var best lists.Placed
-		round, cancel := context.WithCancel(ctx)
-		c.measure(round, some, nil, func(s lists.Placed) {
-			mu.Lock()
-			defer mu.Unlock()
-			if best.Ms == 0 {
-				time.AfterFunc(grace, cancel)
-			}
-			if best.Ms == 0 || better(s, best) {
-				best = s
-			}
-		})
-		cancel()
-		if ctx.Err() != nil {
-			return lists.Placed{}, ctx.Err()
+	var mu sync.Mutex
+	var best lists.Placed
+	round, cancel := context.WithCancel(ctx)
+	defer cancel()
+	c.measure(round, servers[:min(len(servers), perRound)], nil, func(s lists.Placed) {
+		mu.Lock()
+		defer mu.Unlock()
+		if best.Ms == 0 {
+			time.AfterFunc(grace, cancel)
 		}
-		if best.Ms > 0 {
-			return best, nil
+		if best.Ms == 0 || better(s, best) {
+			best = s
 		}
+	})
+	switch {
+	case ctx.Err() != nil:
+		return lists.Placed{}, ctx.Err()
+	case best.Ms == 0:
+		return lists.Placed{}, errNoneAnswers
 	}
-	return lists.Placed{}, errNoneAnswers
+	return best, nil
 }
 
 // minds says whether it matters how fast the server in use is.

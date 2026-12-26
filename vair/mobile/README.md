@@ -114,8 +114,9 @@ anything: not shown, not tested, not picked. When Auto's own server is hidden, o
 is off or removed, Vair goes over to another one, once that one has answered; when none
 does, the connection stays.
 
-A test starts an engine for each server, eight at a time, and has it fetch a page.
-That takes a connection to every one of them around the tunnel, so the provider
+A test starts an engine for each server, eight at a time, and has it fetch a page. One
+that has kept silent for two seconds makes room for the next, until forty of them wait
+(`client/pace.go`). That takes a connection to every one of them around the tunnel, so the provider
 sees their addresses. The server the phone is connected to is asked over that
 connection: to a WireGuard server two connections with one key are one phone.
 
@@ -126,8 +127,8 @@ server at a time. What was found out stays with the server when its subscription
 loaded again, and so do the last twenty delays and the star of a favourite.
 
 "Auto" is a list with no server chosen in it. Connecting then begins with a test of its
-likeliest servers, up to 40, and takes the best of the first eight that have one that
-answers: by the delay, or by the speed measured the last time. "Switch now" leaves its
+likeliest servers, up to 40, and takes the best of those that answer within a second of the
+first one that does: by the delay, or by the speed measured the last time. "Switch now" leaves its
 server for the best of the others, once one has answered; the servers left like that
 come last the next time. The lists the user has ticked are one list to it. When the
 server dies, it begins again. A server that is only slow is left when the user has said
