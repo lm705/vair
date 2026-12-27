@@ -181,6 +181,10 @@ func (r Refresh) within() Refresh {
 
 // Loaded puts what a source gave in place of its servers. One that was there before
 // keeps what was measured. False when the source is not there any more.
+//
+// The times are kept by the calendar, as the file has them (Round). Go's own clock,
+// which time.Now adds, stands still while the phone sleeps: by it a list that is to be
+// loaded every day would be loaded after a day of the phone awake.
 func (l *Lists) Loaded(id string, source int, links []string, about *subscription.Meta, now time.Time) (bool, error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -188,6 +192,7 @@ func (l *Lists) Loaded(id string, source int, links []string, about *subscriptio
 	if x == nil || x.source(source) < 0 {
 		return false, nil
 	}
+	now = now.Round(0)
 	x.change(source, func(s *Source) {
 		s.Updated, s.Tried, s.Problem, s.About = now, now, "", subscription.Meta{}
 		if about != nil {
@@ -208,7 +213,7 @@ func (l *Lists) NotLoaded(id string, source int, why string, now time.Time) erro
 	if x == nil {
 		return nil
 	}
-	x.change(source, func(s *Source) { s.Problem, s.Tried = why, now })
+	x.change(source, func(s *Source) { s.Problem, s.Tried = why, now.Round(0) })
 	return l.save()
 }
 

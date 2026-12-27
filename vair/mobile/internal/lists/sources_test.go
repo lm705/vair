@@ -164,6 +164,27 @@ func TestWhenASourceIsDue(t *testing.T) {
 	}
 }
 
+// The phone sleeps, and the clock that time.Now has besides the calendar with it.
+func TestTheTimesAreByTheCalendar(t *testing.T) {
+	l := open(t, t.TempDir())
+	id, _ := l.Subscribe(panel)
+	by := func(what string, times ...time.Time) {
+		t.Helper()
+		for _, at := range times {
+			if at.IsZero() || at != at.Round(0) {
+				t.Errorf("%s: %v", what, at)
+			}
+		}
+	}
+	_, err := l.Loaded(id, 1, []string{trojan("192.0.2.1", "A")}, nil, time.Now())
+	must(t, err)
+	x, _ := l.Get(id)
+	by("loaded", x.Sources[0].Updated, x.Sources[0].Tried)
+	must(t, l.NotLoaded(id, 1, "HTTP 502", time.Now()))
+	x, _ = l.Get(id)
+	by("not loaded", x.Sources[0].Updated, x.Sources[0].Tried)
+}
+
 func TestHowOftenAListIsLoaded(t *testing.T) {
 	dir := t.TempDir()
 	l := open(t, dir)

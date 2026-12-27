@@ -65,5 +65,8 @@ func (p *Pulse) silence() time.Duration {
 	return max(sinceBoot()-time.Duration(at), 1)
 }
 
+// Fresh says whether the server was seen to work so lately that it need not be asked.
+func (p *Pulse) Fresh() bool { return p.age() < fresh }
+
 // age is how long ago the server was last seen to work, sleep included.
 func (p *Pulse) age() time.Duration { return sinceBoot() - time.Duration(p.proven.Load()) }

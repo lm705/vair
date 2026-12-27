@@ -132,12 +132,19 @@ func (c *Client) NetworkChanged(n phone.Network) {
 	}
 }
 
-// Wake says that the user has taken the phone.
+// Wake says that the user has taken the phone. A server not heard from for a while is
+// asked now (keeper), and the sources that are due wait for its answer (report): asked
+// through one that has died, they would have failed and rested for an hour.
 func (c *Client) Wake() {
 	c.woken.Send()
-	if c.up.Load() != nil {
-		go c.refreshDue()
+	if c.up.Load() == nil {
+		return
 	}
+	if used := c.opened.Load(); used != nil && !used.Traffic().Fresh() {
+		c.plan() // in case the keeper has heard from it meanwhile
+		return
+	}
+	go c.refreshDue()
 }
 
 // Added is what Add found in a text.

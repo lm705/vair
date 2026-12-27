@@ -115,7 +115,7 @@ func (c *Client) leave(ctx context.Context, ms int64) bool {
 	if l.slow++; l.slow < slowTimes || time.Since(l.looked) < slowRest {
 		return false
 	}
-	l.slow, l.looked = 0, time.Now()
+	l.slow, l.looked = 0, time.Now().Round(0) // by the calendar, as in lists.Loaded
 	c.phone.Log("info", "the server answers in %d ms, looking for a faster one", ms)
 	unwanted := c.passedOver()
 	servers := slices.DeleteFunc(c.ranked(c.lists.Chosen().List, false), func(s lists.Placed) bool { return slices.Contains(unwanted, s.Key) })

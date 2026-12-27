@@ -224,7 +224,7 @@ func (k *Keeper) watch(ctx context.Context, c Connection) error {
 			}
 			tries = 1
 		case <-k.Woken:
-			if p.age() < fresh || !k.Online() {
+			if p.Fresh() || !k.Online() {
 				continue
 			}
 			tries = 1

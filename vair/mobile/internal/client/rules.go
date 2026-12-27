@@ -49,7 +49,7 @@ func (c *Client) refreshRules() {
 			return
 		}
 		if err != nil {
-			c.rulesFailed = time.Now()
+			c.rulesFailed = time.Now().Round(0) // by the calendar, as in lists.Loaded
 			c.phone.Log("warning", "the list %s did not load: %s", l.File, subscription.ErrText(err))
 			return
 		}
