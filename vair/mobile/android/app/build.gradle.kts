@@ -12,8 +12,8 @@ android {
         applicationId = "io.github.lm705.vair"
         minSdk = 26
         targetSdk = 36
-        versionCode = 10
-        versionName = "0.10"
+        versionCode = 11
+        versionName = "0.11"
     }
     buildTypes {
         // Beside the release on one phone, with lists of its own.
