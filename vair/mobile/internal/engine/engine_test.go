@@ -21,7 +21,9 @@ import (
 	"vair/mobile/internal/testworld"
 
 	"github.com/sagernet/sing-box/log"
+	"github.com/xtls/xray-core/app/proxyman"
 	xlog "github.com/xtls/xray-core/common/log"
+	"github.com/xtls/xray-core/core"
 )
 
 func testPhone(t *testing.T) (*phone.Phone, *testworld.Phone) {
@@ -155,6 +157,51 @@ func TestTheEnginesTakeTheConfigurations(t *testing.T) {
 				t.Errorf("the engine asks for %s, the traffic is held by %s", app.Tuns, held)
 			}
 		})
+	}
+}
+
+// Whether a silent connection is still there is asked of none, neither the server's nor
+// one that goes around it.
+func TestASilentConnectionIsLeftAlone(t *testing.T) {
+	for name, raw := range links {
+		n, err := server.Parse(raw)
+		if err != nil {
+			t.Fatal(err)
+		}
+		box, xray, err := configs(n, usual, true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var b struct {
+			Outbounds []struct {
+				Type, Tag string
+				Quiet     bool `json:"disable_tcp_keep_alive"`
+			}
+		}
+		if err := json.Unmarshal(box, &b); err != nil {
+			t.Fatal(err)
+		}
+		for _, o := range b.Outbounds {
+			if !o.Quiet && o.Type != xrayType {
+				t.Errorf("%s: sing-box asks over %s", name, o.Tag)
+			}
+		}
+		if xray == nil {
+			continue
+		}
+		c, err := core.LoadConfig("json", bytes.NewReader(xray))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, o := range c.Outbound {
+			sender, err := o.SenderSettings.GetInstance()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if set := sender.(*proxyman.SenderConfig).StreamSettings.GetSocketSettings(); set.GetTcpKeepAliveIdle() >= 0 {
+				t.Errorf("%s: xray asks over %s", name, o.Tag)
+			}
+		}
 	}
 }
 

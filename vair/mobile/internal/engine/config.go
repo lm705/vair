@@ -110,6 +110,7 @@ func configs(n *link.Node, w Wish, phoneHasIPv6 bool) (box, xray []byte, err err
 				cfg["outbounds"].([]interface{})[i] = map[string]interface{}{"type": xrayType, "tag": serverTag}
 			}
 		}
+		quiet(x)
 		if xray, err = json.Marshal(x); err != nil {
 			return nil, nil, err
 		}
@@ -117,8 +118,37 @@ func configs(n *link.Node, w Wish, phoneHasIPv6 bool) (box, xray []byte, err err
 		return nil, nil, errors.New("sing-box does not carry this server")
 	}
 	adapt(cfg, n, w)
+	quiet(cfg)
 	box, err = json.Marshal(cfg)
 	return box, xray, err
+}
+
+// quiet has the engines send nothing over a connection that an app keeps and is silent
+// on. xray would ask the server after every 45 seconds whether it is still there, and
+// sing-box from the fifth minute on, over each of them, and the answers wake a phone
+// that sleeps. Chrome does the same on a computer, and leaves it on Android for that
+// reason. Whether the server is there is the keeper's to find out.
+//
+// The transports that carry many connections in one (xhttp, QUIC) ask on their own, and
+// go on: they learn by it that the one is dead.
+func quiet(cfg map[string]interface{}) {
+	within := func(m map[string]interface{}, key string) map[string]interface{} {
+		v, _ := m[key].(map[string]interface{})
+		if v == nil {
+			v = map[string]interface{}{}
+			m[key] = v
+		}
+		return v
+	}
+	for _, o := range cfg["outbounds"].([]interface{}) {
+		m := o.(map[string]interface{})
+		switch {
+		case m["protocol"] != nil: // xray's
+			within(within(m, "streamSettings"), "sockopt")["tcpKeepAliveIdle"] = -1
+		case m["type"] != xrayType:
+			m["disable_tcp_keep_alive"] = true
+		}
+	}
 }
 
 // probeConfig is the configuration a test runs a server with, on the engine that
