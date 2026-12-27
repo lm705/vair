@@ -437,3 +437,69 @@ func TestARenamedCandidateIsStillFound(t *testing.T) {
 		t.Errorf("a server that is not there: %q", why)
 	}
 }
+
+// A slow server is still in use while a faster one is tried: one that does not
+// answer changes nothing, and a slower one is not worth trying.
+func TestASlowServerStaysWhenTheFasterOneDoesNotAnswer(t *testing.T) {
+	st := newAutoStand(t, "A", "B", "C")
+	setResult(t, st.tab, 0, 500, 0)
+	setResult(t, st.tab, 1, 50, 0)
+	setResult(t, st.tab, 2, 600, 0)
+	var open []bool
+	st.connect = func(c autoCand, _ ConnMode, _ int64, _ string) bool {
+		st.tried = append(st.tried, c.entry.snap().Name)
+		open = append(open, st.leaving.open)
+		return false // handOver: the connection that was up still is
+	}
+	number := st.up("A")
+	cs := st.cm.snap()
+	autoLiveRtt.Store(500)
+	r := readAutoRules()
+	st.tooSlow(cs, r, userConnGen.Load(), "too slow 500ms")
+	st.triedAre("B")
+	if len(open) != 1 || !open[0] {
+		t.Errorf("open connections kept: %v", open)
+	}
+	if now := st.cm.snap(); now.Session != number || now.Status != ConnConnected {
+		t.Errorf("the connection did not stay: %+v", now)
+	}
+	if pauseLeft(cs.ConnRaw) > 0 {
+		t.Error("the server in use is paused")
+	}
+	_, b := rawOf(st.tab, "B")
+	if pauseLeft(b) == 0 {
+		t.Error("the one that did not answer is not")
+	}
+	// And it is not tried again a moment later.
+	autoLiveRtt.Store(500)
+	st.tooSlow(cs, r, userConnGen.Load(), "too slow 500ms")
+	st.triedAre()
+}
+
+// A dead server's connections are dead with it, and one picked by hand keeps
+// them only when the user wants that.
+func TestWhichServersAreLeftWithTheirConnectionsOpen(t *testing.T) {
+	st := newAutoStand(t, "A", "B")
+	setResult(t, st.tab, 0, 30, 0)
+	setResult(t, st.tab, 1, 60, 0)
+	var open []bool
+	st.connect = func(c autoCand, _ ConnMode, _ int64, _ string) bool {
+		open = append(open, st.leaving.open)
+		st.up(c.entry.snap().Name)
+		return true
+	}
+	r := readAutoRules()
+	for _, keep := range []bool{false, true} {
+		withAutoSettings(t, func(s *AppSettings) { s.KeepConnections = keep })
+		st.up("A")
+		st.switchNow(st.cm.snap(), r, userConnGen.Load())
+		st.up("A")
+		st.dead(st.cm.snap(), r, userConnGen.Load(), stoppedAnswering)
+	}
+	if want := []bool{false, false, true, false}; !reflect.DeepEqual(open, want) {
+		t.Errorf("open: %v, want %v (by hand, dead; and with the setting on)", open, want)
+	}
+	if st.leaving.open || st.leaving.reason != "" {
+		t.Error("the move is over, and its terms still stand")
+	}
+}

@@ -77,6 +77,7 @@ export function endReasonText(r: string, tt: (s: string) => string): string {
       "the server's certificate is not the one in the link (SHA-256) — it was replaced on the server, or someone on the way intercepts the connection",
     ),
     'the server stopped responding': tt('the server stopped responding'),
+    'the server does not answer': tt('the server does not answer'),
     'the server stopped responding — connection closed': tt('the server stopped responding — connection closed'),
     'the chain stopped responding': tt('the chain stopped responding'),
     'the chain stopped responding — connection closed (auto-connect does not rebuild a chain)': tt(

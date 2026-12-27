@@ -388,6 +388,7 @@ export default function AutoModal({
     if (r.indexOf('too slow') === 0) return tt('previous config too slow')
     if (r === 'probe failed') return tt('previous config stopped responding')
     if (r === 'slow but best') return tt('slow, but the fastest available')
+    if (r === 'no other server answers') return tt('no other server answers')
     if (r === 'manual switch') return tt('manual switch')
     if (r === 'tabs changed') return tt('no longer among the candidates')
     if (r === 'auto-connect') return tt('auto-connected')

@@ -71,7 +71,7 @@ func TestTheProxyPortOutlivesAFailedAccept(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	ended := make(chan struct{})
 	go func() {
-		serveCounted(ctx, &flakyListener{Listener: ln}, engine.Listener.Addr().(*net.TCPAddr).Port, &trafficCounter{}, "proxy-http")
+		serveCounted(ctx, &flakyListener{Listener: ln}, legTo(engine.Listener.Addr().(*net.TCPAddr).Port), "proxy-http")
 		close(ended)
 	}()
 	client := http.Client{Timeout: 3 * time.Second, Transport: &http.Transport{DisableKeepAlives: true}}

@@ -202,6 +202,16 @@ func (w *socksReplyRewriter) through() {
 	w.stage = 3
 }
 
+// socksDatagramDest is where a datagram from a SOCKS client is going, "" when it
+// does not say.
+func socksDatagramDest(b []byte) string {
+	if len(b) < 4 {
+		return ""
+	}
+	dest, _, _ := socksAddr(b[3:])
+	return dest
+}
+
 // udpAssoc is one relay: a socket on the client-facing address, one towards
 // the engine's UDP port.
 type udpAssoc struct {
@@ -219,8 +229,9 @@ func (a *udpAssoc) close() {
 }
 
 // openUDPAssoc starts a relay for a client at clientIP, reached on localIP,
-// towards the engine's relay address. It counts what it carries.
-func openUDPAssoc(localIP, clientIP net.IP, engine *net.UDPAddr, counter *trafficCounter) (*udpAssoc, error) {
+// towards the engine's relay address. It counts what it carries, for the
+// connection of the association too.
+func openUDPAssoc(localIP, clientIP net.IP, engine *net.UDPAddr, counter *trafficCounter, of *relay) (*udpAssoc, error) {
 	front, err := net.ListenUDP("udp", &net.UDPAddr{IP: localIP})
 	if err != nil {
 		return nil, err
@@ -243,8 +254,14 @@ func openUDPAssoc(localIP, clientIP net.IP, engine *net.UDPAddr, counter *traffi
 				continue // only the client that asked
 			}
 			a.client.Store(from)
-			if _, err := back.Write(buf[:n]); err == nil && counter != nil {
+			if of.dest.Load() == nil {
+				if dest := socksDatagramDest(buf[:n]); dest != "" {
+					of.dest.Store(&dest)
+				}
+			}
+			if _, err := back.Write(buf[:n]); err == nil {
 				counter.Up.Add(int64(n))
+				of.udp.Add(int64(n))
 			}
 		}
 	}()
@@ -257,7 +274,8 @@ func openUDPAssoc(localIP, clientIP net.IP, engine *net.UDPAddr, counter *traffi
 				return
 			}
 			if to := a.client.Load(); to != nil {
-				if _, err := front.WriteToUDP(buf[:n], to); err == nil && counter != nil {
+				if _, err := front.WriteToUDP(buf[:n], to); err == nil {
+					of.udp.Add(int64(n))
 					counter.Down.Add(int64(n))
 					// Datagrams from the engine's relay carry what the far end
 					// sent: the server's bytes, by definition (see ServerDown).
@@ -273,7 +291,7 @@ func openUDPAssoc(localIP, clientIP net.IP, engine *net.UDPAddr, counter *traffi
 // ASSOCIATE it makes gets Vair's relay: one the client can reach — on the
 // address it reached the proxy at — and that counts what it carries. cleanup
 // ends the relay with the connection.
-func socksUDPRelay(client net.Conn, counter *trafficCounter) (watch *socksCmdWatch, wrap func(io.Reader) io.Reader, cleanup func()) {
+func socksUDPRelay(client net.Conn, counter *trafficCounter, of *relay) (watch *socksCmdWatch, wrap func(io.Reader) io.Reader, cleanup func()) {
 	remote, _ := client.RemoteAddr().(*net.TCPAddr)
 	local, _ := client.LocalAddr().(*net.TCPAddr)
 	if remote == nil || local == nil {
@@ -283,7 +301,7 @@ func socksUDPRelay(client net.Conn, counter *trafficCounter) (watch *socksCmdWat
 	var mu sync.Mutex
 	var assocs []*udpAssoc
 	relay := func(engine *net.UDPAddr) (byte, net.IP, int, bool) {
-		a, err := openUDPAssoc(local.IP, remote.IP, engine, counter)
+		a, err := openUDPAssoc(local.IP, remote.IP, engine, counter, of)
 		if err != nil {
 			vlog("warn", "SOCKS UDP for %s: no relay: %v", remote.IP, err)
 			return 0, nil, 0, false

@@ -181,10 +181,13 @@ func (p *engineProc) stop() {
 // sessionParts is what a connection that is up runs on, and what goes down with
 // it.
 type sessionParts struct {
-	engines []*engineProc // the ones the program runs itself
-	// tunRemote is the tunnel when its engine runs inside the privileged helper
-	// rather than as our own child. A TUN session has either this or a sing-box
-	// among its engines.
+	// legs is the server's part, which can change while the rest stays
+	// (handOver); nil when sing-box has both the adapter and the server.
+	legs *legSwitch
+	// tunnel is the sing-box that has the adapter, as the program's own process;
+	// tunRemote is the same inside the privileged helper. A TUN session has one
+	// of the two.
+	tunnel    *engineProc
 	tunRemote tunStopper
 	// hopHTTPPort is the HTTP inbound of the xray in a hybrid TUN session, 0
 	// otherwise. Nothing routes through it; the tunnel check uses it to ask the
@@ -196,11 +199,26 @@ type sessionParts struct {
 	// fwdCancel closes the listeners of the counting forwarders (one in TUN
 	// mode, HTTP and SOCKS in proxy mode).
 	fwdCancel context.CancelFunc
-	// directUDP is the relay for the UDP that goes around the VPN.
+	// directUDP is the tunnel's relay for the UDP that goes around the VPN.
 	directUDP *directudp.Relay
 	// openIPv6 ends the block that keeps IPv6 in while a tunnel of the program's
 	// own engine is up (killswitch.BlockIPv6); nil where there is none.
 	openIPv6 func()
+}
+
+// engines are the ones the session cannot do without that the program runs
+// itself.
+func (s sessionParts) engines() []*engineProc {
+	var out []*engineProc
+	if s.tunnel != nil {
+		out = append(out, s.tunnel)
+	}
+	if s.legs != nil {
+		s.legs.mu.Lock()
+		out = append(out, s.legs.now.engines...)
+		s.legs.mu.Unlock()
+	}
+	return out
 }
 
 // stop takes all of it down and returns when it is gone.
@@ -216,12 +234,15 @@ func (s sessionParts) stop() {
 		stopRemoteTunnel(s.tunRemote)
 	}
 	var wg sync.WaitGroup
-	for _, e := range s.engines {
+	if s.tunnel != nil {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			e.stop()
+			s.tunnel.stop()
 		}()
+	}
+	if s.legs != nil {
+		s.legs.close()
 	}
 	wg.Wait()
 	if s.openIPv6 != nil {

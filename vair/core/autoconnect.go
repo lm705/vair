@@ -156,8 +156,24 @@ type autoSupervisor struct {
 	// (connectTo). The caller holds actionMu.
 	connect func(c autoCand, mode ConnMode, gen int64, reason string) bool
 
+	leaving autoLeaving // the server a move is under way from
+	stay    time.Time   // and not before this, after one that found no other
+
 	lastTUN time.Time // when the last tunnel was made
 	offline bool      // the lack of a network has been said
+}
+
+// autoLeaving is how a server is left.
+type autoLeaving struct {
+	reason string // for the panel
+	ended  string // for the session log
+	// open has the connections that are open end where they are (handOver): the
+	// server works, and nobody has asked for it to be left at once. A new one
+	// that does not answer changes nothing then.
+	open bool
+	// only are the servers worth leaving it for while it is still in use, by
+	// link; nil for any.
+	only map[string]bool
 }
 
 func newAutoSupervisor() *autoSupervisor {
@@ -240,10 +256,10 @@ func (s *autoSupervisor) connected(cs ConnState, r autoRules, gen int64) {
 		return
 	}
 	// The tabs were chosen anew, or an exclude filter now hides the server.
-	if autoOwns(cs) && time.Since(cs.StartedAt) >= r.dwell &&
+	if autoOwns(cs) && time.Since(cs.StartedAt) >= r.dwell && time.Now().After(s.stay) &&
 		!autoConnInPool(cs, r.pool) && len(autoCandidates(r.pool, cs.ConnRaw, nil)) > 0 {
 		vlog("info", "auto: %s is no longer among the candidates (its tab was deselected, or its exclude filter hides it) — switching", cs.EntryName)
-		s.move(cs, r, gen, "tabs changed", "auto: no longer among the candidates")
+		s.move(cs, r, gen, autoLeaving{reason: "tabs changed", ended: "auto: no longer among the candidates", open: true})
 		return
 	}
 	if !s.health.due(cs, s.cm) {
@@ -300,7 +316,7 @@ func (s *autoSupervisor) switchNow(cs ConnState, r autoRules, gen int64) {
 		autoKickSoon()
 		return
 	}
-	if !s.move(cs, r, gen, "manual switch", "switched by hand") {
+	if !s.move(cs, r, gen, autoLeaving{reason: "manual switch", ended: "switched by hand", open: keepConnectionsOpen()}) {
 		autoKickSoon()
 		return
 	}
@@ -317,8 +333,15 @@ func (s *autoSupervisor) tooSlow(cs ConnState, r autoRules, gen int64, reason st
 		}
 		return
 	}
+	leaving := autoLeaving{reason: reason, ended: "auto: " + reason, open: true}
 	// One that has left the tabs has no figure to beat: any other will do.
-	if autoListed(r.pool, cs.ConnRaw) && !autoHasFasterCandidate(r.pool, cs, s.pauses.until) {
+	if autoListed(r.pool, cs.ConnRaw) {
+		leaving.only = map[string]bool{}
+		for _, c := range autoFasterCandidates(r.pool, cs, s.pauses.until) {
+			leaving.only[c.raw] = true
+		}
+	}
+	if leaving.only != nil && len(leaving.only) == 0 {
 		s.health.fails = 0
 		broadcastAuto("health", cs.EntryName, cs.ConnRaw, "slow but best")
 		// New figures may show a faster one.
@@ -327,7 +350,7 @@ func (s *autoSupervisor) tooSlow(cs ConnState, r autoRules, gen int64, reason st
 		}
 		return
 	}
-	s.move(cs, r, gen, reason, "auto: "+reason)
+	s.move(cs, r, gen, leaving)
 }
 
 // dead is for a server that has stopped answering.
@@ -346,7 +369,7 @@ func (s *autoSupervisor) dead(cs ConnState, r autoRules, gen int64, reason strin
 	if testsRun(ofKind(testAuto)) && (!anyAnswered(others) || time.Since(s.lastTest) < 20*time.Second) {
 		return
 	}
-	s.move(cs, r, gen, reason, "auto: "+reason)
+	s.move(cs, r, gen, autoLeaving{reason: reason, ended: "auto: " + reason})
 }
 
 // alone is for a dead server with no other to go to. The session may hang on
@@ -509,19 +532,33 @@ func (s *autoSupervisor) take(cs ConnState, why string, do func() bool) bool {
 // stoppedAnswering is why a dead server is left.
 const stoppedAnswering = "probe failed"
 
-// move leaves cs for the best of the others. reason is for the panel, ended for
-// the session log. It reports false when it could not begin: the user is
-// connecting or disconnecting.
-func (s *autoSupervisor) move(cs ConnState, r autoRules, gen int64, reason, ended string) bool {
-	return s.take(cs, ended, func() bool {
+// move leaves cs for the best of the others. It reports false when it could not
+// begin: the user is connecting or disconnecting.
+func (s *autoSupervisor) move(cs ConnState, r autoRules, gen int64, how autoLeaving) bool {
+	return s.take(cs, how.ended, func() bool {
+		s.leaving = how
+		defer func() { s.leaving = autoLeaving{} }()
 		s.health.fails = 0
 		s.pauses.add(cs.ConnRaw) // not straight back to it
-		if reason == stoppedAnswering {
+		if how.reason == stoppedAnswering {
 			// Only a dead server is a failure to remember. A slow one works, and
 			// something faster exists.
 			autoNoteFailure(cs.ConnTab, cs.ConnRaw, "no traffic")
 		}
-		return s.connectBest(r, gen, "", cs.ConnRaw, reason)
+		if s.connectBest(r, gen, "", cs.ConnRaw, how.reason) {
+			return true
+		}
+		if sessionStillOurs(s.cm, cs.Session) {
+			s.pauses.lift(cs.ConnRaw)
+			s.stay = time.Now().Add(time.Minute)
+			why := "no other server answers"
+			if how.only != nil {
+				why = "slow but best"
+			}
+			vlog("info", "auto: staying on %s: %s", cs.EntryName, why)
+			broadcastAuto("health", cs.EntryName, cs.ConnRaw, why)
+		}
+		return false
 	})
 }
 
@@ -572,11 +609,18 @@ func (s *autoSupervisor) connectBest(r autoRules, gen int64, first, except, reas
 		}
 	}()
 	autoLiveRtt.Store(0) // the last server's
+	// The server being left is in use until another has taken over from it.
+	stillUp := func() bool { return s.cm.snap().Status == ConnConnected }
+	tries := 0
 	for i, c := range cands {
-		if i == autoMaxAttempts {
-			vlog("warning", "auto: tried %d candidates without success; will retry", i)
+		if s.leaving.only != nil && !s.leaving.only[c.raw] && stillUp() {
+			continue
+		}
+		if tries == autoMaxAttempts {
+			vlog("warning", "auto: tried %d candidates without success; will retry", tries)
 			return false
 		}
+		tries++
 		// Each attempt is a whole connect: switching AUTO off used to be followed
 		// by up to eight more of them.
 		if !AutoEnabled() {
@@ -615,9 +659,12 @@ func (s *autoSupervisor) connectBest(r autoRules, gen int64, first, except, reas
 		vlog("warning", "auto: %s did not work, trying next", name)
 		// Windows goes on releasing an adapter after its removal has returned,
 		// and making the next one at once can meet it.
-		if r.mode == ModeTUN && i < len(cands)-1 {
+		if r.mode == ModeTUN && i < len(cands)-1 && !stillUp() {
 			time.Sleep(1200 * time.Millisecond)
 		}
+	}
+	if stillUp() {
+		return false
 	}
 	// All of them at once is an outage of the network, not of each: the pauses
 	// would make the next attempt pass over the best ones.
@@ -637,6 +684,7 @@ func (s *autoSupervisor) connectTo(c autoCand, mode ConnMode, gen int64, reason 
 	if mode == ModeTUN {
 		s.lastTUN = time.Now()
 	}
+	p.keepOpen = s.leaving.open
 	if !p.connect(gen) {
 		return false
 	}

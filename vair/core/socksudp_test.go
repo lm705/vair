@@ -120,8 +120,9 @@ func TestADeviceOnTheNetworkGetsAUDPRelayItCanReach(t *testing.T) {
 	ip := lanIPv4(t)
 	for _, password := range []bool{false, true} {
 		engine := fakeSOCKSEngine(t, password)
-		var counter trafficCounter
-		port, err := startCountingForwarder(t.Context(), ip.String(), 0, engine, &counter, "proxy-socks")
+		to := legTo(engine)
+		counter := to.now.counter
+		port, err := startCountingForwarder(t.Context(), ip.String(), 0, to, "proxy-socks")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -155,8 +156,9 @@ func TestADeviceOnTheNetworkGetsAUDPRelayItCanReach(t *testing.T) {
 func TestUDPFromThisMachineIsCounted(t *testing.T) {
 	for _, label := range []string{"proxy-socks", relayLabelTUN} {
 		engine := fakeSOCKSEngine(t, label == relayLabelTUN)
-		var counter trafficCounter
-		port, err := startCountingForwarder(t.Context(), "127.0.0.1", 0, engine, &counter, label)
+		to := legTo(engine)
+		counter := to.now.counter
+		port, err := startCountingForwarder(t.Context(), "127.0.0.1", 0, to, label)
 		if err != nil {
 			t.Fatal(err)
 		}

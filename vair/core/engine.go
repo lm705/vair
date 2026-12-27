@@ -189,6 +189,12 @@ func probeLiveTunnel(ctx context.Context, cm *connManager) (bool, time.Duration,
 		}
 	}
 	defer tr.CloseIdleConnections()
+	return askThrough(ctx, tr, liveCheckURL(cm), cs.Mode == ModeProxy)
+}
+
+// askThrough is the question itself, asked through tr; viaProxy is whether that
+// is a local proxy.
+func askThrough(ctx context.Context, tr *http.Transport, address string, viaProxy bool) (bool, time.Duration, string) {
 	// 4s per attempt: long enough for a slow-but-alive hop, short enough that a
 	// dead config (warm-up + retry) is caught well inside a 15s health interval.
 	client := &http.Client{
@@ -196,18 +202,17 @@ func probeLiveTunnel(ctx context.Context, cm *connManager) (bool, time.Duration,
 		Timeout:       4 * time.Second,
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}
-	probeURL := liveCheckURL(cm)
 	// Why the last failed request failed. Only the check that ends a session
 	// says it out loud; the rest of the callers drop it.
 	why := ""
 	// One small helper: GET the probe URL, drain+close, return (statusOK, rtt, err).
 	do := func() (bool, time.Duration, error) {
-		req, err := http.NewRequestWithContext(ctx, "GET", probeURL, nil)
+		req, err := http.NewRequestWithContext(ctx, "GET", address, nil)
 		if err != nil {
 			why = netprobe.Short(err.Error())
 			return false, 0, err
 		}
-		pt := &netprobe.Trace{ViaProxy: cs.Mode == ModeProxy}
+		pt := &netprobe.Trace{ViaProxy: viaProxy}
 		req = req.WithContext(httptrace.WithClientTrace(req.Context(), pt.ClientTrace()))
 		start := time.Now()
 		resp, err := client.Do(req)

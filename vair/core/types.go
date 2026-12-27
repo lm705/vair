@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"vair/internal/dpi"
+	"vair/internal/enginecfg"
 	"vair/internal/osutil"
 	"vair/internal/subscription"
 
@@ -116,9 +117,10 @@ type ConnState struct {
 	// SrcFetchPort is the engine's dedicated source-fetch inbound (proxy mode):
 	// subscription refreshes connect here and are pinned to the proxy outbound,
 	// so they always go through the tunnel regardless of the routing mode.
-	// Internal — not exposed to the frontend.
-	SrcFetchPort int    `json:"-"`
-	TUNIface     string `json:"tun_iface,omitempty"`
+	// Internal — not exposed to the frontend. SrcFetchLogin is what it asks for.
+	SrcFetchPort  int             `json:"-"`
+	SrcFetchLogin enginecfg.Login `json:"-"`
+	TUNIface      string          `json:"tun_iface,omitempty"`
 	// SystemProxy reports whether the OS proxy setting currently points at this
 	// connection. It is derived, not stored: the UI must not label a session
 	// "system proxy" when the user turned that off, or when this desktop has no
@@ -154,6 +156,8 @@ type ConnState struct {
 	// says so instead of "connected" until the answer is in: a dead server read
 	// as connected, with an uptime, for up to twenty seconds.
 	Checking bool `json:"checking,omitempty"`
+	// Next is the server being tried while this one stays in use (handOver).
+	Next string `json:"next_name,omitempty"`
 	// Session tells this session from every other: what works for one in the
 	// background asks whether it is still the one that is up (sessionStillOurs).
 	Session uint64 `json:"-"`

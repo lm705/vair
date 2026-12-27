@@ -111,7 +111,7 @@ func TestInjectSourceFetchInbound(t *testing.T) {
 			"rules": []interface{}{map[string]interface{}{"type": "field", "outboundTag": "direct"}},
 		},
 	}
-	injectSourceFetchInbound(xray, 12345)
+	injectSourceFetchInbound(xray, 12345, newSrcFetchLogin())
 	inb := xray["inbounds"].([]interface{})
 	if len(inb) != 2 || inb[1].(map[string]interface{})["tag"] != "src-fetch" {
 		t.Fatalf("xray inbound not appended: %v", inb)
@@ -128,7 +128,7 @@ func TestInjectSourceFetchInbound(t *testing.T) {
 			"rules": []interface{}{map[string]interface{}{"outbound": "direct"}},
 		},
 	}
-	injectSourceFetchInboundSingbox(sb, 12345, configNode("singbox"))
+	injectSourceFetchInboundSingbox(sb, 12345, newSrcFetchLogin(), configNode("singbox"))
 	sbRules := sb["route"].(map[string]interface{})["rules"].([]interface{})
 	sbFirst := sbRules[0].(map[string]interface{})
 	if sbFirst["outbound"] != "proxy" || sbFirst["inbound"].([]string)[0] != "src-fetch" {
@@ -138,7 +138,7 @@ func TestInjectSourceFetchInbound(t *testing.T) {
 	// Over WireGuard the subscription's name is looked up first, through the VPN.
 	wg := map[string]interface{}{"route": map[string]interface{}{"rules": []interface{}{}}}
 	key := strings.Repeat("A", 43) + "="
-	injectSourceFetchInboundSingbox(wg, 12345, mustNode(t, "wireguard://"+key+"@192.0.2.1:51820?publickey="+key+"&address=10.0.0.2/32"))
+	injectSourceFetchInboundSingbox(wg, 12345, newSrcFetchLogin(), mustNode(t, "wireguard://"+key+"@192.0.2.1:51820?publickey="+key+"&address=10.0.0.2/32"))
 	b, _ := json.Marshal(wg["route"])
 	if got, want := string(b), `{"rules":[{"action":"resolve","inbound":["src-fetch"],"server":"dns-remote"},{"action":"reject","ip_cidr":["0.0.0.0/32","::/128"]},{"inbound":["src-fetch"],"outbound":"proxy"}]}`; got != want {
 		t.Errorf("over WireGuard: %s, want %s", got, want)

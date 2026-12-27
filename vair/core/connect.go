@@ -29,6 +29,12 @@ type connPlan struct {
 	mode    ConnMode
 	engine  string                   // "xray" or "singbox"; "" when it takes both
 	halves  []enginecfg.ChainSegment // the two halves of a chain that takes both
+
+	// keepOpen leaves the connections that are open on the server they began on,
+	// where that can be done (handOver). kept is why there was no change of
+	// server after all, when the connection that was up still is.
+	keepOpen bool
+	kept     error
 }
 
 // planConnection reads the configurations and picks the engine for them. why is
@@ -112,6 +118,7 @@ func (p *connPlan) connectByUser() {
 	// does not move it to another server on its own account.
 	autoWant.Store(true)
 	autoLiveRtt.Store(0)
+	p.keepOpen = keepConnectionsOpen()
 	go func() {
 		state.conn.actionMu.Lock()
 		defer state.conn.actionMu.Unlock()
@@ -119,6 +126,9 @@ func (p *connPlan) connectByUser() {
 			noteSessionEndReason("switched by hand") // the one that makes room for this
 			p.connect(gen)
 			noteSessionEndReason("")
+			if p.kept != nil {
+				state.broadcast(SSEEvent{Type: "conn_kept", Payload: map[string]string{"name": p.name, "reason": p.kept.Error()}})
+			}
 		}
 	}()
 }
@@ -136,6 +146,24 @@ func (p *connPlan) connect(gen int64) bool {
 		return false
 	}
 
+	if p.keepOpen {
+		up := cm.snap().Session
+		err := p.handOver(ctx, cm)
+		if err == nil {
+			return true
+		}
+		if !errors.Is(err, errNewSession) {
+			if up == cm.snap().Session && ctx.Err() == nil {
+				vlog("warning", "connect %s: %v — the current connection stays", p.name, err)
+				p.kept = err
+			} else {
+				p.failed(ctx, cm, err)
+			}
+			return false
+		}
+		vlog("info", "connect %s: %v", p.name, err)
+	}
+
 	// Proxy after proxy leaves the system proxy set: nothing goes out directly
 	// between the two.
 	stopConnectionLocked(cm, p.mode == ModeProxy, false)
@@ -149,13 +177,19 @@ func (p *connPlan) connect(gen int64) bool {
 	cm.mu.Unlock()
 	state.broadcast(SSEEvent{Type: "conn_update", Payload: cm.snap()})
 
-	err := p.start(ctx, cm)
-	if err == nil {
-		return true
+	if err := p.start(ctx, cm); err != nil {
+		p.failed(ctx, cm, err)
+		return false
 	}
+	return true
+}
+
+// failed puts the reason on the connection bar, unless the attempt was given up
+// for another request.
+func (p *connPlan) failed(ctx context.Context, cm *connManager, err error) {
 	if ctx.Err() != nil {
 		vlog("info", "connect %s: given up, another request followed", p.name)
-		return false
+		return
 	}
 	if p.mode == ModeTUN {
 		claimTUNIface("") // no such adapter, or one for the sweeps
@@ -166,11 +200,21 @@ func (p *connPlan) connect(gen int64) bool {
 		dropSystemProxy()
 	}
 	setConnError(cm, p.entries[0], p.tab, err.Error())
-	return false
 }
 
 // start brings the connection up. On an error nothing of it is left running.
 func (p *connPlan) start(ctx context.Context, cm *connManager) error {
+	if err := p.prepare(ctx); err != nil {
+		return err
+	}
+	if p.mode == ModeTUN {
+		return p.startTUN(ctx, cm)
+	}
+	return p.startProxy(ctx, cm)
+}
+
+// prepare is what comes before any engine.
+func (p *connPlan) prepare(ctx context.Context) error {
 	for _, n := range p.nodes {
 		noteCertCheckOnXray(n)
 	}
@@ -186,10 +230,7 @@ func (p *connPlan) start(ctx context.Context, cm *connManager) error {
 	// keeps it out of its interception (dpi.NoteServers).
 	dpi.EnsureConnServer(p.nodes[0])
 	dpi.NoteServers(p.nodes[0].Dials()...)
-	if p.mode == ModeTUN {
-		return p.startTUN(ctx, cm)
-	}
-	return p.startProxy(ctx, cm)
+	return nil
 }
 
 // resolve looks the servers' names up, so that the engines get addresses: under
@@ -235,7 +276,7 @@ func (cm *connManager) goesUp(st ConnState, parts sessionParts, facts *sessionFa
 // holds is called once the check has passed: the connection is the one to
 // restore, and it is watched from here on. iface is the tunnel's adapter.
 func (p *connPlan) holds(cm *connManager, session uint64, parts sessionParts, iface string) {
-	watchSession(cm, session, parts.engines, iface)
+	watchSession(cm, session, parts.engines(), iface)
 	// After the check, so that a session that never carried anything is not the
 	// one the next start brings back. For a chain, the "last" badge goes to the
 	// exit — where the traffic comes out — and the restore gets every hop.

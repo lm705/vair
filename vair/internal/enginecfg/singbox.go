@@ -261,7 +261,11 @@ func (s *Session) HybridTUN(nodes []*link.Node, iface string, xraySOCKSPort int)
 	// a connection before the connection exists, which is an upstream bug we
 	// cannot fix from here. Pinning the server IP to direct is the backstop that
 	// always holds. Prepended so it wins over `final: proxy`.
-	if servers := hostPrefixes(nodes[0].Dials()...); len(servers) > 0 {
+	if servers := hostPrefixes(nodes[0].Dials()...); s.ServerFiles != "" {
+		rules = append([]interface{}{
+			map[string]interface{}{"rule_set": serversTag, "outbound": "direct"},
+		}, rules...)
+	} else if len(servers) > 0 {
 		rules = append([]interface{}{
 			map[string]interface{}{"ip_cidr": servers, "outbound": "direct"},
 		}, rules...)
@@ -274,13 +278,18 @@ func (s *Session) HybridTUN(nodes []*link.Node, iface string, xraySOCKSPort int)
 	// it fall back to TCP / HTTP-2, which the tunnel handles fine. Appended after
 	// the bypass rules so direct-routed QUIC (e.g. RU sites) is unaffected; only
 	// proxy-bound QUIC is rejected.
-	if refusesQUIC(nodes) {
+	if s.ServerFiles != "" {
+		rules = append(rules, map[string]interface{}{"rule_set": noQUICTag, "action": "reject"})
+	} else if refusesQUIC(nodes) {
 		rules = append(rules, map[string]interface{}{
 			"network": "udp", "port": 443, "action": "reject",
 		})
 	}
 
 	cfg := s.singboxTunnel(iface, nodes[0], rules)
+	if s.ServerFiles != "" {
+		addServerFiles(cfg, s.ServerFiles)
+	}
 	if refusesQUIC(nodes) {
 		// Nor does it carry the Remote DNS's: the same server over HTTP/2.
 		servers, _ := cfg["dns"].(map[string]interface{})["servers"].([]interface{})

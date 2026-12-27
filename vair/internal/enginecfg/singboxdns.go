@@ -5,6 +5,7 @@ import (
 	"net"
 	"net/netip"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -191,6 +192,7 @@ func (s *Session) dnsDirectRules(servers *[]interface{}, tunnelled string) []int
 			predefined[domain] = []string{ip}
 			domainList = append(domainList, domain)
 		}
+		slices.Sort(domainList) // the same configuration every time
 		*servers = append(*servers, map[string]interface{}{
 			"tag":        "dns-hosts",
 			"type":       "hosts",
@@ -389,6 +391,7 @@ func (s *Session) singboxDNSDirect(tunnelled, tunnelledSets []string) map[string
 			predefined[domain] = []string{ip}
 			domainList = append(domainList, domain)
 		}
+		slices.Sort(domainList) // the same configuration every time
 		servers = append(servers, map[string]interface{}{
 			"tag": "dns-hosts", "type": "hosts", "predefined": predefined,
 		})

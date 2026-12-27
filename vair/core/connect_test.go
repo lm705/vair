@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"os"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -38,8 +39,8 @@ func runFakeEngine() {
 	json.Unmarshal(data, &c) //nolint:errcheck // no inbounds, and the test says so
 	for _, in := range c.Inbounds {
 		if in.Protocol == "http" {
-			go http.ListenAndServe(fmt.Sprintf("127.0.0.1:%d", in.Port), http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { //nolint:errcheck
-				w.WriteHeader(http.StatusNoContent)
+			go http.ListenAndServe(fmt.Sprintf("127.0.0.1:%d", in.Port), http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { //nolint:errcheck
+				fakeAnswer(w, r, cfg)
 			}))
 		}
 	}
@@ -51,12 +52,35 @@ func runFakeEngine() {
 	os.Exit(0)
 }
 
+// fakeAnswer is what comes out of a running one: the name of its server, once or
+// for as long as somebody reads, or the check's plain yes.
+func fakeAnswer(w http.ResponseWriter, r *http.Request, cfg string) {
+	server := regexp.MustCompile(`192\.0\.2\.\d+`).FindString(cfg)
+	switch {
+	case server == fakeSilent:
+		w.WriteHeader(http.StatusBadGateway)
+	case strings.HasSuffix(r.URL.Path, "/who"):
+		fmt.Fprint(w, server)
+	case strings.HasSuffix(r.URL.Path, "/stream"):
+		for r.Context().Err() == nil {
+			fmt.Fprintln(w, server)
+			w.(http.Flusher).Flush()
+			time.Sleep(20 * time.Millisecond)
+		}
+	default:
+		w.WriteHeader(http.StatusNoContent)
+	}
+}
+
 // Servers for runFakeEngine; any other works.
 const (
 	fakeRefuses = "192.0.2.10"
 	fakeHangs   = "192.0.2.11"
 	fakeDies    = "192.0.2.12"
 	fakeWorks   = "192.0.2.13"
+	fakeSecond  = "192.0.2.14"
+	fakeSilent  = "192.0.2.15"
+	fakeThird   = "192.0.2.16"
 )
 
 func fakeLink(server, name string) string {

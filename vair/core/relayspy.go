@@ -173,36 +173,35 @@ func socks5Request(b []byte) (string, int, int) {
 	if b[off] != 0x05 || b[off+1] != 0x01 { // CONNECT only: no row for UDP
 		return "", 0, spyNot
 	}
-	p := off + 4
-	var host string
-	switch b[off+3] {
+	dest, used, state := socksAddr(b[off+3:])
+	return dest, off + 3 + used, state
+}
+
+// socksAddr reads a SOCKS5 address with its port, the type of it first.
+func socksAddr(b []byte) (dest string, used int, state int) {
+	if len(b) < 2 {
+		return "", 0, spyNeedMore
+	}
+	n, name := 0, false
+	switch b[0] {
 	case 0x01:
-		if !need(p + 6) {
-			return "", 0, spyNeedMore
-		}
-		host = net.IP(b[p : p+4]).String()
-		p += 4
+		n = 1 + net.IPv4len
 	case 0x03:
-		if !need(p + 1) {
-			return "", 0, spyNeedMore
-		}
-		l := int(b[p])
-		if !need(p + 1 + l + 2) {
-			return "", 0, spyNeedMore
-		}
-		host = string(b[p+1 : p+1+l])
-		p += 1 + l
+		n, name = 2+int(b[1]), true
 	case 0x04:
-		if !need(p + 18) {
-			return "", 0, spyNeedMore
-		}
-		host = net.IP(b[p : p+16]).String()
-		p += 16
+		n = 1 + net.IPv6len
 	default:
 		return "", 0, spyNot
 	}
-	port := int(binary.BigEndian.Uint16(b[p:]))
-	return net.JoinHostPort(host, strconv.Itoa(port)), p + 2, spyFound
+	if len(b) < n+2 {
+		return "", 0, spyNeedMore
+	}
+	host := net.IP(b[1:n]).String()
+	if name {
+		host = string(b[2:n])
+	}
+	port := int(binary.BigEndian.Uint16(b[n:]))
+	return net.JoinHostPort(host, strconv.Itoa(port)), n + 2, spyFound
 }
 
 // payloadName reads the name the client meant out of its first bytes: the

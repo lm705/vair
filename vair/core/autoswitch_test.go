@@ -78,7 +78,7 @@ func TestTheSwitchGuardFallsBackInsteadOfRefusing(t *testing.T) {
 	for _, mode := range []string{rankBySpeedLast, rankBySpeedHistory, rankByPingHistory, rankByDelay} {
 		t.Run(mode, func(t *testing.T) {
 			withRankMode(t, mode)
-			if !autoHasFasterCandidate([]string{tab}, cs, nil) {
+			if len(autoFasterCandidates([]string{tab}, cs, nil)) == 0 {
 				t.Errorf("a 90 ms candidate did not count as better than a 900 ms link")
 			}
 		})
@@ -99,7 +99,7 @@ func TestTheSwitchGuardStillRefusesAnEqualCandidate(t *testing.T) {
 	t.Cleanup(func() { autoLiveRtt.Store(0) })
 
 	withRankMode(t, rankByDelay)
-	if autoHasFasterCandidate([]string{tab}, cs, nil) {
+	if len(autoFasterCandidates([]string{tab}, cs, nil)) > 0 {
 		t.Error("a 5 ms improvement was treated as worth a switch")
 	}
 }

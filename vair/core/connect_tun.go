@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
 
 	"vair/internal/enginecfg"
 	"vair/internal/killswitch"
@@ -47,43 +48,61 @@ func (p *connPlan) startTUN(ctx context.Context, cm *connManager) error {
 // connections must not go back into the tunnel: HybridTUN lets the engine out
 // by its path and, what carries the weight, the server by its address.
 func (p *connPlan) startHybridTUN(ctx context.Context, cm *connManager, iface string) error {
-	httpPort, err := findFreePort()
-	if err != nil {
-		return errors.New("no free port for the engine")
-	}
-	socksPort, err := findFreePort()
-	if err != nil {
-		return errors.New("no free port for the engine")
-	}
 	session := tunSession()
 	facts := tunFacts(session, "xray + sing-box")
-	xrayCfg := session.XrayBehindTUN(p.nodes, httpPort, socksPort)
-	if xrayCfg == nil {
-		return errors.New("xray: this configuration cannot be built")
-	}
-	noteEngineConfig("xray-hybrid", xrayCfg)
-	xray, err := startEngine("xray", xrayCfg, "xray-hybrid")
+	l, err := p.xrayBehindTUN(ctx, session)
 	if err != nil {
 		return err
 	}
-	parts := sessionParts{engines: []*engineProc{xray}, hopHTTPPort: httpPort, counter: &trafficCounter{}}
-	if err := xray.listening(ctx, httpPort, xrayStartupTimeout); err != nil {
-		parts.stop()
-		return err
-	}
+	parts := sessionParts{legs: newLegSwitch(l), hopHTTPPort: l.http, counter: l.counter}
 	fwdCtx, fwdCancel := context.WithCancel(context.Background())
 	parts.fwdCancel = fwdCancel
-	counted, err := startCountingForwarder(fwdCtx, "127.0.0.1", 0, socksPort, parts.counter, relayLabelTUN)
+	counted, err := startCountingForwarder(fwdCtx, "127.0.0.1", 0, parts.legs, relayLabelTUN)
 	if err != nil {
 		parts.stop()
 		return fmt.Errorf("tun counter: %w", err)
 	}
-	vlog("info", "hybrid TUN: xray on :%d/%d for %s", httpPort, socksPort, p.nodes[0].Network)
 	if parts.directUDP, err = openDirectUDP(session); err != nil {
 		parts.stop()
 		return err
 	}
-	return p.openTunnel(ctx, cm, iface, hybridTUNConfig(session, p.nodes, iface, counted), "singbox-hybrid", parts, facts)
+	tunnel := newTunnelShape(session, iface, counted, p.nodes)
+	cfg := hybridTUNConfig(session, p.nodes, iface, counted)
+	if tunnel != nil {
+		tunnel.builtAs(cfg)
+		parts.legs.tunnel = tunnel
+	}
+	return p.openTunnel(ctx, cm, iface, cfg, "singbox-hybrid", parts, facts)
+}
+
+// xrayBehindTUN starts the xray that has the connection to the server.
+func (p *connPlan) xrayBehindTUN(ctx context.Context, session *enginecfg.Session) (*leg, error) {
+	httpPort, err := findFreePort()
+	if err != nil {
+		return nil, errors.New("no free port for the engine")
+	}
+	socksPort, err := findFreePort()
+	if err != nil {
+		return nil, errors.New("no free port for the engine")
+	}
+	cfg := session.XrayBehindTUN(p.nodes, httpPort, socksPort)
+	if cfg == nil {
+		return nil, errors.New("xray: this configuration cannot be built")
+	}
+	noteEngineConfig("xray-hybrid", cfg)
+	xray, err := startEngine("xray", cfg, "xray-hybrid")
+	if err != nil {
+		return nil, err
+	}
+	l := p.newLeg(httpPort, socksPort)
+	l.engines = []*engineProc{xray}
+	l.ask = func() *http.Transport { return makeSharedTransport(httpPort, proxyAuthUser, proxyAuthPass) }
+	if err := xray.listening(ctx, httpPort, xrayStartupTimeout); err != nil {
+		l.stop()
+		return nil, err
+	}
+	vlog("info", "hybrid TUN: xray on :%d/%d for %s", httpPort, socksPort, p.nodes[0].Network)
+	return l, nil
 }
 
 // openTunnel starts the sing-box that has the adapter and puts the session up
@@ -94,11 +113,23 @@ func (p *connPlan) openTunnel(ctx context.Context, cm *connManager, iface string
 	if inHelper {
 		// The kill-switch's block goes up with the tunnel, in the helper.
 		remote, err := startTUNInHelper(cfg, killSwitchEnabled(), p.nodes[0].Dials())
+		if errors.Is(err, errServerFiles) {
+			// Without them the tunnel is as good, and another server takes
+			// another one.
+			tunnel := parts.legs.tunnel
+			tunnel.dropFiles()
+			parts.legs.tunnel, tunnel.session.ServerFiles = nil, ""
+			cfg = hybridTUNConfig(tunnel.session, p.nodes, iface, tunnel.port)
+			remote, err = startTUNInHelper(cfg, killSwitchEnabled(), p.nodes[0].Dials())
+		}
 		if err != nil {
 			parts.stop()
 			return fmt.Errorf("helper: %w", err)
 		}
 		parts.tunRemote = remote
+		if parts.legs != nil && parts.legs.tunnel != nil {
+			parts.legs.tunnel.runsInHelper(remote)
+		}
 	} else {
 		// The kill-switch's block before the engine, not after it: see
 		// engageStartBlock. Undone only if the engine does not start; the
@@ -106,7 +137,7 @@ func (p *connPlan) openTunnel(ctx context.Context, cm *connManager, iface string
 		undoStartBlock := engageStartBlock()
 		engine, err := startEngine("singbox", cfg, label)
 		if err == nil {
-			parts.engines = append([]*engineProc{engine}, parts.engines...)
+			parts.tunnel = engine
 			err = engine.survives(tunStartupTimeout)
 		}
 		if err != nil {

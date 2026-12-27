@@ -19,7 +19,7 @@ export type Menu =
 
 // A toast's button — the "Undo" after a delete.
 export type ToastAction = { label: string; run: () => void }
-export type ShowToast = (text: string, action?: ToastAction) => void
+export type ShowToast = (text: string, action?: ToastAction, ms?: number) => void
 
 // TT translates an English text into the interface language.
 export type TT = (en: string) => string

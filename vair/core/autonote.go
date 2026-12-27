@@ -58,7 +58,7 @@ func autoNoteFailureOn(entry *ConfigEntry, tabID, why string) {
 // numbers and must stay one. A list ping is a best-of-three on a test engine of
 // its own over an idle tunnel; this is one request through the tunnel the user
 // is working over, and the two differ by tens of milliseconds for the same
-// server (autoHasFasterCandidate keeps them apart for exactly that reason, and
+// server (autoFasterCandidates keeps them apart for exactly that reason, and
 // takes the live figure where the live figure is the question).
 //
 // Mixing them would have cost more than it gave: in the "steady" modes the

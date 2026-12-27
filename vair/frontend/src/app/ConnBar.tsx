@@ -169,6 +169,8 @@ export default function ConnBar({
               {checking ? '' : ' · ' + fmtUptime(uptime)}
             </>
           ))}
+        {/* Another server is being tried while this one goes on working. */}
+        {connected && conn.next_name && ' · trying ' + conn.next_name + '…'}
         {connecting && <span>{conn?.entry_name}</span>}
         {dpiOnly && (
           <>

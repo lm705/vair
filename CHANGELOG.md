@@ -6,12 +6,24 @@
 
 ## [Unreleased]
 
+### Добавлено
+- **Settings → Connection → Keep open connections when changing servers / Настройки → Соединение → Не обрывать открытые соединения при смене сервера**: когда вы выбираете другой сервер, открытые соединения завершаются на прежнем, а новые идут через новый. Если новый сервер не отвечает, остаётся текущее подключение. В режиме TUN — между серверами на движке xray. По умолчанию выключено.
+
+### Изменено
+- AUTO уходит с медленного сервера, не обрывая открытые соединения: они завершаются на прежнем сервере, а новые идут через новый. Если новый сервер не отвечает, остаётся текущее подключение. В режиме TUN — между серверами на движке xray.
+
 ### Исправлено
 - Конфигурации, от которых аварийно завершался xray, не запускаются, а строка показывает причину: слишком длинная HTTP-маскировка, **sendThrough** не с IP-адресом, **downloadSettings** без адреса сервера или с другим транспортом, не xhttp, отрицательные числа в **Finalmask**, подключение через другой outbound.
 - Срок подписки, который сервер подписки передаёт в миллисекундах, показывается верно.
 - Linux: вкладка обновляется по расписанию вовремя и после сна компьютера. Раньше время сна не учитывалось, и обновление опаздывало на него.
 
 ---
+
+### Added
+- **Settings → Connection → Keep open connections when changing servers**: when you choose another server, the open connections finish on the one before, and new ones go through the new one. If the new server does not answer, the current connection stays. In TUN mode, between servers on the xray engine. Off by default.
+
+### Changed
+- AUTO leaves a slow server without breaking the open connections: they finish on the server before, and new ones go through the new one. If the new server does not answer, the current connection stays. In TUN mode, between servers on the xray engine.
 
 ### Fixed
 - Configurations that made xray crash are not started, and the row says why: an HTTP disguise that is too long, a **sendThrough** that is not an IP address, **downloadSettings** without a server address or with a transport other than xhttp, negative numbers in **Finalmask**, a connection through another outbound.

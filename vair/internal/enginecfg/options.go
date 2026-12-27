@@ -92,6 +92,10 @@ type Session struct {
 	// IndependentCache: this sing-box still wants to be told to keep the
 	// answers of its servers apart.
 	IndependentCache bool
+	// ServerFiles is the folder with the files of a tunnel in front of an xray
+	// that say which server it leads to (ServerFiles). "" has it all in the
+	// configuration.
+	ServerFiles string
 	// EngineResolves: a proxy session's engine asks for the names of what it
 	// sends out directly itself, and not through the system (xraydns.go).
 	// SystemDNS are the system's resolvers, for it to ask, and for sing-box to be

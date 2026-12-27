@@ -1100,6 +1100,16 @@ export const RU: Record<string, string> = {
     "what this means": "что это значит",
 
     "Disconnect when the server stops answering": "Отключаться, если сервер не отвечает",
+    "Keep open connections when changing servers": "Не обрывать открытые соединения при смене сервера",
+    "What happens to the connections that are open when you choose another server yourself: in the table or with \"Switch now\" in the AUTO panel. Applies from the next change of server. When AUTO leaves a slow server by itself, it always keeps them open; when the server has stopped answering, never. In TUN mode they can be kept only between servers on the xray engine. A change to a server on the sing-box engine (Hysteria2, TUIC, WireGuard, AnyTLS and others), or from one, ends them.":
+      "Что происходит с открытыми соединениями, когда вы сами выбираете другой сервер: в таблице или кнопкой «Переключить сейчас» в панели AUTO. Действует со следующей смены сервера. Когда AUTO сам уходит с медленного сервера, он всегда оставляет их открытыми, а когда сервер перестал отвечать — никогда. В режиме TUN сохранить их можно только между серверами на движке xray. При переходе на сервер на движке sing-box (Hysteria2, TUIC, WireGuard, AnyTLS и другие) и обратно они обрываются.",
+    "the new server is checked while the current one is still in use. Then new connections go through the new one, and the open ones finish on the old one. A connection that carries nothing for 5 minutes is closed. If the new server does not answer, the current connection stays.":
+      "новый сервер проверяется, пока работает текущий. Затем новые соединения идут через новый, а открытые завершаются на старом. Соединение, по которому 5 минут ничего не передаётся, закрывается. Если новый сервер не отвечает, остаётся текущее подключение.",
+    "all connections end at once, and programs open them again through the new server. Nothing goes through the old one any more.":
+      "все соединения сразу обрываются, и программы открывают их заново через новый сервер. Через старый больше ничего не идёт.",
+    "The current connection stays.": "Текущее подключение остаётся.",
+    "the server does not answer": "сервер не отвечает",
+    "no other server answers": "другие серверы не отвечают",
     "Tunnel check address": "Адрес проверки туннеля",
     "The address Vair requests to make sure traffic goes through the server: right after connecting, in the checks of AUTO and of \"Disconnect when the server stops answering\", and for the ping in the connection bar. This request always goes through the VPN, whatever the rules and the DPI bypass do with the address. Any answer but a server error (5xx) counts. Takes effect on the next connection.":
       "Адрес, который Vair запрашивает, чтобы убедиться, что трафик идёт через сервер: сразу после подключения, в проверках AUTO и «Отключаться, если сервер не отвечает» и для пинга в строке подключения. Этот запрос всегда идёт через VPN, что бы ни делали с этим адресом правила и обход DPI. Подходит любой ответ, кроме ошибки сервера (5xx). Вступает в силу при следующем подключении.",

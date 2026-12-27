@@ -14,6 +14,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"runtime"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -93,6 +94,19 @@ func (h *Client) SetKillSwitch(on, allowLAN, ipv6Around bool) error {
 	h.block = on
 	h.blockMu.Unlock()
 	return nil
+}
+
+// AllowServers tells the running tunnel's block which servers the engines dial
+// from now on. The block on Windows lets the engines through by their programs
+// and needs no telling.
+func (h *Client) AllowServers(ips []string, allowLAN, ipv6Around bool) error {
+	h.blockMu.Lock()
+	h.serverIPs = ips
+	h.blockMu.Unlock()
+	if runtime.GOOS == "windows" || !h.HoldsBlock() {
+		return nil
+	}
+	return h.SetKillSwitch(true, allowLAN, ipv6Around)
 }
 
 // StopForHandover stops the tunnel and leaves its block for the next one — the

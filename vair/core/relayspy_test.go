@@ -117,8 +117,7 @@ func TestATunnelConnectionGetsItsRowAndItsBytes(t *testing.T) {
 		time.Sleep(300 * time.Millisecond)
 	}()
 	_, engPort, _ := net.SplitHostPort(eng.Addr().String())
-	var counter trafficCounter
-	port, err := startCountingForwarder(t.Context(), "127.0.0.1", 0, mustAtoi(t, engPort), &counter, relayLabelTUN)
+	port, err := startCountingForwarder(t.Context(), "127.0.0.1", 0, legTo(mustAtoi(t, engPort)), relayLabelTUN)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -49,6 +49,16 @@ export function useConnection(tt: TT, showToast: ShowToast, holdSetting: (patch:
     }
   })
 
+  // Another server was to take over from the one in use, and could not.
+  useWailsEvent('conn_kept', (e: any) => {
+    const { name, reason } = e?.data?.payload || {}
+    showToast(
+      tt('Not connected') + ': ' + name + ' — ' + endReasonText(reason, tt) + '. ' + tt('The current connection stays.'),
+      undefined,
+      6000,
+    )
+  })
+
   // The round trip through the live connection — a request across the tunnel —
   // rather than a PING of the configuration, which runs a separate engine to
   // the server (and to the first server only, for a chain).

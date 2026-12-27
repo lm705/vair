@@ -159,6 +159,10 @@ type AppSettings struct {
 	// is a decision to opt into rather than to inherit. Irrelevant while AUTO is
 	// on: AUTO watches the live node itself and moves to another one.
 	WatchConnection bool `json:"watch_connection,omitempty"`
+	// KeepConnections leaves the connections that are open on the server they
+	// began on when the user picks another (handOver). Off by default: someone
+	// who leaves a server by hand may want nothing to go through it any more.
+	KeepConnections bool `json:"keep_connections,omitempty"`
 	// ConnTracking lets the connections panel collect: a row per connection,
 	// the bytes read to learn where it is going, the engine's log parsed for it.
 	// Off by default — what it collects is a list of the sites visited, with the

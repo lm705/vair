@@ -21,7 +21,7 @@ import (
 // Failures come back as errors rather than as a crashed child to inspect: the
 // helper validates before it starts anything and answers with the reason, which
 // is a better diagnostic than the last three lines of somebody's stderr.
-func startTUNInHelper(cfg map[string]interface{}, block bool, dials []string) (tunStopper, error) {
+func startTUNInHelper(cfg map[string]interface{}, block bool, dials []string) (*tunclient.Client, error) {
 	h, err := tunclient.Dial()
 	if err != nil {
 		return nil, err
@@ -30,7 +30,12 @@ func startTUNInHelper(cfg map[string]interface{}, block bool, dials []string) (t
 	// must be handed a document that already points at the files the helper
 	// holds. Staging is per connection — the helper drops a session's files when
 	// the session ends, so this is not a cache that can go stale.
+	named := enginecfg.HasServerFiles(cfg)
 	tunclient.ResolveRuleSets(cfg, h.PutRuleSet, packagedRuleSet)
+	if named && !enginecfg.HasServerFiles(cfg) {
+		h.Close()
+		return nil, errServerFiles
+	}
 
 	raw, err := json.Marshal(cfg)
 	if err != nil {
