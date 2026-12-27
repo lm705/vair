@@ -9,12 +9,14 @@
 ### Исправлено
 - Конфигурации, от которых аварийно завершался xray, не запускаются, а строка показывает причину: слишком длинная HTTP-маскировка, **sendThrough** не с IP-адресом, **downloadSettings** без адреса сервера или с другим транспортом, не xhttp, отрицательные числа в **Finalmask**, подключение через другой outbound.
 - Срок подписки, который сервер подписки передаёт в миллисекундах, показывается верно.
+- Linux: вкладка обновляется по расписанию вовремя и после сна компьютера. Раньше время сна не учитывалось, и обновление опаздывало на него.
 
 ---
 
 ### Fixed
 - Configurations that made xray crash are not started, and the row says why: an HTTP disguise that is too long, a **sendThrough** that is not an IP address, **downloadSettings** without a server address or with a transport other than xhttp, negative numbers in **Finalmask**, a connection through another outbound.
 - The expiry date of a subscription is shown correctly when the subscription's server gives it in milliseconds.
+- Linux: a tab is refreshed on schedule after the computer has slept, too. Before, the time asleep was not counted, and the refresh was late by it.
 
 ## [3.1.4] - 2026-12-26
 
