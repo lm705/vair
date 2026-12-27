@@ -268,10 +268,15 @@ settings:
 - a program that ties its socket to Wi-Fi goes around the VPN;
 - if Vair fails or is killed, traffic goes out directly until Android has started it
   again, which takes some two seconds (`VairVpn.hold` says why it would not do so by
-  itself). HyperOS and MIUI do it only when "Autostart" is on for Vair, and the app says
-  when it is off. Android 8 gives up when an engine fails twice within a minute.
+  itself). Android 8 gives up when an engine fails twice within a minute;
+- after a restart of the phone, traffic goes out directly until the phone has been
+  unlocked and Android has told Vair of it. The VPN is turned on again then, and after
+  an update of Vair, unless the user had turned it off (`Comeback`).
 
-With both on, the connections of apps are blocked in both cases. Some of the
+HyperOS and MIUI start Vair again, after a failure and after a restart, only when
+"Autostart" is on for it, and the app says when it is off.
+
+With both on, the connections of apps are blocked in all three cases. Some of the
 system's own services, Google Play services among them, still get out while the
 VPN is down. The app says which of the two states the phone is in.
 

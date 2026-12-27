@@ -70,15 +70,19 @@ class VairVpn : VpnService() {
             disconnect(startId)
             return START_NOT_STICKY
         }
+        Comeback.wants(this, true)
         Library.later { if (running === this) it.connect() }
         return START_STICKY
     }
 
-    private fun disconnect(order: Int) = Library.later {
-        it.disconnect()
-        tun.close()
-        Status.now = Status()
-        if (stopSelfResult(order)) stopForeground(STOP_FOREGROUND_REMOVE)
+    private fun disconnect(order: Int) {
+        Comeback.wants(this, false)
+        Library.later {
+            it.disconnect()
+            tun.close()
+            Status.now = Status()
+            if (stopSelfResult(order)) stopForeground(STOP_FOREGROUND_REMOVE)
+        }
     }
 
     /** The user turned the VPN off in Android's settings, or gave it to another app. */

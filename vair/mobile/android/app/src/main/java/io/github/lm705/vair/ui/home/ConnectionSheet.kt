@@ -166,7 +166,7 @@ private fun Notices(model: Model, actions: Actions, ink: Color) {
         }
         if (phase != Phase.OFF && model.status.lockdown != true) {
             Notice(if (model.status.lockdown == null) "Apps may be able to go around the VPN. " else "Android lets apps go around the VPN. ", "Open VPN settings", ink) { actions.vpnSettings() }
-            if (model.autostart == false) Notice("After a failure Vair is not started again. ", "Allow autostart", ink) { actions.autostart() }
+            if (model.autostart == false) Notice("After a failure or a restart of the phone the VPN stays off. ", "Allow autostart", ink) { actions.autostart() }
         }
     }
 }
