@@ -45,7 +45,7 @@ import (
 //  2. The without-VPN list → dns-direct.
 //  3. In bypass_countries: the through-VPN list → dns-remote, then the
 //     bypassed countries → dns-direct.
-//  4. If FakeIP enabled: A/AAAA → dns-fakeip.
+//  4. If FakeIP enabled: A/AAAA → dns-fakeip, but for a few names.
 //  5. Everything else falls through to `final = dns-remote`.
 func (s *Session) singboxDNS(leakProtect, useFakeIP bool) map[string]interface{} {
 	// only_blocked has the INVERSE policy: resolve everything directly by default,
@@ -125,15 +125,14 @@ func (s *Session) singboxDNS(leakProtect, useFakeIP bool) map[string]interface{}
 	// hostnames. Must be a rule, not final — sing-box rejects fakeip
 	// in the final slot.
 	//
-	// Ahead of it, the names a fake answer breaks. A fake address is a promise
-	// that the tunnel will carry whatever is sent there, and for these the
-	// tunnel is the wrong place or no place at all: the connectivity probes
-	// Windows uses to decide whether it is behind a captive portal, the clock
-	// (time.*, ntp) which cannot be set through an address that does not
-	// resolve until something connects to it, the LAN suffixes, and wpad —
-	// where a fake answer sends the machine to fetch its proxy configuration
-	// from an address in the fake range. Such a list is standard practice and
-	// ours had none, so switching FakeIP on quietly broke all of it.
+	// Ahead of it, the names a fake answer breaks: the connectivity probes, one
+	// of which compares the address it is given with the one it expects; the
+	// clock (time.*, ntp), which cannot be set through an address that does not
+	// resolve until something connects to it; and wpad, where a fake answer sends
+	// the machine to fetch its proxy configuration from an address in the fake
+	// range. They get what every name gets with FakeIP off: a real answer through
+	// the tunnel. It was Direct DNS that gave it, and with every connection the
+	// provider was told that a Windows computer had come up behind this VPN.
 	//
 	// Not the probe URL AUTO uses (www.gstatic.com): that one is supposed to
 	// go through the tunnel — measuring it anywhere else measures nothing.
@@ -144,7 +143,7 @@ func (s *Session) singboxDNS(leakProtect, useFakeIP bool) map[string]interface{}
 		rules = append(rules,
 			map[string]interface{}{
 				"domain_suffix": fakeIPExcluded,
-				"server":        "dns-direct",
+				"server":        "dns-remote",
 			},
 			map[string]interface{}{
 				"query_type":  []string{"A", "AAAA"},
