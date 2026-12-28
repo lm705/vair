@@ -21,6 +21,7 @@
 - Режим TUN, серверы без UDP (HTTP-прокси, SOCKS4, SSH, Shadowsocks с ShadowTLS): программа, которая обращается через VPN по UDP, сразу получает отказ и переходит на TCP. **TUN Remote DNS** с такими серверами опрашивается по TCP.
 - Режим TUN, серверы VLESS с Vision: HTTP/3 отклоняется для всех сайтов, которые идут через VPN, в том числе из своего списка, и работает для сайтов, которые идут мимо VPN.
 - Панель **session** показывает тот отпечаток TLS, который получает сервер. Для WireGuard, SSH, серверов поверх QUIC и серверов без TLS строки с отпечатком нет.
+- Панель **DPI**: названия стратегий в узкой панели переносятся по словам. Если длинный результат проверки не помещается рядом с названием, он показан строкой ниже.
 - Срок подписки, который сервер подписки передаёт в миллисекундах, показывается верно.
 - Linux: вкладка обновляется по расписанию вовремя и после сна компьютера. Раньше время сна не учитывалось, и обновление опаздывало на него.
 
@@ -41,6 +42,7 @@
 - TUN mode, servers without UDP (an HTTP proxy, SOCKS4, SSH, Shadowsocks with ShadowTLS): a program that uses UDP through the VPN is refused at once and goes on over TCP. With such servers **TUN Remote DNS** is asked over TCP.
 - TUN mode, VLESS servers with Vision: HTTP/3 is refused for every site that goes through the VPN, your own list included, and works for the sites that go around it.
 - The **session** panel shows the TLS fingerprint that the server gets. For WireGuard, SSH, servers over QUIC and servers without TLS there is no such row.
+- The **DPI** panel: in a narrow panel the names of the strategies wrap by words. A long check result that does not fit beside the name is shown on the line below.
 - The expiry date of a subscription is shown correctly when the subscription's server gives it in milliseconds.
 - Linux: a tab is refreshed on schedule after the computer has slept, too. Before, the time asleep was not counted, and the refresh was late by it.
 
