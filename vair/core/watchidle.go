@@ -68,14 +68,16 @@ const silentServerRecheck = time.Minute
 // but the free evidence of the byte counters: bytes leaving with nothing coming
 // back. Then a check, at most once a minute, and another right after it, to be
 // sure, and if the server is silent the connection bar says so, once with a
-// notification, until bytes come back. A dead server used to read "connected"
-// for as long as anyone looked.
+// notification, until it answers. Bytes that come back only have it asked: they
+// can be a site's that goes around the VPN (hint). A dead server used to read
+// "connected" for as long as anyone looked.
 func (s *autoSupervisor) noticeSilence(cs ConnState) {
 	s.health.follow(cs)
-	up, down := s.cm.bytes()
-	switch s.health.bytes.look(up, down, time.Now()) {
+	switch s.health.hint(s.cm) {
 	case livenessAlive:
-		markNoAnswer(s.cm, cs.Session, false)
+		if cs.NoAnswer && time.Since(s.health.asked) >= livenessSuspectRecheck {
+			s.health.check(cs, s.cm, checkWithin, nil) // takes the mark back
+		}
 	case livenessSuspect:
 		if cs.NoAnswer || time.Since(s.health.asked) < silentServerRecheck {
 			return

@@ -181,6 +181,13 @@ func (f *standbySearch) over() bool {
 	return f.found != nil || f.ended
 }
 
+// ready reports whether a server has answered.
+func (f *standbySearch) ready() bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.found != nil
+}
+
 // take hands the result over. What was found is the caller's to use or to drop.
 func (f *standbySearch) take() standbyResult {
 	f.mu.Lock()

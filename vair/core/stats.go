@@ -131,6 +131,8 @@ type countingReader struct {
 	// serverReplyMin.
 	server *atomic.Int64
 	seen   int64
+	// back is the same of this connection alone (relay.back).
+	back *atomic.Int64
 }
 
 var errRefused = errors.New("refused")
@@ -155,6 +157,7 @@ func (cr *countingReader) Read(p []byte) (int, error) {
 			cr.seen += int64(n)
 			if cr.seen > serverReplyMin {
 				cr.server.Add(int64(n))
+				cr.back.Add(int64(n))
 			}
 		}
 	}
@@ -302,7 +305,7 @@ func relayCountedConn(client net.Conn, to *legSwitch, label string) {
 	}()
 	go func() {
 		defer wg.Done()
-		io.Copy(client, &countingReader{r: fromEngine, n: &counter.Down, also: down, server: &counter.ServerDown}) //nolint:errcheck
+		io.Copy(client, &countingReader{r: fromEngine, n: &counter.Down, also: down, server: &counter.ServerDown, back: &r.back}) //nolint:errcheck
 		if a := r.assoc.Load(); a != nil {
 			via = a.follow(to, via)
 		}

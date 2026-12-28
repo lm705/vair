@@ -299,6 +299,9 @@ func (s *autoSupervisor) connected(cs ConnState, r autoRules, gen int64) {
 	}
 	s.learnAddresses(cs, r)
 	s.again = checkAgain
+	if s.search != nil && s.search.ready() {
+		s.again = checkAgainReady
+	}
 	enough := r.threshold
 	if cs.NoAnswer {
 		enough = 1 // it has had its checks: whoever answers first is taken

@@ -40,6 +40,10 @@ type leg struct {
 
 	relays map[*relay]struct{} // guarded by legSwitch.mu
 	done   chan struct{}       // closed when it is over
+
+	// The server has stopped answering (abandon): a connection stays on it only
+	// for as long as something comes back over it. Guarded by legSwitch.mu.
+	abandoned bool
 }
 
 func newLeg(name string) *leg {
@@ -86,16 +90,44 @@ type relay struct {
 	up     atomic.Int64
 	down   atomic.Int64
 	udp    atomic.Int64 // both ways, of a SOCKS association
+	back   atomic.Int64 // what its server has sent, as trafficCounter.ServerDown
 	assoc  atomic.Pointer[udpAssoc]
 	dest   atomic.Pointer[string]
 
-	// legSwitch.look's own.
+	// What follows is guarded by legSwitch.mu. look's own:
 	moved  int64
 	quiet  time.Time // nothing has moved since
 	window int64     // moved when the present quarter of trickle began
+
+	// note's:
+	sent, got int64
+	asked     time.Time // it has waited for an answer since; zero: for none
+	heard     time.Time // when something last came back
 }
 
 func (r *relay) bytes() int64 { return r.up.Load() + r.down.Load() + r.udp.Load() }
+
+// note takes down what has moved since the last call. since is when the server was
+// last known to answer: what was asked before is not its silence.
+func (r *relay) note(now, since time.Time) {
+	sent, got := r.up.Load(), r.back.Load()
+	switch {
+	case got != r.got:
+		r.asked, r.heard = time.Time{}, now
+	case sent != r.sent && !r.asked.After(since):
+		r.asked = now
+	}
+	r.sent, r.got = sent, got
+}
+
+// waits is how long it has waited for an answer. Of a UDP association that
+// cannot be told: many a datagram asks for nothing.
+func (r *relay) waits(now, since time.Time) time.Duration {
+	if !r.asked.After(since) || r.assoc.Load() != nil {
+		return 0
+	}
+	return now.Sub(r.asked)
+}
 
 // leave takes it off its server, which is not the present one any more. A program
 // whose connection is closed opens another; a UDP association goes over to the
@@ -170,6 +202,18 @@ func (s *legSwitch) move(from *leg, r *relay) *leg {
 	n := r.bytes()
 	r.quiet, r.moved, r.window = time.Now(), n, n
 	return s.now
+}
+
+// unanswered is how long a connection of the present server has waited for an
+// answer, the one that has waited the longest. since is as in relay.note.
+func (s *legSwitch) unanswered(now, since time.Time) (longest time.Duration) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for r := range s.now.relays {
+		r.note(now, since)
+		longest = max(longest, r.waits(now, since))
+	}
+	return longest
 }
 
 // refuses reports whether a connection that came out of the tunnel must not go
@@ -309,6 +353,43 @@ func (s *legSwitch) drop(l *leg, why string) {
 	}
 }
 
+// abandon is for an earlier server that has stopped answering. Its connections
+// are closed: a program finds out at once, instead of waiting for an answer that
+// is not coming. Not the ones that go on: a server that takes no new connections
+// can still serve the old ones, and in proxy mode a site that goes around the
+// VPN passes the same engine.
+func (s *legSwitch) abandon(l *leg) {
+	const why = "it has stopped answering"
+	now := time.Now()
+	s.mu.Lock()
+	l.abandoned = true
+	closed, kept := 0, 0
+	for r := range l.relays {
+		r.note(now, now)
+		switch {
+		case r.goesOn(now):
+			kept++
+		case r.assoc.Load() == nil:
+			closed++
+		}
+	}
+	if kept == 0 || s.closed {
+		s.mu.Unlock()
+		s.drop(l, why)
+		return
+	}
+	for r := range l.relays {
+		if !r.goesOn(now) {
+			r.leave()
+		}
+	}
+	s.mu.Unlock()
+	vlog("info", "the server before, %s: %s — connections closed: %d, still in use: %d", l.name, why, closed, kept)
+}
+
+// goesOn reports whether it is one an abandoned server still serves.
+func (r *relay) goesOn(now time.Time) bool { return now.Sub(r.heard) < relayAbandoned }
+
 func (s *legSwitch) finish(l *leg) {
 	l.stop()
 	s.mu.Lock()
@@ -352,6 +433,9 @@ var (
 	relayQuiet   = 5 * time.Minute
 	relayTrickle = time.Hour
 	legAsk       = 15 * time.Second
+	// On a server that has stopped answering: longer than a check takes, for the
+	// connections are not looked at meanwhile.
+	relayAbandoned = checkWithin + 2*time.Second
 )
 
 const trickleBytes = 64 << 10 // in relayQuiet
@@ -370,6 +454,7 @@ func (s *legSwitch) drain(l *leg) {
 	defer t.Stop()
 	began, asked, saved := time.Now(), time.Now(), time.Now()
 	heard, silent := l.counter.ServerDown.Load(), 0
+	var answered time.Time
 	for {
 		select {
 		case <-l.done:
@@ -379,7 +464,8 @@ func (s *legSwitch) drain(l *leg) {
 			return
 		case <-t.C:
 		}
-		if s.look(l, time.Since(began) > relayTrickle) == 0 {
+		open, waits := s.look(l, time.Since(began) > relayTrickle, answered)
+		if open == 0 {
 			s.drop(l, "the last connection on it is over")
 			return
 		}
@@ -387,28 +473,25 @@ func (s *legSwitch) drain(l *leg) {
 			saved = time.Now()
 			keepCount(l.counter)
 		}
-		if time.Since(asked) < legAsk || l.ask == nil {
+		if time.Since(asked) < legAsk || l.ask == nil || silent == 2 {
 			continue
 		}
 		asked = time.Now()
-		if now := l.counter.ServerDown.Load(); now != heard {
+		if now := l.counter.ServerDown.Load(); now != heard && waits < livenessSuspectAfter {
 			heard, silent = now, 0
 			continue
 		}
 		if ok, _ := l.answers(context.Background(), liveCheckURL(state.conn)); ok {
-			silent = 0
+			silent, answered = 0, asked
 		} else if silent++; silent == 2 {
-			// A program finds out at once, instead of waiting for an answer that
-			// is not coming.
-			s.drop(l, "it has stopped answering")
-			return
+			s.abandon(l)
 		}
 	}
 }
 
-// look closes the connections that have been left lying and returns how many
-// there are.
-func (s *legSwitch) look(l *leg, longAgo bool) (open int) {
+// look closes the connections that have been left lying. It returns how many
+// there are, and for how long one has waited for an answer (unanswered).
+func (s *legSwitch) look(l *leg, longAgo bool, since time.Time) (open int, waits time.Duration) {
 	dns := ""
 	if s.tunnel != nil {
 		dns = s.tunnel.dns
@@ -428,9 +511,11 @@ func (s *legSwitch) look(l *leg, longAgo bool) (open int) {
 		// The tunnel's own questions for names go on over one connection for as
 		// long as somebody asks. Between two of them it can go: the next is
 		// asked over the present server.
-		if now.Sub(r.quiet) >= relayQuiet || still && r.goesTo(dns) {
+		r.note(now, since)
+		waits = max(waits, r.waits(now, since))
+		if now.Sub(r.quiet) >= relayQuiet || still && r.goesTo(dns) || l.abandoned && !r.goesOn(now) {
 			r.leave()
 		}
 	}
-	return len(l.relays)
+	return len(l.relays), waits
 }

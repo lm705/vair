@@ -15,9 +15,9 @@ import (
 // carries anything — while the user's own traffic is going through it and
 // answering that question far better than any probe could. Vair copies every
 // byte of that traffic through its own relay in both modes, so the counters are
-// already in hand: bytes coming back are proof of life, bytes going out with
-// nothing coming back are the first sign of the failure the probe exists to
-// catch, and neither costs a packet to observe.
+// already in hand: bytes coming back are a sign of life, a connection that waits
+// for its answer is the first sign of the failure the probe exists to catch, and
+// neither costs a packet to observe.
 //
 // Whether its answer means anything is the second. A laptop that is shut and
 // opened an hour later comes back to timers that all fired at once and a
@@ -111,6 +111,7 @@ type linkHealth struct {
 	asked   time.Time // the last check; zero before the first
 	told    time.Time // and when it was over
 	bytes   livenessWatch
+	cleared time.Time // when it was last asked and answered
 
 	alarms int       // searches for another server that were not needed after all
 	calm   time.Time // and none is begun early before this
@@ -130,6 +131,9 @@ const checkWithin = 4 * time.Second
 const (
 	// With another server to go to: at once, when the check took its whole time.
 	checkAgain = checkWithin
+	// And when that server has already answered: a check that failed at once, by a
+	// refusal, is not waited after.
+	checkAgainReady = time.Second
 	// With none the connection ends, so a network that is gone for ten seconds
 	// has to be told from a server that is gone.
 	checkAgainIdle = 10 * time.Second
@@ -141,6 +145,23 @@ func (h *linkHealth) follow(cs ConnState) {
 	}
 }
 
+// hint is what the traffic of the session says. Bytes that come back are not the
+// last word: a server can go on serving the connections it has and take no new
+// ones, and in proxy mode a site that goes around the VPN passes the same
+// counters. One connection that waits for its answer in vain is enough to ask.
+func (h *linkHealth) hint(cm *connManager) livenessHint {
+	now := time.Now()
+	up, down := cm.bytes()
+	hint := h.bytes.look(up, down, now)
+	if hint == livenessUnknown && now.Sub(h.bytes.heardAt) < autoRound {
+		hint = livenessAlive // the counters are looked at several times in a round
+	}
+	if _, parts := cm.upNow(); parts.legs != nil && parts.legs.unanswered(now, h.cleared) >= livenessSuspectAfter {
+		hint = livenessSuspect
+	}
+	return hint
+}
+
 // due reports whether it is time to ask the tunnel. Bytes coming back are proof
 // already, and bytes leaving into silence are the failure itself, caught sooner
 // than the interval would have caught it. again is the time after a failed check.
@@ -149,11 +170,7 @@ func (h *linkHealth) due(cs ConnState, cm *connManager, again time.Duration) boo
 	if cs.Checking {
 		return false // that check is the first
 	}
-	up, down := cm.bytes()
-	hint := h.bytes.look(up, down, time.Now())
-	if hint == livenessUnknown && time.Since(h.bytes.heardAt) < autoRound {
-		hint = livenessAlive // the counters are looked at several times in a round
-	}
+	hint := h.hint(cm)
 	wait := autoHealthInterval()
 	switch {
 	case h.fails > 0:
@@ -163,10 +180,10 @@ func (h *linkHealth) due(cs ConnState, cm *connManager, again time.Duration) boo
 		// "traffic is flowing", the failures never added up, and a dead server
 		// was never left.
 		wait = min(wait, again)
+	case hint == livenessSuspect, hint == livenessAlive && cs.NoAnswer:
+		wait = livenessSuspectRecheck
 	case hint == livenessAlive:
 		wait = livenessQuietProbe
-	case hint == livenessSuspect:
-		wait = livenessSuspectRecheck
 	}
 	last := h.asked
 	if last.IsZero() {
@@ -203,6 +220,7 @@ func (h *linkHealth) check(cs ConnState, cm *connManager, within time.Duration, 
 	}
 	if alive {
 		h.bytes.answered()
+		h.cleared = h.asked
 		markNoAnswer(cm, cs.Session, false)
 		noteLiveRTT(cs, rtt)
 		return linkAlive, rtt, ""

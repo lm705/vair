@@ -40,7 +40,12 @@ func serverNow(t *testing.T) string {
 // came through, "" when the connection is over.
 func stream(t *testing.T) (read func() string, resp *http.Response) {
 	t.Helper()
-	resp = throughProxy(t, "/stream")
+	return streamOf(t, "/stream")
+}
+
+func streamOf(t *testing.T, path string) (read func() string, resp *http.Response) {
+	t.Helper()
+	resp = throughProxy(t, path)
 	r := bufio.NewReader(resp.Body)
 	return func() string {
 		s, err := r.ReadString('\n')
@@ -297,13 +302,13 @@ func TestConnectionsLeftLyingAreClosed(t *testing.T) {
 	used.down.Add(100)
 	names, c := open("198.51.100.53:853")
 	names.up.Add(10) // asked just now
-	if n := s.look(l, false); n != 4-1 {
+	if n, _ := s.look(l, false, time.Time{}); n != 4-1 {
 		t.Errorf("%d open", n)
 	}
 	if !closed(a) || closed(b) || closed(c) {
 		t.Errorf("closed: forgotten %v, in use %v, names %v", closed(a), closed(b), closed(c))
 	}
-	s.look(l, false)
+	s.look(l, false, time.Time{})
 	if !closed(c) {
 		t.Error("the questions for names stay on the old server")
 	}
@@ -314,9 +319,104 @@ func TestConnectionsLeftLyingAreClosed(t *testing.T) {
 	trickle.quiet, busy.quiet = long, long
 	trickle.udp.Add(200)
 	busy.udp.Add(trickleBytes + 1)
-	s.look(l, true)
+	s.look(l, true, time.Time{})
 	if !closed(d) || closed(e) {
 		t.Errorf("after an hour closed: trickle %v, busy %v", closed(d), closed(e))
+	}
+}
+
+// What a connection waits for, and which ones are left on a server that has
+// stopped answering.
+func TestAConnectionThatWaitsForItsAnswer(t *testing.T) {
+	l := newLeg("old")
+	s := newLegSwitch(l)
+	open := func(sent, back int64) *relay {
+		here, there := net.Pipe()
+		t.Cleanup(func() { there.Close() })
+		_, r := s.begin(here)
+		r.up.Add(sent)
+		r.back.Add(back)
+		return r
+	}
+	now := time.Now()
+	after := func(d time.Duration, since time.Time) time.Duration { return s.unanswered(now.Add(d), since) }
+	open(0, 0) // has asked for nothing
+	played := open(100, 5000)
+	if d := after(0, time.Time{}); d != 0 {
+		t.Errorf("nothing waits, and yet for %s", d)
+	}
+	asks := open(300, 0)
+	after(0, time.Time{})
+	played.back.Add(5000) // the others go on
+	if d := after(4*time.Second, time.Time{}); d != 4*time.Second {
+		t.Errorf("a request 4 s old waits for %s", d)
+	}
+	// The server has answered a check asked later: it is that site.
+	checked := now.Add(5 * time.Second)
+	if d := after(6*time.Second, checked); d != 0 {
+		t.Errorf("after a check: %s", d)
+	}
+	asks.up.Add(10) // a question of its own again
+	after(7*time.Second, checked)
+	if d := after(11*time.Second, checked); d != 4*time.Second {
+		t.Errorf("asked again: %s", d)
+	}
+	asks.back.Add(600)
+	if d := after(12*time.Second, checked); d != 0 {
+		t.Errorf("answered: %s", d)
+	}
+	udp := open(30, 0)
+	udp.assoc.Store(&udpAssoc{})
+	after(13*time.Second, checked)
+	if d := after(20*time.Second, checked); d != 0 {
+		t.Errorf("a UDP flow waits for %s", d)
+	}
+}
+
+func TestAnAbandonedServerKeepsWhatItStillServes(t *testing.T) {
+	withFakeEngines(t)
+	prev := legLook
+	legLook = 10 * time.Millisecond
+	t.Cleanup(func() { legLook = prev })
+	for _, serves := range []bool{true, false} {
+		l := newLeg("old")
+		s := newLegSwitch(l)
+		open := func() (*relay, func() bool) {
+			here, there := net.Pipe()
+			_, r := s.begin(here)
+			return r, func() bool { // is it closed
+				there.SetReadDeadline(time.Now().Add(20 * time.Millisecond)) //nolint:errcheck
+				_, err := there.Read(make([]byte, 1))
+				return err == io.EOF
+			}
+		}
+		waiting, a := open()
+		waiting.up.Add(300)
+		idle, b := open()
+		idle.back.Add(5000)
+		used, c := open()
+		s.unanswered(time.Now().Add(-time.Minute), time.Time{})
+		if serves {
+			used.back.Add(5000)
+		}
+		s.follow(newLeg("new"))
+		s.abandon(l)
+		if !a() || !b() || c() == serves {
+			t.Errorf("serves %v: closed: waiting %v, idle %v, in use %v", serves, a(), b(), c())
+		}
+		if serves {
+			if oldLegs(s) != 1 {
+				t.Fatal("the server is gone, and a connection was in use on it")
+			}
+			s.mu.Lock()
+			used.heard = time.Now().Add(-relayAbandoned)
+			s.mu.Unlock()
+			waitUntil(t, "it is closed when nothing comes back any more", time.Second, c)
+		}
+		s.mu.Lock()
+		clear(l.relays) // relayCountedConn's part
+		s.mu.Unlock()
+		waitUntil(t, "the server is gone", time.Second, func() bool { return oldLegs(s) == 0 })
 	}
 }
 

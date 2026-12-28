@@ -111,6 +111,24 @@ func TestWhenTheConnectionIsAskedAbout(t *testing.T) {
 			t.Errorf("%s: due %v", c.name, got)
 		}
 	}
+
+	// In use, and one connection waits for its answer in vain.
+	l := newLeg("server")
+	cm.legs = newLegSwitch(l)
+	_, r := cm.legs.begin(nopConn{})
+	r.asked = time.Now().Add(-livenessSuspectAfter)
+	if !due(livenessSuspectRecheck, 0, 0) || due(livenessSuspectRecheck-time.Second, 0, 0) {
+		t.Error("a connection that waits is not asked about, or too often")
+	}
+	h.cleared = time.Now() // a check was answered since
+	if due(time.Minute, 0, 0) {
+		t.Error("it is asked about again, though the server has answered")
+	}
+	// The mark that the server is silent is taken back soon.
+	cs.NoAnswer = true
+	if !due(livenessSuspectRecheck, 0, 0) {
+		t.Error("bytes come back, and the connection still says that nothing does")
+	}
 }
 
 // A laptop shut and opened an hour later used to come back to two failed

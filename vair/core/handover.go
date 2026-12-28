@@ -250,7 +250,7 @@ func (p *connPlan) moveOver(ctx context.Context, cm *connManager) error {
 		// its new number: an engine that ends is the end of the old one
 		// (watchSession).
 		how = "in place of " + was.EntryName
-		go parts.legs.drop(left, "it has stopped answering")
+		go parts.legs.abandon(left)
 	}
 	if err := verifyCarriesTraffic(ctx, cm, session, p.mode); err != nil {
 		return err

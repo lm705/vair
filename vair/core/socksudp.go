@@ -334,6 +334,7 @@ func (a *udpAssoc) answers(b *udpBack) {
 				// Datagrams from the engine's relay carry what the far end
 				// sent: the server's bytes, by definition (see ServerDown).
 				b.counter.ServerDown.Add(int64(n))
+				a.of.back.Add(int64(n))
 			}
 		}
 	}

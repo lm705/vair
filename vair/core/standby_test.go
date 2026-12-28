@@ -7,9 +7,11 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -19,6 +21,55 @@ import (
 // that is up: the port programs use never closes, and those connections end at
 // once instead of hanging.
 func TestADeadServerIsReplacedInPlace(t *testing.T) {
+	refused, took, read := leaveDying(t, "/stream", func(s *autoSupervisor) {
+		s.health.asked = time.Now().Add(-time.Hour)
+	})
+	if took > 7*time.Second { // one check, and the change
+		t.Errorf("it took %s", took)
+	}
+	if got := lines(read, 100000); got != "" {
+		t.Errorf("the open connection goes on through %q", got)
+	}
+	if refused != 0 {
+		t.Errorf("the port was closed %d times", refused)
+	}
+	for row, want := range []Status{StatusFailed, StatusFailed, StatusOK} {
+		if e, _ := memEntry("connect-t", row); e.snap().PingStatus != want {
+			t.Errorf("row %d is %q, want %q", row, e.snap().PingStatus, want)
+		}
+	}
+}
+
+// One that takes no new connections and goes on serving an old one. The bytes of
+// that one used to speak for the server for two minutes, and then it was cut
+// with the rest.
+func TestAServerThatTakesNoNewConnectionsIsLeft(t *testing.T) {
+	var asked atomic.Bool
+	_, took, read := leaveDying(t, "/stream?outlives", func(s *autoSupervisor) {
+		s.health.asked = time.Now().Add(-livenessSuspectRecheck)
+		proxy, _ := url.Parse("http://127.0.0.1:" + strconv.Itoa(state.conn.snap().HTTPPort))
+		go func() {
+			tr := &http.Transport{Proxy: http.ProxyURL(proxy), DisableKeepAlives: true}
+			if resp, err := tr.RoundTrip(httptest.NewRequest("GET", "http://site.invalid/who", nil)); err == nil {
+				resp.Body.Close()
+			}
+			asked.Store(true) // it has its end, and a program would ask again
+		}()
+	})
+	if took > livenessSuspectAfter+7*time.Second {
+		t.Errorf("it took %s", took)
+	}
+	waitUntil(t, "the request nobody answers is ended", time.Second, asked.Load)
+	if got := lines(read, 100); got != fakeMortal {
+		t.Errorf("the connection it still served has ended or moved: %q", got)
+	}
+}
+
+// leaveDying has AUTO on a server that dies with a connection to path open on it,
+// until another has taken its place. refused is how often the port programs use
+// was closed meanwhile.
+func leaveDying(t *testing.T, path string, dies func(*autoSupervisor)) (refused int32, took time.Duration, read func() string) {
+	t.Helper()
 	dead := filepath.Join(t.TempDir(), "dead")
 	t.Setenv("VAIR_FAKE_DEAD", dead)
 	withScratchTab(t, "connect-t")
@@ -36,18 +87,18 @@ func TestADeadServerIsReplacedInPlace(t *testing.T) {
 	}
 	before := state.conn.snap()
 	engine := state.conn.legs.now.engines[0]
-	read, _ := stream(t)
+	read, _ = streamOf(t, path)
 	if got := read(); got != fakeMortal {
 		t.Fatalf("the stream begins on %q", got)
 	}
 	port := net.JoinHostPort("127.0.0.1", fmt.Sprint(before.HTTPPort))
-	var refused atomic.Int32
+	var closed atomic.Int32
 	watching, watched := context.WithCancel(t.Context())
 	defer watched()
 	go func() {
 		for watching.Err() == nil {
 			if c, err := net.Dial("tcp", port); err != nil {
-				refused.Add(1)
+				closed.Add(1)
 			} else {
 				c.Close()
 			}
@@ -63,7 +114,7 @@ func TestADeadServerIsReplacedInPlace(t *testing.T) {
 	}
 	died := time.Now()
 	s.health.follow(before)
-	s.health.asked = time.Now().Add(-time.Hour) // the bytes of the stream still flow
+	dies(s)
 	for state.conn.snap().Session == before.Session {
 		if time.Since(died) > 15*time.Second {
 			t.Fatalf("still on it: %+v", state.conn.snap())
@@ -75,28 +126,18 @@ func TestADeadServerIsReplacedInPlace(t *testing.T) {
 	if cs.EntryName != "second" || cs.Status != ConnConnected || cs.HTTPPort != before.HTTPPort || !autoOwns(cs) {
 		t.Errorf("state = %+v", cs)
 	}
-	if took := time.Since(died); took > 7*time.Second { // one check, and the change
-		t.Errorf("it took %s", took)
-	}
+	took = time.Since(died)
 	if got := serverNow(t); got != fakeSecond {
 		t.Errorf("a new connection goes to %q", got)
 	}
-	if got := lines(read, 100000); got != "" {
-		t.Errorf("the open connection goes on through %q", got)
-	}
-	select {
-	case <-engine.gone:
-	case <-time.After(3 * time.Second):
-		t.Error("the dead server's engine is left running")
-	}
-	if n := refused.Load(); n != 0 {
-		t.Errorf("the port was closed %d times", n)
-	}
-	for row, want := range []Status{StatusFailed, StatusFailed, StatusOK} {
-		if e, _ := memEntry("connect-t", row); e.snap().PingStatus != want {
-			t.Errorf("row %d is %q, want %q", row, e.snap().PingStatus, want)
+	if path == "/stream" {
+		select {
+		case <-engine.gone:
+		case <-time.After(3 * time.Second):
+			t.Error("the dead server's engine is left running")
 		}
 	}
+	return closed.Load(), took, read
 }
 
 // slowAnswers is a stand whose present server takes so long for each request.

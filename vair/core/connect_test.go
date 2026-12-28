@@ -57,7 +57,11 @@ func runFakeEngine() {
 // for as long as somebody reads, or the check's plain yes.
 func fakeAnswer(w http.ResponseWriter, r *http.Request, cfg string) {
 	server := regexp.MustCompile(`192\.0\.2\.\d+`).FindString(cfg)
-	if _, err := os.Stat(os.Getenv("VAIR_FAKE_DEAD")); err == nil && server == fakeMortal {
+	dead := func() bool {
+		_, err := os.Stat(os.Getenv("VAIR_FAKE_DEAD"))
+		return err == nil && server == fakeMortal
+	}
+	if dead() {
 		<-r.Context().Done() // takes the question and says nothing
 		return
 	}
@@ -68,6 +72,10 @@ func fakeAnswer(w http.ResponseWriter, r *http.Request, cfg string) {
 		fmt.Fprint(w, server)
 	case strings.HasSuffix(r.URL.Path, "/stream"):
 		for r.Context().Err() == nil {
+			if r.URL.RawQuery != "outlives" && dead() {
+				<-r.Context().Done()
+				return
+			}
 			fmt.Fprintln(w, server)
 			w.(http.Flusher).Flush()
 			time.Sleep(20 * time.Millisecond)
