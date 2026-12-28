@@ -21,6 +21,9 @@ export function useConnection(tt: TT, showToast: ShowToast, holdSetting: (patch:
   // Which session this is. The chips belong to it: they go with it, and an
   // answer to a check started in an earlier one is not shown for this one.
   const session = useRef({ n: 0, id: '' }).current
+  // After a click on "reconnect" the old session's state still comes for a while:
+  // "connected", and behind the settings.
+  const old = useRef(false)
   const take = (cs: any) => {
     const up = cs?.status === 'connected'
     const id = up ? (cs.chain_raws?.length ? cs.chain_raws.join(',') : cs.conn_raw || '') + '|' + cs.mode : ''
@@ -30,9 +33,8 @@ export function useConnection(tt: TT, showToast: ShowToast, holdSetting: (patch:
       setConnPing(null)
       setExit(null)
     }
-    // Until the old session goes the state is still its own, "connected" and
-    // behind the settings.
-    if (cs?.status !== 'connecting' && !(up && cs.outdated)) setReconnecting(false)
+    if (cs?.status === 'connecting' || cs?.status === 'disconnecting') old.current = false
+    else if (!(up && cs.outdated && old.current)) setReconnecting(false)
     setConn(cs)
   }
 
@@ -101,6 +103,7 @@ export function useConnection(tt: TT, showToast: ShowToast, holdSetting: (patch:
   // reconnect makes the same connection again, with the settings as they are now.
   const reconnect = useEvent(() => {
     if (reconnecting) return
+    old.current = true
     setReconnecting(true)
     ConnService.Reconnect()
       .then((why) => {

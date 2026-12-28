@@ -2573,11 +2573,11 @@ body.theme-light .tw::-webkit-scrollbar-button:single-button:vertical:increment:
 #settings-modal .set-split::before{display:none}
 #settings-modal .set-side{width:calc(var(--set-side,150px) + 24px);box-sizing:border-box;padding:12px;background:var(--bg);border-right:1px solid var(--border2)}
 #settings-modal .set-pane{padding:16px 14px 18px 20px}
-/* The footer: the credit centred, the close button at the right, one line. */
-/* The same said in the dialog, whichever section is open. */
+/* "reconnect to apply" said in the dialog, whichever section is open. */
 .set-pending{flex:none;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-top:10px;padding:7px 10px;
   border:1px solid color-mix(in srgb,var(--accent) 45%,transparent);border-radius:5px;background:color-mix(in srgb,var(--accent) 8%,transparent);
   font-size:var(--modal-fs-base);color:var(--text)}
+/* The footer: the credit centred, the close button at the right, one line. */
 #settings-modal .set-foot{display:flex;justify-content:center;align-items:center;margin-top:12px}
 #settings-modal .set-foot .upd-attrib{margin:0;padding:0;border-top:0}
 /* The section list: the open section is a plate, not a bar at the edge. */
