@@ -18,6 +18,7 @@ import (
 	"vair/helper/api"
 	"vair/helper/dpirun"
 	"vair/helper/validate"
+	"vair/internal/osutil"
 )
 
 // allowedPaths are the only directories a config may reference: the packaged
@@ -159,7 +160,7 @@ type server struct {
 	owner *session
 	// kept takes down a kill-switch left standing for the next tunnel (a stop
 	// with keep_block) if none has come by then. Nil when nothing is waiting.
-	kept *time.Timer
+	kept *osutil.AwakeTimer
 	// blockIface and blockNets are the running tunnel's interface and prefixes,
 	// which a kill_switch request after start_tun builds the block from.
 	blockIface string
@@ -214,15 +215,16 @@ func (srv *server) dropBlock() {
 // the new engine came up. Kept, the block holds through the gap — the engine is
 // let out by its cgroup to reach the next server — and the next start replaces
 // it in one transaction. If nothing comes within BlockHandoverSec it goes: a
-// block over no tunnel is a machine with no network and no explanation.
+// block over no tunnel is a machine with no network and no explanation. Seconds
+// the machine was running, that is: after a sleep the app needs them all.
 func (srv *server) keepBlock() {
 	srv.mu.Lock()
 	defer srv.mu.Unlock()
 	if srv.kept != nil {
 		srv.kept.Stop()
 	}
-	var t *time.Timer
-	t = time.AfterFunc(time.Duration(api.BlockHandoverSec)*time.Second, func() {
+	var t *osutil.AwakeTimer
+	t = osutil.AfterAwake(api.BlockHandoverSec*time.Second, func() {
 		// A start under way takes the block over or takes it down; let it.
 		srv.turns.tunnel.Lock()
 		defer srv.turns.tunnel.Unlock()

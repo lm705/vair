@@ -19,6 +19,7 @@ import (
 	"vair/helper/validate"
 	"vair/helper/wfp"
 	"vair/helper/winsys"
+	"vair/internal/osutil"
 )
 
 // The Windows service's request handling.
@@ -108,9 +109,9 @@ type server struct {
 	hiddenRun sync.Mutex
 
 	// The session block: the tunnel's, or the proxy kill-switch's.
-	block     func()      // takes it down; nil when none stands
-	blockOf   *session    // the connection it belongs to; nil while handed over
-	blockKept *time.Timer // the hand-over's deadline
+	block     func()             // takes it down; nil when none stands
+	blockOf   *session           // the connection it belongs to; nil while handed over
+	blockKept *osutil.AwakeTimer // the hand-over's deadline
 
 	persist persisted // the persistent block's record, under the tunnel's turn
 
@@ -870,7 +871,8 @@ func (srv *server) dropBlock() {
 // keepBlock hands the session block over: it stands for handoverGrace, for the
 // next session to take over, and comes down if none has. Every hand-over
 // renews the grace, so a string of candidates keeps it up for as long as they
-// keep coming.
+// keep coming. Only time the machine was running counts: after a sleep the app
+// needs all of it.
 func (srv *server) keepBlock() {
 	srv.mu.Lock()
 	defer srv.mu.Unlock()
@@ -881,8 +883,8 @@ func (srv *server) keepBlock() {
 	if srv.blockKept != nil {
 		srv.blockKept.Stop()
 	}
-	var t *time.Timer
-	t = time.AfterFunc(handoverGrace, func() {
+	var t *osutil.AwakeTimer
+	t = osutil.AfterAwake(handoverGrace, func() {
 		// A start under way takes the block over or keeps it on; let it.
 		srv.turns.tunnel.Lock()
 		defer srv.turns.tunnel.Unlock()

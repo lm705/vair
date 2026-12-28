@@ -32,7 +32,7 @@ type Machine struct {
 	Available func() bool
 	// Elevate takes the block down through a UAC prompt.
 	Elevate func()
-	// After is time.AfterFunc.
+	// After is osutil.AfterAwake.
 	After func(time.Duration, func()) interface{ Stop() bool }
 
 	// The Windows Firewall profiles and rules a block from before 2.7.0 lives
@@ -60,7 +60,7 @@ func init() {
 		LUID:      waitLUID,
 		Available: func() bool { return tunclient.Installed() || osutil.Privileged() },
 		Elevate:   releaseBlockElevated,
-		After:     func(d time.Duration, f func()) interface{ Stop() bool } { return time.AfterFunc(d, f) },
+		After:     func(d time.Duration, f func()) interface{ Stop() bool } { return osutil.AfterAwake(d, f) },
 		SetOutbound: func(profile, action string) error {
 			if tunclient.Installed() {
 				return nil
@@ -96,7 +96,8 @@ func ChangeMachineForTest(change func(*Machine)) (restore func()) {
 func ForgetForTest() {
 	svcProxyBlock.Store(false)
 	keptBlock.Lock()
-	keptBlock.at, keptBlock.asking = time.Time{}, false
+	forgetKeptLocked()
+	keptBlock.asking = false
 	keptBlock.Unlock()
 }
 
