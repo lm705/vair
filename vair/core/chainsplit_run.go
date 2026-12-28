@@ -33,26 +33,36 @@ func (p *connPlan) startSplitChain(ctx context.Context, l *leg, ports *proxyPort
 	facts.SiteNames = siteNames(exit)
 	ports.addSourceFetch(down.Engine, downCfg, exit)
 
-	// The first half listens before the second is pointed at it.
+	if err := p.startHalves(ctx, l, upCfg, downCfg, bridge, startEngine); err != nil {
+		return nil, err
+	}
+	return facts, nil
+}
+
+// startHalves starts the engines of the two halves for l, the first listening on
+// bridge before the second is pointed at it.
+func (p *connPlan) startHalves(ctx context.Context, l *leg, upCfg, downCfg map[string]interface{}, bridge int,
+	start func(engine string, cfg map[string]interface{}, label string) (*engineProc, error)) error {
+	up, down := p.halves[0], p.halves[1]
 	for _, half := range []struct {
 		what, engine, label string
 		cfg                 map[string]interface{}
 		port                int
 	}{
 		{"first half", up.Engine, "chain-up", upCfg, bridge},
-		{"second half", down.Engine, "chain-down", downCfg, ports.engineHTTP},
+		{"second half", down.Engine, "chain-down", downCfg, l.http},
 	} {
 		noteEngineConfig(half.label, half.cfg)
-		engine, err := startEngine(half.engine, half.cfg, half.label)
+		engine, err := start(half.engine, half.cfg, half.label)
 		if err == nil {
 			l.engines = append(l.engines, engine)
 			err = engine.listening(ctx, half.port, singboxConnTimeout)
 		}
 		if err != nil {
-			return nil, fmt.Errorf("chain (%s): %w", half.what, err)
+			return fmt.Errorf("chain (%s): %w", half.what, err)
 		}
 	}
 	vlog("info", "chain: %s carries %d hop(s), %s carries %d — joined on 127.0.0.1:%d",
 		up.Engine, len(up.Nodes), down.Engine, len(down.Nodes), bridge)
-	return facts, nil
+	return nil
 }

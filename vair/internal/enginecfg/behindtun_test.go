@@ -118,3 +118,59 @@ func TestTheServersPacketsPassInTheKernel(t *testing.T) {
 		}
 	})
 }
+
+// A chain that needs both engines behind a tunnel: the first half listens for the
+// second alone and leads nowhere but to its server, the second has the tunnel's
+// ports and gets to its server through the first.
+func TestAChainOfBothEnginesBehindATunnel(t *testing.T) {
+	type m = map[string]interface{}
+	everySession(func(name string, s *Session) {
+		s.DirectUDP = &DirectUDP{Relay: 10005, Own: 10006, Look: 10007}
+		s.Hop = Login{"hop", "secret"}
+		s.HTTPLogin, s.SOCKSLogin = Login{"mine", "own"}, Login{"mine", "own"}
+		for _, raws := range [][]string{{rawHy2, rawVless}, {rawVless, rawHy2}, {rawWG, rawVless}, {rawVless, rawWG}} {
+			halves, why := SplitChain([]*link.Node{mustNode(t, raws[0]), mustNode(t, raws[1])})
+			if why != "" {
+				t.Fatal(why)
+			}
+			at := name + ", " + halves[0].Engine + " first"
+			up, down := s.ChainBehindTUN(halves[0], halves[1], 20001, 20002, 20000)
+			if up == nil || down == nil {
+				t.Fatalf("%s: not built", at)
+			}
+			if in, _ := up["inbounds"].([]interface{}); len(in) != 1 || !strings.Contains(e26ToJSON(in), "20000") {
+				t.Errorf("%s: the first half listens on %s", at, e26ToJSON(in))
+			}
+			in := e26ToJSON(down["inbounds"])
+			if !strings.Contains(in, "20001") || !strings.Contains(in, "20002") || !strings.Contains(in, `"secret"`) {
+				t.Errorf("%s: the second half listens on %s", at, in)
+			}
+			for half, cfg := range map[string]m{"first": up, "second": down} {
+				text := e26ToJSON(cfg)
+				if strings.Contains(text, `"own"`) {
+					t.Errorf("%s: the %s half takes the user's login", at, half)
+				}
+				for _, o := range cfg["outbounds"].([]interface{}) {
+					ob := o.(m)
+					if ob["type"] == "direct" {
+						t.Errorf("%s: the %s half has a way out past its server: %s", at, half, e26ToJSON(ob))
+					}
+				}
+				if r, ok := cfg["routing"].(m); ok {
+					if strings.Contains(e26ToJSON(r), `"direct"`) || strings.Contains(e26ToJSON(cfg["dns"]), "servers") {
+						t.Errorf("%s: the %s half sends something around the server: %s", at, half, e26ToJSON(r))
+					}
+				} else if r := cfg["route"].(m); r["final"] != "proxy" {
+					t.Errorf("%s: the %s half ends in %v", at, half, r["final"])
+				}
+			}
+			if up["routing"] == nil && !strings.Contains(e26ToJSON(down), `"dialerProxy":"upstream"`) ||
+				up["routing"] != nil && !strings.Contains(e26ToJSON(down), `"detour":"upstream"`) {
+				t.Errorf("%s: the second half does not go through the first", at)
+			}
+			if strings.Contains(e26ToJSON(up), upstreamTag+`"`) {
+				t.Errorf("%s: the first half goes through another", at)
+			}
+		}
+	})
+}

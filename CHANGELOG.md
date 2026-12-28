@@ -9,6 +9,7 @@
 ### Добавлено
 - **Settings → Connection → Keep open connections when changing servers / Настройки → Соединение → Не обрывать открытые соединения при смене сервера**: когда вы выбираете другой сервер, открытые соединения завершаются на прежнем, а новые идут через новый. Если новый сервер не отвечает, остаётся текущее подключение. В режиме TUN соединения обрываются, если адрес нового сервера IPv6 или из локальной сети. По умолчанию выключено.
 - Режим TUN: трафик считается для всех серверов, в том числе Hysteria2, TUIC, WireGuard, AnyTLS, ShadowTLS и SSH.
+- Режим TUN: работают цепочки из серверов на разных движках, например VLESS → WireGuard.
 
 ### Изменено
 - AUTO уходит с медленного сервера, не обрывая открытые соединения: они завершаются на прежнем сервере, а новые идут через новый. Если новый сервер не отвечает, остаётся текущее подключение. В режиме TUN соединения обрываются, если адрес нового сервера IPv6 или из локальной сети.
@@ -28,6 +29,7 @@
 ### Added
 - **Settings → Connection → Keep open connections when changing servers**: when you choose another server, the open connections finish on the one before, and new ones go through the new one. If the new server does not answer, the current connection stays. In TUN mode the connections are broken when the new server has an IPv6 address or one in the local network. Off by default.
 - TUN mode: traffic is counted for every server, Hysteria2, TUIC, WireGuard, AnyTLS, ShadowTLS and SSH included.
+- TUN mode: chains of servers on different engines work, VLESS → WireGuard for example.
 
 ### Changed
 - AUTO leaves a slow server without breaking the open connections: they finish on the server before, and new ones go through the new one. If the new server does not answer, the current connection stays. In TUN mode the connections are broken when the new server has an IPv6 address or one in the local network.

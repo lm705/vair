@@ -150,6 +150,7 @@ func TestTheEngineBehindATunnelIsAccepted(t *testing.T) {
 		}
 		return links[0]
 	}
+	xray := mustNode(t, rawVless)
 	kinds := map[string]string{
 		"Hysteria2":    "hysteria2://pw@192.0.2.31:443?sni=a.example",
 		"port hopping": "hysteria2://pw@192.0.2.31:443?sni=a.example&mport=20000-30000&obfs=salamander&obfs-password=x",
@@ -176,7 +177,21 @@ func TestTheEngineBehindATunnelIsAccepted(t *testing.T) {
 			if msg := e26Check(t, "singbox", singbox, cfg); msg != "" {
 				t.Errorf("%s, %q: sing-box refuses it: %s", kind, remote, msg)
 			}
-
+			for _, chain := range [][]*link.Node{{n, xray}, {xray, n}} {
+				halves, why := enginecfg.SplitChain(chain)
+				if why != "" {
+					t.Errorf("%s in a chain: %s", kind, why)
+					continue
+				}
+				up, down := s.ChainBehindTUN(halves[0], halves[1], 18888, 18889, 18890)
+				half := up
+				if halves[1].Engine == "singbox" {
+					half = down
+				}
+				if msg := e26Check(t, "singbox", singbox, half); msg != "" {
+					t.Errorf("%s in a chain, %s first, %q: sing-box refuses it: %s", kind, halves[0].Engine, remote, msg)
+				}
+			}
 		}
 	}
 }

@@ -276,15 +276,18 @@ func TestAChainIsRememberedWhole(t *testing.T) {
 	}
 }
 
-func TestAChainOfBothEnginesIsRefusedInTUN(t *testing.T) {
+func TestAChainOfBothEnginesIsTakenInTUN(t *testing.T) {
 	if tunPreconditionError() != "" {
 		t.Skip("no TUN here at all")
 	}
 	withFakeEngines(t,
 		"vless://11111111-1111-1111-1111-111111111111@192.0.2.13:443?security=reality&pbk=Zm9vYmFyZm9vYmFyZm9vYmFyZm9vYmFyZm9vYmFyZm8&sni=example.com#x",
 		"hysteria2://p@192.0.2.13:443?sni=example.com#h")
-	if _, why := tryPlan(ModeTUN, 0, 1); !strings.Contains(why, "both engines") {
-		t.Errorf("refusal = %q", why)
+	for _, rows := range [][]int{{0, 1}, {1, 0}} {
+		p, why := tryPlan(ModeTUN, rows...)
+		if why != "" || len(p.halves) != 2 || p.enginesInTUN() != "xray + sing-box" {
+			t.Errorf("rows %v: %q, %+v", rows, why, p)
+		}
 	}
 }
 

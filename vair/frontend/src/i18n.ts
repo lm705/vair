@@ -212,7 +212,6 @@ export const RU: Record<string, string> = {
     "A chain needs at least 2 configs": "Для цепочки нужно не меньше двух конфигураций",
     "A config in the selection could not be read": "Одну из выделенных конфигураций не удалось прочитать",
     "A config of the selection is no longer in the tab": "Одной из выделенных конфигураций во вкладке уже нет",
-    "This chain needs both engines, xray and sing-box. Such chains work only in PROXY mode.": "Для этой цепочки нужны оба движка, xray и sing-box. Такие цепочки работают только в режиме PROXY.",
     "This chain changes engine more than once — reorder it so all the WireGuard/Hysteria2/TUIC configs sit together": "В этой цепочке движок меняется больше одного раза — переставьте конфигурации так, чтобы WireGuard, Hysteria2 и TUIC стояли подряд",
     "Delete duplicates from the tab": "Удалить дубликаты из вкладки",
     "not a link — a source address starts with https://": "это не ссылка — адрес источника начинается с https://",

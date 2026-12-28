@@ -110,13 +110,7 @@ func (s *Session) ChainUpstream(seg ChainSegment, socksPort int) map[string]inte
 		// Sniffing would send it to the name in its handshake instead, and that
 		// name is often not the server's: the next hop's REALITY borrows a
 		// site's, and a Hysteria2 server may show any at all.
-		cfg["inbounds"] = []interface{}{map[string]interface{}{
-			"tag": "socks", "listen": "127.0.0.1", "port": socksPort, "protocol": "vless",
-			"settings": map[string]interface{}{
-				"clients":    []interface{}{map[string]interface{}{"id": hopID(s.Hop)}},
-				"decryption": "none",
-			},
-		}}
+		cfg["inbounds"] = s.xrayBridge(socksPort)
 		cfg["routing"] = map[string]interface{}{
 			"domainStrategy": "AsIs",
 			"rules": []interface{}{
@@ -147,6 +141,35 @@ func (s *Session) ChainUpstream(seg ChainSegment, socksPort int) map[string]inte
 		return cfg
 	}
 	return nil
+}
+
+// xrayBridge is the port between the halves where the first one is xray (hopID).
+func (s *Session) xrayBridge(port int) []interface{} {
+	return []interface{}{map[string]interface{}{
+		"tag": "socks", "listen": "127.0.0.1", "port": port, "protocol": "vless",
+		"settings": map[string]interface{}{
+			"clients":    []interface{}{map[string]interface{}{"id": hopID(s.Hop)}},
+			"decryption": "none",
+		},
+	}}
+}
+
+// ChainBehindTUN is both halves behind HybridTUN's tunnel, which takes the
+// second one for its server: BehindTUN's engines, joined as in a proxy session.
+// Nil when a half cannot be built.
+func (s *Session) ChainBehindTUN(up, down ChainSegment, httpPort, socksPort, bridge int) (upstream, downstream map[string]interface{}) {
+	upstream = withoutIdleInbound(s.BehindTUN(up.Engine, up.Nodes, 0, bridge), "http-in")
+	downstream = s.BehindTUN(down.Engine, down.Nodes, httpPort, socksPort)
+	if upstream == nil || downstream == nil {
+		return nil, nil
+	}
+	if up.Engine == "xray" {
+		upstream["inbounds"] = s.xrayBridge(bridge)
+	}
+	if down.Engine == "xray" {
+		return upstream, withXrayUpstream(downstream, down, bridge, s.Hop)
+	}
+	return upstream, withSingboxUpstream(downstream, down, bridge, s.Hop)
 }
 
 // hopID is the login of the port between the halves as the id VLESS takes.

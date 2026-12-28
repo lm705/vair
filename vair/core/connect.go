@@ -83,9 +83,6 @@ func planConnection(entries []*ConfigEntry, tab string, mode ConnMode) (p *connP
 		return nil, why
 	}
 	if len(halves) == 2 {
-		if mode == ModeTUN {
-			return nil, "a chain that needs both engines runs in proxy mode only"
-		}
 		p.halves = halves
 		return p, ""
 	}

@@ -62,9 +62,10 @@ func (p *connPlan) enginesInTUN() string {
 	return "xray + sing-box"
 }
 
-// legBehindTUN starts the engine that has the connection to the server.
+// legBehindTUN starts what has the connection to the server: an engine, or the
+// two of a chain that needs both.
 func (p *connPlan) legBehindTUN(ctx context.Context, session *enginecfg.Session) (*leg, error) {
-	var ports [2]int
+	var ports [3]int
 	for i := range ports {
 		var err error
 		if ports[i], err = findFreePort(); err != nil {
@@ -73,14 +74,18 @@ func (p *connPlan) legBehindTUN(ctx context.Context, session *enginecfg.Session)
 	}
 	l := p.newLeg(ports[0], ports[1])
 	l.ask = func() *http.Transport { return makeSharedTransport(l.http, proxyAuthUser, proxyAuthPass) }
-	if err := p.startServer(ctx, session, l); err != nil {
+	start := p.startServer
+	if len(p.halves) == 2 {
+		start = p.startChainServer
+	}
+	if err := start(ctx, session, l, ports[2]); err != nil {
 		l.stop()
 		return nil, err
 	}
 	return l, nil
 }
 
-func (p *connPlan) startServer(ctx context.Context, session *enginecfg.Session, l *leg) error {
+func (p *connPlan) startServer(ctx context.Context, session *enginecfg.Session, l *leg, _ int) error {
 	cfg := session.BehindTUN(p.engine, p.nodes, l.http, l.socks)
 	if cfg == nil {
 		return fmt.Errorf("%s: this configuration cannot be built", p.engine)
@@ -100,6 +105,14 @@ func (p *connPlan) startServer(ctx context.Context, session *enginecfg.Session, 
 	}
 	vlog("info", "TUN: %s on :%d/%d for %s", engine.name, l.http, l.socks, p.nodes[0].Network)
 	return nil
+}
+
+func (p *connPlan) startChainServer(ctx context.Context, session *enginecfg.Session, l *leg, bridge int) error {
+	up, down := session.ChainBehindTUN(p.halves[0], p.halves[1], l.http, l.socks, bridge)
+	if up == nil || down == nil {
+		return errors.New("chain: this chain cannot be built")
+	}
+	return p.startHalves(ctx, l, up, down, bridge, startServerEngine)
 }
 
 // openTunnel starts the sing-box that has the adapter and puts the session up
