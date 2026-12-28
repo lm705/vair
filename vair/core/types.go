@@ -161,14 +161,14 @@ type ConnState struct {
 	// "all traffic through VPN", with no own rules and no programs kept out.
 	// The bar said "all traffic routed" in every routing mode.
 	AllRouted bool `json:"all_routed,omitempty"`
-	// RoutingMode is the routing mode this session was built with — the mode
-	// line holds it against the one now chosen to say "reconnect to apply".
+	// RoutingMode is the routing mode this session was built with.
 	RoutingMode string `json:"routing_mode,omitempty"`
-	// DPIStale is set when the DPI bypass has been turned on or off, or its
-	// sites changed, since this session's routes were written: those sites are
-	// routed around the VPN at connect, so the change waits for a reconnect —
-	// in every mode, a full tunnel included (enginecfg singboxroute.go).
-	DPIStale bool `json:"dpi_stale,omitempty"`
+	// Outdated is set when this session was made with other settings than the
+	// ones of now, and a reconnect would apply them (outdated.go). The DPI
+	// bypass turned on or off, or its sites changed, is such a change too: those
+	// sites are routed around the VPN at connect, in every mode, a full tunnel
+	// included (enginecfg singboxroute.go).
+	Outdated bool `json:"outdated,omitempty"`
 }
 
 type connManager struct {
@@ -219,8 +219,8 @@ func (cm *connManager) snap() ConnState {
 	if cm.startedWith != nil {
 		s.AllRouted = cm.startedWith.AllTunnelled
 		s.RoutingMode = cm.startedWith.RoutingMode
-		s.DPIStale = s.Status == ConnConnected &&
-			cm.startedWith.DPISig != dpi.RoutedSig()
+		s.Outdated = s.Status == ConnConnected && (cm.startedWith.outdated ||
+			!cm.startedWith.Shared && cm.startedWith.DPISig != dpi.RoutedSig())
 	}
 	return s
 }

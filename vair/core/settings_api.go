@@ -122,6 +122,9 @@ func changeSettings(change func(s *AppSettings)) (was, now AppSettings) {
 	// connection — apply it here so the toggle takes effect immediately.
 	SetFileLogging(now.LogToFile)
 	broadcastSettings(now)
+	if state.conn.compareSettings() {
+		state.broadcast(SSEEvent{Type: "conn_update", Payload: state.conn.snap()})
+	}
 	return was, now
 }
 

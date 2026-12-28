@@ -279,19 +279,19 @@ func TestSessionNoticesTheBypassChanging(t *testing.T) {
 	cm := newConnManager()
 	cm.startedWith = f
 	cm.state = ConnState{Status: ConnConnected, Mode: ModeTUN}
-	if cm.snap().DPIStale {
+	if cm.snap().Outdated {
 		t.Error("stale with nothing changed")
 	}
 	withDPIRunning(t, []string{"discord.com", "youtube.com"})
-	if !cm.snap().DPIStale {
+	if !cm.snap().Outdated {
 		t.Error("the bypass sites changed and the session does not say so")
 	}
 	withDPIRunning(t, nil)
-	if !cm.snap().DPIStale {
+	if !cm.snap().Outdated {
 		t.Error("the bypass was turned off and the session does not say so")
 	}
 	cm.state.Mode = ModeProxy
-	if !cm.snap().DPIStale {
+	if !cm.snap().Outdated {
 		t.Error("a proxy session does not notice the bypass changing")
 	}
 }

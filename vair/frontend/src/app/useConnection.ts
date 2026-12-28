@@ -17,6 +17,7 @@ export function useConnection(tt: TT, showToast: ShowToast, holdSetting: (patch:
   const [selectedMode, setSelectedMode] = useState<'proxy' | 'tun'>('proxy')
   const [lastKey, setLastKey] = useState('') // the row that last connected → "last" badge
   const [copied, setCopied] = useState(false) // brief ✓ after copying the connected config
+  const [reconnecting, setReconnecting] = useState(false) // from the click until the new session is up, or is not
   // Which session this is. The chips belong to it: they go with it, and an
   // answer to a check started in an earlier one is not shown for this one.
   const session = useRef({ n: 0, id: '' }).current
@@ -29,6 +30,9 @@ export function useConnection(tt: TT, showToast: ShowToast, holdSetting: (patch:
       setConnPing(null)
       setExit(null)
     }
+    // Until the old session goes the state is still its own, "connected" and
+    // behind the settings.
+    if (cs?.status !== 'connecting' && !(up && cs.outdated)) setReconnecting(false)
     setConn(cs)
   }
 
@@ -51,6 +55,7 @@ export function useConnection(tt: TT, showToast: ShowToast, holdSetting: (patch:
 
   // Another server was to take over from the one in use, and could not.
   useWailsEvent('conn_kept', (e: any) => {
+    setReconnecting(false)
     const { name, reason } = e?.data?.payload || {}
     showToast(
       tt('Not connected') + ': ' + name + ' — ' + endReasonText(reason, tt) + '. ' + tt('The current connection stays.'),
@@ -93,6 +98,19 @@ export function useConnection(tt: TT, showToast: ShowToast, holdSetting: (patch:
     })
   })
 
+  // reconnect makes the same connection again, with the settings as they are now.
+  const reconnect = useEvent(() => {
+    if (reconnecting) return
+    setReconnecting(true)
+    ConnService.Reconnect()
+      .then((why) => {
+        if (!why) return
+        setReconnecting(false)
+        showToast(tt('Not connected') + ': ' + endReasonText(why, tt) + '. ' + tt('The current connection stays.'), undefined, 6000)
+      })
+      .catch(() => setReconnecting(false))
+  })
+
   // copyConnected puts the ACTIVE connection's config URL on the clipboard —
   // every hop (one per line) for a chain. Works even when the config's row is no
   // longer in the tab.
@@ -126,5 +144,8 @@ export function useConnection(tt: TT, showToast: ShowToast, holdSetting: (patch:
   const startMode = (s: any) => {
     if ((s?.selected_mode || s?.last_connected_mode) === 'tun') setSelectedMode('tun')
   }
-  return { conn, connPing, exit, lastKey, copied, selectedMode, connect, load, rePingConn, doCheckExit, copyConnected, pickMode, startMode }
+  return {
+    conn, connPing, exit, lastKey, copied, selectedMode, reconnecting, connect, reconnect, load,
+    rePingConn, doCheckExit, copyConnected, pickMode, startMode,
+  }
 }

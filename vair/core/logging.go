@@ -53,7 +53,7 @@ func vlog(level, format string, args ...interface{}) {
 // The packages that read links and build the engines' configurations have a line
 // to say now and then; it goes where vlog's do.
 func init() {
-	link.Logf, enginecfg.Logf, subscription.Logf = vlog, vlog, vlog
+	link.Logf, enginecfg.Logf, subscription.Logf = vlog, builderLog, vlog
 	selfupdate.Logf, configdb.Logf = vlog, vlog
 }
 

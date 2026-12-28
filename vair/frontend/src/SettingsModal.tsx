@@ -503,6 +503,30 @@ function Command({ text, cmd, tt, notify }: { text: string; cmd: string; tt: (s:
   )
 }
 
+// ReconnectNotice is under every section, and under the list of programs, from a
+// change that waits for a new connection until there is one.
+function ReconnectNotice({
+  outdated,
+  reconnecting,
+  reconnect,
+  tt,
+}: {
+  outdated: boolean
+  reconnecting: boolean
+  reconnect: () => void
+  tt: (s: string) => string
+}) {
+  if (!outdated && !reconnecting) return null
+  return (
+    <div className="set-pending" role="status">
+      <span>{reconnecting ? tt('Reconnecting…') : tt('The changes apply after a reconnect.')}</span>
+      <button className="btn primary sm" disabled={reconnecting} onClick={reconnect}>
+        {tt('Reconnect')}
+      </button>
+    </div>
+  )
+}
+
 // One tab per settings section, in the order the sections are written below.
 // Kept as plain English names because that is what the section headers are
 // keyed on: the tab is matched to its section by the header's translated text,
@@ -624,6 +648,9 @@ export default function SettingsModal({
   stg,
   apply,
   refresh,
+  outdated,
+  reconnecting,
+  reconnect,
   onClose,
   notify,
   lang,
@@ -635,6 +662,11 @@ export default function SettingsModal({
   stg: any
   apply: (patch: Record<string, any>) => void
   refresh: () => void
+  // The connection was made with other settings than these; reconnect applies
+  // them (useConnection).
+  outdated: boolean
+  reconnecting: boolean
+  reconnect: () => void
   onClose: () => void
   notify: (msg: string) => void
   lang: string
@@ -2839,6 +2871,8 @@ export default function SettingsModal({
           </div>
         </div>
 
+        <ReconnectNotice outdated={outdated} reconnecting={reconnecting} reconnect={reconnect} tt={tt} />
+
         {/* The credit, centred, with the news channel and the donation link
             beside it. The dialog closes from the ✕ in its title bar. */}
         <div className="set-foot">
@@ -2926,6 +2960,7 @@ export default function SettingsModal({
                 })
               })()}
             </div>
+            <ReconnectNotice outdated={outdated} reconnecting={reconnecting} reconnect={reconnect} tt={tt} />
             <div className="modal-btns">
               <button
                 className="btn ghost"

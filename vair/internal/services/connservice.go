@@ -24,6 +24,11 @@ func (c *ConnService) Connect(idx int, raw, mode string) string {
 	return core.Connect(idx, raw, mode)
 }
 
+// Reconnect makes the current connection again, to the same server or chain in
+// the same mode, with the settings as they are now. Returns why it did not, as
+// Connect does.
+func (c *ConnService) Reconnect() string { return core.Reconnect() }
+
 // Disconnect tears down the current connection.
 func (c *ConnService) Disconnect() {
 	core.Disconnect()

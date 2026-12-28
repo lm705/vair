@@ -27,7 +27,7 @@ func (p *connPlan) startTUN(ctx context.Context, cm *connManager) error {
 	iface := tunIfaceName()
 	claimTUNIface(iface)
 	session := tunSession()
-	facts := tunFacts(session, p.enginesInTUN())
+	facts := p.tunFacts(session)
 	l, err := p.legBehindTUN(ctx, session)
 	if err != nil {
 		return err
@@ -51,6 +51,12 @@ func (p *connPlan) startTUN(ctx context.Context, cm *connManager) error {
 		parts.legs.tunnel = tunnel
 	}
 	return p.openTunnel(ctx, cm, iface, cfg, parts, facts)
+}
+
+func (p *connPlan) tunFacts(session *enginecfg.Session) *sessionFacts {
+	facts := tunFacts(session, p.enginesInTUN())
+	facts.recipe = p.recipe(session)
+	return facts
 }
 
 // enginesInTUN is what the session panel calls the engines of a tunnel to this

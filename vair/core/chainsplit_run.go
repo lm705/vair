@@ -30,7 +30,7 @@ func (p *connPlan) startSplitChain(ctx context.Context, l *leg, ports *proxyPort
 		return nil, errors.New("chain: this chain cannot be built")
 	}
 	exit := p.nodes[len(p.nodes)-1]
-	facts.SiteNames = siteNames(exit)
+	facts.SiteNames, facts.recipe = siteNames(exit), p.recipe(session)
 	ports.addSourceFetch(down.Engine, downCfg, exit)
 
 	if err := p.startHalves(ctx, l, upCfg, downCfg, bridge, startEngine); err != nil {

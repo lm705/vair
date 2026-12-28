@@ -75,6 +75,10 @@ type sessionFacts struct {
 	// CheckURL is the tunnel check address the session's routes were written
 	// for (tunnelCheckURL); the check keeps using it until the next connection.
 	CheckURL string
+	// recipe is what its engines were made from, and outdated whether the
+	// settings would make others by now (compareSettings; under connManager.mu).
+	recipe   *recipe
+	outdated bool
 }
 
 // listOnlyMode reports whether a routing mode sends only listed sites through

@@ -70,66 +70,23 @@ func newSession(engine string, tun bool) *enginecfg.Session {
 	refreshRoutingLists(engine, mode, countries, urls)
 
 	s := &enginecfg.Session{
-		Options:          *set.dialOptions(),
-		Mode:             mode,
-		Countries:        countries,
-		Order:            set.RuleOrder,
-		JSON:             set.RulesJSONEnabled,
 		BypassSites:      dpi.RoutedSites(),
 		FallenSites:      dpi.FallenSites(),
-		AllowLAN:         !set.BlockLAN,
-		CheckURL:         checkURLOr(set.TunnelCheckURL),
-		CheckIPHost:      set.checkIPHost(),
 		RuleSetDir:       ruleSetRoot(),
-		LeakProtection:   set.DNSLeakProtection,
-		FakeIP:           set.fakeIP(),
-		DirectDNS:        set.directDNS(),
-		BypassDNS:        strings.TrimSpace(set.DPIDNS),
-		StaticHosts:      staticHostsOf(&set),
 		IndependentCache: dnsIndependentCache(),
 		HostIPv6:         hostHasGlobalIPv6(),
 		AutoRedirect:     runtime.GOOS == "linux", // adaptTUNConfig turns it on
-		MTU:              effectiveMTU(set.TUNMTU, set.ipv6()),
-		Stack:            set.tunStack(),
-		HTTPLogin:        set.httpLogin(),
-		SOCKSLogin:       set.socksLogin(),
 		Hop:              enginecfg.Login{User: proxyAuthUser, Pass: proxyAuthPass},
 	}
-	if !set.BlockDomainsDisabled {
-		s.Block = trimList(set.BlockDomains)
-	}
-	if !set.DirectDomainsDisabled {
-		s.Direct = trimList(set.DirectDomains)
-	}
-	if !set.ProxyDomainsDisabled {
-		s.Proxy = trimList(set.ProxyDomains)
-	}
-	if !set.DirectAppsDisabled {
-		s.DirectApps = append([]string(nil), set.DirectApps...)
-	}
-	if s.JSON {
-		s.JSONRules = readJSONRules(set.RulesJSON)
-	}
-	for _, u := range urls {
-		s.ListFiles = append(s.ListFiles, customBlocklistPathFor(u))
-	}
+	set.decide(s, tun)
 	xray, singbox := engineBins()
 	s.Engines = []string{xray, singbox}
 	s.SystemDNS = systemDNSAddrs()
 
-	if !tun {
-		s.EngineResolves = proxyBlockStopsSystemDNS && set.ProxyKillSwitch
-	} else {
+	if tun {
 		s.SearchDomains = searchDomains()
 		s.FakeIPPart = lastFakeIPPart.Add(1)
 		s.TunnelIPv6 = tunTakesIPv6(s.IPv6)
-		if set.TunShareProxy {
-			s.Share = &enginecfg.Share{Bind: set.proxyBind()}
-			s.Share.HTTPPort, s.Share.SOCKSPort, _ = set.proxyPorts()
-		}
-	}
-
-	if tun {
 		if forwards, _ := uplinkForwards(); forwards {
 			s.KeepInTunnel()
 		}
@@ -144,15 +101,60 @@ func newSession(engine string, tun bool) *enginecfg.Session {
 	return s
 }
 
+// decide writes into s what the settings alone decide, the rest of it being the
+// machine's and the program's. outdated asks it again for a connection that is up.
+func (set *AppSettings) decide(s *enginecfg.Session, tun bool) {
+	s.Options = *set.dialOptions()
+	s.Mode, s.Countries = set.routingMode(), set.bypassCountries()
+	s.Order, s.JSON = set.RuleOrder, set.RulesJSONEnabled
+	s.AllowLAN = !set.BlockLAN
+	s.CheckURL, s.CheckIPHost = checkURLOr(set.TunnelCheckURL), set.checkIPHost()
+	s.LeakProtection, s.FakeIP = set.DNSLeakProtection, set.fakeIP()
+	s.DirectDNS, s.BypassDNS = set.directDNS(), strings.TrimSpace(set.DPIDNS)
+	s.StaticHosts = staticHostsOf(set)
+	s.MTU, s.Stack = effectiveMTU(set.TUNMTU, set.ipv6()), set.tunStack()
+	s.HTTPLogin, s.SOCKSLogin = set.httpLogin(), set.socksLogin()
+
+	s.Block, s.Direct, s.Proxy, s.DirectApps = nil, nil, nil, nil
+	if !set.BlockDomainsDisabled {
+		s.Block = trimList(set.BlockDomains)
+	}
+	if !set.DirectDomainsDisabled {
+		s.Direct = trimList(set.DirectDomains)
+	}
+	if !set.ProxyDomainsDisabled {
+		s.Proxy = trimList(set.ProxyDomains)
+	}
+	if !set.DirectAppsDisabled {
+		s.DirectApps = append([]string(nil), set.DirectApps...)
+	}
+	s.JSONRules = nil
+	if s.JSON {
+		s.JSONRules = readJSONRules(set.RulesJSON)
+	}
+	s.ListFiles = nil
+	for _, u := range set.blocklistURLs() {
+		s.ListFiles = append(s.ListFiles, customBlocklistPathFor(u))
+	}
+
+	s.EngineResolves, s.Share = false, nil
+	if !tun {
+		s.EngineResolves = proxyBlockStopsSystemDNS && set.ProxyKillSwitch
+	} else if set.TunShareProxy {
+		s.Share = &enginecfg.Share{Bind: set.proxyBind()}
+		s.Share.HTTPPort, s.Share.SOCKSPort, _ = set.proxyPorts()
+	}
+}
+
 // readJSONRules reads the JSON rules and says in the log what is left out.
 func readJSONRules(text string) []enginecfg.JSONRule {
 	rules, warnings, err := enginecfg.ParseRulesJSON(text)
 	if err != nil {
-		vlog("warning", "routing: the JSON rules are not applied — %v", err)
+		builderLog("warning", "routing: the JSON rules are not applied — %v", err)
 		return nil
 	}
 	for _, w := range warnings {
-		vlog("warning", "routing: JSON %s", w)
+		builderLog("warning", "routing: JSON %s", w)
 	}
 	return rules
 }

@@ -78,9 +78,6 @@ export default function ConnBar({
         : dpiOnly
           ? 'conn-dpi'
           : ''
-  const reconnectPending =
-    !!conn?.dpi_stale ||
-    (conn?.routing_mode !== undefined && routeOf(stg?.routing_mode, stg?.ru_sites_direct) !== routeOf(conn.routing_mode, stg?.ru_sites_direct))
   // TUN needs privilege: a click while it is missing offers to get it
   // instead of selecting a mode that cannot start ("no_helper" is the Linux
   // case, "no_service" the Windows service gone). Any other reason is not
@@ -321,17 +318,18 @@ export default function ConnBar({
           {dpi?.conflict ? 'DPI blocked · ' + dpi.conflict : 'DPI stopped'}
         </div>
       )}
-      {/* What this session has not seen: a routing mode chosen since it
-          started, or a bypass turned on, off or re-aimed — those sites are
-          routed at connect. */}
-      {connected && reconnectPending && (
-        <div
+      {/* The settings, or the sites of the DPI bypass, are not the ones this
+          session was made with (core outdated.go). */}
+      {connected && conn.outdated && (
+        <button
           className="pchip pend-chip"
           id="cpend"
-          title="The routing mode or the DPI-bypass sites have changed since this connection started. Routes are written at connect, so the change applies after a reconnect."
+          title={tt('The settings or the DPI bypass sites have changed since this connection started. Click to reconnect to the same server and apply the changes.')}
+          disabled={c.reconnecting}
+          onClick={c.reconnect}
         >
-          reconnect to apply
-        </div>
+          {c.reconnecting ? 'reconnecting…' : 'reconnect to apply'}
+        </button>
       )}
       {!isActive && conn?.status !== 'disconnecting' && (
         <div className="mode-wrap" id="mode-wrap">

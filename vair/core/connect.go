@@ -36,6 +36,10 @@ type connPlan struct {
 	keepOpen bool
 	kept     error
 
+	// again is the connection that is up made once more (Reconnect), and forAuto
+	// that it was AUTO's, and is to be so after it.
+	again, forAuto bool
+
 	// standby is a server tried on the program's own account, while another is
 	// in use: found with others, and perhaps never moved to (standby.go).
 	standby bool
@@ -121,13 +125,19 @@ func (p *connPlan) connectByUser() {
 	// does not move it to another server on its own account.
 	autoWant.Store(true)
 	autoLiveRtt.Store(0)
-	p.keepOpen = keepConnectionsOpen()
+	p.keepOpen = keepConnectionsOpen() && !p.again
+	ended := "switched by hand"
+	if p.again {
+		ended = "reconnected by hand"
+	}
 	go func() {
 		state.conn.actionMu.Lock()
 		defer state.conn.actionMu.Unlock()
 		if userConnGen.Load() == gen {
-			noteSessionEndReason("switched by hand") // the one that makes room for this
-			p.connect(gen)
+			noteSessionEndReason(ended) // the one that makes room for this
+			if p.connect(gen) && p.forAuto {
+				autoSession.Store(state.conn.snap().Session)
+			}
 			noteSessionEndReason("")
 			if p.kept != nil {
 				state.broadcast(SSEEvent{Type: "conn_kept", Payload: map[string]string{"name": p.name, "reason": p.kept.Error()}})
@@ -285,6 +295,7 @@ func (cm *connManager) goesUp(st ConnState, parts sessionParts, facts *sessionFa
 	cm.mu.Lock()
 	cm.sessionParts, cm.startedWith, cm.state = parts, facts, st
 	cm.mu.Unlock()
+	cm.compareSettings() // one may have been changed while the engines started
 	state.broadcast(SSEEvent{Type: "conn_update", Payload: cm.snap()})
 	return st.Session
 }

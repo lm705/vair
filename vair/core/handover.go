@@ -191,7 +191,7 @@ func (p *connPlan) startBesideTunnel(ctx context.Context, was ConnState, legs *l
 	if err != nil {
 		return err
 	}
-	b.leg, b.facts = next, tunFacts(session, p.enginesInTUN())
+	b.leg, b.facts = next, p.tunFacts(session)
 	legs.cameBack(b.expected)
 	err = p.proves(ctx, next, b.facts.CheckURL)
 	if err != nil && legs.cameBack(b.expected) {

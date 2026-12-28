@@ -427,10 +427,11 @@ export default function App() {
       connKey: conn?.conn_key,
       chainRaws: conn?.chain_raws || NONE,
       chainKeys: conn?.chain_keys || NONE,
+      outdated: !!conn?.outdated,
     }),
     [
       conn?.status, conn?.mode, conn?.conn_raw, conn?.conn_key,
-      conn?.chain_raws?.join('\n'), conn?.chain_keys?.join('\n'),
+      conn?.chain_raws?.join('\n'), conn?.chain_keys?.join('\n'), !!conn?.outdated,
     ],
   )
   // Rows can be moved in the tab's own order only: sorted by ping there is no
@@ -512,6 +513,7 @@ export default function App() {
             lastKey={c.lastKey}
             mode={c.selectedMode}
             onConnect={c.connect}
+            onReconnect={c.reconnect}
             loading={loading}
             actTab={t.actTab}
             srcErr={t.srcErrNow}
@@ -667,6 +669,9 @@ export default function App() {
           stg={stg}
           apply={settings.apply}
           refresh={settings.refresh}
+          outdated={conn?.status === 'connected' && !!conn.outdated}
+          reconnecting={c.reconnecting}
+          reconnect={c.reconnect}
           onClose={() => setSettingsOpen(false)}
           notify={showToast}
           lang={lang}

@@ -119,7 +119,7 @@ func (p *connPlan) startProxyEngine(ctx context.Context, l *leg, ports *proxyPor
 		return nil, fmt.Errorf("%s: this configuration cannot be built", facts.Engine)
 	}
 	exit := p.nodes[len(p.nodes)-1]
-	facts.SiteNames = siteNames(exit)
+	facts.SiteNames, facts.recipe = siteNames(exit), p.recipe(session)
 	ports.addSourceFetch(p.engine, cfg, exit)
 	noteEngineConfig(p.engine+"-proxy", cfg)
 	engine, err := startEngine(p.engine, cfg, p.engine+"-proxy")

@@ -45,6 +45,7 @@ export function endReasonText(r: string, tt: (s: string) => string): string {
       'TUN mode requires administrator rights. Start Vair as administrator.',
     ),
     'switched by hand': tt('switched by hand'),
+    'reconnected by hand': tt('reconnected by hand'),
     'disconnected by hand': tt('disconnected by hand'),
     'Vair was closed': tt('Vair was closed'),
     'settings were restored from a file': tt('settings were restored from a file'),
