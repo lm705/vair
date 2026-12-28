@@ -50,7 +50,7 @@ type sessionFacts struct {
 	// swapped for another is an edit the session has not seen either.
 	RulesSig string
 	AppsSig  string
-	// DPI bypass: the ClientHello as the session sends it.
+	// Fingerprint is the setting; what a server gets is helloFingerprint.
 	Fingerprint string
 	// AllTunnelled: everything through the VPN, nothing kept out by own rules
 	// or by the programs list. What the bar's "all traffic routed" claims.
@@ -163,6 +163,25 @@ func captureSessionFacts(engine string) *sessionFacts {
 	f.EngineResolves = proxyBlockStopsSystemDNS && f.ProxyKS
 	f.CheckURL = checkURLOr(appSettings.TunnelCheckURL)
 	return f
+}
+
+// helloFingerprint is the browser whose TLS handshake the session's server gets
+// with the settings of f, "" when the connection has no such handshake. Of a
+// chain, the first server: the only one the provider sees.
+func helloFingerprint(cs ConnState, f *sessionFacts) string {
+	raws := cs.ChainRaws
+	if len(raws) == 0 {
+		raws = []string{cs.ConnRaw}
+	}
+	nodes := make([]*link.Node, 0, len(raws))
+	for _, r := range raws {
+		n, err := link.ParseNode(r)
+		if err != nil {
+			return ""
+		}
+		nodes = append(nodes, n)
+	}
+	return (&enginecfg.Options{Fingerprint: f.Fingerprint}).HelloFingerprint(nodes)
 }
 
 // certRow is how the session's server certificate is checked. For a chain, the
@@ -337,7 +356,11 @@ func SessionInfo() SessionInfoDTO {
 	if cs.Status == ConnConnected || cs.Status == ConnConnecting {
 		// How the engine introduces itself to the VPN server: a setting of the
 		// connection (Settings → Connection), not of the DPI bypass.
-		conn = append(conn, SessionFactRow{Label: "TLS fingerprint (uTLS)", Value: f.Fingerprint, Now: cmp(f.Fingerprint, now.Fingerprint)})
+		// The server's own, not the setting: a link may name another browser, and
+		// WireGuard, SSH and the servers over QUIC have no such handshake.
+		if fp, fpNow := helloFingerprint(cs, f), helloFingerprint(cs, now); fp != "" {
+			conn = append(conn, SessionFactRow{Label: "TLS fingerprint (uTLS)", Value: fp, Now: cmp(fp, fpNow)})
+		}
 		// The address the connection is checked with (Settings → Connection).
 		conn = append(conn, SessionFactRow{Label: "Tunnel check address", Value: f.CheckURL, Now: cmp(f.CheckURL, now.CheckURL)})
 	}

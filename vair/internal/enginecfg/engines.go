@@ -144,3 +144,41 @@ func UnsupportedReason(n *link.Node) string {
 	}
 	return ""
 }
+
+// HelloFingerprint is the browser whose ClientHello the first of nodes gets, the
+// only one the provider sees: the link's own, or the one in the settings. Empty
+// without such a handshake (WireGuard, SSH, everything over QUIC, a server
+// without TLS). It is read from what the engine is given, so that it says what
+// is sent.
+func (o *Options) HelloFingerprint(nodes []*link.Node) string {
+	if len(nodes) == 0 || nodes[0].Handshake().Kind != link.TLSHandshake {
+		return ""
+	}
+	n := nodes[0]
+	engine := EngineForNode(n)
+	if len(nodes) > 1 {
+		if halves, _ := SplitChain(nodes); len(halves) > 0 {
+			engine = halves[0].Engine
+		}
+	}
+	if engine == "xray" {
+		stream, _ := o.xrayOutbound(n)["streamSettings"].(map[string]interface{})
+		for _, key := range []string{"tlsSettings", "realitySettings"} {
+			if tls, ok := stream[key].(map[string]interface{}); ok {
+				// xray's own default, for a configuration in JSON that names none.
+				return link.FirstNonEmpty(link.JSONStr(tls["fingerprint"]), "chrome")
+			}
+		}
+		return ""
+	}
+	dials := o.singboxOutbound(n)
+	if c := o.singboxCompanions(n); len(c) > 0 {
+		dials, _ = c[0].(map[string]interface{}) // the handshake is ShadowTLS's
+	}
+	tls, _ := dials["tls"].(map[string]interface{})
+	utls, _ := tls["utls"].(map[string]interface{})
+	if on, _ := utls["enabled"].(bool); !on {
+		return ""
+	}
+	return link.FirstNonEmpty(link.JSONStr(utls["fingerprint"]), "chrome")
+}
