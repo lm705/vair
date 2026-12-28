@@ -359,7 +359,15 @@ func FindStray(wanted bool) {
 		return
 	}
 	if present, known := machine.Present(); known && present {
-		stray.Store(true)
+		mu.Lock()
+		held := Held() // a connection has put it up meanwhile
+		if !held {
+			stray.Store(true)
+		}
+		mu.Unlock()
+		if held {
+			return
+		}
 		Logf("warning", "kill-switch: traffic is blocked from an earlier run and there is no record of it — release it from the connection bar, or connect")
 		Changed()
 		return
@@ -469,9 +477,17 @@ func Reconcile() bool {
 		return false // could not read it; claim nothing
 	}
 	if !blocking {
+		mu.Lock()
+		// Asked again where no other can change it: a connection may have put a
+		// block up since, and the record is that one's now.
+		if present, known := machine.Present(); !known || present || !Held() {
+			mu.Unlock()
+			return false
+		}
 		_ = os.Remove(recordPath())
 		removeReleaseScript()
 		stray.Store(false)
+		mu.Unlock()
 		Logf("warning", "kill-switch: the block is no longer in place — something else removed it. The record of it has been dropped")
 		Changed()
 		return false
