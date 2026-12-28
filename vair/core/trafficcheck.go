@@ -32,8 +32,31 @@ import (
 //
 // When ctx ends first the answer is errOvertaken, and the session is left as it
 // is to the request that followed.
-func verifyCarriesTraffic(ctx context.Context, cm *connManager, session uint64, mode ConnMode) error {
-	overtaken := func() bool { return ctx.Err() != nil || !sessionStillOurs(cm, session) }
+//
+// An engine that ends meanwhile ends the check: nothing is left to ask, and what
+// the user is told is that, not where the request got lost.
+func verifyCarriesTraffic(asked context.Context, cm *connManager, session uint64, mode ConnMode) error {
+	overtaken := func() bool { return asked.Err() != nil || !sessionStillOurs(cm, session) }
+	ctx, end := context.WithCancelCause(asked)
+	defer end(nil)
+	cm.mu.Lock()
+	parts := cm.sessionParts
+	cm.endCheck = end
+	cm.mu.Unlock()
+	defer func() {
+		cm.mu.Lock()
+		cm.endCheck = nil
+		cm.mu.Unlock()
+	}()
+	for _, e := range parts.engines() {
+		go func() {
+			select {
+			case <-e.gone:
+				end(errEngineStopped)
+			case <-ctx.Done():
+			}
+		}()
+	}
 	// A new session has no verdict yet. Without this the panel went on showing
 	// the last session's — "does not apply" from a proxy session over a TUN one —
 	// until this session's check came in. A new run, so that a check of the
@@ -59,7 +82,7 @@ func verifyCarriesTraffic(ctx context.Context, cm *connManager, session uint64, 
 	// Twice, with a pause first — the same shape auto-connect uses. Routes are
 	// installed a moment after the engine says it is up, and a single failed
 	// request is a thin reason to throw a session away.
-	for attempt := 0; attempt < 2 && cause == causeUnknown; attempt++ {
+	for attempt := 0; attempt < 2 && cause == causeUnknown && ctx.Err() == nil; attempt++ {
 		// TUN waits before the first try: auto_route installs the routes a moment
 		// after the engine reports itself up, and probing into that gap fails a
 		// tunnel that was about to work. A proxy has no routes to wait for — the
@@ -94,12 +117,29 @@ func verifyCarriesTraffic(ctx context.Context, cm *connManager, session uint64, 
 		// Where the request stopped: a name that never resolved, a connection
 		// that never completed, a handshake nobody answered. Each points at a
 		// different culprit, and "no traffic" alone points at none.
-		if why != "" {
+		if why != "" && ctx.Err() == nil {
 			vlog("info", "%s %d/2 failed: %s", kind, attempt+1, why)
 		}
 	}
 	if overtaken() {
 		return errOvertaken
+	}
+	// The system proxy stays pointed at the local port while AUTO still has
+	// candidates to try, and comes off when it does not.
+	//
+	// Removing it here unconditionally was a hole of its own: between one failed
+	// candidate and the next, applications that honour the setting went out
+	// directly with the machine's own address. Left in place, they get a refused
+	// connection instead — the same fail-closed second an ordinary switch has —
+	// and connectBest clears it for good once every candidate is spent.
+	keepProxy := mode == ModeProxy && autoSweepInFlight.Load()
+	if ctx.Err() != nil {
+		broke := context.Cause(ctx)
+		vlog("error", "%s: %v", kind, broke)
+		noteSessionEndReason(broke.Error())
+		msg := broke.Error() + heldNote(trafficHeldNow())
+		stopConnectionLocked(cm, keepProxy, mode == ModeTUN)
+		return errors.New(msg)
 	}
 	warn := "tunnel came up but carries no traffic — check for another VPN adapter or a route conflict"
 	if mode == ModeProxy {
@@ -142,18 +182,13 @@ func verifyCarriesTraffic(ctx context.Context, cm *connManager, session uint64, 
 	msg := noTrafficMessageWith(mode, trafficHeldNow(), isChain, cause)
 	vlog("warning", "%s", warn)
 	noteSessionEndReason("came up but carried no traffic")
-	// The system proxy stays pointed at the local port while AUTO still has
-	// candidates to try, and comes off when it does not.
-	//
-	// Removing it here unconditionally was a hole of its own: between one failed
-	// candidate and the next, applications that honour the setting went out
-	// directly with the machine's own address. Left in place, they get a refused
-	// connection instead — the same fail-closed second an ordinary switch has —
-	// and connectBest clears it for good once every candidate is spent.
-	keepProxy := mode == ModeProxy && autoSweepInFlight.Load()
 	stopConnectionLocked(cm, keepProxy, mode == ModeTUN)
 	return errors.New(msg)
 }
+
+// errEngineStopped is what a session is lost to when an engine the program runs
+// ends by itself.
+var errEngineStopped = errors.New("the engine stopped")
 
 // failedOnOurOwnBlock carries one bit from a failed attempt to the AUTO loop
 // that has to decide whether the config deserves the blame for it.

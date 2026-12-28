@@ -48,7 +48,7 @@ func watchSession(cm *connManager, session uint64, engines []*engineProc, iface 
 			<-e.gone
 			if sessionStillOurs(cm, session) {
 				vlog("error", "%s ended on its own: %v", e.name, e.died())
-				connectionLost("the engine stopped", ours)
+				connectionLost(errEngineStopped.Error(), ours)
 			}
 		}()
 	}

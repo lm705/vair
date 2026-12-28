@@ -53,6 +53,53 @@ func TestAProxySessionThatCarriesNothingIsEnded(t *testing.T) {
 	}
 }
 
+// With the engine gone there is nobody to ask, and nothing to tell the user but
+// that. The news of an engine in the service comes in as connectionLost, which
+// the connect under way keeps waiting.
+func TestAnEngineThatEndsDuringTheCheckEndsIt(t *testing.T) {
+	withProbeURL(t, "http://probe.invalid/generate_204")
+	ln, err := net.Listen("tcp", "127.0.0.1:0") // takes connections and says nothing
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	port := ln.Addr().(*net.TCPAddr).Port
+
+	for name, breaks := range map[string]func(cm *connManager, engine *engineProc){
+		"the engine stopped": func(_ *connManager, engine *engineProc) { close(engine.gone) },
+		"the tunnel engine stopped unexpectedly": func(cm *connManager, _ *engineProc) {
+			connectionLost("the tunnel engine stopped unexpectedly", func(c *connManager) bool { return c == cm })
+		},
+	} {
+		cm := fakeProxySession(t, port, "x")
+		engine := &engineProc{name: "xray", gone: make(chan struct{})}
+		l := newLeg("x")
+		l.engines = []*engineProc{engine}
+		cm.legs = newLegSwitch(l)
+		was := state.conn
+		state.conn = cm
+		start := time.Now()
+		cm.actionMu.Lock()
+		go func() {
+			time.Sleep(100 * time.Millisecond)
+			breaks(cm, engine)
+		}()
+		err := verifyCarriesTraffic(context.Background(), cm, 1, ModeProxy)
+		cm.actionMu.Unlock()
+		if err == nil || !strings.HasPrefix(err.Error(), name) {
+			t.Errorf("%s: %v", name, err)
+		}
+		if took := time.Since(start); took > 3*time.Second {
+			t.Errorf("%s: the check went on for %v", name, took)
+		}
+		time.Sleep(50 * time.Millisecond)
+		if st := cm.snap().Status; st == ConnConnected {
+			t.Errorf("%s: the session is still connected", name)
+		}
+		state.conn = was
+	}
+}
+
 // The other half: a proxy that answers is left alone, and quickly — its first
 // request goes out without the pause TUN needs for its routes, so an ordinary
 // connect is not slowed down by the check.

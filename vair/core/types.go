@@ -1,6 +1,7 @@
 package core
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -190,6 +191,9 @@ type connManager struct {
 	// the dialog answers what will happen and this answers what is happening.
 	// nil while idle.
 	startedWith *sessionFacts
+	// endCheck ends the check of a session that has just come up, with what it
+	// broke on; nil while there is none (verifyCarriesTraffic).
+	endCheck context.CancelCauseFunc
 }
 
 func newConnManager() *connManager {

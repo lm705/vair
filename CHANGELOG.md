@@ -26,6 +26,8 @@
 - Панель **session** показывает тот отпечаток TLS, который получает сервер. Для WireGuard, SSH, серверов поверх QUIC и серверов без TLS строки с отпечатком нет.
 - Панель **DPI**: названия стратегий в узкой панели переносятся по словам. Если длинный результат проверки не помещается рядом с названием, он показан строкой ниже.
 - Срок подписки, который сервер подписки передаёт в миллисекундах, показывается верно.
+- Windows, режим TUN с **TUN Kill-switch / TUN: Kill-switch**, Vair со службой: сайт, который программа запросила во время переподключения или смены сервера, открывается, как только туннель поднялся.
+- Если движок остановился во время проверки нового подключения, строка подключения сообщает об этом сразу.
 - Linux: вкладка обновляется по расписанию вовремя и после сна компьютера. Раньше время сна не учитывалось, и обновление опаздывало на него.
 
 ---
@@ -50,6 +52,8 @@
 - The **session** panel shows the TLS fingerprint that the server gets. For WireGuard, SSH, servers over QUIC and servers without TLS there is no such row.
 - The **DPI** panel: in a narrow panel the names of the strategies wrap by words. A long check result that does not fit beside the name is shown on the line below.
 - The expiry date of a subscription is shown correctly when the subscription's server gives it in milliseconds.
+- Windows, TUN mode with the **TUN Kill-switch**, Vair with its service: a site that a program asks for during a reconnect or a change of server opens as soon as the tunnel is up.
+- When the engine stops while a new connection is being checked, the connection bar says so at once.
 - Linux: a tab is refreshed on schedule after the computer has slept, too. Before, the time asleep was not counted, and the refresh was late by it.
 
 ## [3.1.4] - 2026-12-26
