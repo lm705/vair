@@ -49,16 +49,18 @@ func buildSingboxChainProxyConfig(ns []*link.Node, httpPort, socksPort int) map[
 	return proxySession("singbox").SingboxProxy(ns, httpPort, socksPort)
 }
 
-func buildSingboxTUNConfig(n *link.Node, iface string) map[string]interface{} {
-	return buildSingboxChainTUNConfig([]*link.Node{n}, iface)
+// buildBehindTUNConfig is the sing-box that has the server in a TUN session.
+func buildBehindTUNConfig(n *link.Node) map[string]interface{} {
+	return tunSession().BehindTUN("singbox", []*link.Node{n}, 18888, 18889)
 }
 
-func buildSingboxChainTUNConfig(ns []*link.Node, iface string) map[string]interface{} {
-	return singboxTUNConfig(tunSession(), ns, iface)
+// buildTUNConfig is the tunnel in front of it, or of an xray.
+func buildTUNConfig(iface string, nodes ...*link.Node) map[string]interface{} {
+	return hybridTUNConfig(tunSession(), nodes, iface, 10818)
 }
 
-func buildHybridTUNConfig(iface, serverIP string, xraySOCKSPort int) map[string]interface{} {
-	return hybridTUNConfig(tunSession(), []*link.Node{{Host: serverIP}}, iface, xraySOCKSPort)
+func buildHybridTUNConfig(iface, serverIP string, socksPort int) map[string]interface{} {
+	return hybridTUNConfig(tunSession(), []*link.Node{{Host: serverIP}}, iface, socksPort)
 }
 
 // singboxRoute is the "route" of a proxy session or of a tunnel.
@@ -66,7 +68,7 @@ func singboxRoute(tun bool) map[string]interface{} {
 	n := configNode("singbox")
 	cfg := map[string]interface{}(nil)
 	if tun {
-		cfg = buildSingboxTUNConfig(n, "tun-test")
+		cfg = buildTUNConfig("tun-test", n)
 	} else {
 		cfg = buildSingboxProxyConfig(n, 10001, 10002)
 	}
@@ -92,7 +94,7 @@ func xrayDNSForProxy() map[string]interface{} {
 func buildDNSBlock(leakProtect, fakeIP bool) map[string]interface{} {
 	s := tunSession()
 	s.LeakProtection, s.FakeIP = leakProtect, fakeIP
-	return s.SingboxTUN([]*link.Node{configNode("singbox")}, "tun-test")["dns"].(map[string]interface{})
+	return s.HybridTUN([]*link.Node{configNode("singbox")}, "tun-test", 10818)["dns"].(map[string]interface{})
 }
 
 // listOnlyDNS is a tunnel's "dns" in the mode where only the user's own lists
@@ -100,12 +102,12 @@ func buildDNSBlock(leakProtect, fakeIP bool) map[string]interface{} {
 func listOnlyDNS() map[string]interface{} {
 	s := tunSession()
 	s.Mode = "only_selected"
-	return s.SingboxTUN([]*link.Node{configNode("singbox")}, "tun-test")["dns"].(map[string]interface{})
+	return s.HybridTUN([]*link.Node{configNode("singbox")}, "tun-test", 10818)["dns"].(map[string]interface{})
 }
 
 // lanProxyInbounds are the listeners a tunnel shares with the local network.
 func lanProxyInbounds() []interface{} {
-	in := buildSingboxTUNConfig(configNode("singbox"), "tun-test")["inbounds"].([]interface{})
+	in := buildTUNConfig("tun-test", configNode("singbox"))["inbounds"].([]interface{})
 	if len(in) == 1 {
 		return nil
 	}
@@ -156,7 +158,7 @@ func checkRules(t *testing.T) (route, xray, dns map[string]interface{}) {
 		}
 		return nil
 	}
-	sb := bare(tunSession()).SingboxTUN([]*link.Node{configNode("singbox")}, "tun-test")
+	sb := bare(tunSession()).HybridTUN([]*link.Node{configNode("singbox")}, "tun-test", 10818)
 	x := bare(proxySession("xray")).Xray([]*link.Node{configNode("xray")}, 10001, 10002)
 	return first(sb["route"].(map[string]interface{})["rules"], "outbound", "proxy"),
 		first(x["routing"].(map[string]interface{})["rules"], "outboundTag", "proxy"),

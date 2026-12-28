@@ -434,7 +434,7 @@ func TestATunnelFitsAnotherServer(t *testing.T) {
 		if err := tunnel.lead(legs); err != nil {
 			t.Fatal(err)
 		}
-		if has("vpn-servers.srs", "198.51.100.1/32") != one || has("vpn-servers.srs", "198.51.100.2/32") != two || has("vpn-no-quic.srs", "udp") != noQUIC {
+		if has("vpn-servers.srs", "198.51.100.1/32") != one || has("vpn-servers.srs", "198.51.100.2/32") != two || has("vpn-no-udp.srs", "udp") != noQUIC {
 			t.Errorf("%s: %v", when, tunnel.last)
 		}
 	}

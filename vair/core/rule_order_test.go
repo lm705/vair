@@ -98,7 +98,7 @@ func TestRuleOrderConfigPassesSingbox(t *testing.T) {
 	withRuleOrderLists(t, []string{"direct", "proxy", "block"}, []string{"blocked.example"}, []string{"direct.example", "10.0.0.0/8"}, []string{"proxied.example"})
 	n := mustNode(t, "hy2://pw@1.2.3.4:443?sni=a.example.com")
 	for label, cfg := range map[string]map[string]interface{}{
-		"tun":   buildSingboxTUNConfig(n, "vair-test"),
+		"tun":   buildTUNConfig("vair-test", n),
 		"proxy": buildSingboxProxyConfig(n, 18888, 18889),
 	} {
 		if msg := e26Check(t, "singbox", singbox, cfg); msg != "" {

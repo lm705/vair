@@ -11,7 +11,7 @@ import (
 // What a relayed connection is for, read off the bytes as they pass.
 //
 // The relay stands between a client and the engine — a program and the local
-// proxy in proxy mode, sing-box and xray in hybrid TUN — and the first thing
+// proxy in proxy mode, the two engines in TUN — and the first thing
 // the client sends is its request: an HTTP CONNECT, an absolute URL, or a SOCKS5
 // greeting followed by the connect request. Reading that names the connection.
 //
@@ -26,7 +26,7 @@ import (
 // Now everything is forwarded at once and the client's bytes are read as they
 // go by: the greeting, the optional username/password exchange (the engine's
 // SOCKS port asks for one when the proxy has a password), the request. When the
-// request names an address rather than a name — hybrid TUN without FakeIP —
+// request names an address rather than a name — TUN without FakeIP —
 // the first bytes after it say the name the client meant: the server name of a
 // TLS ClientHello, or an HTTP Host header. Nothing is changed and nothing is
 // held up; a stream this does not understand is simply not named.

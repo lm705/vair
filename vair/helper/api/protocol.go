@@ -405,7 +405,7 @@ const MaxServerIPs = 8
 // way back. The DPI bypass must never change such a packet: the engine's stack
 // is not the server, and it takes a fake the server would have dropped (a
 // TCP-MD5 option, a short TTL) for data — so a connection the tunnel carries
-// on, or the engine's own connection to the VPN server in the hybrid mode, went
+// on, or the engine's own connection to the VPN server in TUN mode, went
 // out with the fake in it. The bypass acts where the packet leaves the machine,
 // on the real adapter, and only there.
 const (

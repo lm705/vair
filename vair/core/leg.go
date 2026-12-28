@@ -21,7 +21,7 @@ import (
 // is behind them. A new server is a new engine, and with the ports in front of
 // it left as they are the connections already open need not end: they go on over
 // the engine they began with, and the new ones take the other. In TUN the same
-// ports stand between the sing-box that has the adapter and the xray that has
+// ports stand between the sing-box that has the adapter and the engine that has
 // the server.
 
 // leg is one server's part.

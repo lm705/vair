@@ -88,7 +88,7 @@ func snapshotForReport() report.Snapshot {
 	hop := state.conn.hopHTTPPort
 	state.conn.mu.Unlock()
 	if hop > 0 {
-		s.Paths = append(s.Paths, report.Path{Name: "xray, around the tunnel", Transport: makeSharedTransport(hop, proxyAuthUser, proxyAuthPass)})
+		s.Paths = append(s.Paths, report.Path{Name: "the server's engine, around the tunnel", Transport: makeSharedTransport(hop, proxyAuthUser, proxyAuthPass)})
 	}
 	return s
 }

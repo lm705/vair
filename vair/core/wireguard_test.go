@@ -68,7 +68,7 @@ func TestWireGuardConfigsAreWellFormed(t *testing.T) {
 	}{
 		{"test", buildSingboxTestConfig(n, 10999)},
 		{"proxy", buildSingboxProxyConfig(n, 10819, 10818)},
-		{"tun", buildSingboxTUNConfig(n, "vair0")},
+		{"tun", buildBehindTUNConfig(n)},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if tc.cfg == nil {

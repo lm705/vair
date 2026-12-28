@@ -81,7 +81,7 @@ func TestAnyTLSThroughSingbox(t *testing.T) {
 	for label, cfg := range map[string]map[string]interface{}{
 		"test":  buildSingboxTestConfig(n, 18888),
 		"proxy": buildSingboxProxyConfig(n, 18888, 18889),
-		"tun":   buildSingboxTUNConfig(n, "vair-test"),
+		"tun":   buildBehindTUNConfig(n),
 	} {
 		if cfg == nil {
 			t.Fatalf("no %s config", label)

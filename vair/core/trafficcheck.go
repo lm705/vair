@@ -109,14 +109,14 @@ func verifyCarriesTraffic(ctx context.Context, cm *connManager, session uint64, 
 	case cause == causeRoutedElsewhere:
 		warn = "tunnel came up but the system does not send traffic into it"
 	case mode == ModeTUN:
-		// A hybrid session can still ask the server without the tunnel, and the
+		// The server can still be asked without the tunnel, and the
 		// answer splits the failure in two: the far end, or this computer.
 		switch answered, asked := serverAnswersAround(ctx, cm); {
 		case answered:
 			cause = causeThisComputer
-			warn = "tunnel came up but carries no traffic, while the server answers through xray — something on this computer keeps programs' connections out of the tunnel (antivirus, firewall, DNS filter, another VPN)"
+			warn = "tunnel came up but carries no traffic, while the server answers around it — something on this computer keeps programs' connections out of the tunnel (antivirus, firewall, DNS filter, another VPN)"
 		case asked:
-			warn = "tunnel came up but carries no traffic, and the server does not answer through xray either — the server or the way to it is at fault"
+			warn = "tunnel came up but carries no traffic, and the server does not answer around it either — the server or the way to it is at fault"
 		}
 	}
 	cm.mu.Lock()
@@ -196,7 +196,7 @@ const (
 	// The system sends ordinary traffic through another adapter: nothing
 	// reaches the tunnel, whatever the server does (waitTunnelRoutes).
 	causeRoutedElsewhere
-	// The server answers through the session's own xray, but the check through
+	// The server answers through the session's own engine, but the check through
 	// the tunnel gets nothing: the fault is between the programs on this
 	// computer and the tunnel, not at the far end (serverAnswersAround).
 	causeThisComputer
@@ -228,15 +228,14 @@ func noTrafficMessageWith(mode ConnMode, blocked, chain bool, cause noTrafficCau
 	return what + heldNote(blocked)
 }
 
-// serverAnswersAround asks for the check address through the hybrid session's
-// own xray — the hop sing-box hands the tunnel's traffic to — instead of
-// through the tunnel. asked is false when there is no such hop (a session
-// sing-box runs alone).
+// serverAnswersAround asks for the check address through the engine behind the
+// tunnel, the hop the tunnel's traffic is handed to, instead of through the
+// tunnel. asked is false when there is no such hop.
 //
 // It tells apart two failures that look the same from outside. A server that
 // does not answer here is down or cut off, and the session deserves its error.
-// One that does answer has a working way out — the xray's own connection to it
-// even goes through the tunnel's adapter — and what the tunnel check could not
+// One that does answer has a working way out — xray's own connection to it even
+// goes through the tunnel's adapter — and what the tunnel check could not
 // reach is the tunnel itself: something on this computer stops programs'
 // connections or their name lookups before sing-box sees them.
 func serverAnswersAround(ctx context.Context, cm *connManager) (answered, asked bool) {
@@ -261,16 +260,16 @@ func serverAnswersAround(ctx context.Context, cm *connManager) (answered, asked 
 	req = req.WithContext(httptrace.WithClientTrace(req.Context(), pt.ClientTrace()))
 	resp, err := client.Do(req)
 	if err != nil {
-		vlog("info", "the check through xray, around the tunnel, failed: %s", pt.Why(err, client.Timeout))
+		vlog("info", "the check around the tunnel failed: %s", pt.Why(err, client.Timeout))
 		return false, true
 	}
 	io.Copy(io.Discard, io.LimitReader(resp.Body, 4096)) //nolint:errcheck
 	resp.Body.Close()
 	if resp.StatusCode >= 500 {
-		vlog("info", "the check through xray, around the tunnel: HTTP %d", resp.StatusCode)
+		vlog("info", "the check around the tunnel: HTTP %d", resp.StatusCode)
 		return false, true
 	}
-	vlog("info", "the check through xray, around the tunnel, got an answer (HTTP %d)", resp.StatusCode)
+	vlog("info", "the check around the tunnel got an answer (HTTP %d)", resp.StatusCode)
 	return true, true
 }
 

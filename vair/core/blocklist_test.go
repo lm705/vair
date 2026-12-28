@@ -112,8 +112,8 @@ func TestTheFirstConnectionHasTheURLList(t *testing.T) {
 		"sing-box proxy": func() map[string]interface{} {
 			return buildSingboxProxyConfig(hy2, 1, 2)["route"].(map[string]interface{})
 		},
-		"sing-box TUN": func() map[string]interface{} {
-			return buildSingboxTUNConfig(hy2, "vair0")["route"].(map[string]interface{})
+		"TUN": func() map[string]interface{} {
+			return buildTUNConfig("vair0", hy2)["route"].(map[string]interface{})
 		},
 		"sing-box proxy chain": func() map[string]interface{} {
 			return buildSingboxChainProxyConfig([]*link.Node{vless, hy2}, 1, 2)["route"].(map[string]interface{})

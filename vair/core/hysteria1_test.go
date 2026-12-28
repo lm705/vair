@@ -115,7 +115,7 @@ func TestHysteriaV1ThroughSingbox(t *testing.T) {
 	for label, cfg := range map[string]map[string]interface{}{
 		"test":  buildSingboxTestConfig(n, 18888),
 		"proxy": buildSingboxProxyConfig(n, 18888, 18889),
-		"tun":   buildSingboxTUNConfig(n, "vair-test"),
+		"tun":   buildBehindTUNConfig(n),
 	} {
 		if msg := e26Check(t, "singbox", singbox, cfg); msg != "" {
 			t.Fatalf("sing-box rejects the %s config: %s", label, msg)

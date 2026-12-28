@@ -42,11 +42,16 @@ func TestATunnelWithTheServerInFiles(t *testing.T) {
 		route := inFiles["route"].(map[string]interface{})
 		rules := route["rules"].([]interface{})
 		for i, raw := range rules {
-			switch r := raw.(map[string]interface{}); r["rule_set"] {
-			case serversTag:
+			r := raw.(map[string]interface{})
+			if r["rule_set"] == serversTag {
 				rules[i] = map[string]interface{}{"ip_cidr": []string{"192.0.2.7/32"}, "outbound": r["outbound"]}
-			case noQUICTag:
-				rules[i] = map[string]interface{}{"network": "udp", "port": 443, "action": r["action"]}
+			}
+			if parts, _ := r["rules"].([]interface{}); len(parts) > 0 {
+				r = parts[0].(map[string]interface{})
+			}
+			if r["rule_set"] == noUDPTag {
+				delete(r, "rule_set")
+				r["network"], r["port"] = "udp", 443
 			}
 		}
 		if got, want := e26ToJSON(rules), e26ToJSON(usual["route"].(map[string]interface{})["rules"]); got != want {

@@ -32,14 +32,15 @@ func runFakeEngine() {
 	}
 	var c struct {
 		Inbounds []struct {
-			Protocol string
-			Port     int
+			Protocol, Type string
+			Port           int
+			ListenPort     int `json:"listen_port"` // sing-box's name for it
 		}
 	}
 	json.Unmarshal(data, &c) //nolint:errcheck // no inbounds, and the test says so
 	for _, in := range c.Inbounds {
-		if in.Protocol == "http" {
-			go http.ListenAndServe(fmt.Sprintf("127.0.0.1:%d", in.Port), http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { //nolint:errcheck
+		if in.Protocol == "http" || in.Type == "http" {
+			go http.ListenAndServe(fmt.Sprintf("127.0.0.1:%d", in.Port+in.ListenPort), http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { //nolint:errcheck
 				fakeAnswer(w, r, cfg)
 			}))
 		}

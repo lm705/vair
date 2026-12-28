@@ -230,7 +230,7 @@ func TestSitesTheBypassDoesNotOpenGoThroughTheVPN(t *testing.T) {
 			appSettings.RoutingMode, appSettings.DirectDomains = mode, nil
 			settingsMu.Unlock()
 			sing, xray := singboxRoutingRules(true), xrayRoutingForProxy()["rules"].([]interface{})
-			dns := buildSingboxTUNConfig(configNode("singbox"), "tun-test")["dns"].(map[string]interface{})["rules"].([]interface{})
+			dns := buildTUNConfig("tun-test", configNode("singbox"))["dns"].(map[string]interface{})["rules"].([]interface{})
 			for _, site := range fallen {
 				if got := first(sing, site, "domain_suffix", "outbound"); got != "proxy" {
 					t.Errorf("%s, %s: the tunnel sends %s to %q", c.name, mode, site, got)

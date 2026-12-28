@@ -65,9 +65,9 @@ func tunnelBlocks(killSwitch bool) tunclient.Blocks {
 }
 
 // tunnelLost is called when the helper reports the tunnel gone without us
-// asking. It brings the app's state in line with reality — and, because a
-// hybrid session still has our own xray child and its forwarder running, it
-// goes through the normal teardown rather than only rewriting the status.
+// asking. It brings the app's state in line with reality — and, because the
+// server's engine and its forwarder are still running here, it goes through the
+// normal teardown rather than only rewriting the status.
 //
 // h is the connection that brought the news: it speaks about its own tunnel, and
 // by the time the message is read another may be up.
@@ -79,9 +79,9 @@ func tunnelLost(h *tunclient.Client, reason string) {
 // kill-switch allow-list.
 //
 // Read out of the configuration, so that what the block permits is what the
-// engine was told to connect to. In hybrid TUN that is our own xray, and the
-// server is known to xray alone: dials names it. A server elsewhere got by
-// without it, because sing-box takes xray's connection over and makes it from
+// engine was told to connect to. In a tunnel that is the engine behind it, and the
+// server is known to that one alone: dials names it. A server elsewhere got by
+// without it, because the tunnel takes that engine's connection over and makes it from
 // the helper; one in the local network it leaves alone, and with that network
 // blocked the connection was dropped. The app resolves a server's name before connecting (see
 // preResolveHost), so these are addresses by the time they get here; anything

@@ -191,9 +191,9 @@ func refusePublicIPv6() map[string]interface{} {
 }
 
 // singboxRules builds the shared sing-box route.rules array. It is used both by
-// the hybrid TUN config (xray-backed protocols, where sing-box is only the TUN
-// front-end) and by the TUN and proxy configs of the servers sing-box carries
-// itself. The rules cover, in order: traffic
+// the TUN config (HybridTUN, where sing-box is only the front-end) and by the
+// configs of the servers sing-box carries itself: a proxy session's and the
+// phone's tunnel. The rules cover, in order: traffic
 // sniffing, DNS hijack, the refusal of the tunnel's own addresses, an
 // engine-process carve-out, the refusal of blocked IPv6, LAN bypass, user
 // direct-apps, RU geosite/geoip bypass, and user direct-domains. The caller is
@@ -207,7 +207,7 @@ func refusePublicIPv6() map[string]interface{} {
 // binaries, both of them — by the path they were started from, so that a
 // program merely NAMED xray.exe does not inherit a route around the tunnel.
 //
-// The live engine needs it: in the hybrid path the xray child dials the real
+// The live engine needs it: behind a tunnel it is a child that dials the real
 // VPN server, and routing that back into the tunnel is the loop this program
 // spent a long time chasing. But it was built as "is there an xray child", and
 // that is not the only thing running: a PING or a SPEED test starts its OWN
@@ -243,7 +243,7 @@ func (s *Session) singboxRules(tun bool) []interface{} {
 	// Two plain rules rather than one logical OR of the two. The engine accepts
 	// the logical form — `sing-box check` passes it — and then never applies the
 	// action, so nothing is hijacked at all: every query falls through to the
-	// tunnel's outbound, which in hybrid TUN is a SOCKS proxy that carries only
+	// tunnel's outbound, which in TUN is a SOCKS proxy that carried only
 	// TCP, and DNS times out for the whole machine. Connections by address kept
 	// working, which is what made it look like a routing problem rather than a
 	// DNS one.

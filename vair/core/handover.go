@@ -73,7 +73,7 @@ func (p *connPlan) unfit(was ConnState, parts sessionParts) string {
 		return "there is no working connection"
 	case was.Mode != p.mode:
 		return "the mode is another"
-	case parts.legs == nil || p.mode == ModeTUN && (p.engine == "singbox" || parts.legs.tunnel == nil):
+	case parts.legs == nil || p.mode == ModeTUN && parts.legs.tunnel == nil:
 		return "the tunnel is bound to its server"
 	case p.mode == ModeProxy && parts.legs.listeners != proxyListeners():
 		return "the local ports have changed"
@@ -140,11 +140,11 @@ func (p *connPlan) handOverTunnel(ctx context.Context, cm *connManager, was Conn
 	if !pause(ctx, tunnelTakesFiles) {
 		return ctx.Err()
 	}
-	next, err := p.xrayBehindTUN(ctx, session)
+	next, err := p.legBehindTUN(ctx, session)
 	if err != nil {
 		return err
 	}
-	facts := tunFacts(session, "xray + sing-box")
+	facts := tunFacts(session, p.enginesInTUN())
 	legs.expect(servers...)
 	err = p.proves(ctx, next, facts.CheckURL)
 	if err != nil && legs.expect(servers...) {

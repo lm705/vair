@@ -16,15 +16,15 @@ import (
 // ─────────────────────────── traffic counters ────────────────────
 //
 // We measure VPN traffic by inserting a tiny localhost TCP forwarder
-// between the consumer (system proxy / sing-box) and xray. The forwarder
-// passes bytes through unchanged, but tallies them per direction. xray
-// itself is unaware — we simply tell it to listen on an internal port
+// between the consumer (system proxy / the tunnel) and the engine that has
+// the server. The forwarder passes bytes through unchanged, but tallies them
+// per direction. The engine itself is unaware — we simply tell it to listen on an internal port
 // and route the externally visible port through the counter.
 //
 // Why not xray's StatsService (gRPC)? It would buy nothing here and
 // pull in the http2 package as a dependency. The forwarder is two dozen
 // lines, has no external deps, and works identically for proxy mode and
-// hybrid TUN mode.
+// TUN mode, and for both engines.
 
 // trafficCounter holds the byte counters for one VPN session. Up and
 // Down are atomic so the reader/writer goroutines and the SSE
@@ -161,8 +161,8 @@ func (cr *countingReader) Read(p []byte) (int, error) {
 	return n, err
 }
 
-// relayLabelTUN marks the forwarder that sits between the two engines in hybrid
-// TUN — sing-box hands it the connection, xray dials it out. Its clients are
+// relayLabelTUN marks the forwarder that sits between the two engines of a
+// tunnel — one hands it the connection, the other dials it out. Its clients are
 // Vair's own engine rather than the user's programs, which changes what a row
 // from it can honestly say; see relayCountedConn.
 const relayLabelTUN = "tun-socks"
@@ -290,7 +290,7 @@ func relayCountedConn(client net.Conn, to *legSwitch, label string) {
 		if refused.Load() {
 			client.Close()
 		}
-		// Signal write half-close so xray sees the end of the upstream;
+		// Signal write half-close so the engine sees the end of the upstream;
 		// it can finish flushing its response before we tear everything
 		// down. Errors here are benign.
 		if t, ok := target.(*net.TCPConn); ok {

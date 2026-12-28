@@ -2213,7 +2213,7 @@ export default function SettingsModal({
               <span className="modal-row-label">{tt('Keep open connections when changing servers')}</span>
               <Toggle on={!!stg.keep_connections} onChange={(v) => apply({ keep_connections: v })} />
             </div>
-            {hint('What happens to the connections that are open when you choose another server yourself: in the table or with "Switch now" in the AUTO panel. Applies from the next change of server. When AUTO leaves a slow server by itself, it always keeps them open; when the server has stopped answering, never. In TUN mode they can be kept only between servers on the xray engine. A change to a server on the sing-box engine (Hysteria2, TUIC, WireGuard, AnyTLS and others), or from one, ends them.', [
+            {hint('What happens to the connections that are open when you choose another server yourself: in the table or with "Switch now" in the AUTO panel. Applies from the next change of server. When AUTO leaves a slow server by itself, it always keeps them open; when the server has stopped answering, never. In TUN mode a change to a server in the local network or at an IPv6 address ends them.', [
               whenOn('the new server is checked while the current one is still in use. Then new connections go through the new one, and the open ones finish on the old one. A connection that carries nothing for 5 minutes is closed. If the new server does not answer, the current connection stays.'),
               whenOff('all connections end at once, and programs open them again through the new server. Nothing goes through the old one any more.', true),
             ])}
@@ -2814,7 +2814,7 @@ export default function SettingsModal({
               <span className="modal-row-label">{tt('Enable traffic statistics')}</span>
               <Toggle on={!stg.stats_disabled} onChange={(v) => apply({ stats_disabled: !v })} />
             </div>
-            {hint('Counts the bytes crossing the tunnel and shows them in the main window. Some connections that run inside sing-box alone (Hysteria2, TUIC, WireGuard, configurations without a certificate check) are not counted, and the main window says so.', [
+            {hint('Counts the bytes crossing the tunnel and shows them in the main window.', [
               whenOn('the counters run.', true),
               whenOff('the counters stop where they are and nothing is recorded; traffic that passes while it is off is not counted after it is turned back on either.'),
             ])}

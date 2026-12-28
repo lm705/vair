@@ -114,18 +114,7 @@ export default function Header({
           </span>
           <span className="sl">best speed</span>
         </div>
-        {/* A TUN session the engine runs on its own (Hysteria2, TUIC,
-            WireGuard, configurations without a certificate check) has no
-            relay to count it: say so rather than show nothing at all. */}
-        {trafficEnabled && connected && conn?.stats_unavailable && (
-          <div className="stat traf" id="stat-session" title={tt('This connection runs inside the engine alone, so its traffic is not counted — neither for the session nor in the total.')}>
-            <span className="sv tx" id="s-sess">
-              {tt('not counted')}
-            </span>
-            <span className="sl">session</span>
-          </div>
-        )}
-        {trafficEnabled && connected && traffic && !conn?.stats_unavailable && (
+        {trafficEnabled && connected && traffic && (
           <div className="stat traf" id="stat-session">
             <span className="sv tx" id="s-sess">
               ↑{fmtBytes(traffic.session_up)} ↓{fmtBytes(traffic.session_down)}

@@ -7,35 +7,38 @@ import (
 	"vair/internal/link"
 )
 
-// What a tunnel in front of an xray knows about the server, in files.
+// What a tunnel knows about the server of the engine behind it, in files.
 //
 // HybridTUN sends what goes to the server around the tunnel by its address, and
-// refuses QUIC where the server does not carry it. In the configuration that
+// refuses the UDP that the server does not carry (udp.go). In the configuration that
 // holds for as long as the engine runs, and another server took another tunnel:
 // a new adapter and new routes, and with the old ones went every open connection
 // on the computer. sing-box reads a rule-set file again as soon as it changes,
 // so both are there.
 const (
 	serversTag = "vpn-servers"
-	noQUICTag  = "vpn-no-quic"
+	noUDPTag   = "vpn-no-udp"
 )
 
 // ServerFiles are the files of Session.ServerFiles by name: for servers at
 // addrs, new connections going out through nodes.
 func ServerFiles(addrs []string, nodes []*link.Node) map[string][]byte {
-	file := func(tag string, on bool, rule map[string]interface{}) (string, []byte) {
+	file := func(tag string, rule map[string]interface{}) (string, []byte) {
 		rules := []interface{}{}
-		if on {
+		if rule != nil {
 			rules = append(rules, rule)
 		}
 		data, _ := json.Marshal(map[string]interface{}{"version": 3, "rules": rules})
 		return serverFileName(tag), data
 	}
 	files := map[string][]byte{}
-	pins := hostPrefixes(addrs...)
-	name, data := file(serversTag, len(pins) > 0, map[string]interface{}{"ip_cidr": pins})
+	var dialled map[string]interface{}
+	if pins := hostPrefixes(addrs...); len(pins) > 0 {
+		dialled = map[string]interface{}{"ip_cidr": pins}
+	}
+	name, data := file(serversTag, dialled)
 	files[name] = data
-	name, data = file(noQUICTag, refusesQUIC(nodes), map[string]interface{}{"network": "udp", "port": 443})
+	name, data = file(noUDPTag, uncarriedUDP(nodes))
 	files[name] = data
 	return files
 }
@@ -44,7 +47,7 @@ func serverFileName(tag string) string { return tag + ".srs" }
 
 // ServerFileNames are the names of the files.
 func ServerFileNames() []string {
-	return []string{serverFileName(serversTag), serverFileName(noQUICTag)}
+	return []string{serverFileName(serversTag), serverFileName(noUDPTag)}
 }
 
 // addServerFiles declares them, ahead of the other sets: a helper takes only so
@@ -52,7 +55,7 @@ func ServerFileNames() []string {
 func addServerFiles(cfg map[string]interface{}, dir string) {
 	route := cfg["route"].(map[string]interface{})
 	var sets []interface{}
-	for _, tag := range []string{serversTag, noQUICTag} {
+	for _, tag := range []string{serversTag, noUDPTag} {
 		sets = append(sets, map[string]interface{}{
 			"type": "local", "tag": tag, "format": "source", "path": filepath.Join(dir, serverFileName(tag)),
 		})
@@ -68,7 +71,7 @@ func HasServerFiles(cfg map[string]interface{}) bool {
 	sets, _ := route["rule_set"].([]interface{})
 	have := 0
 	for _, raw := range sets {
-		if set, _ := raw.(map[string]interface{}); set["tag"] == serversTag || set["tag"] == noQUICTag {
+		if set, _ := raw.(map[string]interface{}); set["tag"] == serversTag || set["tag"] == noUDPTag {
 			have++
 		}
 	}

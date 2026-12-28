@@ -7,13 +7,18 @@
 ## [Unreleased]
 
 ### Добавлено
-- **Settings → Connection → Keep open connections when changing servers / Настройки → Соединение → Не обрывать открытые соединения при смене сервера**: когда вы выбираете другой сервер, открытые соединения завершаются на прежнем, а новые идут через новый. Если новый сервер не отвечает, остаётся текущее подключение. В режиме TUN — между серверами на движке xray. По умолчанию выключено.
+- **Settings → Connection → Keep open connections when changing servers / Настройки → Соединение → Не обрывать открытые соединения при смене сервера**: когда вы выбираете другой сервер, открытые соединения завершаются на прежнем, а новые идут через новый. Если новый сервер не отвечает, остаётся текущее подключение. В режиме TUN соединения обрываются, если адрес нового сервера IPv6 или из локальной сети. По умолчанию выключено.
+- Режим TUN: трафик считается для всех серверов, в том числе Hysteria2, TUIC, WireGuard, AnyTLS, ShadowTLS и SSH.
 
 ### Изменено
-- AUTO уходит с медленного сервера, не обрывая открытые соединения: они завершаются на прежнем сервере, а новые идут через новый. Если новый сервер не отвечает, остаётся текущее подключение. В режиме TUN — между серверами на движке xray.
+- AUTO уходит с медленного сервера, не обрывая открытые соединения: они завершаются на прежнем сервере, а новые идут через новый. Если новый сервер не отвечает, остаётся текущее подключение. В режиме TUN соединения обрываются, если адрес нового сервера IPv6 или из локальной сети.
+- Режим TUN: соединение с серверами Hysteria2, TUIC, WireGuard, AnyTLS, ShadowTLS и SSH держит отдельный процесс sing-box. Он работает с правами пользователя, а не службы.
+- Режим TUN, серверы WireGuard: на команду `ping` до адреса, который идёт через VPN, отвечает сам туннель, как и с остальными серверами.
 
 ### Исправлено
 - Конфигурации, от которых аварийно завершался xray, не запускаются, а строка показывает причину: слишком длинная HTTP-маскировка, **sendThrough** не с IP-адресом, **downloadSettings** без адреса сервера или с другим транспортом, не xhttp, отрицательные числа в **Finalmask**, подключение через другой outbound.
+- Режим TUN, серверы без UDP (HTTP-прокси, SOCKS4, SSH, Shadowsocks с ShadowTLS): программа, которая обращается через VPN по UDP, сразу получает отказ и переходит на TCP. **TUN Remote DNS** с такими серверами опрашивается по TCP.
+- Режим TUN, серверы VLESS с Vision: HTTP/3 отклоняется для всех сайтов, которые идут через VPN, в том числе из своего списка, и работает для сайтов, которые идут мимо VPN.
 - Панель **session** показывает тот отпечаток TLS, который получает сервер. Для WireGuard, SSH, серверов поверх QUIC и серверов без TLS строки с отпечатком нет.
 - Срок подписки, который сервер подписки передаёт в миллисекундах, показывается верно.
 - Linux: вкладка обновляется по расписанию вовремя и после сна компьютера. Раньше время сна не учитывалось, и обновление опаздывало на него.
@@ -21,13 +26,18 @@
 ---
 
 ### Added
-- **Settings → Connection → Keep open connections when changing servers**: when you choose another server, the open connections finish on the one before, and new ones go through the new one. If the new server does not answer, the current connection stays. In TUN mode, between servers on the xray engine. Off by default.
+- **Settings → Connection → Keep open connections when changing servers**: when you choose another server, the open connections finish on the one before, and new ones go through the new one. If the new server does not answer, the current connection stays. In TUN mode the connections are broken when the new server has an IPv6 address or one in the local network. Off by default.
+- TUN mode: traffic is counted for every server, Hysteria2, TUIC, WireGuard, AnyTLS, ShadowTLS and SSH included.
 
 ### Changed
-- AUTO leaves a slow server without breaking the open connections: they finish on the server before, and new ones go through the new one. If the new server does not answer, the current connection stays. In TUN mode, between servers on the xray engine.
+- AUTO leaves a slow server without breaking the open connections: they finish on the server before, and new ones go through the new one. If the new server does not answer, the current connection stays. In TUN mode the connections are broken when the new server has an IPv6 address or one in the local network.
+- TUN mode: a sing-box process of its own holds the connection to Hysteria2, TUIC, WireGuard, AnyTLS, ShadowTLS and SSH servers. It runs with the rights of the user, not of the service.
+- TUN mode, WireGuard servers: the tunnel itself answers the `ping` command for an address that goes through the VPN, as with the other servers.
 
 ### Fixed
 - Configurations that made xray crash are not started, and the row says why: an HTTP disguise that is too long, a **sendThrough** that is not an IP address, **downloadSettings** without a server address or with a transport other than xhttp, negative numbers in **Finalmask**, a connection through another outbound.
+- TUN mode, servers without UDP (an HTTP proxy, SOCKS4, SSH, Shadowsocks with ShadowTLS): a program that uses UDP through the VPN is refused at once and goes on over TCP. With such servers **TUN Remote DNS** is asked over TCP.
+- TUN mode, VLESS servers with Vision: HTTP/3 is refused for every site that goes through the VPN, your own list included, and works for the sites that go around it.
 - The **session** panel shows the TLS fingerprint that the server gets. For WireGuard, SSH, servers over QUIC and servers without TLS there is no such row.
 - The expiry date of a subscription is shown correctly when the subscription's server gives it in milliseconds.
 - Linux: a tab is refreshed on schedule after the computer has slept, too. Before, the time asleep was not counted, and the refresh was late by it.

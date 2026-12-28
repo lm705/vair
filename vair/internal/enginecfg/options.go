@@ -26,6 +26,9 @@ type Options struct {
 	// The engines' log levels, in each one's own words.
 	XrayLog    string
 	SingboxLog string
+	// ServerLog is the level of a sing-box behind a tunnel (SingboxBehindTUN),
+	// which chooses no routes: the rule counters want nothing of it.
+	ServerLog string
 }
 
 // Login is a user name and a password; without a user a listener is open.
@@ -92,8 +95,11 @@ type Session struct {
 	// IndependentCache: this sing-box still wants to be told to keep the
 	// answers of its servers apart.
 	IndependentCache bool
-	// ServerFiles is the folder with the files of a tunnel in front of an xray
-	// that say which server it leads to (ServerFiles). "" has it all in the
+	// AutoRedirect: the tunnel takes the computer's traffic by rules in the kernel
+	// (Linux), and what goes to the server can be left to the kernel.
+	AutoRedirect bool
+	// ServerFiles is the folder with the files of a tunnel that say which server
+	// it leads to (ServerFiles). "" has it all in the
 	// configuration.
 	ServerFiles string
 	// EngineResolves: a proxy session's engine asks for the names of what it

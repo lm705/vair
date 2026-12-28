@@ -48,7 +48,7 @@ func lastEngineConfigs() []report.EngineConfig {
 // leftoverConfig is the name of a file writeTempJSON makes, of the copies kept
 // for the report before 3.1.1, of the sing-box log kept with them, or of the
 // files that name a tunnel's server (tunnelShape).
-var leftoverConfig = regexp.MustCompile(`^(?:[a-z][a-z0-9-]*-[0-9]+\.json|last-[a-z0-9-]+\.json|last-singbox\.log|vpn-(?:servers|no-quic)\.srs)$`)
+var leftoverConfig = regexp.MustCompile(`^(?:[a-z][a-z0-9-]*-[0-9]+\.json|last-[a-z0-9-]+\.json|last-singbox\.log|vpn-(?:servers|no-udp)\.srs)$`)
 
 // removeLeftoverConfigs deletes the engine configurations a run that ended
 // without a teardown left behind, and what earlier versions kept. An engine

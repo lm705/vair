@@ -44,12 +44,12 @@ func TestASessionKeepsItsSettings(t *testing.T) {
 	})
 	s := tunSession()
 	n := []*link.Node{configNode("singbox")}
-	before := s.SingboxTUN(n, "tun-test")
+	before := s.HybridTUN(n, "tun-test", 10818)
 	settingsMu.Lock()
 	appSettings.RoutingMode, appSettings.DirectDomains = "only_selected", nil
 	appSettings.SocksAuth, appSettings.DNSLeakProtection = true, !appSettings.DNSLeakProtection
 	settingsMu.Unlock()
-	if after := s.SingboxTUN(n, "tun-test"); !reflect.DeepEqual(before, after) {
+	if after := s.HybridTUN(n, "tun-test", 10818); !reflect.DeepEqual(before, after) {
 		t.Error("a setting changed after the snapshot reached the configuration")
 	}
 }

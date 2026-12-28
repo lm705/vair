@@ -2,7 +2,8 @@ package enginecfg
 
 import (
 	"fmt"
-	"strings"
+	"maps"
+	"slices"
 
 	"vair/internal/link"
 )
@@ -10,11 +11,9 @@ import (
 // ─────────────────────────── sing-box config ────────────────────
 //
 // sing-box assembly mirrors the xray side: a small set of declarative
-// builders here, stitched together by config dispatchers. The hybrid TUN
-// path (xray-backed protocols tunnelled through sing-box) and the pure
-// sing-box path (Hysteria2, TUIC and the rest) share the tunnel's interface,
-// the routing rules and the DNS, so a settings change behaves identically no
-// matter which engine is active.
+// builders here, stitched together by config dispatchers. Every tunnel shares
+// the interface, the routing rules and the DNS, so a settings change behaves
+// identically no matter which engine has the server.
 
 // singboxChainEgress wires a multi-hop chain the way sing-box links hops:
 // through "detour".
@@ -129,6 +128,7 @@ func (o *Options) SingboxTest(n *link.Node, httpPort int) map[string]interface{}
 		}
 		dns := map[string]interface{}{"strategy": "prefer_ipv4"}
 		own.resolveThroughVPN(route, dns)
+		askWithoutUDP(dns, []*link.Node{n})
 		cfg["dns"] = dns
 	}
 	cfg["route"] = route
@@ -184,6 +184,7 @@ func (s *Session) SingboxProxy(nodes []*link.Node, httpPort, socksPort int) map[
 	if ResolvesSites(nodes[len(nodes)-1]) {
 		s.resolveThroughVPN(route, dns)
 		resolveRemoteDNS(dns)
+		askWithoutUDP(dns, nodes)
 	}
 	s.reconcileDNSRuleSets(route, dns)
 	cfg := map[string]interface{}{
@@ -201,16 +202,63 @@ func (s *Session) SingboxProxy(nodes []*link.Node, httpPort, socksPort int) map[
 	return cfg
 }
 
-// SingboxTUN builds the tunnel of the servers sing-box carries itself, one or a
-// chain of them. It is the single-process analogue of HybridTUN: instead of a
-// socks outbound dialling an xray child, the protocol's outbound dials the VPN
-// server directly, bypassing the tunnel through auto_detect_interface. The
-// interface, DNS, leak protection and the routing are HybridTUN's, so the
-// kill-switch and the split between VPN and direct behave the same whatever the
-// protocol.
+// SingboxBehindTUN is XrayBehindTUN for the servers sing-box carries: a sing-box
+// of its own behind the one with the adapter, which sends everything it receives
+// to the server. Its connection to the server does not come back into the tunnel
+// first, as xray's does: it is tied to the network card (auto_detect_interface).
+// A WireGuard one is not (singboxEndpointWireGuard) and is let out by the
+// server's address.
 //
-// Trade-off: there is no local SOCKS hop here, so the byte counter cannot be
-// inserted. Nil when sing-box does not carry a node.
+// The tunnel hands names over as they are, and what cannot send one on
+// (ResolvesSites) asks the Remote DNS here, through the server. There is no other
+// resolver in it: the servers' own names are looked up before any engine starts,
+// and one asked for from here would come back through the tunnel. Nil when
+// sing-box does not carry a node.
+func (s *Session) SingboxBehindTUN(nodes []*link.Node, httpPort, socksPort int) map[string]interface{} {
+	outs, eps := s.singboxEgress(nodes)
+	if outs == nil {
+		return nil
+	}
+	outs = slices.DeleteFunc(outs, func(o interface{}) bool { return o.(map[string]interface{})["type"] == "direct" })
+	route := map[string]interface{}{"auto_detect_interface": true, "final": "proxy"}
+	cfg := map[string]interface{}{
+		"log": map[string]interface{}{"level": s.ServerLog, "timestamp": true},
+		"inbounds": []interface{}{
+			singboxInbound("http", "http-in", "127.0.0.1", httpPort, s.Hop),
+			singboxInbound("socks", "socks-in", "127.0.0.1", socksPort, s.Hop),
+		},
+		"outbounds": outs,
+		"endpoints": eps,
+		"route":     route,
+	}
+	if ResolvesSites(nodes[len(nodes)-1]) {
+		dns := map[string]interface{}{"strategy": s.dnsStrategy()}
+		s.resolveThroughVPN(route, dns)
+		resolveRemoteDNS(dns)
+		askWithoutUDP(dns, nodes)
+		cfg["dns"] = dns
+	}
+	return cfg
+}
+
+// BehindTUN is the engine behind HybridTUN's tunnel that has the server: xray or
+// a second sing-box.
+func (s *Session) BehindTUN(engine string, nodes []*link.Node, httpPort, socksPort int) map[string]interface{} {
+	if engine == "singbox" {
+		return s.SingboxBehindTUN(nodes, httpPort, socksPort)
+	}
+	return s.XrayBehindTUN(nodes, httpPort, socksPort)
+}
+
+// SingboxTUN builds the tunnel of the servers sing-box carries itself, one or a
+// chain of them, in one process: instead of a socks outbound dialling another
+// engine, the protocol's outbound dials the VPN server directly, bypassing the
+// tunnel through auto_detect_interface. The interface, DNS, leak protection and
+// the routing are HybridTUN's.
+//
+// The phone's (mobile). On a computer the tunnel is HybridTUN for every server:
+// here another server is another process, and with it another adapter. Nil when
+// sing-box does not carry a node.
 func (s *Session) SingboxTUN(nodes []*link.Node, iface string) map[string]interface{} {
 	outs, eps := s.singboxEgress(nodes)
 	if outs == nil {
@@ -233,85 +281,78 @@ func (s *Session) SingboxTUN(nodes []*link.Node, iface string) map[string]interf
 		}
 		resolveRemoteDNS(dns)
 	}
+	refuseUncarried(cfg["route"].(map[string]interface{}), uncarriedUDP(nodes))
+	askWithoutUDP(cfg["dns"].(map[string]interface{}), nodes)
 	s.relayDirectUDP(cfg)
 	return cfg
 }
 
-// HybridTUN builds the tunnel in front of an xray child (XrayBehindTUN) that
-// carries nodes and listens for the tunnel on xraySOCKSPort: sing-box owns the
-// interface and routes, xray speaks the protocol.
-func (s *Session) HybridTUN(nodes []*link.Node, iface string, xraySOCKSPort int) map[string]interface{} {
+// HybridTUN builds the tunnel in front of an engine of its own (BehindTUN) that
+// carries nodes and listens for the tunnel on socksPort: this sing-box owns the
+// interface and routes, the other engine speaks the protocol.
+func (s *Session) HybridTUN(nodes []*link.Node, iface string, socksPort int) map[string]interface{} {
 	if len(nodes) == 0 {
 		return nil
 	}
-	// Routing rules are shared with the pure-sing-box path; build them via
+	// Routing rules are shared with the single-process tunnel; build them via
 	// the common helper. They carry the carve-out for Vair's own engines — the
-	// xray child dialling the real server here, and whichever engine a running
-	// test has started for the configuration it is measuring.
+	// one dialling the real server here, and whichever engine a running test has
+	// started for the configuration it is measuring.
 	rules := s.singboxRules(true)
 
-	// Exclude the real VPN server IP from the tunnel. In hybrid mode sing-box
-	// can't auto-exclude it (its outbound is a local SOCKS to 127.0.0.1 — the
-	// real server is hidden inside the xray child), so without this the xray
-	// child's own connection to the server can be re-captured by the TUN and
-	// looped back through the proxy. That loop manifests as an endless storm
+	// Exclude the real VPN server IP from the tunnel. This sing-box can't
+	// auto-exclude it (its outbound is a local SOCKS to 127.0.0.1 — the real
+	// server is known to the engine behind it alone), so without this xray's own
+	// connection to the server can be re-captured by the TUN and looped back
+	// through the proxy. That loop manifests as an endless storm
 	// of "creating connection to <server>" lines and 100% CPU even while idle.
 	// The engine carve-out above is meant to prevent it, but process matching
 	// on Windows is unreliable — with the gvisor stack the engine asks who owns
 	// a connection before the connection exists, which is an upstream bug we
 	// cannot fix from here. Pinning the server IP to direct is the backstop that
 	// always holds. Prepended so it wins over `final: proxy`.
+	var toServer map[string]interface{}
 	if servers := hostPrefixes(nodes[0].Dials()...); s.ServerFiles != "" {
-		rules = append([]interface{}{
-			map[string]interface{}{"rule_set": serversTag, "outbound": "direct"},
-		}, rules...)
+		toServer = map[string]interface{}{"rule_set": serversTag}
 	} else if len(servers) > 0 {
-		rules = append([]interface{}{
-			map[string]interface{}{"ip_cidr": servers, "outbound": "direct"},
-		}, rules...)
+		toServer = map[string]interface{}{"ip_cidr": servers}
 	}
-
-	// Refuse QUIC (UDP/443) when the way out does not carry it. xray drops such
-	// a packet without a word to the program, so in TUN mode a browser's HTTP/3
-	// requests die and the site fails to load — even though it works in proxy
-	// mode, where the browser only speaks TCP to the HTTP proxy. An answer makes
-	// it fall back to TCP / HTTP-2, which the tunnel handles fine. Appended after
-	// the bypass rules so direct-routed QUIC (e.g. RU sites) is unaffected; only
-	// proxy-bound QUIC is rejected.
-	if s.ServerFiles != "" {
-		rules = append(rules, map[string]interface{}{"rule_set": noQUICTag, "action": "reject"})
-	} else if refusesQUIC(nodes) {
-		rules = append(rules, map[string]interface{}{
-			"network": "udp", "port": 443, "action": "reject",
-		})
+	if toServer != nil {
+		direct := maps.Clone(toServer)
+		direct["outbound"] = "direct"
+		rules = append([]interface{}{direct}, rules...)
 	}
 
 	cfg := s.singboxTunnel(iface, nodes[0], rules)
+	refused := uncarriedUDP(nodes)
 	if s.ServerFiles != "" {
 		addServerFiles(cfg, s.ServerFiles)
+		refused = map[string]interface{}{"rule_set": noUDPTag}
 	}
-	if refusesQUIC(nodes) {
-		// Nor does it carry the Remote DNS's: the same server over HTTP/2.
-		servers, _ := cfg["dns"].(map[string]interface{})["servers"].([]interface{})
-		for _, raw := range servers {
-			m, _ := raw.(map[string]interface{})
-			if port, set := m["server_port"]; m["tag"] == "dns-remote" && m["type"] == "h3" && (!set || port == 443) {
-				m["type"] = "https"
-			}
-		}
-	}
+	refuseUncarried(cfg["route"].(map[string]interface{}), refused)
+	askWithoutUDP(cfg["dns"].(map[string]interface{}), nodes)
 	cfg["outbounds"] = []interface{}{
 		map[string]interface{}{
 			"type":        "socks",
 			"tag":         "proxy",
 			"server":      "127.0.0.1",
-			"server_port": xraySOCKSPort,
+			"server_port": socksPort,
 			"username":    s.Hop.User,
 			"password":    s.Hop.Pass,
 		},
 		s.directOutbound(),
 	}
 	s.relayDirectUDP(cfg)
+	if s.AutoRedirect && toServer != nil {
+		// Not taken by the tunnel in the first place. A socket tied to the network
+		// card (SingboxBehindTUN) keeps to the card when its UDP is marked for the
+		// tunnel, and the kill-switch drops what leaves with that mark. Without an
+		// outbound the rule holds in the kernel alone, and what has come into the
+		// tunnel after all goes by the ones below.
+		toServer["action"] = "bypass"
+		route := cfg["route"].(map[string]interface{})
+		route["rules"] = append([]interface{}{toServer}, route["rules"].([]interface{})...)
+	}
 	return cfg
 }
 
@@ -336,41 +377,6 @@ func (s *Session) directResolver() string {
 		return "dns-direct"
 	}
 	return "dns-local"
-}
-
-// refusesQUIC reports whether the way out of nodes does not carry UDP to port
-// 443: VLESS with the xtls-rprx-vision flow, where xray answers "XTLS rejected
-// UDP/443 traffic". It is the last server that is handed the programs' traffic;
-// the ones before it only carry its connection. The xtls-rprx-vision-udp443 flow
-// is the same one without that refusal, and is written by people who want QUIC
-// to go through.
-func refusesQUIC(nodes []*link.Node) bool {
-	n := nodes[len(nodes)-1]
-	flow := ""
-	switch {
-	case n.Vless != nil:
-		flow = n.Vless.Flow
-	case n.JSON != nil && n.JSON.Protocol == "vless":
-		flow = jsonVlessFlow(n.JSON.Outbound)
-	}
-	return strings.TrimSpace(flow) == "xtls-rprx-vision"
-}
-
-// jsonVlessFlow is the flow of a VLESS outbound written for xray, in the
-// settings themselves or under "vnext".
-func jsonVlessFlow(ob map[string]interface{}) string {
-	set, _ := ob["settings"].(map[string]interface{})
-	if f := link.JSONStr(set["flow"]); f != "" {
-		return f
-	}
-	at := func(v interface{}) map[string]interface{} {
-		if l, _ := v.([]interface{}); len(l) > 0 {
-			m, _ := l[0].(map[string]interface{})
-			return m
-		}
-		return nil
-	}
-	return link.JSONStr(at(at(set["vnext"])["users"])["flow"])
 }
 
 // singboxTunnel is what the two tunnels share: all of the configuration but the
@@ -450,12 +456,10 @@ func (s *Session) singboxTunnel(iface string, first *link.Node, rules []interfac
 
 	return map[string]interface{}{
 		// The level follows the settings, like every other generated sing-box
-		// config. It was pinned to "warn" for the hybrid tunnel, which is the
-		// level at which the engine says nothing about individual connections —
-		// so there (VLESS/VMess/Trojan/Shadowsocks, i.e. most configs) the
-		// connections panel had nothing to read and the rule counters nothing to
-		// count, however the two settings that are supposed to turn them on were
-		// set.
+		// config. It was pinned to "warn" for most tunnels, the level at which the
+		// engine says nothing about individual connections: the connections panel
+		// had nothing to read there and the rule counters nothing to count,
+		// however the two settings that are supposed to turn them on were set.
 		"log":      s.singboxLogBlock(),
 		"dns":      dns,
 		"inbounds": append([]interface{}{tun}, s.shareInbounds()...),

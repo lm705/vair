@@ -3,6 +3,7 @@ package core
 import (
 	"math/rand/v2"
 	"net"
+	"runtime"
 	"sort"
 	"strings"
 	"sync/atomic"
@@ -43,6 +44,7 @@ func (s *AppSettings) dialOptions() *enginecfg.Options {
 		RemoteDNS:   s.remoteDNS(),
 		XrayLog:     s.xrayLogLevel(),
 		SingboxLog:  s.singboxLogLevel(),
+		ServerLog:   s.serverLogLevel(),
 	}
 }
 
@@ -86,6 +88,7 @@ func newSession(engine string, tun bool) *enginecfg.Session {
 		StaticHosts:      staticHostsOf(&set),
 		IndependentCache: dnsIndependentCache(),
 		HostIPv6:         hostHasGlobalIPv6(),
+		AutoRedirect:     runtime.GOOS == "linux", // adaptTUNConfig turns it on
 		MTU:              effectiveMTU(set.TUNMTU, set.ipv6()),
 		Stack:            set.tunStack(),
 		HTTPLogin:        set.httpLogin(),
@@ -154,21 +157,12 @@ func readJSONRules(text string) []enginecfg.JSONRule {
 	return rules
 }
 
-// singboxTUNConfig and hybridTUNConfig are the tunnel's configuration as this
-// platform runs it: the platform gets to rewrite what it must (no-op on
-// Windows; on Linux the interface name, auto_redirect and what the privileged
-// helper accepts). Doing it here rather than threading conditionals through the
-// builder keeps one shape to read. Nil when sing-box does not carry a node.
-func singboxTUNConfig(s *enginecfg.Session, nodes []*link.Node, iface string) map[string]interface{} {
-	cfg := s.SingboxTUN(nodes, iface)
-	if cfg != nil {
-		adaptTUNConfig(cfg)
-	}
-	return cfg
-}
-
-func hybridTUNConfig(s *enginecfg.Session, nodes []*link.Node, iface string, xraySOCKSPort int) map[string]interface{} {
-	cfg := s.HybridTUN(nodes, iface, xraySOCKSPort)
+// hybridTUNConfig is the tunnel's configuration as this platform runs it: the
+// platform gets to rewrite what it must (no-op on Windows; on Linux the interface
+// name, auto_redirect and what the privileged helper accepts). Doing it here
+// rather than threading conditionals through the builder keeps one shape to read.
+func hybridTUNConfig(s *enginecfg.Session, nodes []*link.Node, iface string, socksPort int) map[string]interface{} {
+	cfg := s.HybridTUN(nodes, iface, socksPort)
 	if cfg != nil {
 		adaptTUNConfig(cfg)
 	}
@@ -216,7 +210,8 @@ func (s *AppSettings) ipv6() string {
 	return enginecfg.IPv6Blocked
 }
 
-// xrayLogLevel / singboxLogLevel are the log verbosity for generated configs.
+// xrayLogLevel, singboxLogLevel and serverLogLevel (a sing-box behind a tunnel)
+// are the log verbosity for generated configs.
 // Default is quiet (warning/warn); the "Verbose logs" setting bumps both to
 // info so the Logs panel shows per-connection detail.
 //
@@ -235,6 +230,13 @@ func (s *AppSettings) xrayLogLevel() string {
 	return "warning"
 }
 
+func (s *AppSettings) serverLogLevel() string {
+	if s.VerboseLogs {
+		return "info"
+	}
+	return "warn"
+}
+
 func (s *AppSettings) singboxLogLevel() string {
 	// Rule statistics need debug: "router: match[3] domain_suffix=… => route(…)"
 	// is the only line where sing-box names the rule it matched, and it is not
@@ -242,10 +244,7 @@ func (s *AppSettings) singboxLogLevel() string {
 	if s.RuleStats {
 		return "debug"
 	}
-	if s.VerboseLogs {
-		return "info"
-	}
-	return "warn"
+	return s.serverLogLevel()
 }
 
 // tunStack is the TCP/IP stack for the tunnel inbound, defaulting to the one

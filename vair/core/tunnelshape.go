@@ -16,11 +16,11 @@ import (
 	"vair/internal/tunclient"
 )
 
-// tunnelShape is what a hybrid tunnel that is up was made as: enough to tell
+// tunnelShape is what a tunnel that is up was made as: enough to tell
 // whether another server would get the same one, and to have it lead there.
 type tunnelShape struct {
 	iface   string
-	port    int                // of the forwarder in front of the xray
+	port    int                // of the forwarder in front of the server's engine
 	session *enginecfg.Session // the configuration was built from
 	key     string             // tunnelKey of it
 	dns     string             // the server its own questions for names go to
@@ -115,7 +115,7 @@ func (t *tunnelShape) dropFiles() {
 }
 
 // fits builds the configuration this tunnel would have for nodes and reports
-// whether it is the one it has. session is what a new xray is built from, with
+// whether it is the one it has. session is what a new engine is built from, with
 // the settings as they are now.
 func (t *tunnelShape) fits(nodes []*link.Node) (session *enginecfg.Session, ok bool) {
 	session = tunSession()

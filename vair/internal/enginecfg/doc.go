@@ -10,8 +10,8 @@
 //
 //	Options.XrayTest, SingboxTest     a ping's or a speed test's
 //	Session.Xray, SingboxProxy        a proxy session's
-//	Session.SingboxTUN                a tunnel sing-box carries by itself
-//	Session.HybridTUN, XrayBehindTUN  a tunnel in front of an xray
+//	Session.HybridTUN, BehindTUN      a tunnel, and the engine behind it
+//	Session.SingboxTUN                the two in one process, for the phone
 //	Session.ChainUpstream, …          a chain that needs both engines
 //
 // The user's own routing rules are read here too (routing_rules.go,

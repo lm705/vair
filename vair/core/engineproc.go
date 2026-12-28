@@ -33,6 +33,18 @@ type engineProc struct {
 // startEngine writes cfg down and starts engine ("xray" or "singbox") with it.
 // label names the file.
 func startEngine(engine string, cfg map[string]interface{}, label string) (*engineProc, error) {
+	return startEngineRead(engine, cfg, label, true)
+}
+
+// startServerEngine is startEngine for the one behind a tunnel. Which way a
+// connection goes was decided before it, in the engine that has the adapter, and
+// the connections panel and the rule counters read that one's log: this one would
+// tell them of every connection a second time.
+func startServerEngine(engine string, cfg map[string]interface{}, label string) (*engineProc, error) {
+	return startEngineRead(engine, cfg, label, false)
+}
+
+func startEngineRead(engine string, cfg map[string]interface{}, label string, routes bool) (*engineProc, error) {
 	p := &engineProc{name: "xray", gone: make(chan struct{})}
 	state.mu.RLock()
 	bin := state.xrayBin
@@ -87,7 +99,7 @@ func startEngine(engine string, cfg map[string]interface{}, label string) (*engi
 		reading.Add(1)
 		go func() {
 			defer reading.Done()
-			pumpProcLog(engine, pipe, keep)
+			pumpProcLog(engine, pipe, routes, keep)
 		}()
 	}
 	go func() {
@@ -182,19 +194,18 @@ func (p *engineProc) stop() {
 // it.
 type sessionParts struct {
 	// legs is the server's part, which can change while the rest stays
-	// (handOver); nil when sing-box has both the adapter and the server.
+	// (handOver).
 	legs *legSwitch
 	// tunnel is the sing-box that has the adapter, as the program's own process;
 	// tunRemote is the same inside the privileged helper. A TUN session has one
 	// of the two.
 	tunnel    *engineProc
 	tunRemote tunStopper
-	// hopHTTPPort is the HTTP inbound of the xray in a hybrid TUN session, 0
-	// otherwise. Nothing routes through it; the tunnel check uses it to ask the
-	// server directly when the tunnel itself carries nothing (serverAnswersAround).
+	// hopHTTPPort is the HTTP inbound of the engine behind the tunnel, 0 in proxy
+	// mode. Nothing routes through it; the tunnel check uses it to ask the server
+	// directly when the tunnel itself carries nothing (serverAnswersAround).
 	hopHTTPPort int
-	// counter tallies this session's bytes, made anew for each; nil where there
-	// is no local hop to count on.
+	// counter tallies this session's bytes, made anew for each.
 	counter *trafficCounter
 	// fwdCancel closes the listeners of the counting forwarders (one in TUN
 	// mode, HTTP and SOCKS in proxy mode).

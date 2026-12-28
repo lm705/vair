@@ -10,47 +10,25 @@ import (
 	"vair/internal/killswitch"
 )
 
-// TUN mode. sing-box owns the adapter and the routing, run by the helper
+// TUN mode. One sing-box owns the adapter and the routing, run by the helper
 // service where there is one (tunstart_helper.go) and by the program itself in
-// a portable copy.
+// a portable copy. The connection to the server is another engine's, xray or a
+// second sing-box, and a byte counter sits between them.
+//
+// That engine sends everything it receives to the server, and its listeners take
+// the per-launch login, whatever the user's own setting for the proxy is
+// (Session.BehindTUN). The port open to the LAN is the tunnel's. Its own
+// connection must not go back into the tunnel: HybridTUN lets the engines out by
+// their path and, what carries the weight, the server by its address.
 
 func (p *connPlan) startTUN(ctx context.Context, cm *connManager) error {
 	// A name of its own for every session on Windows: a new adapter never meets
 	// one that is still being removed. The sweeps skip the claimed one.
 	iface := tunIfaceName()
 	claimTUNIface(iface)
-	if p.engine == "singbox" {
-		// One process has the adapter and the protocol. With no local hop there
-		// is nothing to count bytes on, and the window says so.
-		session := tunSession()
-		relay, err := openDirectUDP(session)
-		if err != nil {
-			return err
-		}
-		parts := sessionParts{directUDP: relay}
-		cfg := singboxTUNConfig(session, p.nodes, iface)
-		if cfg == nil {
-			parts.stop()
-			return errors.New("sing-box: this configuration cannot be built")
-		}
-		return p.openTunnel(ctx, cm, iface, cfg, "singbox-tun", parts, tunFacts(session, "sing-box"))
-	}
-	return p.startHybridTUN(ctx, cm, iface)
-}
-
-// startHybridTUN is TUN for what xray carries: sing-box has the adapter and the
-// routing, an xray of ours the connection to the server, and a byte counter sits
-// between them.
-//
-// The xray sends everything it receives to the server, and its listeners take
-// the per-launch login, whatever the user's own setting for the proxy is
-// (Session.XrayBehindTUN). The port open to the LAN is sing-box's. Its own
-// connections must not go back into the tunnel: HybridTUN lets the engine out
-// by its path and, what carries the weight, the server by its address.
-func (p *connPlan) startHybridTUN(ctx context.Context, cm *connManager, iface string) error {
 	session := tunSession()
-	facts := tunFacts(session, "xray + sing-box")
-	l, err := p.xrayBehindTUN(ctx, session)
+	facts := tunFacts(session, p.enginesInTUN())
+	l, err := p.legBehindTUN(ctx, session)
 	if err != nil {
 		return err
 	}
@@ -72,42 +50,62 @@ func (p *connPlan) startHybridTUN(ctx context.Context, cm *connManager, iface st
 		tunnel.builtAs(cfg)
 		parts.legs.tunnel = tunnel
 	}
-	return p.openTunnel(ctx, cm, iface, cfg, "singbox-hybrid", parts, facts)
+	return p.openTunnel(ctx, cm, iface, cfg, parts, facts)
 }
 
-// xrayBehindTUN starts the xray that has the connection to the server.
-func (p *connPlan) xrayBehindTUN(ctx context.Context, session *enginecfg.Session) (*leg, error) {
-	httpPort, err := findFreePort()
-	if err != nil {
-		return nil, errors.New("no free port for the engine")
+// enginesInTUN is what the session panel calls the engines of a tunnel to this
+// server.
+func (p *connPlan) enginesInTUN() string {
+	if p.engine == "singbox" {
+		return "sing-box"
 	}
-	socksPort, err := findFreePort()
-	if err != nil {
-		return nil, errors.New("no free port for the engine")
+	return "xray + sing-box"
+}
+
+// legBehindTUN starts the engine that has the connection to the server.
+func (p *connPlan) legBehindTUN(ctx context.Context, session *enginecfg.Session) (*leg, error) {
+	var ports [2]int
+	for i := range ports {
+		var err error
+		if ports[i], err = findFreePort(); err != nil {
+			return nil, errors.New("no free port for the engine")
+		}
 	}
-	cfg := session.XrayBehindTUN(p.nodes, httpPort, socksPort)
-	if cfg == nil {
-		return nil, errors.New("xray: this configuration cannot be built")
-	}
-	noteEngineConfig("xray-hybrid", cfg)
-	xray, err := startEngine("xray", cfg, "xray-hybrid")
-	if err != nil {
-		return nil, err
-	}
-	l := p.newLeg(httpPort, socksPort)
-	l.engines = []*engineProc{xray}
-	l.ask = func() *http.Transport { return makeSharedTransport(httpPort, proxyAuthUser, proxyAuthPass) }
-	if err := xray.listening(ctx, httpPort, xrayStartupTimeout); err != nil {
+	l := p.newLeg(ports[0], ports[1])
+	l.ask = func() *http.Transport { return makeSharedTransport(l.http, proxyAuthUser, proxyAuthPass) }
+	if err := p.startServer(ctx, session, l); err != nil {
 		l.stop()
 		return nil, err
 	}
-	vlog("info", "hybrid TUN: xray on :%d/%d for %s", httpPort, socksPort, p.nodes[0].Network)
 	return l, nil
+}
+
+func (p *connPlan) startServer(ctx context.Context, session *enginecfg.Session, l *leg) error {
+	cfg := session.BehindTUN(p.engine, p.nodes, l.http, l.socks)
+	if cfg == nil {
+		return fmt.Errorf("%s: this configuration cannot be built", p.engine)
+	}
+	label, within := p.engine+"-server", xrayStartupTimeout
+	if p.engine == "singbox" {
+		within = singboxConnTimeout
+	}
+	noteEngineConfig(label, cfg)
+	engine, err := startServerEngine(p.engine, cfg, label)
+	if err != nil {
+		return err
+	}
+	l.engines = []*engineProc{engine}
+	if err := engine.listening(ctx, l.http, within); err != nil {
+		return err
+	}
+	vlog("info", "TUN: %s on :%d/%d for %s", engine.name, l.http, l.socks, p.nodes[0].Network)
+	return nil
 }
 
 // openTunnel starts the sing-box that has the adapter and puts the session up
 // around it. parts is what the session runs on besides; an error takes it down.
-func (p *connPlan) openTunnel(ctx context.Context, cm *connManager, iface string, cfg map[string]interface{}, label string, parts sessionParts, facts *sessionFacts) error {
+func (p *connPlan) openTunnel(ctx context.Context, cm *connManager, iface string, cfg map[string]interface{}, parts sessionParts, facts *sessionFacts) error {
+	const label = "singbox-tun"
 	noteEngineConfig(label, cfg)
 	inHelper := tunRunsInHelper()
 	if inHelper {
@@ -127,7 +125,7 @@ func (p *connPlan) openTunnel(ctx context.Context, cm *connManager, iface string
 			return fmt.Errorf("helper: %w", err)
 		}
 		parts.tunRemote = remote
-		if parts.legs != nil && parts.legs.tunnel != nil {
+		if parts.legs.tunnel != nil {
 			parts.legs.tunnel.runsInHelper(remote)
 		}
 	} else {
@@ -154,7 +152,6 @@ func (p *connPlan) openTunnel(ctx context.Context, cm *connManager, iface string
 
 	st := p.state(ConnConnected)
 	st.TUNIface = iface
-	st.StatsUnavailable = parts.counter == nil
 	session := cm.goesUp(st, parts, facts)
 	// The block goes on BEFORE the tunnel is put to the question, not after.
 	// The check can end the session, and a session ended without the block is a

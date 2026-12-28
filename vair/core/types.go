@@ -129,10 +129,6 @@ type ConnState struct {
 	StartedAt   time.Time `json:"started_at"`
 	ErrMsg      string    `json:"error,omitempty"`
 	UptimeSec   int64     `json:"uptime_sec"`
-	// StatsUnavailable is true for the pure-sing-box TUN path (Hysteria2/
-	// TUIC): there's no local SOCKS hop to instrument, so session/lifetime
-	// traffic counters don't move. The UI shows a small note instead.
-	StatsUnavailable bool `json:"stats_unavailable,omitempty"`
 	// Chain is the ordered hop labels when the active connection is a multi-hop
 	// chain (e.g. ["🇺🇸 USA","🇳🇱 NL"]). Empty for a normal single-node
 	// connection. The conn-bar shows them as "A → B".
