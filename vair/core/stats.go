@@ -218,7 +218,7 @@ func serveCounted(ctx context.Context, ln net.Listener, to *legSwitch, label str
 func relayCountedConn(client net.Conn, to *legSwitch, label string) {
 	defer client.Close()
 	via, r := to.begin(client)
-	defer to.end(via, r)
+	defer func() { to.end(via, r) }() // via changes for a UDP association
 	counter, targetPort := via.counter, via.socks
 	if label == "proxy-http" {
 		targetPort = via.http
@@ -271,9 +271,11 @@ func relayCountedConn(client net.Conn, to *legSwitch, label string) {
 	// counts (socksudp.go); everything else passes as it is.
 	var watch *socksCmdWatch
 	var fromEngine io.Reader = target
+	udpOver := func() {}
 	if label == "proxy-socks" || label == relayLabelTUN {
-		w, wrap, cleanup := socksUDPRelay(client, counter, r)
+		w, wrap, cleanup := socksUDPRelay(client, target, counter, r)
 		defer cleanup()
+		udpOver = cleanup
 		if w != nil {
 			watch, fromEngine = w, wrap(target)
 		}
@@ -296,10 +298,14 @@ func relayCountedConn(client net.Conn, to *legSwitch, label string) {
 		if t, ok := target.(*net.TCPConn); ok {
 			t.CloseWrite() //nolint:errcheck
 		}
+		udpOver()
 	}()
 	go func() {
 		defer wg.Done()
 		io.Copy(client, &countingReader{r: fromEngine, n: &counter.Down, also: down, server: &counter.ServerDown}) //nolint:errcheck
+		if a := r.assoc.Load(); a != nil {
+			via = a.follow(to, via)
+		}
 		if c, ok := client.(*net.TCPConn); ok {
 			c.CloseWrite() //nolint:errcheck
 		}

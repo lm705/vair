@@ -86,6 +86,7 @@ type relay struct {
 	up     atomic.Int64
 	down   atomic.Int64
 	udp    atomic.Int64 // both ways, of a SOCKS association
+	assoc  atomic.Pointer[udpAssoc]
 	dest   atomic.Pointer[string]
 
 	// legSwitch.look's own.
@@ -95,6 +96,18 @@ type relay struct {
 }
 
 func (r *relay) bytes() int64 { return r.up.Load() + r.down.Load() + r.udp.Load() }
+
+// leave takes it off its server, which is not the present one any more. A program
+// whose connection is closed opens another; a UDP association goes over to the
+// present server by itself (udpAssoc.follow). legSwitch.mu is held: once r has moved
+// (move), its end is one on the present server.
+func (r *relay) leave() {
+	if a := r.assoc.Load(); a != nil {
+		a.back.Load().close()
+	} else {
+		r.client.Close()
+	}
+}
 
 // goesTo reports whether it is for host.
 func (r *relay) goesTo(host string) bool {
@@ -142,6 +155,21 @@ func (s *legSwitch) end(l *leg, r *relay) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	delete(l.relays, r)
+}
+
+// move takes r over to the present server from one that is over. Nil when there is
+// no other, or the session has ended.
+func (s *legSwitch) move(from *leg, r *relay) *leg {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.closed || s.now == from {
+		return nil
+	}
+	delete(from.relays, r)
+	s.now.relays[r] = struct{}{}
+	n := r.bytes()
+	r.quiet, r.moved, r.window = time.Now(), n, n
+	return s.now
 }
 
 // refuses reports whether a connection that came out of the tunnel must not go
@@ -258,7 +286,12 @@ func (s *legSwitch) drop(l *leg, why string) {
 	if i >= 0 {
 		s.old = slices.Delete(s.old, i, i+1)
 	}
-	open, closed := len(l.relays), s.closed
+	open, closed := 0, s.closed
+	for r := range l.relays {
+		if r.assoc.Load() == nil {
+			open++
+		}
+	}
 	s.mu.Unlock()
 	if i < 0 || closed {
 		return
@@ -286,14 +319,14 @@ func (s *legSwitch) finish(l *leg) {
 	default:
 		close(l.done)
 	}
-	left := make([]*relay, 0, len(l.relays))
 	for r := range l.relays {
-		left = append(left, r)
+		if s.closed {
+			r.client.Close()
+		} else {
+			r.leave()
+		}
 	}
 	s.mu.Unlock()
-	for _, r := range left {
-		r.client.Close()
-	}
 	keepCount(l.counter)
 }
 
@@ -396,7 +429,7 @@ func (s *legSwitch) look(l *leg, longAgo bool) (open int) {
 		// long as somebody asks. Between two of them it can go: the next is
 		// asked over the present server.
 		if now.Sub(r.quiet) >= relayQuiet || still && r.goesTo(dns) {
-			r.client.Close()
+			r.leave()
 		}
 	}
 	return len(l.relays)

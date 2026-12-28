@@ -3,9 +3,12 @@ package core
 import (
 	"bytes"
 	"encoding/binary"
+	"errors"
 	"io"
 	"net"
+	"os"
 	"strconv"
+	"sync"
 	"testing"
 	"time"
 )
@@ -30,6 +33,12 @@ func lanIPv4(t *testing.T) net.IP {
 // port does: no auth (or a password), and a UDP ASSOCIATE answered with a
 // relay on 127.0.0.1 that echoes every datagram back.
 func fakeSOCKSEngine(t *testing.T, password bool) int {
+	port, _ := fakeSOCKSServer(t, password, "")
+	return port
+}
+
+// fakeSOCKSServer is one that signs what it echoes and can be stopped.
+func fakeSOCKSServer(t *testing.T, password bool, sign string) (port int, stop func()) {
 	t.Helper()
 	echo, err := net.ListenUDP("udp", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
 	if err != nil {
@@ -43,20 +52,34 @@ func fakeSOCKSEngine(t *testing.T, password bool) int {
 			if err != nil {
 				return
 			}
-			echo.WriteToUDP(buf[:n], from) //nolint:errcheck
+			echo.WriteToUDP(append(buf[:n:n], sign...), from) //nolint:errcheck
 		}
 	}()
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { ln.Close() })
+	var mu sync.Mutex
+	var open []net.Conn
+	stop = func() {
+		mu.Lock()
+		defer mu.Unlock()
+		ln.Close()
+		echo.Close()
+		for _, c := range open {
+			c.Close()
+		}
+	}
+	t.Cleanup(stop)
 	go func() {
 		for {
 			c, err := ln.Accept()
 			if err != nil {
 				return
 			}
+			mu.Lock()
+			open = append(open, c)
+			mu.Unlock()
 			go func(c net.Conn) {
 				defer c.Close()
 				b := make([]byte, 512)
@@ -80,7 +103,7 @@ func fakeSOCKSEngine(t *testing.T, password bool) int {
 			}(c)
 		}
 	}()
-	return ln.Addr().(*net.TCPAddr).Port
+	return ln.Addr().(*net.TCPAddr).Port, stop
 }
 
 // associate does a client's UDP ASSOCIATE through the forwarder at addr and
@@ -183,6 +206,94 @@ func TestUDPFromThisMachineIsCounted(t *testing.T) {
 		up, down, server := counter.Up.Load(), counter.Down.Load(), counter.ServerDown.Load()
 		if up < 5000 || down < 5000 || server < 5000 {
 			t.Errorf("%s: counted up %d, down %d, from the server %d — want the 5000 bytes each way", label, up, down, server)
+		}
+	}
+}
+
+// A program's UDP flow goes on over the server that has taken the place of the one
+// it was on: sing-box does not notice that an association has ended, and sent the
+// rest of the flow, a call or a game, into nothing.
+func TestAUDPFlowGoesOverToThePresentServer(t *testing.T) {
+	withFakeEngines(t)
+	prev := legLook
+	legLook = 10 * time.Millisecond
+	t.Cleanup(func() { legLook = prev })
+	for _, password := range []bool{false, true} {
+		legOn := func(name string) (*leg, func()) {
+			port, stop := fakeSOCKSServer(t, password, name)
+			l := newLeg(name)
+			l.socks = port
+			return l, stop
+		}
+		first, stop := legOn("first")
+		to := newLegSwitch(first)
+		port, err := startCountingForwarder(t.Context(), "127.0.0.1", 0, to, relayLabelTUN)
+		if err != nil {
+			t.Fatal(err)
+		}
+		relay, asked := associate(t, net.JoinHostPort("127.0.0.1", strconv.Itoa(port)), password)
+		asked.SetDeadline(time.Time{}) //nolint:errcheck
+		u, err := net.ListenUDP("udp", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer u.Close()
+		msg := append([]byte{0, 0, 0, 1, 1, 1, 1, 1, 0, 123}, "hello "...)
+		answers := func() string { // by the server that echoed it
+			u.WriteToUDP(msg, relay)                                 //nolint:errcheck
+			u.SetReadDeadline(time.Now().Add(50 * time.Millisecond)) //nolint:errcheck
+			buf := make([]byte, 64)
+			n, _, err := u.ReadFromUDP(buf)
+			if err != nil {
+				return ""
+			}
+			return string(buf[len(msg):n])
+		}
+		by := func(name string) {
+			t.Helper()
+			waitUntil(t, "the flow goes through "+name, 5*time.Second, func() bool { return answers() == name })
+		}
+		by("first")
+
+		// The server dies, and another takes its place.
+		second, _ := legOn("second")
+		to.follow(second)
+		by("first") // its own server, while there is one
+		stop()
+		to.drop(first, "it has stopped answering")
+		by("second")
+		if n := second.counter.Down.Load(); n == 0 {
+			t.Error("what goes through the second is not counted there")
+		}
+
+		// It lies idle on a server that has been left.
+		third, _ := legOn("third")
+		to.follow(third)
+		to.mu.Lock()
+		for r := range second.relays {
+			r.quiet, r.moved = time.Now().Add(-2*relayQuiet), r.bytes()
+		}
+		to.mu.Unlock()
+		waitUntil(t, "the second server is let go", 5*time.Second, func() bool { return oldLegs(to) == 0 })
+		by("third")
+
+		// The program ends it, or the session does.
+		if password {
+			asked.Close()
+			waitUntil(t, "the relay ends", 5*time.Second, func() bool {
+				to.mu.Lock()
+				defer to.mu.Unlock()
+				return len(third.relays) == 0
+			})
+		} else {
+			to.close()
+			asked.SetReadDeadline(time.Now().Add(5 * time.Second)) //nolint:errcheck
+			if _, err := asked.Read(make([]byte, 1)); err == nil || errors.Is(err, os.ErrDeadlineExceeded) {
+				t.Errorf("after the session the client's connection: %v", err)
+			}
+		}
+		if got := answers(); got != "" {
+			t.Errorf("after its end the flow is answered by %s", got)
 		}
 	}
 }
