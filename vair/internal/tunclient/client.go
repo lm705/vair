@@ -72,7 +72,13 @@ type Client struct {
 	blockMu   sync.Mutex
 	block     bool
 	serverIPs []string
+
+	// follows: another tunnel starts right after this one's stop.
+	follows atomic.Bool
 }
+
+// TunnelFollows says, before StopForHandover, that the next tunnel starts at once.
+func (h *Client) TunnelFollows() { h.follows.Store(true) }
 
 // HoldsBlock reports whether this tunnel's kill-switch is up.
 func (h *Client) HoldsBlock() bool {
@@ -116,7 +122,7 @@ func (h *Client) AllowServers(ips []string, allowLAN, ipv6Around bool) error {
 // answer, since a block outlives the helper that put it up.
 func (h *Client) StopForHandover() (kept bool, err error) {
 	keep := h.HoldsBlock()
-	_, err = h.call(&api.Request{Op: api.OpStop, KeepBlock: keep}, 15*time.Second)
+	_, err = h.call(&api.Request{Op: api.OpStop, KeepBlock: keep, TunnelFollows: keep && h.follows.Load()}, 15*time.Second)
 	return keep, err
 }
 

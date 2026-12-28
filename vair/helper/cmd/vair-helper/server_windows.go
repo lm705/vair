@@ -97,6 +97,7 @@ type server struct {
 	owner    *session // the connection whose tunnel runs; nil when none
 	iface    string   // the running tunnel's adapter
 	stack    string   // its TCP/IP stack: gvisor needs no inbound rule
+	dns      string   // the DNS server its adapter has
 	starting string   // the adapter of a tunnel being started
 	openIPv6 func()   // ends the running tunnel's IPv6 block; nil when it has none
 
@@ -138,6 +139,7 @@ func newServer(p paths, eng engine, sys system) *server {
 // rule. Its session block is kept for the next session (adoptBlock), and the
 // persistent block is left exactly as it is — that is the point of it.
 func (srv *server) startup() {
+	srv.sys.forgetNames()
 	srv.adoptBlock()
 	srv.sys.ghostSweep([]string{srv.p.engine, srv.p.winws2})
 	go srv.removeHiddenAdapters()
@@ -203,6 +205,7 @@ func (srv *server) shutdown() {
 	srv.turns.close(closeWait)
 	srv.stopTunnel()
 	srv.dropBlock()
+	srv.sys.releaseNames(0)
 	srv.stopDPIEngine()
 }
 
@@ -501,7 +504,7 @@ func (srv *server) startTUN(s *session, req *api.Request) error {
 	// stopped, a gap between them is not.
 	srv.stopTunnel()
 
-	iface, stack := ifaceFromConfig(cfg), stackFromConfig(cfg)
+	iface, stack, dns := ifaceFromConfig(cfg), stackFromConfig(cfg), dnsFromConfig(cfg)
 	// Named under adapterMu: a hidden adapter's removal either finished
 	// before this or sees the name taken (the name is the device's GUID too,
 	// so a removal now would take the record this start brings back).
@@ -532,7 +535,12 @@ func (srv *server) startTUN(s *session, req *api.Request) error {
 	startBlock := false
 	if req.KillSwitch {
 		o := wfp.BlockOptions{Starting: true, Apps: srv.p.blockApps(), LAN: req.AllowLAN, V6Around: req.IPv6Around}
+		// Ahead of the block, or a name asked in between is lost to it.
+		srv.holdNames(dns)
 		if err := srv.setBlock(s, o); err != nil {
+			if !hadBlock {
+				srv.sys.releaseNames(0)
+			}
 			log.Printf("block before the engine for %s: %v", iface, err)
 			s.logf(api.LogLine{Src: "helper", Lvl: "warn",
 				Text: "kill-switch: the block could not be put up before the engine starts — " + err.Error() + ". It goes up with the tunnel"})
@@ -566,7 +574,7 @@ func (srv *server) startTUN(s *session, req *api.Request) error {
 	}
 
 	srv.mu.Lock()
-	srv.owner, srv.iface, srv.stack = s, iface, stack
+	srv.owner, srv.iface, srv.stack, srv.dns = s, iface, stack, dns
 	srv.mu.Unlock()
 
 	if req.BlockIPv6 {
@@ -590,6 +598,7 @@ func (srv *server) startTUN(s *session, req *api.Request) error {
 				undoStartBlock()
 			}
 		}
+		srv.sys.releaseNames(namesHeldPast)
 	} else {
 		srv.dropBlock()
 	}
@@ -636,7 +645,7 @@ func (srv *server) engineDied(s *session, run int) {
 func (srv *server) stopTunnel() {
 	srv.mu.Lock()
 	had, stack, openIPv6 := srv.owner != nil, srv.stack, srv.openIPv6
-	srv.owner, srv.iface, srv.stack, srv.openIPv6 = nil, "", "", nil
+	srv.owner, srv.iface, srv.stack, srv.dns, srv.openIPv6 = nil, "", "", "", nil
 	srv.mu.Unlock()
 	if !had && !srv.eng.running() {
 		return
@@ -673,6 +682,12 @@ func (srv *server) stop(s *session, req *api.Request) error {
 	if ok, holder := srv.mayDrive(s); !ok {
 		return fmt.Errorf("the tunnel belongs to %s's session", holder)
 	}
+	if req.KeepBlock && req.TunnelFollows && srv.hasBlock() {
+		srv.mu.Lock()
+		dns := srv.dns
+		srv.mu.Unlock()
+		srv.holdNames(dns)
+	}
 	srv.stopTunnel()
 	if req.KeepBlock {
 		srv.keepBlock()
@@ -680,6 +695,22 @@ func (srv *server) stop(s *session, req *api.Request) error {
 		srv.dropBlock()
 	}
 	return nil
+}
+
+// namesHeldPast is how long name lookups stay held once the adapter is there: it
+// gets its DNS server a moment later.
+const namesHeldPast = 3 * time.Second
+
+// holdNames sends name lookups to server, the tunnel's own, while a block stands
+// and the adapter does not (winsys.HoldNames). It goes with the block at the
+// latest.
+func (srv *server) holdNames(server string) {
+	if server == "" {
+		return
+	}
+	if err := srv.sys.holdNames(server); err != nil {
+		log.Printf("names asked before the tunnel is there will fail: %v", err)
+	}
 }
 
 // killSwitch is kill_switch: the block put up or taken down for the running
@@ -722,6 +753,7 @@ func (srv *server) sessionBlock(s *session, req *api.Request) error {
 		return nil
 	}
 	o := wfp.BlockOptions{Apps: srv.p.blockApps(), LAN: req.AllowLAN}
+	srv.sys.releaseNames(0) // no tunnel is coming
 	return srv.setBlock(s, o)
 }
 
@@ -819,6 +851,7 @@ func (srv *server) dropBlock() {
 		srv.blockKept = nil
 	}
 	srv.mu.Unlock()
+	srv.sys.releaseNames(0)
 	if c != nil {
 		c()
 	}
@@ -851,6 +884,7 @@ func (srv *server) keepBlock() {
 		}
 		srv.mu.Unlock()
 		if c != nil {
+			srv.sys.releaseNames(0)
 			c()
 			log.Printf("no session came back within %s: the session block is down", handoverGrace)
 		}

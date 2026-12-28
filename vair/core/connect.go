@@ -181,6 +181,9 @@ func (p *connPlan) connect(gen int64) bool {
 
 	// Proxy after proxy leaves the system proxy set: nothing goes out directly
 	// between the two.
+	if p.mode == ModeTUN {
+		tunnelFollows(cm)
+	}
 	stopConnectionLocked(cm, p.mode == ModeProxy, false)
 	// After the teardown, and in both modes: a sweep an earlier disconnect left
 	// running removes adapters and kills engines by path, the ones about to be

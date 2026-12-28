@@ -24,6 +24,12 @@ type system interface {
 	removePersistent() error
 	persistentPresent() (present, known bool)
 	luid(iface string) (uint64, error)
+	// holdNames sends name lookups to the tunnel's DNS server from before one
+	// tunnel ends until the next is there; releaseNames ends that, forgetNames
+	// what a service that died left of it.
+	holdNames(server string) error
+	releaseNames(after time.Duration)
+	forgetNames()
 	legacyPresent() bool
 	releaseLegacy() error
 
@@ -52,6 +58,10 @@ func (realSystem) installPersistent(o wfp.BlockOptions) error          { return 
 func (realSystem) removePersistent() error                             { return wfp.RemovePersistent() }
 func (realSystem) persistentPresent() (bool, bool)                     { return wfp.PersistentPresent() }
 func (realSystem) luid(iface string) (uint64, error)                   { return wfp.InterfaceLUID(iface) }
+
+func (realSystem) holdNames(server string) error    { return winsys.HoldNames(server) }
+func (realSystem) releaseNames(after time.Duration) { winsys.ReleaseNames(after) }
+func (realSystem) forgetNames()                     { winsys.ForgetNames() }
 
 // legacyPresent: a Windows Firewall block of the kind builds before 2.7.0 put
 // up — the default outbound action at Block — with our rule group still there

@@ -275,6 +275,11 @@ type Request struct {
 	// when the connection that kept it goes away.
 	KeepBlock bool `json:"keep_block,omitempty"`
 
+	// TunnelFollows, on a stop that keeps the block, says that another tunnel
+	// starts right after it: name lookups are held for that one (Windows). A
+	// helper that does not know it leaves them to fail.
+	TunnelFollows bool `json:"tunnel_follows,omitempty"`
+
 	// PlainDNS, on lookup, asks over plain DNS on port 53 — for a server the app
 	// has found not to answer over HTTPS.
 	PlainDNS bool `json:"plain_dns,omitempty"`

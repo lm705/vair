@@ -18,6 +18,19 @@ type tunStopper interface {
 	Close()
 }
 
+// tunnelFollows is called before a teardown that another tunnel comes right
+// after: name lookups made in between wait for it instead of failing. The helper
+// alone does that (winsys.HoldNames): a copy that ran the tunnel itself and was
+// closed in between would leave Windows with no DNS at all.
+func tunnelFollows(cm *connManager) {
+	cm.mu.Lock()
+	remote := cm.tunRemote
+	cm.mu.Unlock()
+	if h, ok := remote.(*tunclient.Client); ok {
+		h.TunnelFollows()
+	}
+}
+
 // stopRemoteTunnel asks the helper to take the tunnel down — the interface, the
 // routes, its nftables rules — and closes the connection to it. Closing alone
 // would do it too, a dropped owner being a teardown; asking brings back what
