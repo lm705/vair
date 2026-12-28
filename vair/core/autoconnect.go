@@ -91,6 +91,13 @@ func autoThresholdLocked() int {
 	return 2
 }
 
+// autoKeepsOpen is the user's choice for a working server that AUTO leaves.
+func autoKeepsOpen() bool {
+	settingsMu.RLock()
+	defer settingsMu.RUnlock()
+	return appSettings.AutoKeepConnections
+}
+
 // autoHealthInterval is the time between two checks of the connection.
 func autoHealthInterval() time.Duration {
 	settingsMu.RLock()
@@ -177,10 +184,9 @@ type autoSupervisor struct {
 type autoLeaving struct {
 	reason string // for the panel
 	ended  string // for the session log
-	// open has the connections that are open end where they are (handOver): the
-	// server works, and nobody has asked for it to be left at once. A new one
-	// that does not answer changes nothing then.
-	open bool
+	// works: it goes on answering, and stays in use when none of the others does
+	// (connPlan.inPlace, stay). open leaves the connections that are open on it.
+	works, open bool
 	// only are the servers worth leaving it for while it is still in use, by
 	// link; nil for any.
 	only map[string]bool
@@ -294,7 +300,7 @@ func (s *autoSupervisor) connected(cs ConnState, r autoRules, gen int64) {
 	if autoOwns(cs) && time.Since(cs.StartedAt) >= r.dwell && time.Now().After(s.stay) &&
 		!autoConnInPool(cs, r.pool) && len(autoCandidates(r.pool, cs.ConnRaw, nil)) > 0 {
 		vlog("info", "auto: %s is no longer among the candidates (its tab was deselected, or its exclude filter hides it) — switching", cs.EntryName)
-		s.move(cs, r, gen, autoLeaving{reason: "tabs changed", ended: "auto: no longer among the candidates", open: true})
+		s.move(cs, r, gen, autoLeaving{reason: "tabs changed", ended: "auto: no longer among the candidates", works: true, open: autoKeepsOpen()})
 		return
 	}
 	s.learnAddresses(cs, r)
@@ -378,7 +384,7 @@ func (s *autoSupervisor) switchNow(cs ConnState, r autoRules, gen int64) {
 		autoKickSoon()
 		return
 	}
-	if !s.move(cs, r, gen, autoLeaving{reason: "manual switch", ended: "switched by hand", open: keepConnectionsOpen()}) {
+	if !s.move(cs, r, gen, autoLeaving{reason: "manual switch", ended: "switched by hand", works: true, open: keepConnectionsOpen()}) {
 		autoKickSoon()
 		return
 	}
@@ -395,7 +401,7 @@ func (s *autoSupervisor) tooSlow(cs ConnState, r autoRules, gen int64, reason st
 		}
 		return
 	}
-	leaving := autoLeaving{reason: reason, ended: "auto: " + reason, open: true}
+	leaving := autoLeaving{reason: reason, ended: "auto: " + reason, works: true, open: autoKeepsOpen()}
 	// One that has left the tabs has no figure to beat: any other will do.
 	if autoListed(r.pool, cs.ConnRaw) {
 		leaving.only = map[string]bool{}
@@ -833,7 +839,7 @@ func (s *autoSupervisor) connectBest(r autoRules, gen int64, first, except, reas
 func (s *autoSupervisor) connectTo(c autoCand, mode ConnMode, gen int64, reason string) bool {
 	p := s.leaving.ready
 	if p != nil && p.entries[0].Raw == c.raw && p.mode == mode {
-		p.keepOpen = true // moveOver, which has the dead server's connections end
+		p.inPlace, p.stay = true, true
 	} else {
 		var why string
 		if p, why = planConnection([]*ConfigEntry{c.entry}, c.tabID, mode); why != "" {
@@ -843,7 +849,7 @@ func (s *autoSupervisor) connectTo(c autoCand, mode ConnMode, gen int64, reason 
 		if mode == ModeTUN {
 			s.lastTUN = time.Now()
 		}
-		p.keepOpen = s.leaving.open
+		p.inPlace, p.stay, p.keepOpen = s.leaving.works, s.leaving.works, s.leaving.open
 	}
 	if !p.connect(gen) {
 		return false

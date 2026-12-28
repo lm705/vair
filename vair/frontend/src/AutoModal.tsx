@@ -825,6 +825,14 @@ export default function AutoModal({
               opt('0', 'the check is off: auto-connect stays on a working server however slow it is.'),
             ])}
             <div className="modal-row">
+              <span className="modal-row-label">{tt('Keep open connections when leaving a slow server')}</span>
+              <Toggle on={!!stg?.auto_keep_connections} onChange={(v) => apply({ auto_keep_connections: v })} />
+            </div>
+            {hint('What happens to the open connections when AUTO leaves a working server: one slower than Max latency, or one whose tab is no longer among the candidate tabs. Applies from the next change of server. In both states the new server is checked while the current one is still in use, and if it does not answer, the current connection stays. When the server has stopped answering, the connections that wait for it are always closed. In TUN mode a server in the local network or at an IPv6 address is an exception: before the change to it the current connection ends, with everything that is open.', [
+              whenOn('the open connections finish on the slow server, and new ones go through the new one. A long download, or a site that the browser keeps open, stays on the slow server until it is over. A connection that carries nothing for 5 minutes is closed.'),
+              whenOff('they end as soon as the new server has answered, and programs open them again through it; UDP flows go on through it. Nothing goes through the slow server any more.', true),
+            ])}
+            <div className="modal-row">
               <span className="modal-row-label">{tt('Switch tolerance (ms)')}</span>
               <NumField value={stg?.auto_switch_tolerance_ms ?? 20} min={0} max={5000} onCommit={(v) => apply({ auto_switch_tolerance_ms: v })} />
             </div>

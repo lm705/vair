@@ -92,7 +92,6 @@ func TestATunnelIsLedToAServerOfEitherEngine(t *testing.T) {
 	parts := sessionParts{legs: legs}
 	for row := 1; row <= 2; row++ {
 		p := tunPlan(t, row)
-		p.keepOpen = true
 		if why := p.unfit(up, parts); why == "" {
 			t.Errorf("row %d: led there by a tunnel bound to its server", row)
 		}
@@ -105,7 +104,6 @@ func TestATunnelIsLedToAServerOfEitherEngine(t *testing.T) {
 	legs.tunnel.builtAs(hybridTUNConfig(session, at.nodes, "vair-test", 1081))
 	for row := 1; row <= 2; row++ {
 		p := tunPlan(t, row)
-		p.keepOpen = true
 		if why := p.unfit(up, parts); why != "" {
 			t.Errorf("row %d: %s", row, why)
 		}

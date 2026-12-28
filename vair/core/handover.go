@@ -14,14 +14,16 @@ import (
 //
 // The new server's engine is started beside the one in use and asked whether it
 // carries anything. Only then do new connections go to it; the ones that are
-// open stay on the old server until they are over (leg.go). The local ports, the
-// system proxy, the tunnel with its routes, the kill-switch stay as they are, so
-// there is no moment in which anything could go past the VPN. A server that does
-// not answer changes nothing: the connection that is up stays.
+// open stay on the old server until they are over (leg.go), or are closed, for
+// their programs to open them again on the new one (connPlan.keepOpen). The local
+// ports, the system proxy, the tunnel with its routes, the kill-switch stay as
+// they are, so there is no moment in which anything could go past the VPN. With
+// the tunnel made anew, the seconds between the two are refusals under the
+// kill-switch, and without it the user's own address.
 
 // errNewSession is a change of server that takes a connection made from the
 // beginning.
-var errNewSession = errors.New("the open connections cannot be kept")
+var errNewSession = errors.New("not within the current connection")
 
 // errNoAnswer is a server that was tried while another stays in use.
 var errNoAnswer = errors.New("the server does not answer")
@@ -32,6 +34,10 @@ func keepConnectionsOpen() bool {
 	defer settingsMu.RUnlock()
 	return appSettings.KeepConnections
 }
+
+// besideWithin is how long a server picked by hand may take to answer beside the
+// one in use, which the user has left. After that the connection is made anew.
+const besideWithin = 5 * time.Second
 
 // upNow is the connection as it is, and what it runs on.
 func (cm *connManager) upNow() (ConnState, sessionParts) {
@@ -89,10 +95,26 @@ func (p *connPlan) handOver(ctx context.Context, cm *connManager) error {
 		p.dropReady()
 		return fmt.Errorf("%w: %s", errNewSession, why)
 	}
+	if was.NoAnswer && !p.standby {
+		p.keepOpen, p.stay = false, false // nothing there to keep
+	}
 	if p.ready == nil {
 		trying(p.name)
 		defer trying("")
-		if err := p.startBeside(ctx, cm); err != nil {
+		within, done := ctx, func() {}
+		if !p.stay {
+			within, done = context.WithTimeout(ctx, besideWithin)
+		}
+		if was.NoAnswer && p.mode == ModeTUN {
+			silentTunnel.Add(1)
+			defer silentTunnel.Add(-1)
+		}
+		err := p.startBeside(within, cm)
+		if within.Err() != nil && ctx.Err() == nil {
+			err = errNoAnswer
+		}
+		done()
+		if err != nil {
 			return err
 		}
 	}
@@ -103,7 +125,7 @@ func (p *connPlan) handOver(ctx context.Context, cm *connManager) error {
 // nothing speaks against it.
 func (p *connPlan) unfit(was ConnState, parts sessionParts) string {
 	switch {
-	case was.Status != ConnConnected || was.Checking || was.NoAnswer && !p.standby:
+	case was.Status != ConnConnected || was.Checking:
 		return "there is no working connection"
 	case was.Mode != p.mode:
 		return "the mode is another"
@@ -243,14 +265,16 @@ func (p *connPlan) moveOver(ctx context.Context, cm *connManager) error {
 		st = p.proxyState(b.ports)
 	}
 	session := cm.goesUp(st, parts, b.facts)
-	how := "open connections stay on " + was.EntryName
-	if p.standby {
-		// Their programs open them again on the new server at once, instead of
-		// waiting for an answer that is not coming. Not before the session has
-		// its new number: an engine that ends is the end of the old one
-		// (watchSession).
-		how = "in place of " + was.EntryName
+	how := "in place of " + was.EntryName
+	// Not before the session has its new number: an engine that ends is the end of
+	// the old one (watchSession).
+	switch {
+	case p.standby:
 		go parts.legs.abandon(left)
+	case p.keepOpen:
+		how = "open connections stay on " + was.EntryName
+	default:
+		go parts.legs.dropOld("another has been chosen")
 	}
 	if err := verifyCarriesTraffic(ctx, cm, session, p.mode); err != nil {
 		return err

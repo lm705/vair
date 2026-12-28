@@ -390,6 +390,16 @@ func (s *legSwitch) abandon(l *leg) {
 // goesOn reports whether it is one an abandoned server still serves.
 func (r *relay) goesOn(now time.Time) bool { return now.Sub(r.heard) < relayAbandoned }
 
+// dropOld ends every earlier server's part.
+func (s *legSwitch) dropOld(why string) {
+	s.mu.Lock()
+	old := slices.Clone(s.old)
+	s.mu.Unlock()
+	for _, l := range old {
+		s.drop(l, why)
+	}
+}
+
 func (s *legSwitch) finish(l *leg) {
 	l.stop()
 	s.mu.Lock()

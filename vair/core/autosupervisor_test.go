@@ -3,6 +3,7 @@ package core
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -466,10 +467,10 @@ func TestASlowServerStaysWhenTheFasterOneDoesNotAnswer(t *testing.T) {
 	setResult(t, st.tab, 0, 500, 0)
 	setResult(t, st.tab, 1, 50, 0)
 	setResult(t, st.tab, 2, 600, 0)
-	var open []bool
+	var stays []bool
 	st.connect = func(c autoCand, _ ConnMode, _ int64, _ string) bool {
 		st.tried = append(st.tried, c.entry.snap().Name)
-		open = append(open, st.leaving.open)
+		stays = append(stays, st.leaving.works)
 		return false // handOver: the connection that was up still is
 	}
 	number := st.up("A")
@@ -478,8 +479,8 @@ func TestASlowServerStaysWhenTheFasterOneDoesNotAnswer(t *testing.T) {
 	r := readAutoRules()
 	st.tooSlow(cs, r, userConnGen.Load(), "too slow 500ms")
 	st.triedAre("B")
-	if len(open) != 1 || !open[0] {
-		t.Errorf("open connections kept: %v", open)
+	if len(stays) != 1 || !stays[0] {
+		t.Errorf("it is tried beside the one in use: %v", stays)
 	}
 	if now := st.cm.snap(); now.Session != number || now.Status != ConnConnected {
 		t.Errorf("the connection did not stay: %+v", now)
@@ -497,22 +498,23 @@ func TestASlowServerStaysWhenTheFasterOneDoesNotAnswer(t *testing.T) {
 	st.triedAre()
 }
 
-// A dead server's connections are dead with it, and one picked by hand keeps
-// them only when the user wants that.
+// A dead server's connections are dead with it. One picked by hand and one that
+// AUTO leaves for a faster one keep them only when the user wants that, each by a
+// setting of its own.
 func TestWhichServersAreLeftWithTheirConnectionsOpen(t *testing.T) {
 	st := newAutoStand(t, "A", "B")
 	setResult(t, st.tab, 0, 30, 0)
 	setResult(t, st.tab, 1, 60, 0)
 	st.works["B"] = true
-	var open []bool
+	var open []string
 	st.connect = func(c autoCand, _ ConnMode, _ int64, _ string) bool {
-		open = append(open, st.leaving.open)
+		open = append(open, fmt.Sprint(st.leaving.works, st.leaving.open))
 		st.up(c.entry.snap().Name)
 		return true
 	}
 	r := readAutoRules()
-	for _, keep := range []bool{false, true} {
-		withAutoSettings(t, func(s *AppSettings) { s.KeepConnections = keep })
+	for _, keep := range [][2]bool{{false, false}, {true, false}, {false, true}} {
+		withAutoSettings(t, func(s *AppSettings) { s.KeepConnections, s.AutoKeepConnections = keep[0], keep[1] })
 		st.up("A")
 		st.switchNow(st.cm.snap(), r, userConnGen.Load())
 		st.up("A")
@@ -522,11 +524,15 @@ func TestWhichServersAreLeftWithTheirConnectionsOpen(t *testing.T) {
 				waitUntil(t, "the search is over", time.Second, st.search.over)
 			}
 		}
+		st.up("A")
+		autoLiveRtt.Store(500)
+		st.tooSlow(st.cm.snap(), r, userConnGen.Load(), "too slow 500ms")
 	}
-	if want := []bool{false, false, true, false}; !reflect.DeepEqual(open, want) {
-		t.Errorf("open: %v, want %v (by hand, dead; and with the setting on)", open, want)
+	const cut, kept, dead = "true false", "true true", "false false"
+	if want := []string{cut, dead, cut, kept, dead, cut, cut, dead, kept}; !reflect.DeepEqual(open, want) {
+		t.Errorf("works and open:\n%q, want\n%q (by hand, dead, slow; with either setting on)", open, want)
 	}
-	if st.leaving.open || st.leaving.reason != "" {
+	if st.leaving.works || st.leaving.reason != "" {
 		t.Error("the move is over, and its terms still stand")
 	}
 }

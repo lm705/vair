@@ -30,11 +30,15 @@ type connPlan struct {
 	engine  string                   // "xray" or "singbox"; "" when it takes both
 	halves  []enginecfg.ChainSegment // the two halves of a chain that takes both
 
-	// keepOpen leaves the connections that are open on the server they began on,
-	// where that can be done (handOver). kept is why there was no change of
-	// server after all, when the connection that was up still is.
-	keepOpen bool
-	kept     error
+	// inPlace has this server take the place of the one in use within the
+	// connection that is up, where that can be done (handOver). keepOpen leaves the
+	// connections that are open then on the server they began on; the others end
+	// once this one has answered.
+	inPlace, keepOpen bool
+	// stay has the connection that is up go on when this server does not answer,
+	// and kept is why it did.
+	stay bool
+	kept error
 
 	// again is the connection that is up made once more (Reconnect), and forAuto
 	// that it was AUTO's, and is to be so after it.
@@ -125,10 +129,13 @@ func (p *connPlan) connectByUser() {
 	// does not move it to another server on its own account.
 	autoWant.Store(true)
 	autoLiveRtt.Store(0)
-	p.keepOpen = keepConnectionsOpen() && !p.again
-	ended := "switched by hand"
-	if p.again {
-		ended = "reconnected by hand"
+	ended := "reconnected by hand"
+	if !p.again {
+		ended = "switched by hand"
+		// A server picked by hand is gone to, and the one before is left at once,
+		// unless the user wants the open connections kept.
+		p.inPlace, p.keepOpen = true, keepConnectionsOpen()
+		p.stay = p.keepOpen
 	}
 	go func() {
 		state.conn.actionMu.Lock()
@@ -146,7 +153,7 @@ func (p *connPlan) connectByUser() {
 	}()
 }
 
-// connect ends the connection that is up, if any, and makes this one. It
+// connect makes this connection, in the place of the one that is up, if any. It
 // reports whether the connection is up with traffic going through it; when not,
 // the reason is on the connection bar. gen is userConnGen as the caller knew
 // it: a connect or disconnect by the user since then ends the attempt, and the
@@ -160,22 +167,25 @@ func (p *connPlan) connect(gen int64) bool {
 		return false
 	}
 
-	if p.keepOpen {
+	if p.inPlace {
 		up := cm.snap().Session
 		err := p.handOver(ctx, cm)
-		if err == nil {
+		switch {
+		case err == nil:
 			return true
-		}
-		if !errors.Is(err, errNewSession) {
-			if up == cm.snap().Session && ctx.Err() == nil {
-				vlog("warning", "connect %s: %v — the current connection stays", p.name, err)
-				p.kept = err
-			} else {
-				p.failed(ctx, cm, err)
-			}
+		case errors.Is(err, errNewSession):
+			vlog("info", "connect %s: %v", p.name, err)
+		case up != cm.snap().Session || ctx.Err() != nil:
+			p.failed(ctx, cm, err)
 			return false
+		case p.stay:
+			vlog("warning", "connect %s: %v — the current connection stays", p.name, err)
+			p.kept = err
+			return false
+		default:
+			// What is wrong with it is told of a connection of its own.
+			vlog("info", "connect %s: beside the current connection: %v", p.name, err)
 		}
-		vlog("info", "connect %s: %v", p.name, err)
 		p.standby = false // the others will be gone
 	}
 

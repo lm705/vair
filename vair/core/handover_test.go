@@ -68,7 +68,14 @@ func lines(read func() string, n int) (last string) {
 
 func smooth(t *testing.T, row int) *connPlan {
 	p := plan(t, ModeProxy, row)
-	p.keepOpen = true
+	p.inPlace, p.keepOpen, p.stay = true, true, true
+	return p
+}
+
+// picked is a server chosen by hand, with nothing to be kept.
+func picked(t *testing.T, row int) *connPlan {
+	p := plan(t, ModeProxy, row)
+	p.inPlace = true
 	return p
 }
 
@@ -166,13 +173,49 @@ func TestWithoutKeepingThemOpenConnectionsEnd(t *testing.T) {
 	if !connectNow(plan(t, ModeProxy, 0)) {
 		t.Fatal(state.conn.snap().ErrMsg)
 	}
+	before, legs := state.conn.snap(), state.conn.legs
+	first := legs.now.engines[0]
 	read, _ := stream(t)
 	read()
-	if !connectNow(plan(t, ModeProxy, 1)) {
+	markNoAnswer(state.conn, before.Session, true) // nor does it matter that it was dead
+	if !connectNow(picked(t, 1)) {
 		t.Fatal(state.conn.snap().ErrMsg)
+	}
+	cs := state.conn.snap()
+	if cs.EntryName != "second" || cs.NoAnswer || cs.HTTPPort != before.HTTPPort || state.conn.legs != legs {
+		t.Errorf("not in the same connection: %+v", cs)
 	}
 	if got := lines(read, 100000); got != "" {
 		t.Errorf("the open connection goes on through %q", got)
+	}
+	waitUntil(t, "the first engine is stopped", 3*time.Second, func() bool {
+		select {
+		case <-first.gone:
+			return oldLegs(legs) == 0
+		default:
+			return false
+		}
+	})
+	if got := serverNow(t); got != fakeSecond {
+		t.Errorf("a new connection goes to %q", got)
+	}
+}
+
+// One picked by hand that does not answer is gone to all the same, and the
+// connection bar says what is wrong with it.
+func TestAPickedServerThatDoesNotAnswer(t *testing.T) {
+	withFakeEngines(t, fakeLink(fakeWorks, "works"), fakeLink(fakeRefuses, "refuses"), fakeLink(fakeSilent, "silent"))
+	for row, want := range map[int]string{1: "of the reason", 2: "no traffic"} {
+		if !connectNow(plan(t, ModeProxy, 0)) {
+			t.Fatal(state.conn.snap().ErrMsg)
+		}
+		p := picked(t, row)
+		if connectNow(p) || p.kept != nil {
+			t.Fatalf("row %d: connected, or the one before is kept: %v", row, p.kept)
+		}
+		if cs := state.conn.snap(); cs.Status != ConnError || !strings.Contains(cs.ErrMsg, want) {
+			t.Errorf("row %d: %q, %q", row, cs.Status, cs.ErrMsg)
+		}
 	}
 }
 
@@ -252,10 +295,10 @@ func TestWhatTakesASessionOfItsOwn(t *testing.T) {
 	if why := smooth(t, 2).unfit(up, parts); why == "" {
 		t.Error("the same server")
 	}
-	silent := up
-	silent.NoAnswer = true
-	if why := p.unfit(silent, parts); why == "" {
-		t.Error("from a server that does not answer")
+	unsure := up
+	unsure.Checking = true
+	if why := p.unfit(unsure, parts); why == "" {
+		t.Error("while the connection is still being checked")
 	}
 	tun := *p
 	tun.mode = ModeTUN
