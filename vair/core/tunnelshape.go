@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 
+	"vair/helper/api"
 	"vair/internal/enginecfg"
 	"vair/internal/link"
 	"vair/internal/osutil"
@@ -83,6 +84,10 @@ func (t *tunnelShape) lead(s *legSwitch) error {
 	}
 	// Asked under the lock: two callers at once must not leave the older list.
 	servers, nodes := s.inUse()
+	if len(servers) > api.MaxServerIPs {
+		// The block takes no more, and one of those left out could be in use.
+		return fmt.Errorf("%d servers at once", len(servers))
+	}
 	if t.allow != nil {
 		if err := t.allow(servers); err != nil {
 			return err

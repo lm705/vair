@@ -2,6 +2,7 @@ package core
 
 import (
 	"bufio"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -10,6 +11,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"vair/helper/api"
 
 	"vair/internal/enginecfg"
 	"vair/internal/link"
@@ -385,17 +387,18 @@ func TestOurOwnConnectionIsNotTakenBackIn(t *testing.T) {
 			return false
 		}
 	}
-	if !ask(9) || to.expect() {
+	tried, other := to.expect("198.51.100.8"), to.expect("198.51.100.10")
+	if !ask(9) || to.cameBack(tried) {
 		t.Error("a site was refused")
 	}
-	if ask(7) || !to.expect() {
+	if ask(7) || to.cameBack(tried) {
 		t.Error("the present server's own address went to the engine")
 	}
-	to.expect("198.51.100.8")
-	if ask(8) || !to.expect() {
+	if ask(8) || !to.cameBack(tried) || to.cameBack(other) {
 		t.Error("the address of the server being tried went to the engine")
 	}
-	if !ask(8) {
+	to.forget(tried)
+	if !ask(8) || ask(10) {
 		t.Error("it is refused after the attempt is over")
 	}
 }
@@ -439,13 +442,25 @@ func TestATunnelFitsAnotherServer(t *testing.T) {
 		}
 	}
 	check("at first", true, false, true)
-	legs.expect("198.51.100.2")
+	tried := legs.expect("198.51.100.2")
 	check("while it is tried", true, true, true)
 	legs.begin(nopConn{})
 	legs.follow(second)
+	legs.forget(tried)
 	check("after the change", true, true, false)
 	legs.drop(first, "test")
 	check("when the first is over", false, true, false)
+
+	// The block takes so many addresses, and would leave out one in use.
+	var many []string
+	for i := range api.MaxServerIPs {
+		many = append(many, fmt.Sprintf("203.0.113.%d", i+1))
+	}
+	tried = legs.expect(many...)
+	if err := tunnel.lead(legs); err == nil || has("vpn-servers.srs", "203.0.113.1/32") {
+		t.Errorf("nine servers at once: %v", err)
+	}
+	legs.forget(tried)
 
 	settingsMu.Lock()
 	appSettings.IPv6Mode = enginecfg.IPv6Direct

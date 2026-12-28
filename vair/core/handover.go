@@ -33,16 +33,47 @@ func keepConnectionsOpen() bool {
 	return appSettings.KeepConnections
 }
 
+// upNow is the connection as it is, and what it runs on.
+func (cm *connManager) upNow() (ConnState, sessionParts) {
+	cm.mu.Lock()
+	defer cm.mu.Unlock()
+	return cm.state, cm.sessionParts
+}
+
+// besideLeg is a new server's part of a connection, running beside the one in
+// use and found to answer, before anything goes to it.
+type besideLeg struct {
+	session  uint64 // the one it was started beside
+	leg      *leg
+	facts    *sessionFacts
+	ports    proxyPorts // of a proxy session
+	legs     *legSwitch // that expects its server; nil in proxy mode
+	expected *expectation
+}
+
+// drop ends it unused.
+func (b *besideLeg) drop() {
+	b.leg.stop()
+	b.release()
+}
+
+// release takes the server's address back from the tunnel, unless it is in use
+// by now.
+func (b *besideLeg) release() {
+	if b.legs == nil {
+		return
+	}
+	b.legs.forget(b.expected)
+	if err := b.legs.tunnel.lead(b.legs); err != nil {
+		vlog("warning", "tunnel: %v", err) // an address too many does no harm, and QUIC is as the server before had it
+	}
+}
+
 // handOver moves the connection that is up to this server. An error leaves the
 // connection as it is, unless it came up and was found to carry nothing: then it
 // is down, and the state says so. The caller holds actionMu.
 func (p *connPlan) handOver(ctx context.Context, cm *connManager) error {
-	cm.mu.Lock()
-	was, parts := cm.state, cm.sessionParts
-	cm.mu.Unlock()
-	if why := p.unfit(was, parts); why != "" {
-		return fmt.Errorf("%w: %s", errNewSession, why)
-	}
+	was, parts := cm.upNow()
 	trying := func(name string) {
 		cm.mu.Lock()
 		same := cm.state.Session == was.Session && cm.state.Status == ConnConnected
@@ -54,22 +85,25 @@ func (p *connPlan) handOver(ctx context.Context, cm *connManager) error {
 			state.broadcast(SSEEvent{Type: "conn_update", Payload: cm.snap()})
 		}
 	}
-	trying(p.name)
-	defer trying("")
-	if err := p.prepare(ctx); err != nil {
-		return err
+	if why := p.unfit(was, parts); why != "" {
+		p.dropReady()
+		return fmt.Errorf("%w: %s", errNewSession, why)
 	}
-	if p.mode == ModeTUN {
-		return p.handOverTunnel(ctx, cm, was, parts)
+	if p.ready == nil {
+		trying(p.name)
+		defer trying("")
+		if err := p.startBeside(ctx, cm); err != nil {
+			return err
+		}
 	}
-	return p.handOverProxy(ctx, cm, was, parts)
+	return p.moveOver(ctx, cm)
 }
 
 // unfit is why the session that is up cannot go on with this server, "" when
 // nothing speaks against it.
 func (p *connPlan) unfit(was ConnState, parts sessionParts) string {
 	switch {
-	case was.Status != ConnConnected || was.Checking || was.NoAnswer:
+	case was.Status != ConnConnected || was.Checking || was.NoAnswer && !p.standby:
 		return "there is no working connection"
 	case was.Mode != p.mode:
 		return "the mode is another"
@@ -83,7 +117,32 @@ func (p *connPlan) unfit(was ConnState, parts sessionParts) string {
 	return ""
 }
 
-func (p *connPlan) handOverProxy(ctx context.Context, cm *connManager, was ConnState, parts sessionParts) error {
+// dropReady ends a part that was started for nothing.
+func (p *connPlan) dropReady() {
+	if p.ready != nil {
+		p.ready.drop()
+		p.ready = nil
+	}
+}
+
+// startBeside starts this server's part beside the connection that is up and
+// asks it for an answer; p.ready is it. Nothing of the connection changes. An
+// error leaves nothing running.
+func (p *connPlan) startBeside(ctx context.Context, cm *connManager) error {
+	was, parts := cm.upNow()
+	if why := p.unfit(was, parts); why != "" {
+		return fmt.Errorf("%w: %s", errNewSession, why)
+	}
+	if err := p.prepare(ctx); err != nil {
+		return err
+	}
+	if p.mode == ModeTUN {
+		return p.startBesideTunnel(ctx, was, parts.legs)
+	}
+	return p.startBesideProxy(ctx, was)
+}
+
+func (p *connPlan) startBesideProxy(ctx context.Context, was ConnState) error {
 	ports := proxyPorts{http: was.HTTPPort, socks: was.SOCKSPort}
 	next, facts, err := p.proxyLeg(ctx, &ports)
 	if err != nil {
@@ -97,20 +156,11 @@ func (p *connPlan) handOverProxy(ctx context.Context, cm *connManager, was ConnS
 		next.stop()
 		return err
 	}
-	p.takeOver(&parts, was, next)
-	if !noSystemProxyEnabled() {
-		setSystemProxy(ports.http)
-	}
-	session := cm.goesUp(p.proxyState(ports), parts, facts)
-	if err := verifyCarriesTraffic(ctx, cm, session, ModeProxy); err != nil {
-		return err
-	}
-	p.holds(cm, session, parts, "")
-	vlog("info", "connected (proxy): %s — open connections stay on %s", p.name, was.EntryName)
+	p.ready = &besideLeg{session: was.Session, leg: next, facts: facts, ports: ports}
 	return nil
 }
 
-func (p *connPlan) handOverTunnel(ctx context.Context, cm *connManager, was ConnState, parts sessionParts) error {
+func (p *connPlan) startBesideTunnel(ctx context.Context, was ConnState, legs *legSwitch) error {
 	servers := p.nodes[0].Dials()
 	for _, s := range servers {
 		// The block and the routes make exceptions for one in the local network
@@ -119,22 +169,19 @@ func (p *connPlan) handOverTunnel(ctx context.Context, cm *connManager, was Conn
 			return fmt.Errorf("%w: the server is not at a public IPv4 address", errNewSession)
 		}
 	}
-	legs, tunnel := parts.legs, parts.legs.tunnel
-	session, ok := tunnel.fits(p.nodes)
+	session, ok := legs.tunnel.fits(p.nodes)
 	if !ok {
 		return fmt.Errorf("%w: the settings of the tunnel have changed", errNewSession)
 	}
 
 	// The new server is let out around the tunnel before anything dials it.
-	legs.expect(servers...)
-	taken := false
+	b := &besideLeg{session: was.Session, legs: legs, expected: legs.expect(servers...)}
 	defer func() {
-		if !taken {
-			legs.expect()
-			tunnel.lead(legs) //nolint:errcheck // an address too many does no harm
+		if p.ready == nil {
+			b.release()
 		}
 	}()
-	if err := tunnel.lead(legs); err != nil {
+	if err := legs.tunnel.lead(legs); err != nil {
 		return fmt.Errorf("%w: %v", errNewSession, err)
 	}
 	if !pause(ctx, tunnelTakesFiles) {
@@ -144,15 +191,15 @@ func (p *connPlan) handOverTunnel(ctx context.Context, cm *connManager, was Conn
 	if err != nil {
 		return err
 	}
-	facts := tunFacts(session, p.enginesInTUN())
-	legs.expect(servers...)
-	err = p.proves(ctx, next, facts.CheckURL)
-	if err != nil && legs.expect(servers...) {
+	b.leg, b.facts = next, tunFacts(session, p.enginesInTUN())
+	legs.cameBack(b.expected)
+	err = p.proves(ctx, next, b.facts.CheckURL)
+	if err != nil && legs.cameBack(b.expected) {
 		// It went into the tunnel: the engine has not read the file yet.
 		if pause(ctx, time.Second) {
-			err = p.proves(ctx, next, facts.CheckURL)
+			err = p.proves(ctx, next, b.facts.CheckURL)
 		}
-		if err != nil && legs.expect(servers...) {
+		if err != nil && legs.cameBack(b.expected) {
 			err = fmt.Errorf("%w: the tunnel takes the new server's connection in", errNewSession)
 		}
 	}
@@ -160,20 +207,60 @@ func (p *connPlan) handOverTunnel(ctx context.Context, cm *connManager, was Conn
 		next.stop()
 		return err
 	}
-	p.takeOver(&parts, was, next)
-	taken = true
-	parts.hopHTTPPort = next.http
-	if err := tunnel.lead(legs); err != nil {
-		vlog("warning", "tunnel: %v", err) // QUIC as the server before had it
+	p.ready = b
+	return nil
+}
+
+// moveOver has the connection go on with p.ready. What it is worth is seen by a
+// request through the whole of it. The caller holds actionMu.
+func (p *connPlan) moveOver(ctx context.Context, cm *connManager) error {
+	b := p.ready
+	p.ready = nil
+	was, parts := cm.upNow()
+	if ctx.Err() != nil || was.Session != b.session || was.Status != ConnConnected {
+		b.drop()
+		return errOvertaken
 	}
-	st := p.state(ConnConnected)
-	st.TUNIface = was.TUNIface
-	number := cm.goesUp(st, parts, facts)
-	if err := verifyCarriesTraffic(ctx, cm, number, ModeTUN); err != nil {
+	if p.standby {
+		p.tellBypass()
+	}
+	// New connections go to the new server from here on.
+	noteSessionEnded(was, parts.counter)
+	keepCount(parts.counter)
+	left := parts.legs.follow(b.leg)
+	parts.counter = b.leg.counter
+	b.release()
+
+	var st ConnState
+	if p.mode == ModeTUN {
+		parts.hopHTTPPort = b.leg.http
+		st = p.state(ConnConnected)
+		st.TUNIface = was.TUNIface
+	} else {
+		if !noSystemProxyEnabled() {
+			setSystemProxy(b.ports.http)
+		}
+		st = p.proxyState(b.ports)
+	}
+	session := cm.goesUp(st, parts, b.facts)
+	how := "open connections stay on " + was.EntryName
+	if p.standby {
+		// Their programs open them again on the new server at once, instead of
+		// waiting for an answer that is not coming. Not before the session has
+		// its new number: an engine that ends is the end of the old one
+		// (watchSession).
+		how = "in place of " + was.EntryName
+		go parts.legs.drop(left, "it has stopped answering")
+	}
+	if err := verifyCarriesTraffic(ctx, cm, session, p.mode); err != nil {
 		return err
 	}
-	p.holds(cm, number, parts, was.TUNIface)
-	vlog("info", "connected (TUN): %s — %s, open connections stay on %s", p.name, was.TUNIface, was.EntryName)
+	p.holds(cm, session, parts, was.TUNIface)
+	if p.mode == ModeTUN {
+		vlog("info", "connected (TUN): %s — %s, %s", p.name, was.TUNIface, how)
+	} else {
+		vlog("info", "connected (proxy): %s — %s", p.name, how)
+	}
 	return nil
 }
 
@@ -181,19 +268,14 @@ func (p *connPlan) handOverTunnel(ctx context.Context, cm *connManager, was Conn
 // second, measured.
 const tunnelTakesFiles = 400 * time.Millisecond
 
-// takeOver has new connections go to next and closes the books of the session
-// that was.
-func (p *connPlan) takeOver(parts *sessionParts, was ConnState, next *leg) {
-	noteSessionEnded(was, parts.counter)
-	keepCount(parts.counter)
-	parts.legs.follow(next)
-	parts.counter = next.counter
-}
-
 // proves asks the server for the check address, twice as a new connection is
-// asked.
+// asked; a standby once.
 func (p *connPlan) proves(ctx context.Context, l *leg, address string) error {
-	for attempt := range 2 {
+	times := 2
+	if p.standby {
+		times = 1 // there are others to ask
+	}
+	for attempt := range times {
 		if attempt > 0 {
 			pause(ctx, 800*time.Millisecond)
 		}
@@ -204,9 +286,9 @@ func (p *connPlan) proves(ctx context.Context, l *leg, address string) error {
 		if ok {
 			return nil
 		}
-		vlog("info", "%s: check %d/2 failed: %s", p.name, attempt+1, why)
+		vlog("info", "%s: check %d/%d failed: %s", p.name, attempt+1, times, why)
 	}
-	if len(p.nodes) == 1 && serverHasOtherCertificate(ctx, p.entries[0].Raw) {
+	if !p.standby && len(p.nodes) == 1 && serverHasOtherCertificate(ctx, p.entries[0].Raw) {
 		return errors.New(noTrafficMessageWith(p.mode, false, false, causeOtherCertificate))
 	}
 	return errNoAnswer

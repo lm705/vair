@@ -13,6 +13,8 @@
 
 ### Изменено
 - AUTO уходит с медленного сервера, не обрывая открытые соединения: они завершаются на прежнем сервере, а новые идут через новый. Если новый сервер не отвечает, остаётся текущее подключение. В режиме TUN соединения обрываются, если адрес нового сервера IPv6 или из локальной сети.
+- AUTO: с сервера, который перестал отвечать, переход занимает меньше времени и идёт в том же подключении: туннель, системный прокси и Kill-switch не выключаются, меняется только сервер. Другой сервер AUTO ищет, пока проверяет текущий. В режиме TUN подключение создаётся заново, если адрес нового сервера IPv6 или из локальной сети.
+- AUTO: если перестал отвечать текущий сервер, а другие тоже не отвечают, подключение остаётся открытым вместе с туннелем и Kill-switch. Строка подключения показывает «сервер не отвечает», а AUTO продолжает искать сервер.
 - Режим TUN: соединение с серверами Hysteria2, TUIC, WireGuard, AnyTLS, ShadowTLS и SSH держит отдельный процесс sing-box. Он работает с правами пользователя, а не службы.
 - Режим TUN, серверы WireGuard: на команду `ping` до адреса, который идёт через VPN, отвечает сам туннель, как и с остальными серверами.
 
@@ -34,6 +36,8 @@
 
 ### Changed
 - AUTO leaves a slow server without breaking the open connections: they finish on the server before, and new ones go through the new one. If the new server does not answer, the current connection stays. In TUN mode the connections are broken when the new server has an IPv6 address or one in the local network.
+- AUTO: leaving a server that has stopped answering takes less time and happens within the same connection: the tunnel, the system proxy and the kill-switch stay on, and only the server changes. AUTO looks for another server while it is still checking the present one. In TUN mode the connection is made anew when the new server has an IPv6 address or one in the local network.
+- AUTO: when the present server has stopped answering and the others do not answer either, the connection stays open, with the tunnel and the kill-switch. The connection bar shows "server not answering", and AUTO goes on looking for a server.
 - TUN mode: a sing-box process of its own holds the connection to Hysteria2, TUIC, WireGuard, AnyTLS, ShadowTLS and SSH servers. It runs with the rights of the user, not of the service.
 - TUN mode, WireGuard servers: the tunnel itself answers the `ping` command for an address that goes through the VPN, as with the other servers.
 

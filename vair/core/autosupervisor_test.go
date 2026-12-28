@@ -26,6 +26,7 @@ type autoStand struct {
 	tab     string
 	works   map[string]bool
 	tried   []string
+	asked   []string // beside the connection that was up
 	alive   atomic.Bool
 	port    int
 	mu      sync.Mutex
@@ -75,6 +76,16 @@ func newAutoStand(t *testing.T, names ...string) *autoStand {
 		autoSession.Store(st.up(name))
 		return true
 	}
+	st.beside = func(_ context.Context, c autoCand, mode ConnMode) (*connPlan, error) {
+		name := c.entry.snap().Name
+		st.mu.Lock()
+		st.asked = append(st.asked, name)
+		st.mu.Unlock()
+		if !st.works[name] {
+			return nil, errNoAnswer
+		}
+		return &connPlan{entries: []*ConfigEntry{c.entry}, mode: mode, ready: &besideLeg{leg: newLeg(name)}}, nil
+	}
 	cm := st.cm
 	cm.mu.Lock()
 	prev, facts := cm.state, cm.startedWith
@@ -96,6 +107,16 @@ func newAutoStand(t *testing.T, names ...string) *autoStand {
 	autoWant.Store(true)
 	autoTestFirst.Store(false)
 	return st
+}
+
+// round is one of the supervisor's, and the one that takes the result of the
+// search it has begun.
+func (st *autoStand) round() {
+	st.autoSupervisor.round()
+	if f := st.search; f != nil {
+		waitUntil(st.t, "the search is over", 5*time.Second, f.over)
+		st.autoSupervisor.round()
+	}
 }
 
 func (st *autoStand) is(cs ConnState) {
@@ -367,7 +388,7 @@ func TestACheckOfAReplacedSessionCountsForNothing(t *testing.T) {
 	old := st.cm.snap()
 	old.Session--
 	autoLiveRtt.Store(0)
-	if v, _, _ := st.health.check(old, st.cm); v != linkUnknown || autoLiveRtt.Load() != 0 {
+	if v, _, _ := st.health.check(old, st.cm, checkWithin, nil); v != linkUnknown || autoLiveRtt.Load() != 0 {
 		t.Errorf("verdict %d, round trip %d", v, autoLiveRtt.Load())
 	}
 }
@@ -482,6 +503,7 @@ func TestWhichServersAreLeftWithTheirConnectionsOpen(t *testing.T) {
 	st := newAutoStand(t, "A", "B")
 	setResult(t, st.tab, 0, 30, 0)
 	setResult(t, st.tab, 1, 60, 0)
+	st.works["B"] = true
 	var open []bool
 	st.connect = func(c autoCand, _ ConnMode, _ int64, _ string) bool {
 		open = append(open, st.leaving.open)
@@ -494,7 +516,12 @@ func TestWhichServersAreLeftWithTheirConnectionsOpen(t *testing.T) {
 		st.up("A")
 		st.switchNow(st.cm.snap(), r, userConnGen.Load())
 		st.up("A")
-		st.dead(st.cm.snap(), r, userConnGen.Load(), stoppedAnswering)
+		for st.on() == "A" { // the search, and what it has found
+			st.dead(st.cm.snap(), r, userConnGen.Load(), stoppedAnswering)
+			if st.search != nil {
+				waitUntil(t, "the search is over", time.Second, st.search.over)
+			}
+		}
 	}
 	if want := []bool{false, false, true, false}; !reflect.DeepEqual(open, want) {
 		t.Errorf("open: %v, want %v (by hand, dead; and with the setting on)", open, want)

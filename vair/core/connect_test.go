@@ -57,6 +57,10 @@ func runFakeEngine() {
 // for as long as somebody reads, or the check's plain yes.
 func fakeAnswer(w http.ResponseWriter, r *http.Request, cfg string) {
 	server := regexp.MustCompile(`192\.0\.2\.\d+`).FindString(cfg)
+	if _, err := os.Stat(os.Getenv("VAIR_FAKE_DEAD")); err == nil && server == fakeMortal {
+		<-r.Context().Done() // takes the question and says nothing
+		return
+	}
 	switch {
 	case server == fakeSilent:
 		w.WriteHeader(http.StatusBadGateway)
@@ -82,6 +86,7 @@ const (
 	fakeSecond  = "192.0.2.14"
 	fakeSilent  = "192.0.2.15"
 	fakeThird   = "192.0.2.16"
+	fakeMortal  = "192.0.2.18" // until the file named in VAIR_FAKE_DEAD is there
 )
 
 func fakeLink(server, name string) string {

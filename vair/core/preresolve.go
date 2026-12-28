@@ -272,7 +272,8 @@ func lookupServerIP(ctx context.Context, host string) ([]net.IP, error) {
 	serverIPCache.Lock()
 	c, ok := serverIPCache.m[key]
 	serverIPCache.Unlock()
-	if ok && time.Now().Before(c.until) {
+	age := time.Since(c.at)
+	if ok && (age < serverIPCacheTTL || age < serverIPKept && silentTunnel.Load() > 0) {
 		return c.ips, nil
 	}
 	ips, err := lookupServerIPUncached(ctx, host)
@@ -281,10 +282,16 @@ func lookupServerIP(ctx context.Context, host string) ([]net.IP, error) {
 		if len(serverIPCache.m) >= serverIPCacheMax {
 			serverIPCache.m = map[string]serverIPs{}
 		}
-		serverIPCache.m[key] = serverIPs{ips: ips, until: time.Now().Add(serverIPCacheTTL)}
+		serverIPCache.m[key] = serverIPs{ips: ips, at: time.Now()}
 		serverIPCache.Unlock()
 	}
 	return ips, err
+}
+
+// lookupsInTunnel reports whether this program's own lookups go through a server.
+func lookupsInTunnel() bool {
+	cs := state.conn.snap()
+	return cs.Status == ConnConnected && cs.Mode == ModeTUN
 }
 
 // serverIPCache keeps a server's addresses for a minute. Tests resolve the
@@ -297,12 +304,13 @@ var serverIPCache = struct {
 }{m: map[string]serverIPs{}}
 
 type serverIPs struct {
-	ips   []net.IP
-	until time.Time
+	ips []net.IP
+	at  time.Time
 }
 
 const (
 	serverIPCacheTTL = time.Minute
+	serverIPKept     = 24 * time.Hour // for silentTunnel
 	serverIPCacheMax = 4096
 )
 
@@ -350,7 +358,10 @@ func lookupServerIPUncached(ctx context.Context, host string) ([]net.IP, error) 
 		// resolvers, and the connection says why it did not come up.
 		return nil, fmt.Errorf("the bootstrap DNS %s did not answer (%v) and the fallback to the system resolver is turned off", server, err)
 	}
-	bootstrapUnreachableUntil.Store(time.Now().Add(time.Minute))
+	// Asked through a server that has died it is no fault of the resolver's.
+	if !lookupsInTunnel() {
+		bootstrapUnreachableUntil.Store(time.Now().Add(time.Minute))
+	}
 	vlog("warning", "resolve %s: the bootstrap DNS %s did not answer (%v) — asking the system resolver", host, server, err)
 	return netprobe.LookupIP(ctx, serverResolver, host)
 }

@@ -35,6 +35,12 @@ type connPlan struct {
 	// server after all, when the connection that was up still is.
 	keepOpen bool
 	kept     error
+
+	// standby is a server tried on the program's own account, while another is
+	// in use: found with others, and perhaps never moved to (standby.go).
+	standby bool
+	// ready is its part of the connection once it runs and has answered.
+	ready *besideLeg
 }
 
 // planConnection reads the configurations and picks the engine for them. why is
@@ -139,6 +145,7 @@ func (p *connPlan) connect(gen int64) bool {
 	cm := state.conn
 	ctx, done := beginAttempt(gen)
 	defer done()
+	defer p.dropReady() // nothing, once it is in use
 	if ctx.Err() != nil {
 		return false
 	}
@@ -159,6 +166,7 @@ func (p *connPlan) connect(gen int64) bool {
 			return false
 		}
 		vlog("info", "connect %s: %v", p.name, err)
+		p.standby = false // the others will be gone
 	}
 
 	// Proxy after proxy leaves the system proxy set: nothing goes out directly
@@ -222,12 +230,20 @@ func (p *connPlan) prepare(ctx context.Context) error {
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
+	if p.standby {
+		dpi.EnsureServer(p.nodes[0]) // as for a test; the rest when it is moved to
+		return ctx.Err()
+	}
+	p.tellBypass()
+	return nil
+}
+
+func (p *connPlan) tellBypass() {
 	// The addresses this machine dials, a chain's first hop: the VPN servers'
 	// bypass acts on its handshake (dpi.EnsureConnServer), or the DPI bypass
 	// keeps it out of its interception (dpi.NoteServers).
 	dpi.EnsureConnServer(p.nodes[0])
 	dpi.NoteServers(p.nodes[0].Dials()...)
-	return nil
 }
 
 // resolve looks the servers' names up, so that the engines get addresses: under
@@ -235,10 +251,13 @@ func (p *connPlan) prepare(ctx context.Context) error {
 func (p *connPlan) resolve(ctx context.Context) error {
 	err := resolveServers(ctx, p.nodes...)
 	if err != nil && ctx.Err() == nil {
-		return fmt.Errorf("resolve server: %w", err)
+		return fmt.Errorf("%w: %w", errLookup, err)
 	}
 	return err
 }
+
+// errLookup is a server whose name gave no address.
+var errLookup = errors.New("resolve server")
 
 // state is the connection as the window sees it.
 func (p *connPlan) state(s ConnStatus) ConnState {
@@ -289,9 +308,12 @@ func (p *connPlan) holds(cm *connManager, session uint64, parts sessionParts, if
 
 // ── the attempt under way ────────────────────────────────────────────────────
 
+// connAttempt has the attempts under way: a connection being made, a search for
+// another server beside the one in use.
 var connAttempt struct {
 	sync.Mutex
-	cancel context.CancelFunc
+	last    int
+	cancels map[int]context.CancelFunc
 }
 
 // beginAttempt gives an attempt the context its waits end with when the user
@@ -299,27 +321,32 @@ var connAttempt struct {
 func beginAttempt(gen int64) (ctx context.Context, done func()) {
 	ctx, cancel := context.WithCancel(context.Background())
 	connAttempt.Lock()
-	connAttempt.cancel = cancel
+	connAttempt.last++
+	id := connAttempt.last
+	if connAttempt.cancels == nil {
+		connAttempt.cancels = map[int]context.CancelFunc{}
+	}
+	connAttempt.cancels[id] = cancel
 	connAttempt.Unlock()
 	if userConnGen.Load() != gen {
 		cancel() // asked for before there was anything to cancel
 	}
 	return ctx, func() {
 		connAttempt.Lock()
-		connAttempt.cancel = nil
+		delete(connAttempt.cancels, id)
 		connAttempt.Unlock()
 		cancel()
 	}
 }
 
 // noteUserConnAction is called by every connect and disconnect the user asks
-// for. It gives up the attempt under way and returns the new userConnGen.
+// for. It gives up the attempts under way and returns the new userConnGen.
 func noteUserConnAction() int64 {
 	gen := userConnGen.Add(1)
 	connAttempt.Lock()
 	defer connAttempt.Unlock()
-	if connAttempt.cancel != nil {
-		connAttempt.cancel()
+	for _, cancel := range connAttempt.cancels {
+		cancel()
 	}
 	return gen
 }

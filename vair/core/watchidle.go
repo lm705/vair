@@ -14,9 +14,9 @@ import "time"
 // (watchSession); this is for the one that lives on with nobody at the far end.
 //
 // It acts on what AUTO leaves a server for — the same check, the same interval,
-// the same number of failures in a row — because the cost of being wrong is a
-// connection the user is happily using. There is nowhere to move to, so the
-// connection ends and says so.
+// the same number of failures in a row, only further apart, because the cost of
+// being wrong is a connection the user is happily using. There is nowhere to
+// move to, so the connection ends and says so.
 func (s *autoSupervisor) watchIdle() {
 	cs := s.cm.snap()
 	if cs.Status != ConnConnected {
@@ -29,10 +29,11 @@ func (s *autoSupervisor) watchIdle() {
 		s.noticeSilence(cs)
 		return
 	}
-	if !s.health.due(cs, s.cm) {
+	s.again = checkAgainIdle
+	if !s.health.due(cs, s.cm, s.again) {
 		return
 	}
-	verdict, _, why := s.health.check(cs, s.cm)
+	verdict, _, why := s.health.check(cs, s.cm, checkWithin, nil)
 	switch verdict {
 	case linkUnknown:
 		return
@@ -65,9 +66,10 @@ const silentServerRecheck = time.Minute
 // Not a check every fifteen seconds and not a teardown — the switch is off
 // because dropping a connection on a check is a decision the user has not made —
 // but the free evidence of the byte counters: bytes leaving with nothing coming
-// back. Then one check, at most one a minute, to be sure, and if the server is
-// silent the connection bar says so, once with a notification, until bytes come
-// back. A dead server used to read "connected" for as long as anyone looked.
+// back. Then a check, at most once a minute, and another right after it, to be
+// sure, and if the server is silent the connection bar says so, once with a
+// notification, until bytes come back. A dead server used to read "connected"
+// for as long as anyone looked.
 func (s *autoSupervisor) noticeSilence(cs ConnState) {
 	s.health.follow(cs)
 	up, down := s.cm.bytes()
@@ -78,7 +80,11 @@ func (s *autoSupervisor) noticeSilence(cs ConnState) {
 		if cs.NoAnswer || time.Since(s.health.asked) < silentServerRecheck {
 			return
 		}
-		if v, _, _ := s.health.check(cs, s.cm); v == linkDead && markNoAnswer(s.cm, cs.Session, true) {
+		silent := func() bool {
+			v, _, _ := s.health.check(cs, s.cm, checkWithin, nil)
+			return v == linkDead
+		}
+		if silent() && silent() && markNoAnswer(s.cm, cs.Session, true) {
 			vlog("warning", "%s: the server is not answering — the connection is still up; \"Disconnect when the server stops answering\" closes such a connection, AUTO moves to another server", cs.EntryName)
 			desktopNotify("Vair", notifyServerSilent(cs.EntryName))
 		}

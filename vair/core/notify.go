@@ -97,6 +97,22 @@ func notifyNoOther(name string) string {
 	return name + "the server is not answering, and auto-connect has no other candidate. The connection is still open"
 }
 
+// notifyNobody is the message for a dead server when the others do not answer
+// either.
+func notifyNobody(name string) string {
+	settingsMu.RLock()
+	lang := appSettings.Language
+	settingsMu.RUnlock()
+	name = strings.TrimSpace(name)
+	if name != "" {
+		name += ": "
+	}
+	if lang == "ru" {
+		return name + "сервер не отвечает, другие серверы тоже. Подключение не закрыто, авто-подключение продолжает искать сервер"
+	}
+	return name + "the server is not answering, and neither are the others. The connection is still open, and auto-connect goes on looking for a server"
+}
+
 // notifyChainGone is the message for a chain that stopped answering.
 //
 // Its own wording, because its ending is different: for a single config AUTO

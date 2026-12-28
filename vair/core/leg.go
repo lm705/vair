@@ -64,10 +64,20 @@ func (l *leg) stop() {
 
 // answers asks the server for the check address.
 func (l *leg) answers(ctx context.Context, address string) (ok bool, why string) {
-	tr := l.ask()
-	defer tr.CloseIdleConnections()
-	ok, _, why = askThrough(ctx, tr, address, true)
+	ok, _, why = askThrough(ctx, question{address: address, by: l.ask, viaProxy: true})
 	return ok, why
+}
+
+// stopped reports whether an engine of it has ended by itself.
+func (l *leg) stopped() bool {
+	for _, e := range l.engines {
+		select {
+		case <-e.gone:
+			return true
+		default:
+		}
+	}
+	return false
 }
 
 // relay is one connection on its way through a leg.
@@ -104,10 +114,17 @@ type legSwitch struct {
 
 	mu       sync.Mutex
 	now      *leg
-	old      []*leg   // the oldest first
-	expected []string // the addresses of the server about to be tried
-	looped   bool     // one of ours came back out of the tunnel (refuses)
+	old      []*leg // the oldest first
+	expected []*expectation
 	closed   bool
+}
+
+// expectation is a server being tried beside the present one: the addresses its
+// engine dials, and whether one of those connections came back out of the tunnel
+// (refuses).
+type expectation struct {
+	servers []string
+	looped  bool
 }
 
 func newLegSwitch(l *leg) *legSwitch { return &legSwitch{now: l} }
@@ -137,11 +154,13 @@ func (s *legSwitch) refuses(dest string) bool {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if !slices.Contains(s.expected, host) && !slices.Contains(s.serversLocked(), host) {
-		return false
+	ours := slices.Contains(s.serversLocked(), host)
+	for _, e := range s.expected {
+		if slices.Contains(e.servers, host) {
+			e.looped, ours = true, true
+		}
 	}
-	s.looped = true
-	return true
+	return ours
 }
 
 func (s *legSwitch) serversLocked() []string {
@@ -157,17 +176,35 @@ func (s *legSwitch) serversLocked() []string {
 func (s *legSwitch) inUse() (servers []string, nodes []*link.Node) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	servers = append(s.serversLocked(), s.expected...)
+	servers = s.serversLocked()
+	for _, e := range s.expected {
+		servers = append(servers, e.servers...)
+	}
 	slices.Sort(servers)
 	return slices.Compact(servers), s.now.nodes
 }
 
-// expect names the server about to be tried, none when it is over. It reports
-// whether a connection of ours has come out of the tunnel since the last call.
-func (s *legSwitch) expect(servers ...string) (looped bool) {
+// expect names a server about to be tried, until forget.
+func (s *legSwitch) expect(servers ...string) *expectation {
+	e := &expectation{servers: servers}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	looped, s.looped, s.expected = s.looped, false, servers
+	s.expected = append(s.expected, e)
+	return e
+}
+
+func (s *legSwitch) forget(e *expectation) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.expected = slices.DeleteFunc(s.expected, func(have *expectation) bool { return have == e })
+}
+
+// cameBack reports whether a connection to the server of e has come out of the
+// tunnel since the last call.
+func (s *legSwitch) cameBack(e *expectation) (looped bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	looped, e.looped = e.looped, false
 	return looped
 }
 
@@ -175,11 +212,11 @@ func (s *legSwitch) expect(servers ...string) (looped bool) {
 const maxOldLegs = 2
 
 // follow has every new connection go to next. The ones that are open stay where
-// they are until they end (drain).
-func (s *legSwitch) follow(next *leg) {
+// they are until they end (drain). was is the server they are on.
+func (s *legSwitch) follow(next *leg) (was *leg) {
 	s.mu.Lock()
-	was := s.now
-	s.now, s.expected = next, nil
+	was = s.now
+	s.now = next
 	s.old = append(s.old, was)
 	var tooMany []*leg
 	if n := len(s.old) - maxOldLegs; n > 0 {
@@ -190,6 +227,7 @@ func (s *legSwitch) follow(next *leg) {
 		s.drop(l, "two later servers have connections open")
 	}
 	go s.drain(was)
+	return was
 }
 
 // close ends all of it, with the session. The present server's last.

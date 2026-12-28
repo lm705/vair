@@ -31,8 +31,8 @@ func TestWhatTheByteCountersSayAboutALiveTunnel(t *testing.T) {
 	if got := w.look(500, 400, t0.Add(6*time.Second)); got != livenessUnknown {
 		t.Errorf("first unanswered send = %v, want unknown until it has lasted", got)
 	}
-	if got := w.look(900, 400, t0.Add(9*time.Second)); got != livenessUnknown {
-		t.Errorf("three seconds of it = %v, want unknown", got)
+	if got := w.look(900, 400, t0.Add(8*time.Second)); got != livenessUnknown {
+		t.Errorf("two seconds of it = %v, want unknown", got)
 	}
 	// Long enough now that an ordinary pause does not explain it.
 	if got := w.look(1400, 400, t0.Add(12*time.Second)); got != livenessSuspect {
@@ -79,6 +79,37 @@ func TestWhatTheByteCountersSayAboutALiveTunnel(t *testing.T) {
 	}
 	if got := w.look(20, 0, t0.Add(40*time.Second)); got != livenessSuspect {
 		t.Errorf("the new session sending into silence = %v, want suspect", got)
+	}
+}
+
+// Looked at four times a round, a connection that is in use is still one that
+// is in use between two answers.
+func TestWhenTheConnectionIsAskedAbout(t *testing.T) {
+	cm := &connManager{sessionParts: sessionParts{counter: &trafficCounter{}}}
+	cs := ConnState{Status: ConnConnected, Session: 1, StartedAt: time.Now().Add(-time.Hour)}
+	h := &linkHealth{}
+	h.follow(cs)
+	due := func(ago time.Duration, heard time.Duration, fails int) bool {
+		now := time.Now()
+		h.asked, h.fails, h.bytes = now.Add(-ago), fails, livenessWatch{seen: true, heardAt: now.Add(-heard)}
+		return h.due(cs, cm, checkAgain)
+	}
+	for _, c := range []struct {
+		name       string
+		ago, heard time.Duration
+		fails      int
+		want       bool
+	}{
+		{"idle for less than the interval", 10 * time.Second, time.Hour, 0, false},
+		{"idle for longer", 16 * time.Second, time.Hour, 0, true},
+		{"heard a second ago", 16 * time.Second, time.Second, 0, false},
+		{"in use, and not asked for long", 3 * time.Minute, time.Second, 0, true},
+		{"failed just now", 3 * time.Second, time.Second, 1, false},
+		{"failed, and it took its time", 4100 * time.Millisecond, time.Second, 1, true},
+	} {
+		if got := due(c.ago, c.heard, c.fails); got != c.want {
+			t.Errorf("%s: due %v", c.name, got)
+		}
 	}
 }
 

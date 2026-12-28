@@ -42,9 +42,9 @@ const (
 
 const (
 	// How long traffic may leave with nothing returning before the tunnel is
-	// worth asking about. Long enough to cover a slow request, short enough to
-	// beat the fifteen-second interval it replaces.
-	livenessSuspectAfter = 5 * time.Second
+	// worth asking about. Long enough to cover a slow request; a question asked
+	// for nothing costs one request.
+	livenessSuspectAfter = 3 * time.Second
 	// A connection that is visibly carrying traffic is still probed, just
 	// rarely: the panel shows a live round-trip time and the "too slow" check
 	// reads it, so it must not go stale for the whole session.
@@ -61,6 +61,7 @@ type livenessWatch struct {
 	up, down int64
 	seen     bool
 	sentAt   time.Time // when bytes first went out with nothing coming back
+	heardAt  time.Time // when the last came back
 }
 
 // look reports what the counters of a session have to say. A reconnect, whose
@@ -75,7 +76,7 @@ func (w *livenessWatch) look(up, down int64, now time.Time) livenessHint {
 	w.up, w.down = up, down
 	switch {
 	case down > prevDown:
-		w.sentAt = time.Time{}
+		w.sentAt, w.heardAt = time.Time{}, now
 		return livenessAlive
 	case up > prevUp:
 		if w.sentAt.IsZero() {
@@ -108,17 +109,31 @@ type linkHealth struct {
 	session uint64
 	fails   int       // failed checks in a row
 	asked   time.Time // the last check; zero before the first
+	told    time.Time // and when it was over
 	bytes   livenessWatch
+
+	alarms int       // searches for another server that were not needed after all
+	calm   time.Time // and none is begun early before this
 }
 
-// checkAgain is how soon after a failed check the next one goes out.
+// checkWithin is how long a server has to answer a check, both of its requests
+// included (question). One that is in use answers in a fraction of it.
+const checkWithin = 4 * time.Second
+
+// How soon after a failed check the next one goes out, from start to start.
 //
 // A server that has died usually keeps accepting connections — the socket opens,
 // the handshake completes, and nothing comes back. Only a real request notices,
 // and only failures in a row are trusted enough to act on. At a 30-second
 // interval that is a minute and a half of a tunnel that swallows everything
 // while the app says "connected".
-const checkAgain = 5 * time.Second
+const (
+	// With another server to go to: at once, when the check took its whole time.
+	checkAgain = checkWithin
+	// With none the connection ends, so a network that is gone for ten seconds
+	// has to be told from a server that is gone.
+	checkAgainIdle = 10 * time.Second
+)
 
 func (h *linkHealth) follow(cs ConnState) {
 	if h.session != cs.Session {
@@ -128,14 +143,17 @@ func (h *linkHealth) follow(cs ConnState) {
 
 // due reports whether it is time to ask the tunnel. Bytes coming back are proof
 // already, and bytes leaving into silence are the failure itself, caught sooner
-// than the interval would have caught it.
-func (h *linkHealth) due(cs ConnState, cm *connManager) bool {
+// than the interval would have caught it. again is the time after a failed check.
+func (h *linkHealth) due(cs ConnState, cm *connManager, again time.Duration) bool {
 	h.follow(cs)
 	if cs.Checking {
 		return false // that check is the first
 	}
 	up, down := cm.bytes()
 	hint := h.bytes.look(up, down, time.Now())
+	if hint == livenessUnknown && time.Since(h.bytes.heardAt) < autoRound {
+		hint = livenessAlive // the counters are looked at several times in a round
+	}
 	wait := autoHealthInterval()
 	switch {
 	case h.fails > 0:
@@ -144,7 +162,7 @@ func (h *linkHealth) due(cs ConnState, cm *connManager) bool {
 		// still sends bytes back through the counting relay. They were read as
 		// "traffic is flowing", the failures never added up, and a dead server
 		// was never left.
-		wait = min(wait, checkAgain)
+		wait = min(wait, again)
 	case hint == livenessAlive:
 		wait = livenessQuietProbe
 	case hint == livenessSuspect:
@@ -169,11 +187,13 @@ const (
 )
 
 // check asks the tunnel whether it still carries traffic: how fast, or why not.
-// It does not count the failure; the caller knows what else is one.
-func (h *linkHealth) check(cs ConnState, cm *connManager) (linkVerdict, time.Duration, string) {
+// It does not count the failure; the caller knows what else is one. slow, when
+// there is one, is called when the answer does not come at once.
+func (h *linkHealth) check(cs ConnState, cm *connManager, within time.Duration, slow func()) (linkVerdict, time.Duration, string) {
 	h.asked = time.Now()
 	from := osutil.SinceBoot()
-	alive, rtt, why := probeLiveTunnel(context.Background(), cm)
+	alive, rtt, why := askLive(context.Background(), cm, within, slow)
+	h.told = time.Now()
 	if _, away := sleptThrough(from, 20*time.Second); away {
 		h.fails = 0
 		return linkUnknown, 0, ""
