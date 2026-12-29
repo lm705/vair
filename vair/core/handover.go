@@ -35,8 +35,9 @@ func keepConnectionsOpen() bool {
 	return appSettings.KeepConnections
 }
 
-// besideWithin is how long a server picked by hand may take to answer beside the
-// one in use, which the user has left. After that the connection is made anew.
+// besideWithin is how long a server may take to answer beside the one in use,
+// unless the connections open on that one are kept. After that a server picked by
+// hand gets a connection made anew (connPlan.stay), and AUTO tries the next one.
 const besideWithin = 5 * time.Second
 
 // legsNow is where the forwarders of the connection lead; nil without them.
@@ -105,13 +106,13 @@ func (p *connPlan) handOver(ctx context.Context, cm *connManager) error {
 		return fmt.Errorf("%w: %s", errNewSession, why)
 	}
 	if was.NoAnswer && !p.standby {
-		p.keepOpen, p.stay = false, false // nothing there to keep
+		p.keepOpen = false // nothing there to keep
 	}
 	if p.ready == nil {
 		trying(p.name)
 		defer trying("")
 		within, done := ctx, func() {}
-		if !p.stay {
+		if !p.keepOpen {
 			within, done = context.WithTimeout(ctx, besideWithin)
 		}
 		if was.NoAnswer && p.mode == ModeTUN {
@@ -119,8 +120,11 @@ func (p *connPlan) handOver(ctx context.Context, cm *connManager) error {
 			defer silentTunnel.Add(-1)
 		}
 		err := p.startBeside(within, cm)
-		if within.Err() != nil && ctx.Err() == nil {
-			err = errNoAnswer
+		if err != nil && within.Err() != nil && ctx.Err() == nil {
+			p.reread()
+			if !errors.Is(err, errLookup) {
+				err = errNoAnswer
+			}
 		}
 		done()
 		if err != nil {

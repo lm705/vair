@@ -355,6 +355,33 @@ func TestSwitchNowLeavesTheServer(t *testing.T) {
 	}
 }
 
+// Pressed while AUTO is leaving the server by itself, or followed by a request of
+// the user's own, it does not move the connection a second time.
+func TestSwitchNowIsNotCarriedOutTwice(t *testing.T) {
+	st := newAutoStand(t, "A", "B")
+	setResult(t, st.tab, 0, 30, 0)
+	setResult(t, st.tab, 1, 60, 0)
+	connect := st.connect
+	st.connect = func(c autoCand, m ConnMode, gen int64, why string) bool {
+		AutoSwitch()
+		return connect(c, m, gen, why)
+	}
+	st.works["A"], st.works["B"] = true, true
+	st.up("A")
+	st.alive.Store(false)
+	st.round()
+	st.alive.Store(true)
+	st.rounds(2)
+	st.triedAre("B")
+
+	if AutoSwitch(); !autoForce.Load() {
+		t.Fatal("not asked for")
+	}
+	noteUserConnAction()
+	st.rounds(2)
+	st.triedAre()
+}
+
 // Of two servers the other is the one that was silent the last time, and it is
 // asked at once: a test of the pool first took ten seconds. Among many the test
 // comes first, as nothing speaks for any of them.
@@ -386,6 +413,37 @@ func TestTheOneThatFailedBeforeIsAskedAtOnce(t *testing.T) {
 	many[0].rank = 0
 	if !searchable(many) {
 		t.Error("one answered its last test")
+	}
+}
+
+// With nobody answering it stays where it is. When the server there is silent too,
+// that is the network, and none of the others is put aside for it.
+func TestSwitchNowStaysWhenNobodyAnswers(t *testing.T) {
+	for silent, aside := range map[bool]int{false: 2, true: 0} {
+		t.Run(fmt.Sprintf("silent %v", silent), func(t *testing.T) {
+			st := newAutoStand(t, "A", "B", "C")
+			setResult(t, st.tab, 0, 30, 0)
+			setResult(t, st.tab, 1, 60, 0)
+			setResult(t, st.tab, 2, 90, 0)
+			st.connect = func(c autoCand, _ ConnMode, _ int64, _ string) bool {
+				if !st.leaving.works {
+					t.Error("the server in use is given up for one that is not known to answer")
+				}
+				st.tried = append(st.tried, c.entry.snap().Name)
+				return false // and the connection that is up stays (connPlan.stay)
+			}
+			session := st.up("A")
+			markNoAnswer(st.cm, session, silent)
+			autoForce.Store(true)
+			st.switchNow(st.cm.snap(), readAutoRules(), userConnGen.Load())
+			st.triedAre("B", "C")
+			if cs := st.cm.snap(); cs.Session != session || cs.Status != ConnConnected || autoForce.Load() {
+				t.Errorf("%+v, request left standing: %v", cs, autoForce.Load())
+			}
+			if n := len(st.pauses.until); n != aside {
+				t.Errorf("%d servers put aside, want %d", n, aside)
+			}
+		})
 	}
 }
 

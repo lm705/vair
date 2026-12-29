@@ -11,6 +11,7 @@ import (
 	"vair/internal/dpi"
 	"vair/internal/enginecfg"
 	"vair/internal/link"
+	"vair/internal/netprobe"
 )
 
 // Starting a connection, whoever asks for it: the window, AUTO, a restore. A
@@ -145,7 +146,12 @@ func (p *connPlan) connectByUser() {
 		defer state.conn.actionMu.Unlock()
 		if userConnGen.Load() == gen {
 			noteSessionEndReason(ended) // the one that makes room for this
-			if p.connect(gen) && p.forAuto {
+			up := p.connect(gen)
+			if !up && p.unasked(state.conn.snap()) {
+				p.kept, p.inPlace = nil, false
+				up = p.connect(gen)
+			}
+			if up && p.forAuto {
 				autoSession.Store(state.conn.snap().Session)
 			}
 			noteSessionEndReason("")
@@ -154,6 +160,21 @@ func (p *connPlan) connectByUser() {
 			}
 		}
 	}()
+}
+
+// unasked reports whether cs has been kept only because the name of this server
+// could not be looked up: the question went into the tunnel, and the server there
+// is silent. Whether this one answers is not known then.
+func (p *connPlan) unasked(cs ConnState) bool {
+	return cs.Mode == ModeTUN && cs.NoAnswer && errors.Is(p.kept, errLookup) && !netprobe.NoSuchHost(p.kept)
+}
+
+// reread reads the servers anew. A lookup that has been given up may still write
+// to the ones it was given (resolveServers).
+func (p *connPlan) reread() {
+	if q, why := planConnection(p.entries, p.tab, p.mode); why == "" {
+		p.nodes, p.halves = q.nodes, q.halves
+	}
 }
 
 // connect makes this connection, in the place of the one that is up, if any. It
@@ -276,7 +297,7 @@ func (p *connPlan) tellBypass() {
 // the kill-switch and strict_route they could not ask for them themselves.
 func (p *connPlan) resolve(ctx context.Context) error {
 	err := resolveServers(ctx, p.nodes...)
-	if err != nil && ctx.Err() == nil {
+	if err != nil && !errors.Is(ctx.Err(), context.Canceled) { // the user's other request
 		return fmt.Errorf("%w: %w", errLookup, err)
 	}
 	return err
@@ -370,6 +391,7 @@ func beginAttempt(gen int64) (ctx context.Context, done func()) {
 // for. It gives up the attempts under way and returns the new userConnGen.
 func noteUserConnAction() int64 {
 	gen := userConnGen.Add(1)
+	autoForce.Store(false) // a "Switch now" not yet acted on is overtaken too
 	connAttempt.Lock()
 	defer connAttempt.Unlock()
 	for _, cancel := range connAttempt.cancels {

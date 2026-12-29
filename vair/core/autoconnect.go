@@ -176,7 +176,7 @@ type autoSupervisor struct {
 
 	again   time.Duration // between two checks when the first failed; 0: none are made
 	learned time.Time     // when the servers' addresses were (learnAddresses)
-	lastTUN time.Time     // when the last tunnel was made
+	lastTUN time.Time     // when the last tunnel was made; a change within one makes none
 	offline bool          // the lack of a network has been said
 }
 
@@ -765,10 +765,16 @@ func (s *autoSupervisor) move(cs ConnState, r autoRules, gen int64, how autoLeav
 			first = how.ready.entries[0].Raw
 		}
 		if s.connectBest(r, gen, first, cs.ConnRaw, how.reason) {
+			// "Switch now" pressed meanwhile asked for just this, and carried out
+			// after it would lead back to the server that was left.
+			autoForce.Store(false)
 			return true
 		}
 		if sessionStillOurs(s.cm, cs.Session) {
 			s.pauses.lift(cs.ConnRaw)
+			if cs.NoAnswer {
+				s.pauses.clear() // the network rather than each of them (nobody)
+			}
 			s.stay = time.Now().Add(time.Minute)
 			why := "no other server answers"
 			if how.only != nil {
@@ -904,12 +910,14 @@ func (s *autoSupervisor) connectTo(c autoCand, mode ConnMode, gen int64, reason 
 			refused(c.entry, c.tabID, why)
 			return false
 		}
-		if mode == ModeTUN {
-			s.lastTUN = time.Now()
-		}
 		p.inPlace, p.stay, p.keepOpen = s.leaving.works, s.leaving.works, s.leaving.open
 	}
-	if !p.connect(gen) {
+	before, begun := s.cm.legsNow(), time.Now()
+	up := p.connect(gen)
+	if mode == ModeTUN && (before == nil || s.cm.legsNow() != before) {
+		s.lastTUN = begun
+	}
+	if !up {
 		return false
 	}
 	autoSession.Store(s.cm.snap().Session)

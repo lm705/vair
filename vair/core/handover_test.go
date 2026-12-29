@@ -2,6 +2,7 @@ package core
 
 import (
 	"bufio"
+	"context"
 	"fmt"
 	"io"
 	"net"
@@ -15,6 +16,7 @@ import (
 
 	"vair/internal/enginecfg"
 	"vair/internal/link"
+	"vair/internal/netprobe"
 )
 
 // throughProxy asks the session's own HTTP port, as a program does.
@@ -215,6 +217,66 @@ func TestAPickedServerThatDoesNotAnswer(t *testing.T) {
 		}
 		if cs := state.conn.snap(); cs.Status != ConnError || !strings.Contains(cs.ErrMsg, want) {
 			t.Errorf("row %d: %q, %q", row, cs.Status, cs.ErrMsg)
+		}
+	}
+}
+
+// AUTO's "Switch now" goes on to the next one instead, and with nobody answering
+// the connection stays, also when the server there is silent: the tunnel and the
+// block are worth keeping.
+func TestSwitchNowLeavesASilentConnectionUp(t *testing.T) {
+	withFakeEngines(t, fakeLink(fakeWorks, "first"), fakeLink(fakeSilent, "silent"), fakeLink(fakeSecond, "second"))
+	if !connectNow(plan(t, ModeProxy, 0)) {
+		t.Fatal(state.conn.snap().ErrMsg)
+	}
+	before, legs := state.conn.snap(), state.conn.legs
+	read, _ := stream(t)
+	read()
+	markNoAnswer(state.conn, before.Session, true)
+	for _, keep := range []bool{false, true} {
+		p := picked(t, 1)
+		p.stay, p.keepOpen = true, keep
+		if connectNow(p) || p.kept == nil {
+			t.Fatalf("kept %v: %+v", p.kept, state.conn.snap())
+		}
+		if cs := state.conn.snap(); cs.Session != before.Session || !cs.NoAnswer || state.conn.legs != legs {
+			t.Errorf("not the same connection: %+v", cs)
+		}
+	}
+	// The next one answers. What is open on a silent server is not kept.
+	p := picked(t, 2)
+	p.stay, p.keepOpen = true, true
+	if !connectNow(p) {
+		t.Fatal(p.kept)
+	}
+	if cs := state.conn.snap(); cs.EntryName != "second" || cs.NoAnswer || state.conn.legs != legs {
+		t.Errorf("not in the same connection: %+v", cs)
+	}
+	if got := lines(read, 100000); got != "" {
+		t.Errorf("the open connection goes on through %q", got)
+	}
+}
+
+// A name that cannot be asked for through a silent tunnel says nothing about the
+// server: one picked by hand gets a connection of its own.
+func TestANameBehindASilentTunnel(t *testing.T) {
+	timeout := fmt.Errorf("%w: %w", errLookup, context.DeadlineExceeded)
+	silent := ConnState{Mode: ModeTUN, NoAnswer: true}
+	for _, c := range []struct {
+		what string
+		cs   ConnState
+		kept error
+		want bool
+	}{
+		{"no answer to the lookup", silent, timeout, true},
+		{"no such name", silent, fmt.Errorf("%w: %w", errLookup, netprobe.ErrNoSuchHost), false},
+		{"the server does not answer", silent, errNoAnswer, false},
+		{"connected", silent, nil, false},
+		{"the server in use answers", ConnState{Mode: ModeTUN}, timeout, false},
+		{"no tunnel", ConnState{Mode: ModeProxy, NoAnswer: true}, timeout, false},
+	} {
+		if got := (&connPlan{kept: c.kept}).unasked(c.cs); got != c.want {
+			t.Errorf("%s: %v", c.what, got)
 		}
 	}
 }
