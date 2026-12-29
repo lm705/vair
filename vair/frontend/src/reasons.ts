@@ -36,6 +36,9 @@ export function endReasonText(r: string, tt: (s: string) => string): string {
   ]) {
     if (r.endsWith(' — ' + held)) return endReasonText(r.slice(0, -held.length - 3), tt) + ' — ' + tt(held)
   }
+  // What is wrong with the exit chosen in the settings (core addExit).
+  const exit = 'the permanent exit: '
+  if (r.startsWith(exit)) return tt('the permanent exit') + ': ' + endReasonText(r.slice(exit.length), tt)
   // "resolve server: <the resolver's own words>"
   if (r.startsWith('resolve server: ')) return tt('could not resolve the server name') + ': ' + r.slice('resolve server: '.length)
   const known: Record<string, string> = {
@@ -45,6 +48,7 @@ export function endReasonText(r: string, tt: (s: string) => string): string {
       'TUN mode requires administrator rights. Start Vair as administrator.',
     ),
     'switched by hand': tt('switched by hand'),
+    'reconnected by hand': tt('reconnected by hand'),
     'disconnected by hand': tt('disconnected by hand'),
     'Vair was closed': tt('Vair was closed'),
     'settings were restored from a file': tt('settings were restored from a file'),
@@ -77,8 +81,20 @@ export function endReasonText(r: string, tt: (s: string) => string): string {
       "the server's certificate is not the one in the link (SHA-256) — it was replaced on the server, or someone on the way intercepts the connection",
     ),
     'the server stopped responding': tt('the server stopped responding'),
+    'the server does not answer': tt('the server does not answer'),
     'the server stopped responding — connection closed': tt('the server stopped responding — connection closed'),
     'the chain stopped responding': tt('the chain stopped responding'),
+    'only a WireGuard, Hysteria, Hysteria2 or TUIC server can be the permanent exit': tt(
+      'only a WireGuard, Hysteria, Hysteria2 or TUIC server can be the permanent exit',
+    ),
+    'chain: the permanent exit can only be the last server': tt('chain: the permanent exit can only be the last server'),
+    'chain: a server before the last one does not carry UDP, and the last one is reached by it': tt(
+      'chain: a server before the last one does not carry UDP, and the last one is reached by it',
+    ),
+    'the last server of the chain does not answer, the ones before it do': tt(
+      'the last server of the chain does not answer, the ones before it do',
+    ),
+    'the server answers, but the exit does not answer over it': tt('the server answers, but the exit does not answer over it'),
     'the chain stopped responding — connection closed (auto-connect does not rebuild a chain)': tt(
       'the chain stopped responding — connection closed (auto-connect does not rebuild a chain)',
     ),
@@ -106,7 +122,21 @@ export function endReasonText(r: string, tt: (s: string) => string): string {
     'sing-box runs Hysteria v1 over UDP only, not faketcp or wechat-video': tt(
       'sing-box runs Hysteria v1 over UDP only, not faketcp or wechat-video',
     ),
+    'the HTTP disguise is too long for xray': tt('the HTTP disguise is too long for xray'),
+    'sendThrough is not an IP address': tt('sendThrough is not an IP address'),
+    'downloadSettings has no server address': tt('downloadSettings has no server address'),
+    'downloadSettings has another network than xhttp': tt('downloadSettings has another network than xhttp'),
+    'the configuration connects through another outbound': tt('the configuration connects through another outbound'),
+    'finalmask has a negative number': tt('finalmask has a negative number'),
+    'the xdrive transport goes to a folder or a storage service, not to the server': tt(
+      'the xdrive transport goes to a folder or a storage service, not to the server',
+    ),
+    'masterKeyLog is not allowed: it writes the keys of the connection to a file': tt(
+      'masterKeyLog is not allowed: it writes the keys of the connection to a file',
+    ),
   }
+  const foreign = /^(.+) is not allowed to name a file on another computer$/.exec(r)
+  if (foreign) return foreign[1] + ': ' + tt('a file on another computer is not allowed')
   return known[r] || r
 }
 
@@ -122,14 +152,11 @@ export function chainErrText(r: string, tt: (s: string) => string): string {
     'unparseable config in selection': tt('A config in the selection could not be read'),
     'bad idx': tt('A config of the selection is no longer in the tab'),
     'chain: a selected config is no longer in the tab': tt('A config of the selection is no longer in the tab'),
-    'a chain that needs both engines runs in proxy mode only': tt(
-      'This chain needs both engines, xray and sing-box. Such chains work only in PROXY mode.',
-    ),
     'this chain changes engine more than once — reorder it so all the WireGuard/Hysteria2/TUIC hops sit together': tt(
       'This chain changes engine more than once — reorder it so all the WireGuard/Hysteria2/TUIC configs sit together',
     ),
   }
-  return known[r] || r
+  return known[r] || endReasonText(r, tt) // what is wrong with a config by itself
 }
 
 export function srcErrText(r: string, tt: (s: string) => string): string {
@@ -260,15 +287,20 @@ export function formErrText(r: string, tt: (s: string) => string): string {
   return tt(r)
 }
 
-// Why the kill-switch's block does not hold (internal/killswitch Gap), in the
-// interface language. The last two are about a block an earlier version put up
-// through Windows Firewall.
+// Why the kill-switch's block does not hold or could not be put up
+// (internal/killswitch), in the interface language. The two about Windows Firewall
+// are of a block an earlier version put up through it. What else Windows answers is
+// shown as it is, without what was being done.
 export function blockGapText(r: string, tt: (s: string) => string): string {
+  if (/0x00000005\b/.test(r) || r === 'the persistent kill-switch needs the same privileges as TUN mode')
+    return tt('it takes the Vair service or administrator rights')
+  if (r.includes("Windows has not made the tunnel's adapter")) return tt("Windows has not made the tunnel's adapter")
+  if (r === 'this tunnel was started without the Vair service') return tt('this tunnel was started without the Vair service')
   if (r === "the block's filters are not in place in the Windows Filtering Platform")
     return tt("the block's filters are not in place in the Windows Filtering Platform")
   const off = /^the Windows firewall is switched off for this network \(the (\w+) profile\), so the block does not apply to it$/.exec(r)
   if (off) return tt('Windows Firewall is switched off for this network, so the block does not apply to it') + ' (' + off[1] + ')'
   const other = /^the (\w+) profile did not take the block/.exec(r)
   if (other) return tt('Windows Firewall did not take the block for this network') + ' (' + other[1] + ')'
-  return r
+  return tt(r.replace(/^the block could not be put (up —|in place:) /, ''))
 }

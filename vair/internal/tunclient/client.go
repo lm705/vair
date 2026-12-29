@@ -14,6 +14,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"runtime"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -71,7 +72,13 @@ type Client struct {
 	blockMu   sync.Mutex
 	block     bool
 	serverIPs []string
+
+	// follows: another tunnel starts right after this one's stop.
+	follows atomic.Bool
 }
+
+// TunnelFollows says, before StopForHandover, that the next tunnel starts at once.
+func (h *Client) TunnelFollows() { h.follows.Store(true) }
 
 // HoldsBlock reports whether this tunnel's kill-switch is up.
 func (h *Client) HoldsBlock() bool {
@@ -95,6 +102,19 @@ func (h *Client) SetKillSwitch(on, allowLAN, ipv6Around bool) error {
 	return nil
 }
 
+// AllowServers tells the running tunnel's block which servers the engines dial
+// from now on. The block on Windows lets the engines through by their programs
+// and needs no telling.
+func (h *Client) AllowServers(ips []string, allowLAN, ipv6Around bool) error {
+	h.blockMu.Lock()
+	h.serverIPs = ips
+	h.blockMu.Unlock()
+	if runtime.GOOS == "windows" || !h.HoldsBlock() {
+		return nil
+	}
+	return h.SetKillSwitch(true, allowLAN, ipv6Around)
+}
+
 // StopForHandover stops the tunnel and leaves its block for the next one — the
 // teardown of a switch. The helper takes the block down itself if no tunnel
 // follows within BlockHandoverSec; a disconnect takes it down at once. kept
@@ -102,7 +122,7 @@ func (h *Client) SetKillSwitch(on, allowLAN, ipv6Around bool) error {
 // answer, since a block outlives the helper that put it up.
 func (h *Client) StopForHandover() (kept bool, err error) {
 	keep := h.HoldsBlock()
-	_, err = h.call(&api.Request{Op: api.OpStop, KeepBlock: keep}, 15*time.Second)
+	_, err = h.call(&api.Request{Op: api.OpStop, KeepBlock: keep, TunnelFollows: keep && h.follows.Load()}, 15*time.Second)
 	return keep, err
 }
 
@@ -280,14 +300,15 @@ func (h *Client) StartTUN(cfg []byte, b Blocks, serverIPs []string) (api.Status,
 	if err != nil {
 		return api.Status{}, err
 	}
+	var st api.Status
+	if resp.Status != nil {
+		st = *resp.Status
+	}
 	h.blockMu.Lock()
-	h.block, h.serverIPs = b.KillSwitch, serverIPs
+	h.block, h.serverIPs = b.KillSwitch && st.BlockError == "", serverIPs
 	h.blockMu.Unlock()
 	go h.keepAlive()
-	if resp.Status != nil {
-		return *resp.Status, nil
-	}
-	return api.Status{}, nil
+	return st, nil
 }
 
 // pingEvery is how often the lease is renewed, pingWait how long one answer is

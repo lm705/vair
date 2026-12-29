@@ -59,4 +59,18 @@ func TestTheReportOfThisProgram(t *testing.T) {
 	if hosts := serverHosts(ConnState{ConnRaw: raw}); len(hosts) == 0 || hosts[0] != "vpn.example.net" {
 		t.Errorf("the connected server is not among the names to mask: %v", hosts)
 	}
+	const tab = "report-t"
+	state.mu.Lock()
+	was := state.activeTab
+	state.activeTab, state.tabEntries[tab] = tab, []*ConfigEntry{{EntryData: EntryData{Raw: raw}}}
+	state.mu.Unlock()
+	defer func() {
+		state.mu.Lock()
+		defer state.mu.Unlock()
+		state.activeTab = was
+		delete(state.tabEntries, tab)
+	}()
+	if hosts := serverHosts(ConnState{}); len(hosts) != 1 {
+		t.Errorf("the open tab's servers are not among them: %v", hosts)
+	}
 }

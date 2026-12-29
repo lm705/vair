@@ -29,11 +29,6 @@ var helperOptions = validate.Options{
 // mismatch would otherwise surface as "config rejected" on a user's machine,
 // with the app having no idea why.
 func TestGeneratedTUNConfigPassesTheHelperValidator(t *testing.T) {
-	// The pure sing-box path is for the UDP-family protocols it handles itself;
-	// VLESS and friends go through the hybrid path with an xray outbound. Both
-	// shapes have to satisfy the helper, so both are generated from a node that
-	// actually takes that path — a VLESS node handed to the pure builder
-	// produces an empty map, which is a test that proves nothing.
 	hy2, err := link.ParseNode("hysteria2://letmein@example.org:443?sni=example.org#udp-test")
 	if err != nil {
 		t.Fatalf("parse hysteria2: %v", err)
@@ -43,8 +38,8 @@ func TestGeneratedTUNConfigPassesTheHelperValidator(t *testing.T) {
 		name string
 		cfg  map[string]interface{}
 	}{
-		{"pure sing-box", buildSingboxTUNConfig(hy2, tunIfaceName())},
-		{"hybrid with xray", buildHybridTUNConfig(tunIfaceName(), "203.0.113.139", 10818)},
+		{"a server on sing-box", buildTUNConfig(tunIfaceName(), hy2)},
+		{"a server on xray", buildHybridTUNConfig(tunIfaceName(), "203.0.113.139", 10818)},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			raw, err := json.Marshal(tc.cfg)

@@ -13,53 +13,59 @@ import (
 // first hop through it and has the ports the byte counters stand in front of.
 // Which half is which follows the chain's own order — hop 0 is what this
 // machine dials first.
-func (p *connPlan) startSplitChain(ctx context.Context, cm *connManager) error {
-	ports, err := claimSessionPorts()
-	if err != nil {
-		return err
-	}
+func (p *connPlan) startSplitChain(ctx context.Context, l *leg, ports *proxyPorts) (*sessionFacts, error) {
 	bridge, err := findFreePort()
 	if err != nil {
-		return errors.New("no free port for the chain")
+		return nil, errors.New("no free port for the chain")
 	}
 	up, down := p.halves[0], p.halves[1]
 	session := proxySession(down.Engine) // the half with the user's routing
-	var parts sessionParts
-	if parts.directUDP, err = openDirectUDP(session); err != nil {
-		return err
+	if l.directUDP, err = openDirectUDP(session); err != nil {
+		return nil, err
 	}
 	facts := captureSessionFacts("xray + sing-box")
 	upCfg := session.ChainUpstream(up, bridge)
 	downCfg := session.ChainDownstream(down, ports.engineHTTP, ports.engineSOCKS, bridge)
 	if upCfg == nil || downCfg == nil {
-		parts.stop()
-		return errors.New("chain: this chain cannot be built")
+		return nil, errors.New("chain: this chain cannot be built")
 	}
 	exit := p.nodes[len(p.nodes)-1]
-	facts.SiteNames = siteNames(exit)
+	facts.SiteNames, facts.recipe = siteNames(exit), p.recipe(session)
+	l.takesTunnels(down.Engine, downCfg)
 	ports.addSourceFetch(down.Engine, downCfg, exit)
 
-	// The first half listens before the second is pointed at it.
+	if err := p.startHalves(ctx, l, upCfg, downCfg, bridge, startEngine); err != nil {
+		return nil, err
+	}
+	return facts, nil
+}
+
+// startHalves starts the engines of the two halves for l, the first listening on
+// bridge before the second is pointed at it.
+func (p *connPlan) startHalves(ctx context.Context, l *leg, upCfg, downCfg map[string]interface{}, bridge int,
+	start func(engine string, cfg map[string]interface{}, label string) (*engineProc, error)) error {
+	up, down := p.halves[0], p.halves[1]
 	for _, half := range []struct {
 		what, engine, label string
 		cfg                 map[string]interface{}
-		port                int
+		ports               []int
 	}{
-		{"first half", up.Engine, "chain-up", upCfg, bridge},
-		{"second half", down.Engine, "chain-down", downCfg, ports.engineHTTP},
+		{"first half", up.Engine, "chain-up", upCfg, []int{bridge}},
+		{"second half", down.Engine, "chain-down", downCfg, []int{l.http, l.socks}},
 	} {
-		noteEngineConfig(half.label, half.cfg)
-		engine, err := startEngine(half.engine, half.cfg, half.label)
+		p.tell(func() { noteEngineConfig(half.label, half.cfg) })
+		engine, err := start(half.engine, half.cfg, half.label)
 		if err == nil {
-			parts.engines = append(parts.engines, engine)
-			err = engine.listening(ctx, half.port, singboxConnTimeout)
+			l.engines = append(l.engines, engine)
+			err = engine.listening(ctx, singboxConnTimeout, half.ports...)
 		}
 		if err != nil {
-			parts.stop()
 			return fmt.Errorf("chain (%s): %w", half.what, err)
 		}
 	}
-	vlog("info", "chain: %s carries %d hop(s), %s carries %d — joined on 127.0.0.1:%d",
-		up.Engine, len(up.Nodes), down.Engine, len(down.Nodes), bridge)
-	return p.openProxy(ctx, cm, ports, parts, facts)
+	p.tell(func() {
+		vlog("info", "chain: %s carries %d hop(s), %s carries %d — joined on 127.0.0.1:%d",
+			up.Engine, len(up.Nodes), down.Engine, len(down.Nodes), bridge)
+	})
+	return nil
 }

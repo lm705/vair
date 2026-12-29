@@ -275,6 +275,11 @@ type Request struct {
 	// when the connection that kept it goes away.
 	KeepBlock bool `json:"keep_block,omitempty"`
 
+	// TunnelFollows, on a stop that keeps the block, says that another tunnel
+	// starts right after it: name lookups are held for that one (Windows). A
+	// helper that does not know it leaves them to fail.
+	TunnelFollows bool `json:"tunnel_follows,omitempty"`
+
 	// PlainDNS, on lookup, asks over plain DNS on port 53 — for a server the app
 	// has found not to answer over HTTPS.
 	PlainDNS bool `json:"plain_dns,omitempty"`
@@ -405,7 +410,7 @@ const MaxServerIPs = 8
 // way back. The DPI bypass must never change such a packet: the engine's stack
 // is not the server, and it takes a fake the server would have dropped (a
 // TCP-MD5 option, a short TTL) for data — so a connection the tunnel carries
-// on, or the engine's own connection to the VPN server in the hybrid mode, went
+// on, or the engine's own connection to the VPN server in TUN mode, went
 // out with the fake in it. The bypass acts where the packet leaves the machine,
 // on the real adapter, and only there.
 const (
@@ -674,6 +679,12 @@ type Status struct {
 	// (protocol 5, Windows: one tunnel per machine, several users).
 	Mine  bool   `json:"mine,omitempty"`
 	Owner string `json:"owner,omitempty"`
+	// BlockError and IPv6Error, in the answer to start_tun, are why the block
+	// asked for with KillSwitch or BlockIPv6 is not up with the tunnel
+	// (Windows; on Linux such a start fails). A helper from before them only
+	// logs it.
+	BlockError string `json:"block_error,omitempty"`
+	IPv6Error  string `json:"ipv6_error,omitempty"`
 }
 
 // LogLine mirrors the shape the app's log panel already consumes.

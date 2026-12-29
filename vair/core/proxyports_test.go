@@ -86,20 +86,21 @@ func TestABusyPortIsNotTakenOverSilently(t *testing.T) {
 // it. It used to accept anyone.
 func TestTheServicePortHasALogin(t *testing.T) {
 	cfg := map[string]interface{}{"inbounds": []interface{}{}, "routing": map[string]interface{}{"rules": []interface{}{}}}
-	injectSourceFetchInbound(cfg, 40001)
+	login := newSrcFetchLogin()
+	injectSourceFetchInbound(cfg, 40001, login)
 	in := cfg["inbounds"].([]interface{})[0].(map[string]interface{})
 	acc, _ := in["settings"].(map[string]interface{})["accounts"].([]interface{})
 	if len(acc) != 1 {
 		t.Fatalf("service inbound settings = %v, want one account", in["settings"])
 	}
 	user := acc[0].(map[string]interface{})["user"].(string)
-	u := ownProxyURL(ConnState{Status: ConnConnected, Mode: ModeProxy, SrcFetchPort: 40001, HTTPPort: 10819})
+	u := ownProxyURL(ConnState{Status: ConnConnected, Mode: ModeProxy, SrcFetchPort: 40001, SrcFetchLogin: login, HTTPPort: 10819})
 	if u == nil || u.User == nil || u.User.Username() != user || u.Port() != "40001" {
 		t.Errorf("own requests go to %v, want the service port with its login", u)
 	}
 
 	sb := map[string]interface{}{"inbounds": []interface{}{}, "route": map[string]interface{}{"rules": []interface{}{}}}
-	injectSourceFetchInboundSingbox(sb, 40002, configNode("singbox"))
+	injectSourceFetchInboundSingbox(sb, 40002, login, configNode("singbox"))
 	if users, _ := sb["inbounds"].([]interface{})[0].(map[string]interface{})["users"].([]interface{}); len(users) != 1 {
 		t.Error("the sing-box service inbound has no login")
 	}

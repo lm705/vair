@@ -304,20 +304,6 @@ var networkLooksUp = func() bool {
 // configurations, tab and mode — for the routes, which are written when it
 // starts. why is for the log.
 func reconnectLive(cs ConnState, why string) {
-	raws := cs.ChainRaws
-	if len(raws) == 0 {
-		raws = []string{cs.ConnRaw}
-	}
-	var entries []*ConfigEntry
-	tab := cs.ConnTab
-	for _, raw := range raws {
-		e, in, ok := memEntryByRaw(tab, raw)
-		if !ok {
-			vlog("info", "%s — reconnect to apply it", why)
-			return
-		}
-		entries, tab = append(entries, e), in
-	}
 	// A user's connect or disconnect in progress goes first; this one waits for
 	// it, and gives up if the session it was for is gone by then.
 	cm := state.conn
@@ -333,11 +319,49 @@ func reconnectLive(cs ConnState, why string) {
 	if !sessionStillOurs(cm, cs.Session) {
 		return
 	}
-	p, no := planConnection(entries, tab, cs.Mode)
+	p, no := planAgain(cs)
 	if no != "" {
 		vlog("warning", "%s — reconnect to apply it (%s)", why, no)
 		return
 	}
 	vlog("info", "%s — reconnecting to rebuild the routes", why)
 	p.connect(gen)
+}
+
+// planAgain plans the connection cs once more: the same configurations, tab and
+// mode. One that has left its tab since is taken from the connection itself.
+func planAgain(cs ConnState) (p *connPlan, why string) {
+	raws, names := cs.ChainRaws, cs.Chain
+	if len(raws) == 0 {
+		raws, names = []string{cs.ConnRaw}, []string{cs.EntryName}
+	}
+	tab := cs.ConnTab
+	entries := make([]*ConfigEntry, len(raws))
+	for i, raw := range raws {
+		if e, in, ok := memEntryByRaw(tab, raw); ok {
+			entries[i], tab = e, in
+		} else {
+			entries[i] = entryOf(EntryData{Index: -1, Name: names[i], Raw: raw})
+		}
+	}
+	return planConnection(entries, tab, cs.Mode)
+}
+
+// Reconnect makes the connection that is up again, for the settings that take
+// effect when one starts. Between the two it is as with another server picked
+// by hand: the kill-switch's block stays, and so does the system proxy. Returns
+// why it did not, as Connect does; the connection goes on then.
+func Reconnect() string {
+	cs := state.conn.snap()
+	if cs.Status != ConnConnected {
+		return ""
+	}
+	p, why := planAgain(cs)
+	if why != "" {
+		vlog("warning", "reconnect %s: %s — the current connection stays", cs.EntryName, why)
+		return why
+	}
+	p.again, p.forAuto = true, autoOwns(cs)
+	p.connectByUser()
+	return ""
 }

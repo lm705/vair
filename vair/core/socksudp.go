@@ -2,10 +2,15 @@ package core
 
 import (
 	"encoding/binary"
+	"errors"
+	"fmt"
 	"io"
 	"net"
+	"slices"
+	"strconv"
 	"sync"
 	"sync/atomic"
+	"time"
 )
 
 // SOCKS over UDP, through Vair.
@@ -32,9 +37,10 @@ import (
 // socksCmdWatch reads a SOCKS5 client's side of the handshake as it passes and
 // remembers the command of its request (1 CONNECT, 3 UDP ASSOCIATE).
 type socksCmdWatch struct {
-	buf  []byte
-	done bool
-	cmd  atomic.Uint32
+	buf   []byte
+	done  bool
+	hello []byte // what came before a UDP ASSOCIATE; there once cmd is
+	cmd   atomic.Uint32
 }
 
 func (w *socksCmdWatch) feed(p []byte) {
@@ -42,46 +48,49 @@ func (w *socksCmdWatch) feed(p []byte) {
 		return
 	}
 	w.buf = append(w.buf, p...)
-	cmd, state := socks5ClientCmd(w.buf)
+	cmd, at, state := socks5ClientCmd(w.buf)
 	if state == spyNeedMore && len(w.buf) < 1024 {
 		return
 	}
 	if state == spyFound {
+		if cmd == 0x03 {
+			w.hello = slices.Clone(w.buf[:at])
+		}
 		w.cmd.Store(uint32(cmd))
 	}
 	w.done, w.buf = true, nil
 }
 
 // socks5ClientCmd walks the greeting and the optional username/password
-// exchange to the request's command byte.
-func socks5ClientCmd(b []byte) (byte, int) {
+// exchange to the request, which begins at at, and its command byte.
+func socks5ClientCmd(b []byte) (cmd byte, at, state int) {
 	if len(b) < 2 {
-		return 0, spyNeedMore
+		return 0, 0, spyNeedMore
 	}
 	if b[0] != 0x05 {
-		return 0, spyNot
+		return 0, 0, spyNot
 	}
 	off := 2 + int(b[1])
 	if len(b) < off+1 {
-		return 0, spyNeedMore
+		return 0, 0, spyNeedMore
 	}
 	if b[off] == 0x01 { // RFC 1929
 		if len(b) < off+2 {
-			return 0, spyNeedMore
+			return 0, 0, spyNeedMore
 		}
 		ulen := int(b[off+1])
 		if len(b) < off+3+ulen {
-			return 0, spyNeedMore
+			return 0, 0, spyNeedMore
 		}
 		off += 3 + ulen + int(b[off+2+ulen])
 	}
 	if len(b) < off+2 {
-		return 0, spyNeedMore
+		return 0, 0, spyNeedMore
 	}
 	if b[off] != 0x05 {
-		return 0, spyNot
+		return 0, 0, spyNot
 	}
-	return b[off+1], spyFound
+	return b[off+1], off, spyFound
 }
 
 // socksReplyRewriter passes the engine's side of a SOCKS5 handshake through,
@@ -176,12 +185,7 @@ func (w *socksReplyRewriter) parse() {
 			w.buf = w.buf[total:]
 			w.stage = 3
 			if msg[0] == 0x05 && msg[1] == 0x00 && w.cmd() == 0x03 && msg[3] != 0x03 {
-				ip := net.IP(append([]byte(nil), msg[4:4+alen]...))
-				port := int(binary.BigEndian.Uint16(msg[4+alen:]))
-				if ip.IsUnspecified() {
-					ip = net.IPv4(127, 0, 0, 1)
-				}
-				if atyp, addr, rport, ok := w.relay(&net.UDPAddr{IP: ip, Port: port}); ok {
+				if atyp, addr, rport, ok := w.relay(socksRelayAddr(msg[4:4+alen], msg[4+alen:])); ok {
 					rep := []byte{0x05, 0x00, 0x00, atyp}
 					rep = append(rep, addr...)
 					rep = binary.BigEndian.AppendUint16(rep, uint16(rport))
@@ -202,35 +206,66 @@ func (w *socksReplyRewriter) through() {
 	w.stage = 3
 }
 
-// udpAssoc is one relay: a socket on the client-facing address, one towards
-// the engine's UDP port.
+// socksDatagramDest is where a datagram from a SOCKS client is going, "" when it
+// does not say.
+func socksDatagramDest(b []byte) string {
+	if len(b) < 4 {
+		return ""
+	}
+	dest, _, _ := socksAddr(b[3:])
+	return dest
+}
+
+// udpAssoc is one relay: a socket on the client-facing address, and one towards
+// the UDP port of the engine that has the association now (follow).
 type udpAssoc struct {
-	once   sync.Once
+	of     *relay
+	hello  []byte // the client's greeting and login, for the next engine
 	front  *net.UDPConn
-	back   *net.UDPConn
 	client atomic.Pointer[net.UDPAddr]
+	back   atomic.Pointer[udpBack]
+
+	mu   sync.Mutex
+	over bool
+}
+
+// udpBack is the engine's end of it: the association lives as long as asked, the
+// connection it was asked for on, does.
+type udpBack struct {
+	conn    *net.UDPConn
+	asked   net.Conn
+	counter *trafficCounter
+}
+
+func (b *udpBack) close() {
+	b.conn.Close()
+	b.asked.Close()
 }
 
 func (a *udpAssoc) close() {
-	a.once.Do(func() {
-		a.front.Close()
-		a.back.Close()
-	})
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.over {
+		return
+	}
+	a.over = true
+	a.front.Close()
+	a.back.Load().close()
 }
 
 // openUDPAssoc starts a relay for a client at clientIP, reached on localIP,
-// towards the engine's relay address. It counts what it carries.
-func openUDPAssoc(localIP, clientIP net.IP, engine *net.UDPAddr, counter *trafficCounter) (*udpAssoc, error) {
+// towards the engine's relay address, asked for on asked. It counts what it
+// carries, for the connection of the association too.
+func openUDPAssoc(localIP, clientIP net.IP, engine *net.UDPAddr, asked net.Conn, hello []byte, counter *trafficCounter, of *relay) (*udpAssoc, error) {
 	front, err := net.ListenUDP("udp", &net.UDPAddr{IP: localIP})
 	if err != nil {
 		return nil, err
 	}
-	back, err := net.DialUDP("udp", nil, engine)
-	if err != nil {
+	a := &udpAssoc{of: of, hello: hello, front: front}
+	if err := a.lead(engine, asked, counter); err != nil {
 		front.Close()
 		return nil, err
 	}
-	a := &udpAssoc{front: front, back: back}
 	go func() { // device → engine
 		buf := make([]byte, 64<<10)
 		for {
@@ -243,37 +278,162 @@ func openUDPAssoc(localIP, clientIP net.IP, engine *net.UDPAddr, counter *traffi
 				continue // only the client that asked
 			}
 			a.client.Store(from)
-			if _, err := back.Write(buf[:n]); err == nil && counter != nil {
-				counter.Up.Add(int64(n))
-			}
-		}
-	}()
-	go func() { // engine → device
-		buf := make([]byte, 64<<10)
-		for {
-			n, err := back.Read(buf)
-			if err != nil {
-				a.close()
-				return
-			}
-			if to := a.client.Load(); to != nil {
-				if _, err := front.WriteToUDP(buf[:n], to); err == nil && counter != nil {
-					counter.Down.Add(int64(n))
-					// Datagrams from the engine's relay carry what the far end
-					// sent: the server's bytes, by definition (see ServerDown).
-					counter.ServerDown.Add(int64(n))
+			if of.dest.Load() == nil {
+				if dest := socksDatagramDest(buf[:n]); dest != "" {
+					of.dest.Store(&dest)
 				}
+			}
+			back := a.back.Load()
+			if _, err := back.conn.Write(buf[:n]); err == nil {
+				back.counter.Up.Add(int64(n))
+				of.udp.Add(int64(n))
 			}
 		}
 	}()
 	return a, nil
 }
 
+// lead has the relay send to engine from now on.
+func (a *udpAssoc) lead(engine *net.UDPAddr, asked net.Conn, counter *trafficCounter) error {
+	conn, err := net.DialUDP("udp", nil, engine)
+	if err != nil {
+		return err
+	}
+	b := &udpBack{conn: conn, asked: asked, counter: counter}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.over {
+		conn.Close()
+		return net.ErrClosed
+	}
+	if was := a.back.Swap(b); was != nil {
+		was.close()
+	}
+	go a.answers(b)
+	return nil
+}
+
+// answers carries what comes from the engine to the device.
+func (a *udpAssoc) answers(b *udpBack) {
+	buf := make([]byte, 64<<10)
+	for {
+		n, err := b.conn.Read(buf)
+		if errors.Is(err, net.ErrClosed) {
+			return
+		}
+		if err != nil {
+			// The engine's port is gone, and the engine with it: the end of asked
+			// says so (follow).
+			time.Sleep(10 * time.Millisecond)
+			continue
+		}
+		if to := a.client.Load(); to != nil {
+			if _, err := a.front.WriteToUDP(buf[:n], to); err == nil {
+				a.of.udp.Add(int64(n))
+				b.counter.Down.Add(int64(n))
+				// Datagrams from the engine's relay carry what the far end
+				// sent: the server's bytes, by definition (see ServerDown).
+				a.of.came(int64(n), b.counter)
+			}
+		}
+	}
+}
+
+// follow is called when the server the association was on is over, and
+// keeps it on the present one for as long as the client wants it. A client is
+// told by the end of its connection, and sing-box, which carries every UDP flow
+// of a tunnel, does not look: it went on sending the flow into a relay that was no
+// longer there.
+func (a *udpAssoc) follow(to *legSwitch) {
+	for {
+		via := to.move(a.of)
+		if via == nil {
+			return
+		}
+		switch asked, err := a.join(via); {
+		case errors.Is(err, net.ErrClosed):
+			return // the client's connection has ended
+		case err != nil:
+			vlog("info", "a UDP flow could not go over to %s: %v", via.name, err)
+		default:
+			io.Copy(io.Discard, asked) //nolint:errcheck // until the engine, or a, closes it
+		}
+	}
+}
+
+// join has the relay lead to the engine of l.
+func (a *udpAssoc) join(l *leg) (asked net.Conn, err error) {
+	asked, err = net.DialTimeout("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(l.socks)), 5*time.Second)
+	if err != nil {
+		return nil, err
+	}
+	engine, err := socksAssociate(asked, a.hello)
+	if err == nil {
+		err = a.lead(engine, asked, l.counter)
+	}
+	if err != nil {
+		asked.Close()
+		return nil, err
+	}
+	return asked, nil
+}
+
+// socksAssociate asks an engine for a UDP association with the greeting and the
+// login a client began with, and returns where to send the datagrams.
+func socksAssociate(conn net.Conn, hello []byte) (*net.UDPAddr, error) {
+	conn.SetDeadline(time.Now().Add(5 * time.Second)) //nolint:errcheck
+	defer conn.SetDeadline(time.Time{})               //nolint:errcheck
+	b := make([]byte, 16)
+	say := func(what []byte, n int) error {
+		if _, err := conn.Write(what); err != nil {
+			return err
+		}
+		_, err := io.ReadFull(conn, b[:n])
+		return err
+	}
+	greeting := 2 + int(hello[1])
+	if err := say(hello[:greeting], 2); err != nil {
+		return nil, err
+	}
+	if b[1] == 0x02 && len(hello) > greeting {
+		if err := say(hello[greeting:], 2); err != nil {
+			return nil, err
+		}
+		if b[1] != 0x00 {
+			return nil, errors.New("the login is not accepted")
+		}
+	} else if b[1] != 0x00 {
+		return nil, errors.New("no common way to log in")
+	}
+	if err := say([]byte{0x05, 0x03, 0x00, 0x01, 0, 0, 0, 0, 0, 0}, 4); err != nil {
+		return nil, err
+	}
+	size := map[byte]int{0x01: 4, 0x04: 16}[b[3]]
+	if b[1] != 0x00 || size == 0 {
+		return nil, fmt.Errorf("the association is refused (%d)", b[1])
+	}
+	addr := make([]byte, size+2)
+	if _, err := io.ReadFull(conn, addr); err != nil {
+		return nil, err
+	}
+	return socksRelayAddr(addr[:size], addr[size:]), nil
+}
+
+// socksRelayAddr is the relay in an engine's answer. One without an address is
+// where the engine is.
+func socksRelayAddr(ip, port []byte) *net.UDPAddr {
+	a := &net.UDPAddr{IP: append(net.IP(nil), ip...), Port: int(binary.BigEndian.Uint16(port))}
+	if a.IP.IsUnspecified() {
+		a.IP = net.IPv4(127, 0, 0, 1)
+	}
+	return a
+}
+
 // socksUDPRelay wraps the two directions of a SOCKS connection so that a UDP
 // ASSOCIATE it makes gets Vair's relay: one the client can reach — on the
-// address it reached the proxy at — and that counts what it carries. cleanup
-// ends the relay with the connection.
-func socksUDPRelay(client net.Conn, counter *trafficCounter) (watch *socksCmdWatch, wrap func(io.Reader) io.Reader, cleanup func()) {
+// address it reached the proxy at — and that counts what it carries. engine is the
+// connection it is asked for on. cleanup ends the relay with the client's.
+func socksUDPRelay(client, engine net.Conn, of *relay) (watch *socksCmdWatch, wrap func(io.Reader) io.Reader, cleanup func()) {
 	remote, _ := client.RemoteAddr().(*net.TCPAddr)
 	local, _ := client.LocalAddr().(*net.TCPAddr)
 	if remote == nil || local == nil {
@@ -281,16 +441,19 @@ func socksUDPRelay(client net.Conn, counter *trafficCounter) (watch *socksCmdWat
 	}
 	watch = &socksCmdWatch{}
 	var mu sync.Mutex
-	var assocs []*udpAssoc
-	relay := func(engine *net.UDPAddr) (byte, net.IP, int, bool) {
-		a, err := openUDPAssoc(local.IP, remote.IP, engine, counter)
+	over := false
+	relay := func(to *net.UDPAddr) (byte, net.IP, int, bool) {
+		mu.Lock()
+		defer mu.Unlock()
+		if over {
+			return 0, nil, 0, false
+		}
+		a, err := openUDPAssoc(local.IP, remote.IP, to, engine, watch.hello, of.on.Load().counter, of)
 		if err != nil {
 			vlog("warn", "SOCKS UDP for %s: no relay: %v", remote.IP, err)
 			return 0, nil, 0, false
 		}
-		mu.Lock()
-		assocs = append(assocs, a)
-		mu.Unlock()
+		of.assoc.Store(a)
 		port := a.front.LocalAddr().(*net.UDPAddr).Port
 		if ip4 := local.IP.To4(); ip4 != nil {
 			return 0x01, ip4, port, true
@@ -303,7 +466,8 @@ func socksUDPRelay(client net.Conn, counter *trafficCounter) (watch *socksCmdWat
 	cleanup = func() {
 		mu.Lock()
 		defer mu.Unlock()
-		for _, a := range assocs {
+		over = true
+		if a := of.assoc.Load(); a != nil {
 			a.close()
 		}
 	}

@@ -1,6 +1,7 @@
 package killswitch
 
 import (
+	"errors"
 	"fmt"
 	"net/netip"
 	"sync"
@@ -65,19 +66,26 @@ var session struct {
 const handoverGrace = 20 * time.Second
 
 // EngageTunnel puts the block up for the TUN session that has just come up on
-// iface. Never fatal, like the persistent block: a tunnel without it is the
-// tunnel strict_route alone gave — and the log and the leak check both say what
-// it lacks.
-func EngageTunnel(iface string, p Policy) {
+// iface. An error is not fatal, like the persistent block's: a tunnel without it is
+// the tunnel strict_route alone gave, and the caller tells the user what it lacks.
+func EngageTunnel(iface string, p Policy) error {
 	if tunclient.Installed() {
-		helperEngage(p)
-		return
+		return helperEngage(p)
 	}
 	if err := engageSession(iface, p); err != nil {
 		Logf("error", "kill-switch: the tunnel's block could not be put up — %v. Programs that bind to the physical adapter can go around the tunnel", err)
-		return
+		// The one from before the engine (EngageStart) lets no tunnel through, and
+		// nothing would replace it now. With no adapter there is no tunnel yet, and
+		// it stands for the grace.
+		if errors.Is(err, errNoAdapter) {
+			HandOver()
+		} else {
+			ReleaseSession()
+		}
+		return err
 	}
 	Logf("info", "kill-switch: nothing leaves outside the tunnel while it is up — filters of our own, gone with the tunnel")
+	return nil
 }
 
 // ProxyBlockIsSessions: the proxy kill-switch's block is a session block here
@@ -115,7 +123,7 @@ func EngageProxy(p Policy) (bool, error) {
 // Blocked"), with the kill-switch or without it, until the function it returns is
 // called; the service does the same for its tunnel. Not one of the blocks this
 // package shows and releases: no setting of the kill-switch lets IPv6 out.
-func BlockIPv6(iface string, p Policy) (end func()) {
+func BlockIPv6(iface string, p Policy) (end func(), err error) {
 	o, err := blockOptions(iface, p)
 	if err == nil {
 		o.OnlyIPv6 = true
@@ -125,11 +133,11 @@ func BlockIPv6(iface string, p Policy) (end func()) {
 			}
 		}
 		if end, err = machine.Open(o); err == nil {
-			return end
+			return end, nil
 		}
 	}
 	Logf("error", "IPv6 could not be blocked outside the tunnel — %v. Programs that bind to the physical adapter can use it", err)
-	return func() {}
+	return func() {}, err
 }
 
 // engageSession puts the block for the session on iface up — iface ""

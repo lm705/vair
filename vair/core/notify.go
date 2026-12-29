@@ -20,6 +20,21 @@ func desktopNotify(title, body string) {
 	}
 }
 
+// WindowInView reports whether the user has a window of Vair in front of them. The
+// shell sets it.
+var WindowInView = func() bool { return false }
+
+// notifyUnseen is a system notification of what a window of Vair says as well, for
+// when none is looked at. A variable for the tests. In its own time: the window is
+// asked on the main thread, which may be waiting for the caller.
+var notifyUnseen = func(text string) {
+	go func() {
+		if !WindowInView() {
+			desktopNotify("Vair", text)
+		}
+	}()
+}
+
 // NotificationsBlockedReason returns a sentence to show the user when the
 // system will swallow our notifications, or "" when it will not.
 func NotificationsBlockedReason(lang string) string {
@@ -95,6 +110,124 @@ func notifyNoOther(name string) string {
 		return name + "сервер не отвечает, а других кандидатов у авто-подключения нет. Подключение не закрыто"
 	}
 	return name + "the server is not answering, and auto-connect has no other candidate. The connection is still open"
+}
+
+// notifyNobody is the message for a dead server when the others do not answer
+// either.
+func notifyNobody(name string) string {
+	settingsMu.RLock()
+	lang := appSettings.Language
+	settingsMu.RUnlock()
+	name = strings.TrimSpace(name)
+	if name != "" {
+		name += ": "
+	}
+	if lang == "ru" {
+		return name + "сервер не отвечает, другие серверы тоже. Подключение не закрыто, авто-подключение продолжает искать сервер"
+	}
+	return name + "the server is not answering, and neither are the others. The connection is still open, and auto-connect goes on looking for a server"
+}
+
+// notifyKept is the message for a server picked by hand that could not take over. The
+// reason is in the window, unless it is the usual one.
+func notifyKept(name string, silent bool) string {
+	settingsMu.RLock()
+	lang := appSettings.Language
+	settingsMu.RUnlock()
+	switch {
+	case lang == "ru" && silent:
+		return "Не подключено: " + name + " — сервер не отвечает. Текущее подключение остаётся"
+	case lang == "ru":
+		return "Не подключено: " + name + ". Текущее подключение остаётся. Причина — в окне Vair"
+	case silent:
+		return "Not connected: " + name + " — the server is not answering. The current connection stays"
+	}
+	return "Not connected: " + name + ". The current connection stays. The reason is in the Vair window"
+}
+
+// notifyNotConnected is the message for one that could not be connected, with nothing
+// up now: what the programs' traffic does is the first thing to know.
+func notifyNotConnected(name string, blocked bool) string {
+	settingsMu.RLock()
+	lang := appSettings.Language
+	settingsMu.RUnlock()
+	auto, lapses := AutoEnabled(), blocked && blockWillLapse()
+	if lang == "ru" {
+		name = "Не подключено: " + name + ". "
+		switch {
+		case auto:
+			return name + "Авто-подключение ищет другой сервер"
+		case lapses:
+			return name + "Трафик заблокирован ещё на 20 секунд, затем вернётся обычное соединение"
+		case blocked:
+			return name + "Трафик заблокирован — отключитесь, чтобы снять блокировку"
+		}
+		return name + "VPN отключён, программы идут через обычное соединение"
+	}
+	name = "Not connected: " + name + ". "
+	switch {
+	case auto:
+		return name + "Auto-connect is looking for another server"
+	case lapses:
+		return name + "Traffic is blocked for 20 more seconds, then the normal connection returns"
+	case blocked:
+		return name + "Traffic is blocked — disconnect to release it"
+	}
+	return name + "The VPN is off, and programs use the normal connection"
+}
+
+// notifyNotSwitched is the message for "Switch now" that has led nowhere: none of the
+// others answers, or there are none.
+func notifyNotSwitched(others bool) string {
+	settingsMu.RLock()
+	lang := appSettings.Language
+	settingsMu.RUnlock()
+	switch {
+	case lang == "ru" && others:
+		return "Сервер не переключён: другие серверы не отвечают. Текущее подключение остаётся"
+	case lang == "ru":
+		return "Сервер не переключён: во вкладках-кандидатах авто-подключения нет других конфигураций"
+	case others:
+		return "The server was not changed: the others are not answering. The current connection stays"
+	}
+	return "The server was not changed: the candidate tabs of auto-connect have no other configurations"
+}
+
+// notifyGap is the message for a protection that is switched on and could not be put
+// up: what gets out without it.
+func notifyGap(what string, mode ConnMode) string {
+	settingsMu.RLock()
+	ru := appSettings.Language == "ru"
+	settingsMu.RUnlock()
+	switch {
+	case what == gapIPv6 && ru:
+		return "IPv6 не заблокирован: блокировку поставить не удалось, и часть программ может выходить по IPv6 мимо VPN. Подключение остаётся"
+	case what == gapIPv6:
+		return "IPv6 is not blocked: the block could not be put up, and some programs can use IPv6 past the VPN. The connection stays"
+	case what == gapPersistent && ru:
+		return "Постоянный kill-switch не работает: блокировку поставить не удалось, и без VPN трафик пойдёт через обычное соединение. Подключение остаётся"
+	case what == gapPersistent:
+		return "The persistent kill-switch is not working: its block could not be put up, and without the VPN traffic will use the normal connection. The connection stays"
+	case mode == ModeProxy && ru:
+		return "Kill-switch не работает: блокировку поставить не удалось, и программы, которые не используют прокси, выходят в интернет мимо VPN. Подключение остаётся"
+	case mode == ModeProxy:
+		return "The kill-switch is not working: its block could not be put up, and programs that do not use the proxy go out past the VPN. The connection stays"
+	case ru:
+		return "Kill-switch не работает: блокировку поставить не удалось. Если туннель оборвётся, трафик пойдёт мимо VPN. Подключение остаётся"
+	}
+	return "The kill-switch is not working: its block could not be put up. If the tunnel drops, traffic goes out past the VPN. The connection stays"
+}
+
+// notifyExitSilent is the message for a permanent exit that does not answer over any
+// server.
+func notifyExitSilent(name string) string {
+	settingsMu.RLock()
+	lang := appSettings.Language
+	settingsMu.RUnlock()
+	if lang == "ru" {
+		return name + ": постоянный выход не отвечает. Подключение не закрыто, авто-подключение продолжает проверять"
+	}
+	return name + ": the permanent exit is not answering. The connection is still open, and auto-connect goes on checking"
 }
 
 // notifyChainGone is the message for a chain that stopped answering.

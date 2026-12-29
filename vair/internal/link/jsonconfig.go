@@ -2,6 +2,7 @@ package link
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
@@ -235,6 +236,12 @@ func xrayJSONServer(proto string, settings map[string]interface{}) (string, int,
 	return JSONStr(s["address"]), jsonInt(s["port"]), nil
 }
 
+// xrayNetwork is the transport of streamSettings. "method" is its newer name, which
+// xray takes before the other.
+func xrayNetwork(ss map[string]interface{}) string {
+	return strings.ToLower(cmp.Or(JSONStr(ss["method"]), JSONStr(ss["network"])))
+}
+
 // jsonTransport is what the table shows in its TRANSPORT and SECURITY columns.
 func jsonTransport(p *JSONParams, settings map[string]interface{}) (network, security string) {
 	ob := p.Outbound
@@ -247,7 +254,7 @@ func jsonTransport(p *JSONParams, settings map[string]interface{}) (network, sec
 		}
 		network, security = "tcp", "none"
 		if ss, ok := ob["streamSettings"].(map[string]interface{}); ok {
-			if n := strings.ToLower(JSONStr(ss["network"])); n != "" && n != "raw" {
+			if n := xrayNetwork(ss); n != "" && n != "raw" {
 				network = n
 			}
 			if s := strings.ToLower(JSONStr(ss["security"])); s != "" {
@@ -430,7 +437,7 @@ func KeepJSONHostHeader(p *JSONParams, name string) {
 		if sec := strings.ToLower(JSONStr(ss["security"])); sec == "tls" || sec == "reality" {
 			return
 		}
-		key := StreamNetwork(strings.ToLower(JSONStr(ss["network"]))) + "Settings"
+		key := StreamNetwork(xrayNetwork(ss)) + "Settings"
 		switch key {
 		case "wsSettings", "httpupgradeSettings":
 		case "xhttpSettings":

@@ -342,8 +342,8 @@ func (s *Session) Xray(nodes []*link.Node, httpPort, socksPort int) map[string]i
 	return cfg
 }
 
-// XrayBehindTUN is the xray that sing-box's tunnel hands its proxied traffic to
-// (HybridTUN). The split between VPN and direct is made by sing-box, so this
+// XrayBehindTUN is the xray that the tunnel hands its proxied traffic to
+// (HybridTUN) when xray carries the server. The split between VPN and direct is made by sing-box, so this
 // one sends everything it receives to the server: with the routing of a proxy
 // session a connection, or a DNS query over HTTPS, could leave by its direct
 // outbound, past the VPN.

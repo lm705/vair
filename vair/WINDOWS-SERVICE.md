@@ -87,7 +87,7 @@ DPI и правила брандмауэра без них не работают
 Windows; на Windows — имя канала и операции, которых на Linux нет:
 
 - общие: `hello`, `put_ruleset` (отвечает путём, по которому служба сохранила набор),
-  `start_tun` (с `ipv6_around` и `block_ipv6`), `stop`, `kill_switch`, `status` (чей туннель, мой ли),
+  `start_tun` (с `ipv6_around` и `block_ipv6`; в ответе — почему не встала блокировка, если Windows её не дала), `stop`, `kill_switch`, `status` (чей туннель, мой ли),
   `ping`; обход DPI — `put_dpi_bundle` (служба сама проверяет подпись пакета),
   `dpi_start`, `dpi_stop`, `dpi_status`, `dpi_manifest`, `dpi_lists`, `dpi_vpn_targets`;
   `diagnostics` — сведения службы для отчёта;

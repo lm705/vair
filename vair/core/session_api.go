@@ -50,7 +50,7 @@ type sessionFacts struct {
 	// swapped for another is an edit the session has not seen either.
 	RulesSig string
 	AppsSig  string
-	// DPI bypass: the ClientHello as the session sends it.
+	// Fingerprint is the setting; what a server gets is helloFingerprint.
 	Fingerprint string
 	// AllTunnelled: everything through the VPN, nothing kept out by own rules
 	// or by the programs list. What the bar's "all traffic routed" claims.
@@ -75,6 +75,13 @@ type sessionFacts struct {
 	// CheckURL is the tunnel check address the session's routes were written
 	// for (tunnelCheckURL); the check keeps using it until the next connection.
 	CheckURL string
+	// recipe is what its engines were made from, and outdated whether the
+	// settings would make others by now (compareSettings; under connManager.mu).
+	recipe   *recipe
+	outdated bool
+	// gaps are the protections missing from this session (noteGap; under
+	// connManager.mu).
+	gaps []ProtectionGap
 }
 
 // listOnlyMode reports whether a routing mode sends only listed sites through
@@ -165,13 +172,26 @@ func captureSessionFacts(engine string) *sessionFacts {
 	return f
 }
 
+// helloFingerprint is the browser whose TLS handshake the session's server gets
+// with the settings of f, "" when the connection has no such handshake. Of a
+// chain, the first server: the only one the provider sees.
+func helloFingerprint(cs ConnState, f *sessionFacts) string {
+	raws := cs.raws()
+	nodes := make([]*link.Node, 0, len(raws))
+	for _, r := range raws {
+		n, err := link.ParseNode(r)
+		if err != nil {
+			return ""
+		}
+		nodes = append(nodes, n)
+	}
+	return (&enginecfg.Options{Fingerprint: f.Fingerprint}).HelloFingerprint(nodes)
+}
+
 // certRow is how the session's server certificate is checked. For a chain, the
 // weakest of its hops, with a note that they differ.
 func certRow(cs ConnState) (SessionFactRow, bool) {
-	raws := cs.ChainRaws
-	if len(raws) == 0 {
-		raws = []string{cs.ConnRaw}
-	}
+	raws := cs.raws()
 	rank := map[string]int{"not checked (allowInsecure)": 0, "checked against the name in the link": 1, "checked": 2, "pinned (SHA-256)": 3, "REALITY key": 3}
 	worst, seen := "", map[string]bool{}
 	for _, r := range raws {
@@ -315,6 +335,9 @@ func SessionInfo() SessionInfoDTO {
 		if len(cs.Chain) > 1 {
 			conn = append(conn, SessionFactRow{Label: "Chain", Value: strings.Join(cs.Chain, " → ")})
 		}
+		if cs.Exit != "" {
+			conn = append(conn, SessionFactRow{Label: "Permanent exit", Value: cs.Exit})
+		}
 		if cs.TUNIface != "" {
 			conn = append(conn, SessionFactRow{Label: "Interface", Value: cs.TUNIface})
 		}
@@ -337,7 +360,11 @@ func SessionInfo() SessionInfoDTO {
 	if cs.Status == ConnConnected || cs.Status == ConnConnecting {
 		// How the engine introduces itself to the VPN server: a setting of the
 		// connection (Settings → Connection), not of the DPI bypass.
-		conn = append(conn, SessionFactRow{Label: "TLS fingerprint (uTLS)", Value: f.Fingerprint, Now: cmp(f.Fingerprint, now.Fingerprint)})
+		// The server's own, not the setting: a link may name another browser, and
+		// WireGuard, SSH and the servers over QUIC have no such handshake.
+		if fp, fpNow := helloFingerprint(cs, f), helloFingerprint(cs, now); fp != "" {
+			conn = append(conn, SessionFactRow{Label: "TLS fingerprint (uTLS)", Value: fp, Now: cmp(fp, fpNow)})
+		}
 		// The address the connection is checked with (Settings → Connection).
 		conn = append(conn, SessionFactRow{Label: "Tunnel check address", Value: f.CheckURL, Now: cmp(f.CheckURL, now.CheckURL)})
 	}
@@ -494,6 +521,9 @@ func itoa(n int) string {
 // the state, so it is named as a state.
 func blockRow() SessionFactRow {
 	const label = "Firewall block right now"
+	if why := gapOf(state.conn.snap().Gaps, gapKillSwitch); why != "" {
+		return SessionFactRow{Label: label, Value: "not blocking", Note: why}
+	}
 	if !killswitch.Standing() {
 		// The tunnel's own block, when it is the only one: everything is
 		// stopped except what goes through the tunnel.
@@ -509,7 +539,7 @@ func blockRow() SessionFactRow {
 		return SessionFactRow{Label: label, Value: "not blocking"}
 	}
 	if gap := BlockGapReason(); gap != "" {
-		return SessionFactRow{Label: label, Value: "blocking, but not in force", Now: gap}
+		return SessionFactRow{Label: label, Value: "blocking, but not in force", Note: gap}
 	}
 	return SessionFactRow{Label: label, Value: "blocking"}
 }

@@ -73,13 +73,14 @@ func testServers(run *testRun, speed, untested bool) {
 	var rows []row
 	var raws []string
 	seen := map[string]bool{}
+	exit := link.NodeBody(permanentExit()) // isPermanentExit
 	state.mu.RLock()
 	rules := autoTabExcludeRulesLocked(run.tabs)
 	for _, id := range run.tabs {
 		for _, e := range state.tabEntries[id] {
 			es := e.snap()
 			key := link.NodeBody(es.Raw)
-			if key == "" || seen[key] || autoEntryExcluded(es, rules[id]) {
+			if key == "" || seen[key] || autoEntryExcluded(es, rules[id]) || key == exit {
 				continue
 			}
 			if untested && es.PingStatus != StatusPending && !(speed && es.PingStatus == StatusOK && es.SpeedStatus == StatusPending) {

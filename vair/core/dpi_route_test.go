@@ -230,7 +230,7 @@ func TestSitesTheBypassDoesNotOpenGoThroughTheVPN(t *testing.T) {
 			appSettings.RoutingMode, appSettings.DirectDomains = mode, nil
 			settingsMu.Unlock()
 			sing, xray := singboxRoutingRules(true), xrayRoutingForProxy()["rules"].([]interface{})
-			dns := buildSingboxTUNConfig(configNode("singbox"), "tun-test")["dns"].(map[string]interface{})["rules"].([]interface{})
+			dns := buildTUNConfig("tun-test", configNode("singbox"))["dns"].(map[string]interface{})["rules"].([]interface{})
 			for _, site := range fallen {
 				if got := first(sing, site, "domain_suffix", "outbound"); got != "proxy" {
 					t.Errorf("%s, %s: the tunnel sends %s to %q", c.name, mode, site, got)
@@ -279,19 +279,19 @@ func TestSessionNoticesTheBypassChanging(t *testing.T) {
 	cm := newConnManager()
 	cm.startedWith = f
 	cm.state = ConnState{Status: ConnConnected, Mode: ModeTUN}
-	if cm.snap().DPIStale {
+	if cm.snap().Outdated {
 		t.Error("stale with nothing changed")
 	}
 	withDPIRunning(t, []string{"discord.com", "youtube.com"})
-	if !cm.snap().DPIStale {
+	if !cm.snap().Outdated {
 		t.Error("the bypass sites changed and the session does not say so")
 	}
 	withDPIRunning(t, nil)
-	if !cm.snap().DPIStale {
+	if !cm.snap().Outdated {
 		t.Error("the bypass was turned off and the session does not say so")
 	}
 	cm.state.Mode = ModeProxy
-	if !cm.snap().DPIStale {
+	if !cm.snap().Outdated {
 		t.Error("a proxy session does not notice the bypass changing")
 	}
 }

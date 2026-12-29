@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"net"
@@ -80,10 +81,14 @@ type fakeSystem struct {
 	persistent bool
 	legacy     bool
 	openErr    error
+	tunnelErr  error              // refuses the blocks that name a tunnel
 	asked      []wfp.BlockOptions // every session block put up
 	ipv6       []wfp.BlockOptions // the IPv6 blocks standing
 	left       bool               // a block of a service that died
 	ports      []string
+
+	names     string   // the server names are held for
+	namesSeen []string // every change of it
 
 	hiddenGuard  *winsys.Guard
 	onEngineRule func()
@@ -95,6 +100,9 @@ func (f *fakeSystem) openSessionBlock(o wfp.BlockOptions) (func(), error) {
 	defer f.mu.Unlock()
 	if f.openErr != nil {
 		return nil, f.openErr
+	}
+	if f.tunnelErr != nil && o.Tunnel != 0 {
+		return nil, f.tunnelErr
 	}
 	if f.open == nil {
 		f.open = map[int]bool{}
@@ -117,8 +125,8 @@ func (f *fakeSystem) openSessionBlock(o wfp.BlockOptions) (func(), error) {
 func (f *fakeSystem) openIPv6Block(o wfp.BlockOptions) (func(), error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	if f.openErr != nil {
-		return nil, f.openErr
+	if err := cmp.Or(f.openErr, f.tunnelErr); err != nil {
+		return nil, err
 	}
 	f.ipv6 = append(f.ipv6, o)
 	return func() {
@@ -173,6 +181,28 @@ func (f *fakeSystem) luid(iface string) (uint64, error) {
 		n = n*10 + int(c-'0')
 	}
 	return uint64(n), nil
+}
+func (f *fakeSystem) setNames(server, how string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if how != "" && f.names == "" {
+		return // nothing held
+	}
+	f.names, f.namesSeen = server, append(f.namesSeen, server+how)
+}
+func (f *fakeSystem) holdNames(server string) error { f.setNames(server, ""); return nil }
+func (f *fakeSystem) releaseNames(after time.Duration) {
+	if after > 0 {
+		f.setNames("", "let go soon")
+	} else {
+		f.setNames("", "let go")
+	}
+}
+func (f *fakeSystem) forgetNames() {}
+func (f *fakeSystem) heldNames() (now string, seen []string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.names, slices.Clone(f.namesSeen)
 }
 func (f *fakeSystem) legacyPresent() bool { f.mu.Lock(); defer f.mu.Unlock(); return f.legacy }
 func (f *fakeSystem) releaseLegacy() error {
@@ -311,7 +341,7 @@ var (
 )
 
 func tunConfig(iface string) json.RawMessage {
-	return json.RawMessage(`{"inbounds":[{"type":"tun","interface_name":"` + iface + `","stack":"system"}],"outbounds":[{"type":"direct","tag":"direct"}]}`)
+	return json.RawMessage(`{"inbounds":[{"type":"tun","interface_name":"` + iface + `","address":["172.19.0.1/30","fdfe:dcba:9876::1/126"],"stack":"system"}],"outbounds":[{"type":"direct","tag":"direct"}]}`)
 }
 
 // ── tests ────────────────────────────────────────────────────────────────────
@@ -393,6 +423,40 @@ func TestTheOwnerLeavingEndsTheTunnelAndHandsTheBlockOver(t *testing.T) {
 	time.Sleep(3 * handoverGrace)
 	if sys.standing() != 0 {
 		t.Error("the block outlived the grace with no session to take it over")
+	}
+}
+
+// A tunnel's block that Windows refuses: the tunnel stays and the app hears what is
+// missing. The block from before the engine, and the last tunnel's, are down at once:
+// they would stop this tunnel.
+func TestATunnelWhoseBlockIsRefused(t *testing.T) {
+	srv, eng, sys := testServer(t)
+	a := connect(t, srv, alice)
+	start := func(iface string) *api.Status {
+		t.Helper()
+		r := a.do(t, srv, &api.Request{Op: api.OpStartTUN, Config: tunConfig(iface), KillSwitch: true, BlockIPv6: true})
+		if !r.OK || !eng.running() {
+			t.Fatalf("the tunnel did not stay: %+v", r)
+		}
+		return r.Status
+	}
+	refuse := func(err error) { sys.mu.Lock(); sys.tunnelErr = err; sys.mu.Unlock() }
+	if st := start("vair-51"); st.BlockError != "" || st.IPv6Error != "" || sys.standing() != 1 {
+		t.Fatalf("%+v, %d standing", st, sys.standing())
+	}
+	refuse(errors.New("refused"))
+	if st := start("vair-52"); st.BlockError != "refused" || st.IPv6Error != "refused" || !st.Mine {
+		t.Errorf("the app is told %+v", st)
+	}
+	if sys.standing() != 0 || srv.hasBlock() {
+		t.Errorf("%d blocks stand in the way of the tunnel", sys.standing())
+	}
+	if r := a.do(t, srv, &api.Request{Op: api.OpKillSwitch, KillSwitch: true}); r.OK {
+		t.Error("asked for again and refused, yet answered as put up")
+	}
+	refuse(nil)
+	if r := a.do(t, srv, &api.Request{Op: api.OpKillSwitch, KillSwitch: true}); !r.OK || sys.standing() != 1 {
+		t.Errorf("asked for again: %+v, %d standing", r, sys.standing())
 	}
 }
 
@@ -519,6 +583,71 @@ func TestTheBlockIsUpBeforeTheEngine(t *testing.T) {
 	}
 	if n := during.Load(); n != 0 || sys.standing() != 0 {
 		t.Errorf("without the kill-switch: %d blocks during the start, %d after", n, sys.standing())
+	}
+}
+
+// A name asked while there is no tunnel is sent to the tunnel's own DNS server,
+// where the next one answers it, for as long as the block stands and no longer.
+func TestNamesWaitForTheNextTunnel(t *testing.T) {
+	srv, eng, sys := testServer(t)
+	var during atomic.Value
+	eng.during = func(string) { now, _ := sys.heldNames(); during.Store(now) }
+	a := connect(t, srv, alice)
+	start := func(iface string, block bool) *api.Response {
+		return a.do(t, srv, &api.Request{Op: api.OpStartTUN, Config: tunConfig(iface), KillSwitch: block})
+	}
+	start("vair-51", true)
+	if during.Load() != "172.19.0.2" {
+		t.Errorf("the engine started with names held for %q", during.Load())
+	}
+	if now, seen := sys.heldNames(); now != "" || len(seen) != 2 || seen[1] != "let go soon" {
+		t.Errorf("with the tunnel up: held for %q, %q", now, seen)
+	}
+
+	a.do(t, srv, &api.Request{Op: api.OpStop, KeepBlock: true, TunnelFollows: true})
+	if now, _ := sys.heldNames(); now != "172.19.0.2" {
+		t.Errorf("between two tunnels names are held for %q", now)
+	}
+	eng.fail = errors.New("FATAL: no server")
+	start("vair-52", true)
+	if now, _ := sys.heldNames(); now != "172.19.0.2" || sys.standing() != 1 {
+		t.Errorf("after a start that failed: names held for %q, %d blocks", now, sys.standing())
+	}
+	a.do(t, srv, &api.Request{Op: api.OpKillSwitch, KillSwitch: false}) // the user disconnects
+	if now, _ := sys.heldNames(); now != "" {
+		t.Error("names stay held after the block is gone")
+	}
+
+	sys.openErr = errors.New("refused")
+	start("vair-52", true)
+	if now, _ := sys.heldNames(); now != "" {
+		t.Error("names are held with no block standing")
+	}
+
+	sys.openErr, eng.fail = nil, nil
+	start("vair-53", true)
+	a.do(t, srv, &api.Request{Op: api.OpStop, KeepBlock: true})
+	if now, _ := sys.heldNames(); now != "" {
+		t.Error("names are held with no tunnel coming")
+	}
+	a.do(t, srv, &api.Request{Op: api.OpStop, KeepBlock: true, TunnelFollows: true})
+	start("vair-54", false)
+	if during.Load() != "" {
+		t.Error("names are held without the kill-switch")
+	}
+}
+
+// The proxy's block has no tunnel to wait for.
+func TestTheProxyBlockHoldsNoNames(t *testing.T) {
+	srv, _, sys := testServer(t)
+	a := connect(t, srv, alice)
+	a.do(t, srv, &api.Request{Op: api.OpStartTUN, Config: tunConfig("vair-51"), KillSwitch: true})
+	a.do(t, srv, &api.Request{Op: api.OpStop, KeepBlock: true, TunnelFollows: true})
+	if r := a.do(t, srv, &api.Request{Op: api.OpSessionBlock, Enable: true}); !r.OK {
+		t.Fatal(r.Error)
+	}
+	if now, _ := sys.heldNames(); now != "" {
+		t.Errorf("names are held for %q", now)
 	}
 }
 

@@ -503,6 +503,30 @@ function Command({ text, cmd, tt, notify }: { text: string; cmd: string; tt: (s:
   )
 }
 
+// ReconnectNotice is under every section, and under the list of programs, from a
+// change that waits for a new connection until there is one.
+function ReconnectNotice({
+  outdated,
+  reconnecting,
+  reconnect,
+  tt,
+}: {
+  outdated: boolean
+  reconnecting: boolean
+  reconnect: () => void
+  tt: (s: string) => string
+}) {
+  if (!outdated && !reconnecting) return null
+  return (
+    <div className="set-pending" role="status">
+      <span>{reconnecting ? tt('Reconnecting…') : tt('The changes apply after a reconnect.')}</span>
+      <button className="btn primary sm" disabled={reconnecting} onClick={reconnect}>
+        {tt('Reconnect')}
+      </button>
+    </div>
+  )
+}
+
 // One tab per settings section, in the order the sections are written below.
 // Kept as plain English names because that is what the section headers are
 // keyed on: the tab is matched to its section by the header's translated text,
@@ -624,6 +648,11 @@ export default function SettingsModal({
   stg,
   apply,
   refresh,
+  outdated,
+  reconnecting,
+  reconnect,
+  exit,
+  removeExit,
   onClose,
   notify,
   lang,
@@ -635,6 +664,13 @@ export default function SettingsModal({
   stg: any
   apply: (patch: Record<string, any>) => void
   refresh: () => void
+  // The connection was made with other settings than these; reconnect applies
+  // them (useConnection).
+  outdated: boolean
+  reconnecting: boolean
+  reconnect: () => void
+  exit: string // the permanent exit's name, '' without one
+  removeExit: () => void
   onClose: () => void
   notify: (msg: string) => void
   lang: string
@@ -1601,7 +1637,7 @@ export default function SettingsModal({
                   />
                 </div>
                 {hint('Blocks the direct traffic of programs that do not use the system proxy, for as long as a proxy session lasts. Uses the Vair helper service, which the setup program installs; a portable copy without it needs Vair running as administrator.', [
-                  whenOn('only Vair and its engines, local connections on this computer (the proxy runs there) and the local network — unless “Block LAN traffic” is on — can connect. The block holds through a switch to another server, manual or automatic. If no session is re-established within 20 seconds, traffic returns to the normal connection; to keep it blocked, turn on the persistent kill-switch. The block is also lifted when you disconnect, turn this setting off, quit Vair or connect in TUN mode without the persistent kill-switch, and when Vair stops unexpectedly: at once, or 20 seconds later with the helper service. The names of the sites the proxy sends out directly are then looked up by its engine itself, through «TUN Direct DNS» (with the system resolver chosen there, the servers this computer uses); the bypass sites, as «DNS for these sites» says.'),
+                  whenOn('only Vair and its engines, local connections on this computer (the proxy runs there) and the local network — unless “Block LAN traffic” is on — can connect. The block holds through a switch to another server, manual or automatic. If no session is re-established within 20 seconds, traffic returns to the normal connection; to keep it blocked, turn on the persistent kill-switch. The block is also lifted when you disconnect, turn this setting off, quit Vair or connect in TUN mode without the persistent kill-switch, and when Vair stops unexpectedly: at once, or 20 seconds later with the helper service. The names of the sites the proxy sends out directly are then looked up by its engine itself, through «TUN Direct DNS» (with the system resolver chosen there, the servers this computer uses); the bypass sites, as «DNS for these sites» says. If the block could not be put up, the connection stays, and the connection bar and a system notification say that the kill-switch is not working.'),
                   whenOff('programs that do not use the system proxy connect directly.', true),
                 ])}
               </Group>
@@ -1815,7 +1851,7 @@ export default function SettingsModal({
                       <Toggle on={!!stg.kill_switch} onChange={(v) => apply({ kill_switch: v })} />
                     </div>
                     {hint('Keeps internet traffic from leaving outside the tunnel while the tunnel is up. Works only with DNS leak protection on — that is what holds DNS queries in. Takes effect immediately, including on the current connection.', [
-                      whenOn('the block holds through a switch to another server, manual or automatic. If no new tunnel comes up within 20 seconds, the block is lifted and traffic goes through the normal connection. To keep it from being lifted, turn on the persistent kill-switch.', true),
+                      whenOn('the block holds through a switch to another server, manual or automatic. If no new tunnel comes up within 20 seconds, the block is lifted and traffic goes through the normal connection. To keep it from being lifted, turn on the persistent kill-switch. If Windows does not let the block go up, the connection stays, and the connection bar and a system notification say that the kill-switch is not working.', true),
                       whenOff('nothing holds traffic in while the tunnel drops or changes. On Windows, programs bound to the physical network adapter go around the tunnel.'),
                     ])}
                     {/* Only meaningful once the kill-switch above is on: this is
@@ -1833,7 +1869,7 @@ export default function SettingsModal({
                           />
                         </div>
                         {hint('Extends the kill-switch block to all the time there is no VPN tunnel. Works only with the kill-switch and DNS leak protection on. Turning it on takes effect immediately if a tunnel is up, otherwise on the next connection; turning it off lifts the block immediately.', [
-                          whenOn('without a VPN tunnel this computer does not reach the internet — after a failed reconnect, after Vair is closed or crashes, and after Windows restarts. Vair and its engines can still connect, so the tunnel can be brought back, and so can the local network unless “Block LAN traffic” is on. The block does not lift by itself: disconnect, turn this setting off, or press the red “traffic blocked ✕” button on the connection bar.'),
+                          whenOn('without a VPN tunnel this computer does not reach the internet — after a failed reconnect, after Vair is closed or crashes, and after Windows restarts. Vair and its engines can still connect, so the tunnel can be brought back, and so can the local network unless “Block LAN traffic” is on. The block does not lift by itself: disconnect, turn this setting off, or press the red “traffic blocked ✕” button on the connection bar. If the block could not be put up, the connection stays, and the connection bar and a system notification say so.'),
                           whenOff('only the ordinary kill-switch holds traffic in — while the tunnel is up and for 20 seconds after it drops.', true),
                         ])}
                         {!!stg.kill_switch_persistent && blockNotInForce && (
@@ -1902,7 +1938,7 @@ export default function SettingsModal({
               </Select>
             </div>
             {hint('What happens to IPv6 traffic while connected. Local addresses are not affected. The connection to the VPN server itself uses IPv6 only when the server has no other address. In PROXY mode the choice applies to what programs send through the proxy, not to programs that do not use it or to queries to the system DNS. Takes effect on the next connection.', [
-              opt('Blocked', 'IPv6 connections are refused and names resolve to IPv4 addresses only. No IPv6 traffic leaves this computer. DNS servers with an IPv6 address are not asked outside the tunnel: another of the system’s servers or the default one is asked instead.', true),
+              opt('Blocked', 'IPv6 connections are refused and names resolve to IPv4 addresses only. No IPv6 traffic leaves this computer. DNS servers with an IPv6 address are not asked outside the tunnel: another of the system’s servers or the default one is asked instead. If Windows does not let the block go up, the connection stays, and the connection bar and a system notification say that IPv6 is not blocked.', true),
               opt('Through the VPN', 'IPv6 goes through the server, if the server supports it. If it does not, the log says so and IPv4 keeps working.'),
               opt('Direct — outside the VPN', 'IPv6 bypasses the tunnel and uses your real address. Choose it only if you need resources reachable over IPv6 alone.'),
             ])}
@@ -2130,7 +2166,7 @@ export default function SettingsModal({
               problem={testURLProblem}
               tt={tt}
             />
-            {hint('The service the check IP button uses to find your public address. In bypass routing modes this host always goes through the tunnel, so the result reflects the VPN connection.', [
+            {hint('The service the IP button uses to find your public address. In bypass routing modes this host always goes through the tunnel, so the result reflects the VPN connection.', [
               opt('ipwho.is', 'answers over HTTPS, so nobody on the way can read or alter the answer.', true),
               opt('ip-api.com', 'answers only over plain HTTP.'),
               opt('Another service', 'any service that answers with JSON that holds the address works; the country and the provider are shown when the answer has them.'),
@@ -2207,6 +2243,35 @@ export default function SettingsModal({
             ])}
             </Dependent>
             {notifyBlocked && <div className="set-note" style={{ color: 'var(--red)' }}>{notifyBlocked}</div>}
+            </Group>
+            <Group>
+            <div className="modal-row">
+              <span className="modal-row-label">{tt('Keep open connections when changing servers')}</span>
+              <Toggle on={!!stg.keep_connections} onChange={(v) => apply({ keep_connections: v })} />
+            </div>
+            {hint('What happens to the connections that are open when you choose another server yourself: in the table or with "Switch now" in the AUTO panel. Applies from the next change of server. "Switch now" tries up to 8 servers one after another, and when none of them answers, the current connection stays. For the servers that AUTO leaves by itself there is a setting of its own in the AUTO panel. With a permanent exit the open connections go on through the new server in both states. A server that has failed its last ping is checked before new connections go to it. When a server does not answer within a second, new connections ask both, and an HTTPS site may then see the start of a connection from the addresses of both servers. In TUN mode a server in the local network or at an IPv6 address is an exception: before the change to it the current connection ends, with everything that is open.', [
+              whenOn('new connections go through the new server at once, while it is still being checked, and the open ones finish on the old one. A connection that carries nothing for 5 minutes is closed. An hour after the change, so is one that carries less than 64 KB in 5 minutes. The open connections stay on no more than two earlier servers: one more change closes those on the oldest. If the server you have chosen does not answer, the current connection stays, and new connections go through it again.'),
+              whenOff('new connections go through the new server at once, and the open ones stay on the old one while the new one is being checked, for up to 5 seconds. As soon as it answers, the open connections end, and programs open them again through it; UDP flows go on through it. Nothing goes through the old one any more. If the server you have chosen does not answer, the current connection ends, and the connection bar shows the reason.', true),
+            ])}
+            </Group>
+            <Group>
+            <div className="modal-row">
+              <span className="modal-row-label">{tt('Permanent exit')}</span>
+              <span className="exit-set">
+                <span className="exit-name" title={exit}>
+                  {exit || tt('not set')}
+                </span>
+                {exit && (
+                  <button className="btn ghost sm" onClick={removeExit}>
+                    {tt('Remove')}
+                  </button>
+                )}
+              </span>
+            </div>
+            {hint('The last server of every connection: your computer → the server you or AUTO connect to → the permanent exit → the internet. Sites see its address. Set in the menu of a row in the table, for WireGuard, Hysteria, Hysteria2 and TUIC servers; the servers before it have to carry UDP. Vair reaches the exit only through them, and never straight when they do not answer. The exceptions are the exit\'s own CONNECT and test buttons in the table: these go straight to it. Tests of several servers leave it out. Takes effect on the next connection.', [
+              opt('A server', 'when the server before it is changed, by you or by AUTO, the open connections go on through the new one: for the sites nothing changes. When the exit itself stops answering, nothing opens until it is back or removed here.'),
+              opt('Not set', 'sites see the address of the server you or AUTO connect to.', true),
+            ])}
             </Group>
             <Group>
             <PresetField
@@ -2804,7 +2869,7 @@ export default function SettingsModal({
               <span className="modal-row-label">{tt('Enable traffic statistics')}</span>
               <Toggle on={!stg.stats_disabled} onChange={(v) => apply({ stats_disabled: !v })} />
             </div>
-            {hint('Counts the bytes crossing the tunnel and shows them in the main window. Some connections that run inside sing-box alone (Hysteria2, TUIC, WireGuard, configurations without a certificate check) are not counted, and the main window says so.', [
+            {hint('Counts the bytes crossing the tunnel and shows them in the main window.', [
               whenOn('the counters run.', true),
               whenOff('the counters stop where they are and nothing is recorded; traffic that passes while it is off is not counted after it is turned back on either.'),
             ])}
@@ -2828,6 +2893,8 @@ export default function SettingsModal({
 
           </div>
         </div>
+
+        <ReconnectNotice outdated={outdated} reconnecting={reconnecting} reconnect={reconnect} tt={tt} />
 
         {/* The credit, centred, with the news channel and the donation link
             beside it. The dialog closes from the ✕ in its title bar. */}
@@ -2916,6 +2983,7 @@ export default function SettingsModal({
                 })
               })()}
             </div>
+            <ReconnectNotice outdated={outdated} reconnecting={reconnecting} reconnect={reconnect} tt={tt} />
             <div className="modal-btns">
               <button
                 className="btn ghost"

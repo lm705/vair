@@ -48,7 +48,7 @@ func TestTunnelTakesNoIPv6WhenTheSystemHasNone(t *testing.T) {
 		withHostIPv6Off(t, true)
 		for name, cfg := range map[string]map[string]interface{}{
 			"hybrid": buildHybridTUNConfig("vair-test", "203.0.113.139", 10818),
-			"pure":   buildSingboxTUNConfig(hy2, "vair-test"),
+			"hy2":    buildTUNConfig("vair-test", hy2),
 		} {
 			addrs, _ := tunAddresses(t, cfg)
 			if hasV6(addrs) || len(addrs) != 1 || addrs[0] != "172.19.0.1/30" {
@@ -196,7 +196,7 @@ func TestSingboxAcceptsEveryIPv6Mode(t *testing.T) {
 				}()
 				for label, cfg := range map[string]map[string]interface{}{
 					"hybrid": buildHybridTUNConfig("vair-test", "203.0.113.139", 10818),
-					"pure":   buildSingboxTUNConfig(hy2, "vair-test"),
+					"hy2":    buildTUNConfig("vair-test", hy2),
 				} {
 					raw, err := json.MarshalIndent(cfg, "", " ")
 					if err != nil {

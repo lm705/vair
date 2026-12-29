@@ -66,14 +66,13 @@ func TestAnOldPlaceholderLeadsNowhere(t *testing.T) {
 	// connect starts a session of its own and returns the listener's port.
 	connect := func(t *testing.T, engine string) int {
 		session := tunSession()
-		var cfg map[string]interface{}
-		if engine == "xray" {
-			httpPort, socksPort := e26FreePort(t), e26FreePort(t)
-			e26Server(t, xray, []string{"run", "-c"}, session.XrayBehindTUN(node, httpPort, socksPort), socksPort)
-			cfg = session.HybridTUN(node, "vair-test", socksPort)
-		} else {
-			cfg = session.SingboxTUN(node, "vair-test")
+		httpPort, socksPort := e26FreePort(t), e26FreePort(t)
+		bin := xray
+		if engine != "xray" {
+			engine, bin = "singbox", singbox
 		}
+		e26Server(t, bin, []string{"run", "-c"}, session.BehindTUN(engine, node, httpPort, socksPort), socksPort)
+		cfg := session.HybridTUN(node, "vair-test", socksPort)
 		for i, raw := range cfg["dns"].(map[string]interface{})["servers"].([]interface{}) {
 			if raw.(map[string]interface{})["tag"] == "dns-direct" {
 				cfg["dns"].(map[string]interface{})["servers"].([]interface{})[i] = map[string]interface{}{

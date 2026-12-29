@@ -10,6 +10,7 @@ package shell
 
 import (
 	"os"
+	"slices"
 	"strings"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
@@ -31,7 +32,12 @@ var (
 
 // SetApp records the application. Called once, from main, before anything else
 // in this package is used.
-func SetApp(a *application.App) { theApp = a }
+func SetApp(a *application.App) {
+	theApp = a
+	core.WindowInView = func() bool {
+		return slices.ContainsFunc(a.Window.GetAll(), application.Window.IsFocused)
+	}
+}
 
 // App is the running application, or nil before main has created it. Callers
 // that can run early — the event bridge, for one — must check.

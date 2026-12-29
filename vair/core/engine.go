@@ -161,94 +161,164 @@ func liveCheckURL(cm *connManager) string {
 // it answers, how fast, and when not, how far the last request got
 // (netprobe.Trace.Why).
 func probeLiveTunnel(ctx context.Context, cm *connManager) (bool, time.Duration, string) {
+	return askLive(ctx, cm, question{})
+}
+
+// askLive is probeLiveTunnel with the terms of the question set: all but whom it is
+// for.
+func askLive(ctx context.Context, cm *connManager, q question) (bool, time.Duration, string) {
 	cs := cm.snap()
-	if cs.Status != ConnConnected {
+	if cs.Status != ConnConnected || cs.Mode == ModeProxy && cs.HTTPPort <= 0 {
 		return true, 0, ""
 	}
-	var tr *http.Transport
+	q.address = liveCheckURL(cm)
 	if cs.Mode == ModeProxy {
-		if cs.HTTPPort <= 0 {
-			return true, 0, ""
-		}
 		// The live proxy carries the user's HTTP-auth credentials (when enabled),
 		// so the probe must authenticate to its own proxy or it 407s and the
 		// candidate looks dead.
 		hu, hp := proxyHttpCreds()
-		tr = makeSharedTransport(cs.HTTPPort, hu, hp) // keep-alive ON
+		q.viaProxy = true
+		q.by = func() *http.Transport { return makeSharedTransport(cs.HTTPPort, hu, hp) } // keep-alive ON
 	} else {
 		// TUN: all system traffic routes through the tunnel, so a direct
-		// request measures the live connection. Keep-alive ON so the warm-up
-		// request below amortises the TLS handshake before we measure.
-		tr = &http.Transport{
-			Proxy:               nil,
-			DisableKeepAlives:   false,
-			ForceAttemptHTTP2:   true,
-			MaxIdleConns:        2,
-			TLSHandshakeTimeout: warmupTimeout,
-			DialContext:         (&net.Dialer{Timeout: dialTimeout, KeepAlive: 30 * time.Second}).DialContext,
-		}
-	}
-	defer tr.CloseIdleConnections()
-	// 4s per attempt: long enough for a slow-but-alive hop, short enough that a
-	// dead config (warm-up + retry) is caught well inside a 15s health interval.
-	client := &http.Client{
-		Transport:     tr,
-		Timeout:       4 * time.Second,
-		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
-	}
-	probeURL := liveCheckURL(cm)
-	// Why the last failed request failed. Only the check that ends a session
-	// says it out loud; the rest of the callers drop it.
-	why := ""
-	// One small helper: GET the probe URL, drain+close, return (statusOK, rtt, err).
-	do := func() (bool, time.Duration, error) {
-		req, err := http.NewRequestWithContext(ctx, "GET", probeURL, nil)
-		if err != nil {
-			why = netprobe.Short(err.Error())
-			return false, 0, err
-		}
-		pt := &netprobe.Trace{ViaProxy: cs.Mode == ModeProxy}
-		req = req.WithContext(httptrace.WithClientTrace(req.Context(), pt.ClientTrace()))
-		start := time.Now()
-		resp, err := client.Do(req)
-		if err != nil {
-			why = pt.Why(err, client.Timeout)
-			return false, 0, err
-		}
-		rtt := max(time.Since(start), time.Millisecond) // 0 is "not measured"
-		io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
-		resp.Body.Close()
-		if resp.StatusCode >= 500 {
-			why = fmt.Sprintf("the check address answered HTTP %d", resp.StatusCode)
-		}
-		return resp.StatusCode < 500, rtt, nil
-	}
-	// Warm-up: establishes the (TLS) connection so the measured request reuses it
-	// via keep-alive — the measured rtt then reflects the network round-trip, not
-	// the handshake, matching what the manual ping reports. If the warm-up fails,
-	// retry once: two cold failures in a row mean the link genuinely can't pass
-	// traffic, so we don't waste a third attempt on the measurement.
-	if _, _, err := do(); err != nil {
-		if _, _, err2 := do(); err2 != nil {
-			return false, 0, why
-		}
-	}
-	// Measured request over the now-warm connection, with one retry so a single
-	// transient blip (TCP reset, momentary loss) isn't counted as a failure.
-	ok, rtt, err := do()
-	if err != nil {
-		if ok2, rtt2, err2 := do(); err2 == nil {
-			if ok2 {
-				why = ""
+		// request measures the live connection. Keep-alive ON so the first
+		// request amortises the TLS handshake before the measured one.
+		q.by = func() *http.Transport {
+			return &http.Transport{
+				Proxy:               nil,
+				DisableKeepAlives:   false,
+				ForceAttemptHTTP2:   true,
+				MaxIdleConns:        2,
+				TLSHandshakeTimeout: warmupTimeout,
+				DialContext:         (&net.Dialer{Timeout: dialTimeout, KeepAlive: 30 * time.Second}).DialContext,
 			}
-			return ok2, rtt2, why
 		}
-		return false, 0, why
 	}
-	if ok {
-		why = ""
+	return askThrough(ctx, q)
+}
+
+// question is one check of a server: a request for address through what by
+// makes, and a second one beside it, on a connection of its own, when the first
+// has not been answered. One lost packet, one connection that hangs is no
+// failure then, and a dead server is known after one wait instead of two.
+type question struct {
+	address  string
+	by       func() *http.Transport
+	viaProxy bool          // by leads to a local proxy
+	once     bool          // whether it answers is enough: no second request for rtt
+	within   time.Duration // for the first answer; 0: as long as the two requests may take
+	hurry    time.Duration // the second is asked after so long, not askAgainAfter; 0: no hurry
+	slow     func()        // called when the second is asked; may be nil
+}
+
+const (
+	// For one request: long enough for a slow-but-alive hop.
+	askTimeout = 4 * time.Second
+	// The first is given this long before the second goes out. A server in use
+	// answers in a fraction of it.
+	askAgainAfter = 1500 * time.Millisecond
+	// And after one that failed sooner — a refusal, a reset — this long.
+	askAgainPause = 500 * time.Millisecond
+)
+
+// askThrough puts the question. rtt is the round trip of a request on the
+// connection that the first answer came over: the network's, without the
+// handshakes, matching what the manual ping reports.
+func askThrough(ctx context.Context, q question) (ok bool, rtt time.Duration, why string) {
+	within := q.within
+	if within <= 0 {
+		within = askAgainAfter + askTimeout + time.Second
 	}
-	return ok, rtt, why
+	first, stop := context.WithTimeout(ctx, within)
+	defer stop() // the request nobody waits for any more
+	type answer struct {
+		client *http.Client
+		ok     bool
+		why    string
+	}
+	answers := make(chan answer, 2)
+	asked, open := 0, 0
+	var used []*http.Transport
+	defer func() {
+		for _, tr := range used {
+			tr.CloseIdleConnections()
+		}
+	}()
+	ask := func() {
+		asked++
+		open++
+		tr := q.by()
+		used = append(used, tr)
+		client := &http.Client{
+			Transport:     tr,
+			Timeout:       askTimeout,
+			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+		}
+		go func() {
+			ok, _, why := q.request(first, client)
+			answers <- answer{client, ok, why}
+		}()
+	}
+	ask()
+	after, pause := askAgainAfter, askAgainPause
+	if q.hurry > 0 {
+		after, pause = q.hurry, q.hurry/10
+	}
+	again := time.NewTimer(after)
+	defer again.Stop()
+	for {
+		select {
+		case <-again.C:
+			if q.slow != nil {
+				q.slow()
+			}
+			ask()
+		case a := <-answers:
+			open--
+			if a.ok {
+				if q.once {
+					return true, 0, ""
+				}
+				// With one retry, so that a single transient blip (a reset, a
+				// momentary loss) isn't counted as a failure.
+				for range 2 {
+					if ok, rtt, why = q.request(ctx, a.client); ok {
+						return true, rtt, ""
+					}
+				}
+				return false, 0, why
+			}
+			why = a.why
+			if first.Err() != nil || asked == 2 && open == 0 {
+				return false, 0, why
+			}
+			if asked == 1 {
+				again.Reset(pause)
+			}
+		}
+	}
+}
+
+// request asks once. Anything but a server error is an answer.
+func (q question) request(ctx context.Context, client *http.Client) (ok bool, rtt time.Duration, why string) {
+	req, err := http.NewRequestWithContext(ctx, "GET", q.address, nil)
+	if err != nil {
+		return false, 0, netprobe.Short(err.Error())
+	}
+	pt := &netprobe.Trace{ViaProxy: q.viaProxy}
+	req = req.WithContext(httptrace.WithClientTrace(req.Context(), pt.ClientTrace()))
+	start := time.Now()
+	resp, err := client.Do(req)
+	if err != nil {
+		return false, 0, pt.Why(err, time.Since(start).Round(100*time.Millisecond))
+	}
+	rtt = max(time.Since(start), time.Millisecond)       // 0 is "not measured"
+	io.Copy(io.Discard, io.LimitReader(resp.Body, 4096)) //nolint:errcheck
+	resp.Body.Close()
+	if resp.StatusCode >= 500 {
+		return false, 0, fmt.Sprintf("the check address answered HTTP %d", resp.StatusCode)
+	}
+	return true, rtt, ""
 }
 
 func minInt(a, b int) int {

@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"vair/helper/api"
+	"vair/internal/osutil"
 	"vair/internal/tunclient"
 )
 
@@ -76,7 +77,7 @@ func Standing() bool { return Held() || stray.Load() }
 // successor, and waiting leaves their machine offline for that long.
 var keptBlock struct {
 	sync.Mutex
-	at time.Time
+	grace *osutil.AwakeTimer // until it goes by itself; nil when none is kept
 	// asking: the helper went away with the block up, and what became of the
 	// block is not known yet (ServiceLost).
 	asking bool
@@ -84,16 +85,35 @@ var keptBlock struct {
 
 func NoteKept() {
 	keptBlock.Lock()
-	keptBlock.at = time.Now()
-	keptBlock.Unlock()
+	defer keptBlock.Unlock()
+	noteKeptLocked()
+}
+
+func noteKeptLocked() {
+	forgetKeptLocked()
+	var t *osutil.AwakeTimer
+	t = osutil.AfterAwake(api.BlockHandoverSec*time.Second, func() {
+		keptBlock.Lock()
+		defer keptBlock.Unlock()
+		if keptBlock.grace == t {
+			keptBlock.grace = nil
+		}
+	})
+	keptBlock.grace = t
+}
+
+func forgetKeptLocked() {
+	if keptBlock.grace != nil {
+		keptBlock.grace.Stop()
+		keptBlock.grace = nil
+	}
 }
 
 // keptLocked says a block was handed over less than BlockHandoverSec ago —
 // still standing in the helper, waiting for a successor — or left standing by a
 // helper that is gone.
 func keptLocked() bool {
-	return keptBlock.asking ||
-		!keptBlock.at.IsZero() && time.Since(keptBlock.at) < time.Duration(api.BlockHandoverSec)*time.Second
+	return keptBlock.asking || keptBlock.grace != nil
 }
 
 func keptRecently() bool {
@@ -131,9 +151,9 @@ func ServiceLost(h *tunclient.Client) {
 			}
 		}
 		keptBlock.Lock()
-		keptBlock.at = time.Time{}
+		forgetKeptLocked()
 		if stands {
-			keptBlock.at = time.Now()
+			noteKeptLocked()
 		}
 		keptBlock.Unlock()
 		break
@@ -163,17 +183,26 @@ func sessionBlockStands() (bool, error) {
 	return st.Session, err
 }
 
-func helperEngage(p Policy) {
+func helperEngage(p Policy) error {
 	h := LiveTunnel()
-	if h == nil || h.HoldsBlock() {
-		return
+	if h != nil && h.HoldsBlock() {
+		return nil
 	}
-	if err := h.SetKillSwitch(true, p.LAN, p.V6Around); err != nil {
+	err := errNotTheHelpers
+	if h != nil {
+		err = h.SetKillSwitch(true, p.LAN, p.V6Around)
+	}
+	if err != nil {
 		Logf("error", "kill-switch: could not put the block up for this session: %v", err)
-		return
+		return err
 	}
 	Logf("info", "kill-switch: on for this session — nothing leaves outside the tunnel")
+	return nil
 }
+
+// errNotTheHelpers: the service was installed while a tunnel of this program's own
+// was up.
+var errNotTheHelpers = errors.New("this tunnel was started without the Vair service")
 
 func helperRelease() {
 	if h := LiveTunnel(); h != nil {
@@ -186,7 +215,7 @@ func helperRelease() {
 	}
 	keptBlock.Lock()
 	kept := keptLocked()
-	keptBlock.at = time.Time{}
+	forgetKeptLocked()
 	keptBlock.Unlock()
 	if !kept {
 		return

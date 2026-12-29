@@ -6,6 +6,126 @@
 
 ## [Unreleased]
 
+## [3.1.5] - 2026-12-30
+
+### Добавлено
+- **Settings → Connection → Keep open connections when changing servers / Настройки → Соединение → Не обрывать открытые соединения при смене сервера**: когда вы выбираете другой сервер, открытые соединения завершаются на прежнем, а новые идут через новый. Прежних серверов с открытыми соединениями — не больше двух. По умолчанию выключено.
+- **AUTO → Keep open connections when leaving a slow server / AUTO → Не обрывать открытые соединения при уходе с медленного сервера**: то же, когда AUTO уходит с медленного сервера. Долгая загрузка остаётся на нём, пока не закончится. По умолчанию выключено.
+- **Make it the permanent exit / Сделать постоянным выходом** в меню строки: все подключения, ваши и AUTO, идут через выбранный сервер, а затем через постоянный выход, и сайты видят адрес выхода. Когда сервер перед выходом меняется, открытые соединения не обрываются. По умолчанию не задан.
+  - Выходом может быть сервер WireGuard, Hysteria, Hysteria2 или TUIC, а серверы перед ним должны передавать UDP.
+  - Vair обращается к выходу только через эти серверы. Напрямую — лишь по кнопкам в строке самого выхода.
+  - Убрать выход можно в том же меню и в **Settings → Connection → Permanent exit / Настройки → Соединение → Постоянный выход**.
+- Режим TUN: работают цепочки из серверов на разных движках, например VLESS → WireGuard.
+- Режим TUN: трафик считается для всех серверов, в том числе Hysteria2, TUIC, WireGuard, AnyTLS, ShadowTLS и SSH.
+- Метка **reconnect to apply** в строке подключения появляется, если изменённая настройка вступит в силу только с новым подключением. Нажатие на неё переподключает к тому же серверу или цепочке, Kill-switch при этом не выключается. То же делает кнопка **Reconnect / Переподключить** в окне настроек и двойной щелчок по подключённой конфигурации.
+
+### Изменено
+- Когда вы выбираете другой сервер или AUTO уходит с медленного, меняется только сервер: туннель, системный прокси и Kill-switch не выключаются. Соединения прерываются на доли секунды.
+  - Если новый сервер не отвечает, AUTO и кнопка **Switch now / Переключить сейчас** пробуют следующий. Если не ответил ни один, остаётся текущее подключение.
+  - В режиме TUN подключение создаётся заново, если адрес нового сервера IPv6 или из локальной сети. Это касается любой смены сервера, открытые соединения при этом обрываются.
+- Новые соединения идут через выбранный вами сервер сразу, не дожидаясь его проверки. Движок запускается, когда указатель задержался на кнопке подключения; до щелчка серверу ничего не отправляется.
+  - К сайтам, которые были в работе в последние 30 секунд, соединения через новый сервер открываются заранее.
+  - Если сервер не ответил за секунду, новые соединения спрашивают и прежний. Сайт HTTPS при этом может увидеть адреса обоих серверов.
+- AUTO меняет сервер, который перестал отвечать, в том же подключении: туннель, системный прокси и Kill-switch не выключаются. Искать замену AUTO начинает, как только текущий сервер задержал ответ.
+  - Новые соединения HTTPS спрашивают оба сервера и открываются через тот, который ответил первым. Сайт при этом может увидеть адреса обоих серверов.
+  - Открытые соединения переходят, когда сервер молчит около 4 секунд, а другой ответил. Те, что прежний сервер ещё обслуживает, продолжаются на нём, остальные закрываются. Потоки UDP переходят на новый сервер.
+- AUTO: если не отвечает ни текущий сервер, ни другие, подключение остаётся открытым вместе с туннелем и Kill-switch. Строка подключения показывает **server not answering / сервер не отвечает**, а AUTO продолжает искать сервер.
+- Если блокировку Kill-switch, постоянного kill-switch или IPv6 поставить не удалось, подключение остаётся, в строке подключения появляется красная метка, например **kill-switch not working / kill-switch не работает**, и приходит системное уведомление. Причина видна при наведении, нажатие переподключает и пробует снова. В Linux подключение TUN без блокировки Kill-switch не создаётся.
+- Если подключиться к выбранному вами серверу не удалось, а окно Vair свёрнуто или закрыто другим, приходит системное уведомление: осталось ли прежнее подключение, отключён ли VPN, заблокирован ли трафик.
+- Цепочки, где последний сервер — WireGuard, Hysteria, Hysteria2 или TUIC: при подключении к другой цепочке с тем же последним сервером открытые соединения не обрываются. Имя такого сервера Vair узнаёт через серверы перед ним, а не со своего адреса.
+- Режим TUN: соединение с серверами Hysteria2, TUIC, WireGuard, AnyTLS, ShadowTLS и SSH держит отдельный процесс sing-box. Он работает с правами пользователя, а не службы.
+- Режим TUN, серверы WireGuard: на команду `ping` до адреса, который идёт через VPN, отвечает сам туннель, как и с остальными серверами.
+- Кнопка **check IP** на строке подключения называется **IP**.
+- Движок sing-box обновлён до 1.14.12.
+
+### Исправлено
+- AUTO замечает, что сервер не открывает новые соединения, и тогда, когда открытые раньше ещё работают или идёт трафик сайтов без VPN. То же с меткой **server not answering / сервер не отвечает** и настройкой **Disconnect when the server stops answering / Отключаться, если сервер не отвечает**.
+- Конфигурации, от которых аварийно завершался xray, не запускаются, а строка показывает причину: слишком длинная HTTP-маскировка, **sendThrough** не с IP-адресом, **downloadSettings** без адреса сервера или с другим транспортом, не xhttp, отрицательные числа в **Finalmask**, подключение через другой outbound.
+- Если движок остановился во время проверки нового подключения, строка подключения сообщает об этом сразу.
+- Режим TUN, серверы без UDP (HTTP-прокси, SOCKS4, SSH, Shadowsocks с ShadowTLS): программа, которая обращается через VPN по UDP, сразу получает отказ и переходит на TCP. **TUN Remote DNS** с такими серверами опрашивается по TCP.
+- Режим TUN, серверы VLESS с Vision: HTTP/3 отклоняется для всех сайтов, которые идут через VPN, в том числе из своего списка, и работает для сайтов, которые идут мимо VPN.
+- Цепочки: через сервер VLESS с Vision работает следующий сервер Hysteria2, TUIC или WireGuard на порту 443.
+- Панель **session** показывает тот отпечаток TLS, который получает сервер. Для WireGuard, SSH, серверов поверх QUIC и серверов без TLS строки с отпечатком нет.
+- Панель **DPI**: в узкой панели названия стратегий переносятся по словам, а длинный результат проверки показан строкой ниже.
+- Срок подписки, который сервер подписки передаёт в миллисекундах, показывается верно.
+- При включённом **Count rule matches / Считать срабатывания правил** в журнал не попадают отладочные строки sing-box: для них есть **Verbose logs / Подробные логи**.
+#### Windows
+- Режим TUN: при высокой скорости данные не искажаются, а туннель не зависает.
+- Режим TUN с **TUN Kill-switch / TUN: Kill-switch**, Vair со службой: сайт, который программа запросила во время переподключения или смены сервера, открывается, как только туннель поднялся.
+- Режим TUN: если блокировка Kill-switch не поставилась на готовый туннель, прежняя блокировка не мешает программам выходить через него.
+- Режим TUN, портативная копия без службы: блокировка Kill-switch ставится и тогда, когда Windows создаёт сетевой адаптер туннеля дольше трёх секунд.
+#### Linux
+- Вкладка обновляется по расписанию вовремя и после сна компьютера.
+
+### Безопасность
+- Режим TUN: пакеты UDP программы не уходят мимо VPN, если ей достался порт, которым недавно пользовались движок Vair или программа из списка **TUN Apps without VPN / TUN: приложения без VPN**.
+- Ссылка на сервер и готовая конфигурация JSON не могут заставить движок записать файл на компьютер или открыть файл с другого компьютера. Такая конфигурация не запускается, строка показывает причину.
+- Режим TUN с включённым **TUN FakeIP**: имена, по которым Windows проверяет доступ в интернет, имена серверов времени и `wpad` запрашиваются через VPN.
+- Kill-switch держит блокировку между двумя подключениями все 20 секунд и тогда, когда компьютер в это время спал.
+#### Windows
+- Блокировки Kill-switch и IPv6 ставятся и в тех редких случаях, когда Vair терял ответ платформы фильтрации Windows.
+- Режим TUN: подключение показывается только после того, как Windows создала сетевой адаптер туннеля.
+
+---
+
+### Added
+- **Settings → Connection → Keep open connections when changing servers**: when you choose another server, the open connections finish on the one before, and new ones go through the new one. No more than two earlier servers keep open connections. Off by default.
+- **AUTO → Keep open connections when leaving a slow server**: the same when AUTO leaves a slow server. A long download stays on it until it is over. Off by default.
+- **Make it the permanent exit** in the menu of a row: every connection, yours or AUTO's, goes through the chosen server and then through the permanent exit, and sites see the address of the exit. When the server before the exit changes, the open connections are not broken. Not set by default.
+  - The exit can be a WireGuard, Hysteria, Hysteria2 or TUIC server, and the servers before it have to carry UDP.
+  - Vair reaches the exit only through those servers, and straight only by the buttons in the row of the exit itself.
+  - It is removed in the same menu and in **Settings → Connection → Permanent exit**.
+- TUN mode: chains of servers on different engines work, VLESS → WireGuard for example.
+- TUN mode: traffic is counted for every server, Hysteria2, TUIC, WireGuard, AnyTLS, ShadowTLS and SSH included.
+- The **reconnect to apply** mark in the connection bar appears when a changed setting takes effect only with a new connection. A click on it reconnects to the same server or chain, with the kill-switch staying on. The **Reconnect** button in the settings window and a double click on the connected configuration do the same.
+
+### Changed
+- When you choose another server, or AUTO leaves a slow one, only the server changes: the tunnel, the system proxy and the kill-switch stay on. The interruption is a fraction of a second.
+  - If the new server does not answer, AUTO and the **Switch now** button try the next one. When none has answered, the current connection stays.
+  - In TUN mode the connection is made anew when the new server has an IPv6 address or one in the local network. This goes for any change of server, and the open connections are broken then.
+- New connections go through the server you choose at once, without waiting for its check. Its engine starts when the pointer rests on the connect button; nothing is sent to the server before the click.
+  - Connections to the sites that were in use in the last 30 seconds are opened through the new server ahead of time.
+  - If the server has not answered within a second, new connections ask the one before as well. An HTTPS site may then see the addresses of both servers.
+- AUTO replaces a server that has stopped answering within the same connection: the tunnel, the system proxy and the kill-switch stay on. AUTO looks for another server as soon as the present one is late with an answer.
+  - New HTTPS connections ask both servers and open through the one that answers first. A site may then see the addresses of both servers.
+  - Open connections change over when the server has been silent for about 4 seconds and another has answered. Those that the server before still serves go on there, the others are closed. UDP flows go over to the new server.
+- AUTO: when neither the present server nor the others answer, the connection stays open, with the tunnel and the kill-switch. The connection bar shows **server not answering**, and AUTO goes on looking for a server.
+- When the block of the kill-switch, the persistent kill-switch or IPv6 could not be put up, the connection stays, a red mark appears in the connection bar, **kill-switch not working** for example, and a system notification comes. Hovering shows the reason, and a click reconnects and tries again. On Linux a TUN connection is not made without the kill-switch's block.
+- When the server you have chosen could not be connected and the Vair window is minimised or behind another one, a system notification says so, and whether the connection before has stayed, the VPN is off or traffic is blocked.
+- Chains whose last server is WireGuard, Hysteria, Hysteria2 or TUIC: when you connect to another chain with the same last server, the open connections are not broken. Vair looks up the name of such a server over the servers before it, not from your own address.
+- TUN mode: a sing-box process of its own holds the connection to Hysteria2, TUIC, WireGuard, AnyTLS, ShadowTLS and SSH servers. It runs with the rights of the user, not of the service.
+- TUN mode, WireGuard servers: the tunnel itself answers the `ping` command for an address that goes through the VPN, as with the other servers.
+- The **check IP** button on the connection bar is called **IP**.
+- The sing-box engine is updated to 1.14.12.
+
+### Fixed
+- AUTO notices that a server opens no new connections also while the ones opened before still work, or while traffic of sites without the VPN goes on. The same goes for the **server not answering** mark and for **Disconnect when the server stops answering**.
+- Configurations that made xray crash are not started, and the row says why: an HTTP disguise that is too long, a **sendThrough** that is not an IP address, **downloadSettings** without a server address or with a transport other than xhttp, negative numbers in **Finalmask**, a connection through another outbound.
+- When the engine stops while a new connection is being checked, the connection bar says so at once.
+- TUN mode, servers without UDP (an HTTP proxy, SOCKS4, SSH, Shadowsocks with ShadowTLS): a program that uses UDP through the VPN is refused at once and goes on over TCP. With such servers **TUN Remote DNS** is asked over TCP.
+- TUN mode, VLESS servers with Vision: HTTP/3 is refused for every site that goes through the VPN, your own list included, and works for the sites that go around it.
+- Chains: a Hysteria2, TUIC or WireGuard server on port 443 works behind a VLESS server with Vision.
+- The **session** panel shows the TLS fingerprint that the server gets. For WireGuard, SSH, servers over QUIC and servers without TLS there is no such row.
+- The **DPI** panel: in a narrow panel the names of the strategies wrap by words, and a long check result is shown on the line below.
+- The expiry date of a subscription is shown correctly when the subscription's server gives it in milliseconds.
+- With **Count rule matches** on, sing-box's debug lines stay out of the log: **Verbose logs** is the setting for them.
+#### Windows
+- TUN mode: at high speed the data is not corrupted and the tunnel does not hang.
+- TUN mode with the **TUN Kill-switch**, Vair with its service: a site that a program asks for during a reconnect or a change of server opens as soon as the tunnel is up.
+- TUN mode: when the kill-switch's block could not be put up for a tunnel that is ready, the block before it does not stop programs from using the tunnel.
+- TUN mode, a portable copy without the service: the kill-switch's block goes up also when Windows takes more than three seconds to make the tunnel's network adapter.
+#### Linux
+- A tab is refreshed on schedule after the computer has slept, too.
+
+### Security
+- TUN mode: a program's UDP packets do not go around the VPN when it gets a port that Vair's engine or a program from the **TUN Apps without VPN** list has used shortly before.
+- A server's link and a raw JSON configuration cannot have the engine write a file on the computer or open one from another computer. Such a configuration is not started, and its row shows the reason.
+- TUN mode with **TUN FakeIP** on: the names Windows checks the internet access by, the names of the time servers and `wpad` are asked through the VPN.
+- The kill-switch keeps the block between two connections for the whole 20 seconds when the computer slept in the meantime, too.
+#### Windows
+- The blocks of the kill-switch and IPv6 go up also in the rare cases when Vair lost the answer of the Windows Filtering Platform.
+- TUN mode: a connection is shown only after Windows has made the tunnel's network adapter.
+
 ## [3.1.4] - 2026-12-26
 
 ### Изменено

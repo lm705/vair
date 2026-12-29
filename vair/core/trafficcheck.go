@@ -32,13 +32,35 @@ import (
 //
 // When ctx ends first the answer is errOvertaken, and the session is left as it
 // is to the request that followed.
-func verifyCarriesTraffic(ctx context.Context, cm *connManager, session uint64, mode ConnMode) error {
-	overtaken := func() bool { return ctx.Err() != nil || !sessionStillOurs(cm, session) }
-	// A new session has no verdict yet. Without this the panel went on showing
-	// the last session's — "does not apply" from a proxy session over a TUN one —
-	// until this session's check came in. A new run, so that a check of the
-	// last session still probing cannot write over it either.
-	setLeakResultOf(newLeakRun(), leakcheck.Result{Verdict: leakcheck.NotRun})
+//
+// An engine that ends meanwhile ends the check: nothing is left to ask, and what
+// the user is told is that, not where the request got lost.
+//
+// anew is a session made from the beginning, not one that has gone over to another
+// server.
+func verifyCarriesTraffic(asked context.Context, cm *connManager, session uint64, mode ConnMode, anew bool) error {
+	overtaken := func() bool { return asked.Err() != nil || !sessionStillOurs(cm, session) }
+	ctx, end := context.WithCancelCause(asked)
+	defer end(nil)
+	cm.mu.Lock()
+	parts := cm.sessionParts
+	cm.endCheck = end
+	cm.mu.Unlock()
+	defer func() {
+		cm.mu.Lock()
+		cm.endCheck = nil
+		cm.mu.Unlock()
+	}()
+	for _, e := range parts.engines() {
+		go func() {
+			select {
+			case <-e.gone:
+				end(errEngineStopped)
+			case <-ctx.Done():
+			}
+		}()
+	}
+	forgetLeakResult()
 	cause := causeUnknown
 	// TUN: no question to the tunnel before the system sends anything into it
 	// (tunroute.go). A route that ends up somewhere else fails the session
@@ -59,13 +81,14 @@ func verifyCarriesTraffic(ctx context.Context, cm *connManager, session uint64, 
 	// Twice, with a pause first — the same shape auto-connect uses. Routes are
 	// installed a moment after the engine says it is up, and a single failed
 	// request is a thin reason to throw a session away.
-	for attempt := 0; attempt < 2 && cause == causeUnknown; attempt++ {
+	for attempt := 0; attempt < 2 && cause == causeUnknown && ctx.Err() == nil; attempt++ {
 		// TUN waits before the first try: auto_route installs the routes a moment
 		// after the engine reports itself up, and probing into that gap fails a
 		// tunnel that was about to work. A proxy has no routes to wait for — the
 		// port is already accepting — so its first request goes straight out and
-		// an ordinary connect stays as quick as it was.
-		if mode == ModeTUN || attempt > 0 {
+		// an ordinary connect stays as quick as it was. So does a change of server
+		// in a tunnel that has its routes already.
+		if mode == ModeTUN && anew || attempt > 0 {
 			pause(ctx, 800*time.Millisecond)
 		}
 		if overtaken() {
@@ -76,30 +99,35 @@ func verifyCarriesTraffic(ctx context.Context, cm *connManager, session uint64, 
 			return errOvertaken
 		}
 		if alive {
-			cm.mu.Lock()
-			if cm.state.Session == session {
-				cm.state.Checking = false
-			}
-			cm.mu.Unlock()
-			state.broadcast(SSEEvent{Type: "conn_update", Payload: cm.snap()})
-			noteLiveRTT(cm.snap(), rtt)
-			if mode == ModeTUN {
-				go noteIPv6Reachability(cm, session)
-			}
-			go runLeakCheckAfterConnect(cm, session, mode)
-			// What the program put off until there was a tunnel to carry it.
-			afterSessionUp()
+			cm.passed(session, mode, rtt)
 			return nil
 		}
 		// Where the request stopped: a name that never resolved, a connection
 		// that never completed, a handshake nobody answered. Each points at a
 		// different culprit, and "no traffic" alone points at none.
-		if why != "" {
+		if why != "" && ctx.Err() == nil {
 			vlog("info", "%s %d/2 failed: %s", kind, attempt+1, why)
 		}
 	}
 	if overtaken() {
 		return errOvertaken
+	}
+	// The system proxy stays pointed at the local port while AUTO still has
+	// candidates to try, and comes off when it does not.
+	//
+	// Removing it here unconditionally was a hole of its own: between one failed
+	// candidate and the next, applications that honour the setting went out
+	// directly with the machine's own address. Left in place, they get a refused
+	// connection instead — the same fail-closed second an ordinary switch has —
+	// and connectBest clears it for good once every candidate is spent.
+	keepProxy := mode == ModeProxy && autoSweepInFlight.Load()
+	if ctx.Err() != nil {
+		broke := context.Cause(ctx)
+		vlog("error", "%s: %v", kind, broke)
+		noteSessionEndReason(broke.Error())
+		msg := broke.Error() + heldNote(trafficHeldNow())
+		stopConnectionLocked(cm, keepProxy, mode == ModeTUN)
+		return errors.New(msg)
 	}
 	warn := "tunnel came up but carries no traffic — check for another VPN adapter or a route conflict"
 	if mode == ModeProxy {
@@ -109,19 +137,26 @@ func verifyCarriesTraffic(ctx context.Context, cm *connManager, session uint64, 
 	case cause == causeRoutedElsewhere:
 		warn = "tunnel came up but the system does not send traffic into it"
 	case mode == ModeTUN:
-		// A hybrid session can still ask the server without the tunnel, and the
+		// The server can still be asked without the tunnel, and the
 		// answer splits the failure in two: the far end, or this computer.
 		switch answered, asked := serverAnswersAround(ctx, cm); {
 		case answered:
 			cause = causeThisComputer
-			warn = "tunnel came up but carries no traffic, while the server answers through xray — something on this computer keeps programs' connections out of the tunnel (antivirus, firewall, DNS filter, another VPN)"
+			warn = "tunnel came up but carries no traffic, while the server answers around it — something on this computer keeps programs' connections out of the tunnel (antivirus, firewall, DNS filter, another VPN)"
 		case asked:
-			warn = "tunnel came up but carries no traffic, and the server does not answer through xray either — the server or the way to it is at fault"
+			warn = "tunnel came up but carries no traffic, and the server does not answer around it either — the server or the way to it is at fault"
 		}
 	}
 	cm.mu.Lock()
 	isChain, raw := len(cm.state.Chain) > 1, cm.state.ConnRaw
 	cm.mu.Unlock()
+	if r := parts.legs.roadNow(); r != nil && cause == causeUnknown {
+		// Of a chain one server is silent. Those before the exit can be asked apart.
+		if ok, _ := r.has().answers(ctx, liveCheckURL(cm)); ok {
+			cause = causeExitSilent
+			warn = "no traffic: the servers before the exit answer, the exit does not"
+		}
+	}
 	if cause == causeUnknown && serverHasOtherCertificate(ctx, raw) {
 		cause = causeOtherCertificate
 		warn = "no traffic: the server presents another certificate than the one pinned in the link"
@@ -142,18 +177,48 @@ func verifyCarriesTraffic(ctx context.Context, cm *connManager, session uint64, 
 	msg := noTrafficMessageWith(mode, trafficHeldNow(), isChain, cause)
 	vlog("warning", "%s", warn)
 	noteSessionEndReason("came up but carried no traffic")
-	// The system proxy stays pointed at the local port while AUTO still has
-	// candidates to try, and comes off when it does not.
-	//
-	// Removing it here unconditionally was a hole of its own: between one failed
-	// candidate and the next, applications that honour the setting went out
-	// directly with the machine's own address. Left in place, they get a refused
-	// connection instead — the same fail-closed second an ordinary switch has —
-	// and connectBest clears it for good once every candidate is spent.
-	keepProxy := mode == ModeProxy && autoSweepInFlight.Load()
 	stopConnectionLocked(cm, keepProxy, mode == ModeTUN)
 	return errors.New(msg)
 }
+
+// forgetLeakResult is for a new session, which has no verdict yet. Without this the
+// panel went on showing the last session's — "does not apply" from a proxy session
+// over a TUN one — until this session's check came in. A new run, so that a check of
+// the last session still probing cannot write over it either.
+func forgetLeakResult() {
+	setLeakResultOf(newLeakRun(), leakcheck.Result{Verdict: leakcheck.NotRun})
+}
+
+// passed is for a session through which something has gone. rtt is the round trip of
+// it, 0 when that was not measured.
+func (cm *connManager) passed(session uint64, mode ConnMode, rtt time.Duration) {
+	cm.mu.Lock()
+	if cm.state.Session == session {
+		cm.state.Checking = false
+	}
+	cm.mu.Unlock()
+	cs := cm.snap()
+	state.broadcast(SSEEvent{Type: "conn_update", Payload: cs})
+	if cs.Exit == "" {
+		noteLiveRTT(cs, rtt)
+	} else {
+		go func() {
+			if own := cm.serverRTT(context.Background(), cs, rtt); sessionStillOurs(cm, session) {
+				noteLiveRTT(cs, own)
+			}
+		}()
+	}
+	if mode == ModeTUN {
+		go noteIPv6Reachability(cm, session)
+	}
+	go runLeakCheckAfterConnect(cm, session, mode)
+	// What the program put off until there was a tunnel to carry it.
+	afterSessionUp()
+}
+
+// errEngineStopped is what a session is lost to when an engine the program runs
+// ends by itself.
+var errEngineStopped = errors.New("the engine stopped")
 
 // failedOnOurOwnBlock carries one bit from a failed attempt to the AUTO loop
 // that has to decide whether the config deserves the blame for it.
@@ -196,7 +261,7 @@ const (
 	// The system sends ordinary traffic through another adapter: nothing
 	// reaches the tunnel, whatever the server does (waitTunnelRoutes).
 	causeRoutedElsewhere
-	// The server answers through the session's own xray, but the check through
+	// The server answers through the session's own engine, but the check through
 	// the tunnel gets nothing: the fault is between the programs on this
 	// computer and the tunnel, not at the far end (serverAnswersAround).
 	causeThisComputer
@@ -204,6 +269,9 @@ const (
 	// link (serverHasOtherCertificate): it was replaced on the server, or
 	// somebody on the way answers in its place.
 	causeOtherCertificate
+	// The servers before the last one of a chain answer, and that one does not over
+	// them (road.go).
+	causeExitSilent
 )
 
 // noTrafficMessageWith is noTrafficMessageFor with what the check found out.
@@ -224,19 +292,20 @@ func noTrafficMessageWith(mode ConnMode, blocked, chain bool, cause noTrafficCau
 		what = "the server answers, but programs' traffic does not get through the tunnel — an antivirus, a firewall, a DNS filter or another VPN on this computer may be in the way"
 	case causeOtherCertificate:
 		what = "the server's certificate is not the one in the link (SHA-256) — it was replaced on the server, or someone on the way intercepts the connection"
+	case causeExitSilent:
+		what = "the last server of the chain does not answer, the ones before it do"
 	}
 	return what + heldNote(blocked)
 }
 
-// serverAnswersAround asks for the check address through the hybrid session's
-// own xray — the hop sing-box hands the tunnel's traffic to — instead of
-// through the tunnel. asked is false when there is no such hop (a session
-// sing-box runs alone).
+// serverAnswersAround asks for the check address through the engine behind the
+// tunnel, the hop the tunnel's traffic is handed to, instead of through the
+// tunnel. asked is false when there is no such hop.
 //
 // It tells apart two failures that look the same from outside. A server that
 // does not answer here is down or cut off, and the session deserves its error.
-// One that does answer has a working way out — the xray's own connection to it
-// even goes through the tunnel's adapter — and what the tunnel check could not
+// One that does answer has a working way out — xray's own connection to it even
+// goes through the tunnel's adapter — and what the tunnel check could not
 // reach is the tunnel itself: something on this computer stops programs'
 // connections or their name lookups before sing-box sees them.
 func serverAnswersAround(ctx context.Context, cm *connManager) (answered, asked bool) {
@@ -261,16 +330,16 @@ func serverAnswersAround(ctx context.Context, cm *connManager) (answered, asked 
 	req = req.WithContext(httptrace.WithClientTrace(req.Context(), pt.ClientTrace()))
 	resp, err := client.Do(req)
 	if err != nil {
-		vlog("info", "the check through xray, around the tunnel, failed: %s", pt.Why(err, client.Timeout))
+		vlog("info", "the check around the tunnel failed: %s", pt.Why(err, client.Timeout))
 		return false, true
 	}
 	io.Copy(io.Discard, io.LimitReader(resp.Body, 4096)) //nolint:errcheck
 	resp.Body.Close()
 	if resp.StatusCode >= 500 {
-		vlog("info", "the check through xray, around the tunnel: HTTP %d", resp.StatusCode)
+		vlog("info", "the check around the tunnel: HTTP %d", resp.StatusCode)
 		return false, true
 	}
-	vlog("info", "the check through xray, around the tunnel, got an answer (HTTP %d)", resp.StatusCode)
+	vlog("info", "the check around the tunnel got an answer (HTTP %d)", resp.StatusCode)
 	return true, true
 }
 

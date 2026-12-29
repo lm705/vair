@@ -23,8 +23,8 @@ func TestThePortableCopyKeepsIPv6In(t *testing.T) {
 			return func() { open = nil }, nil
 		}
 	}))
-	end := BlockIPv6("vair-7", Policy{Apps: []string{`C:\vair\Vair.exe`}, V6Around: true, Servers: []string{"2001:db8::1", "example.com"}})
-	if len(open) != 1 || !open[0].OnlyIPv6 || open[0].Tunnel != 7 || open[0].V6Around || len(open[0].Servers) != 1 || len(open[0].Apps) != 1 {
+	end, err := BlockIPv6("vair-7", Policy{Apps: []string{`C:\vair\Vair.exe`}, V6Around: true, Servers: []string{"2001:db8::1", "example.com"}})
+	if err != nil || len(open) != 1 || !open[0].OnlyIPv6 || open[0].Tunnel != 7 || open[0].V6Around || len(open[0].Servers) != 1 || len(open[0].Apps) != 1 {
 		t.Fatalf("the block: %+v", open)
 	}
 	if SessionHeld() {
@@ -39,8 +39,9 @@ func TestThePortableCopyKeepsIPv6In(t *testing.T) {
 	Logf = func(level, format string, _ ...interface{}) { said = level + format }
 	defer func() { Logf = old }()
 	fail = errors.New("refused")
-	BlockIPv6("vair-7", Policy{})()
-	if !strings.HasPrefix(said, "error") {
-		t.Errorf("a block that could not be put up: %q", said)
+	end, err = BlockIPv6("vair-7", Policy{})
+	end()
+	if err == nil || !strings.HasPrefix(said, "error") {
+		t.Errorf("a block that could not be put up: %v, %q", err, said)
 	}
 }

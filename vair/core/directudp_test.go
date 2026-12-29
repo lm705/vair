@@ -3,6 +3,7 @@ package core
 import (
 	"encoding/binary"
 	"fmt"
+	"maps"
 	"net"
 	"strconv"
 	"testing"
@@ -119,7 +120,7 @@ func TestEveryAddressOfAUDPSocketTakesItsOwnRouteLive(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer run.stop()
-			if err := run.listening(t.Context(), httpPort, 8*time.Second); err != nil {
+			if err := run.listening(t.Context(), 8*time.Second, httpPort, socksPort); err != nil {
 				t.Fatal(err)
 			}
 
@@ -166,3 +167,68 @@ type writerTo struct {
 }
 
 func (w writerTo) Write(b []byte) (int, error) { return w.WriteTo(b, w.to) }
+
+// What the relay takes from the engine's log is kept from the user, who has not asked
+// for lines of this level; with verbose logs on they are there.
+func TestLinesForTheRelayAreNotForTheUser(t *testing.T) {
+	info := []byte("+0700 2026-08-16 14:02:32 \x1b[36mINFO\x1b[0m [\x1b[38;5;87m414\x1b[0m 0ms] inbound/tun[tun-in]: inbound packet connection from 172.19.0.1:5000")
+	warn := []byte("+0700 2026-08-16 14:02:32 \x1b[33mWARN\x1b[0m something INFO")
+	for _, c := range []struct {
+		set        func(*AppSettings)
+		info, told bool
+	}{
+		{func(s *AppSettings) {}, false, true},
+		{func(s *AppSettings) { s.VerboseLogs = true }, true, true},
+		{func(s *AppSettings) { s.RuleStats = true }, true, true},
+	} {
+		withProxySettings(t, func(s *AppSettings) { s.VerboseLogs, s.RuleStats = false, false; c.set(s) })
+		if got := lineForUser("singbox", info); got != c.info {
+			t.Errorf("verbose %v, counters %v: a line at info is for the user: %v", appSettings.VerboseLogs, appSettings.RuleStats, got)
+		}
+		if !lineForUser("singbox", warn) || !lineForUser("xray", info) {
+			t.Error("a line the settings ask for is kept from the user")
+		}
+	}
+}
+
+// The relay understands every login the tunnel's configuration has for it.
+func TestTheRelayKnowsTheLoginsOfTheRules(t *testing.T) {
+	withProxySettings(t, func(s *AppSettings) {
+		s.DirectApps, s.DirectAppsDisabled = []string{"free.exe"}, false
+		s.RulesJSONEnabled = true
+		s.RulesJSON = `[{"outboundTag":"proxy","process":["game.exe"]},{"outboundTag":"direct","ip":["198.51.100.0/24"]}]`
+	})
+	session := tunSession()
+	relay, err := openDirectUDP(session)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer relay.Close()
+	cfg := hybridTUNConfig(session, []*link.Node{mustNode(t, "ss://YWVzLTI1Ni1nY206cHc@192.0.2.1:8388")}, "vair-1", 10001)
+	kinds, seen := udpKinds(session.OwnerUser, session.DirectUDP), map[string]string{}
+	for _, raw := range cfg["outbounds"].([]interface{}) {
+		out := raw.(map[string]interface{})
+		if out["server_port"] != relay.Port() || out["username"] == session.Hop.User {
+			continue
+		}
+		k, known := kinds(out["username"].(string))
+		if !known || k.Tag != out["tag"] || k.Program == nil {
+			t.Errorf("the login %v is read as %+v, %v", out["username"], k, known)
+			continue
+		}
+		who := ""
+		for _, p := range []string{"free", "game", "other"} {
+			if k.Program(`C:\Programs\` + p + `.EXE`) {
+				who += p + " "
+			}
+		}
+		seen[who] = fmt.Sprintf("all %v, held %v", k.All, k.Held)
+	}
+	want := map[string]string{"free ": "all true, held true", "game ": "all false, held true", "other ": "all false, held false"}
+	if !maps.Equal(seen, want) {
+		t.Errorf("the logins are %v, want %v", seen, want)
+	}
+	if _, known := kinds("someone"); known {
+		t.Error("anybody's login is known")
+	}
+}

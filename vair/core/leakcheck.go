@@ -45,7 +45,10 @@ func leakClaimOf(cm *connManager, mode ConnMode) leakcheck.Claim {
 		return leakcheck.Claim{Traffic: true, DNS: true}
 	}
 	if mode != ModeTUN {
-		return leakcheck.Claim{}
+		// The proxy kill-switch switched on with its block not up is a promise
+		// too, and one that is not kept.
+		broken := cm != nil && gapOf(cm.snap().Gaps, gapKillSwitch) != ""
+		return leakcheck.Claim{Traffic: broken, DNS: broken}
 	}
 	protect := dnsLeakProtectionEnabled()
 	if cm != nil {
@@ -152,7 +155,10 @@ func runLeakCheckAfterConnect(cm *connManager, session uint64, mode ConnMode) {
 	switch r.Verdict {
 	case leakcheck.Found:
 		vlog("error", "leak check: %s — the protection is not holding traffic in", r.Detail)
-		desktopNotify("Vair", notifyLeakFound(r.Note == leakcheck.FoundDNS))
+		// Of a block that is not up the user has been told already.
+		if gapOf(cm.snap().Gaps, gapKillSwitch) == "" {
+			desktopNotify("Vair", notifyLeakFound(r.Note == leakcheck.FoundDNS))
+		}
 	case leakcheck.Passed:
 		vlog("info", "leak check: %s", r.Detail)
 	case leakcheck.Cannot:

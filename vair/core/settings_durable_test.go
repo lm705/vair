@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"vair/internal/osutil"
 )
@@ -112,6 +113,37 @@ func TestSettingsComeBackFromTheBackupAfterATornWrite(t *testing.T) {
 				t.Errorf("the damaged file was not kept aside: %v", err)
 			}
 		})
+	}
+}
+
+// A save that comes while the file is being read waits for the reading to end,
+// and writes what was read rather than the defaults.
+func TestASaveWaitsForTheSettingsToBeRead(t *testing.T) {
+	isolateSettings(t)
+	setPortAndMode(14321, "only_selected")
+	saveSettings()
+	loadSettings() // takes the backup
+	if err := os.WriteFile(settingsFile.path(), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	setPortAndMode(0, "")
+	saved := make(chan struct{})
+	go func() {
+		defer close(saved)
+		time.Sleep(50 * time.Millisecond) // between the first try and the second
+		saveSettings()
+	}()
+	loadSettings()
+	<-saved
+	if p, m := portAndMode(); p != 14321 || m != "only_selected" {
+		t.Errorf("port %d mode %q, want the backup's 14321 only_selected", p, m)
+	}
+	data, err := os.ReadFile(settingsFile.path())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s, err := decodeSettings(data); err != nil || s.HttpPort != 14321 {
+		t.Errorf("on disk: port %d, %v", s.HttpPort, err)
 	}
 }
 

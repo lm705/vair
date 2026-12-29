@@ -118,7 +118,7 @@ func killSwitchScript(iface string, tunNets, serverIPs []string, allowLAN bool, 
 	// oifname rules above do not match it yet. Traced with `nft monitor trace`:
 	// under the kill-switch every program's own DNS query (dig @8.8.8.8, a
 	// resolver inside a container) died here with the policy, and TCP got
-	// through only because in the hybrid path the "server address" in the list
+	// through only because the "server address" in the list
 	// below happens to be 127.0.0.1. Both kinds of destination are reached
 	// through the tunnel or stay on this machine, whatever the stale interface
 	// says.
@@ -146,17 +146,19 @@ func killSwitchScript(iface string, tunNets, serverIPs []string, allowLAN bool, 
 	if cgroup != "" {
 		fmt.Fprintf(&b, "    socket cgroupv2 level %d %q accept\n", cgroupLevel, cgroup)
 	}
+	servers := ""
 	for _, raw := range serverIPs {
 		ip := net.ParseIP(raw)
 		if ip == nil {
 			continue // the caller validates; this is the second pair of eyes
 		}
 		if ip.To4() != nil {
-			fmt.Fprintf(&b, "    ip daddr %s accept\n", ip)
+			servers += fmt.Sprintf("    ip daddr %s accept\n", ip)
 		} else {
-			fmt.Fprintf(&b, "    ip6 daddr %s accept\n", ip)
+			servers += fmt.Sprintf("    ip6 daddr %s accept\n", ip)
 		}
 	}
+	b.WriteString(servers)
 	const lan = "    ip daddr { 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 169.254.0.0/16, 224.0.0.0/4 } accept\n" +
 		"    ip6 daddr { fc00::/7, fe80::/10, ff00::/8 } accept\n"
 	// Names do not go to the router: it hands them to the provider. With the
@@ -182,7 +184,10 @@ func killSwitchScript(iface string, tunNets, serverIPs []string, allowLAN bool, 
 		b.WriteString("  chain postrouting {\n")
 		b.WriteString("    type filter hook postrouting priority 0; policy accept;\n")
 		fmt.Fprintf(&b, "    oifname { \"lo\", %q } accept\n", iface)
-		b.WriteString("    " + intoTunnel + " drop\n  }\n")
+		// The engine's own connection to the server is tied to the network card.
+		// auto_redirect marks its UDP as well where the kernel has no nfqueue to
+		// ask the engine first.
+		b.WriteString(servers + "    " + intoTunnel + " drop\n  }\n")
 	}
 	b.WriteString("}\n")
 	return b.String()

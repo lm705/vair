@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"errors"
+	"net/netip"
 	"regexp"
 	"time"
 
@@ -15,7 +16,7 @@ import (
 
 // version is reported in the hello response. It is the protocol that decides
 // compatibility; this is for humans reading logs.
-const version = "3.1.4"
+const version = "3.1.5"
 
 // writeTimeout bounds every write to a client.
 //
@@ -80,6 +81,31 @@ func ifaceFromConfig(raw []byte) string {
 	for _, in := range doc.Inbounds {
 		if in.Type == "tun" {
 			return in.Iface
+		}
+	}
+	return ""
+}
+
+// dnsFromConfig is the DNS server Windows is given for the tunnel's adapter: the
+// address after its own ("" for a configuration that has none).
+func dnsFromConfig(raw []byte) string {
+	var doc struct {
+		Inbounds []struct {
+			Type    string   `json:"type"`
+			Address []string `json:"address"`
+		} `json:"inbounds"`
+	}
+	if json.Unmarshal(raw, &doc) != nil {
+		return ""
+	}
+	for _, in := range doc.Inbounds {
+		if in.Type != "tun" {
+			continue
+		}
+		for _, a := range in.Address {
+			if p, err := netip.ParsePrefix(a); err == nil && p.Addr().Is4() {
+				return p.Addr().Next().String()
+			}
 		}
 	}
 	return ""

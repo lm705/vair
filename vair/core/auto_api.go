@@ -66,6 +66,14 @@ func AutoSwitch() string {
 	return ""
 }
 
+// AutoSwitchUnseen is AutoSwitch for the tray's menu, beside which there is no place
+// for the reason.
+func AutoSwitchUnseen() {
+	if AutoSwitch() == switchNoCandidates {
+		desktopNotify("Vair", notifyNotSwitched(false))
+	}
+}
+
 // Why "Switch now" did nothing, for the panel.
 const (
 	switchAutoOff      = "auto-connect is off"

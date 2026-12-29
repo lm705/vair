@@ -48,7 +48,7 @@ type connEntry struct {
 	Started time.Time
 	Exact   bool // false when the byte counts are unknown (TUN)
 	// taken marks a row the counting relay has adopted, and closed a row whose
-	// end has already been recorded. Both exist because in hybrid TUN two
+	// end has already been recorded. Both exist because in TUN two
 	// watchers see the same connection — see adoptEngineRow.
 	taken  atomic.Bool
 	closed atomic.Bool
@@ -145,7 +145,7 @@ func connBegin(dest, process, via, rule string, exact bool) *connEntry {
 
 // connEnd forgets a finished connection.
 //
-// Idempotent, because a row can have two owners: in hybrid TUN the engine
+// Idempotent, because a row can have two owners: in TUN the engine
 // reports the connection closing and the relay's copy of it finishes, and the
 // second of the two would otherwise count the same bytes into the session
 // totals a second time.
@@ -169,7 +169,7 @@ func connEnd(e *connEntry) {
 // adoptEngineRow hands the counting relay the row the engine has just opened
 // for the same connection, instead of listing it twice.
 //
-// In hybrid TUN both of us see everything the tunnel carries: sing-box writes
+// In TUN both of us see everything the tunnel carries: sing-box writes
 // "inbound connection to X" in its log and then dials our relay, which reads
 // the same X out of the SOCKS greeting a moment later. The panel used to show
 // both — one row with the verdict and no bytes, one with the bytes and no

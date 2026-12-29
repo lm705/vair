@@ -11,7 +11,7 @@ import (
 // What a relayed connection is for, read off the bytes as they pass.
 //
 // The relay stands between a client and the engine — a program and the local
-// proxy in proxy mode, sing-box and xray in hybrid TUN — and the first thing
+// proxy in proxy mode, the two engines in TUN — and the first thing
 // the client sends is its request: an HTTP CONNECT, an absolute URL, or a SOCKS5
 // greeting followed by the connect request. Reading that names the connection.
 //
@@ -26,7 +26,7 @@ import (
 // Now everything is forwarded at once and the client's bytes are read as they
 // go by: the greeting, the optional username/password exchange (the engine's
 // SOCKS port asks for one when the proxy has a password), the request. When the
-// request names an address rather than a name — hybrid TUN without FakeIP —
+// request names an address rather than a name — TUN without FakeIP —
 // the first bytes after it say the name the client meant: the server name of a
 // TLS ClientHello, or an HTTP Host header. Nothing is changed and nothing is
 // held up; a stream this does not understand is simply not named.
@@ -173,36 +173,35 @@ func socks5Request(b []byte) (string, int, int) {
 	if b[off] != 0x05 || b[off+1] != 0x01 { // CONNECT only: no row for UDP
 		return "", 0, spyNot
 	}
-	p := off + 4
-	var host string
-	switch b[off+3] {
+	dest, used, state := socksAddr(b[off+3:])
+	return dest, off + 3 + used, state
+}
+
+// socksAddr reads a SOCKS5 address with its port, the type of it first.
+func socksAddr(b []byte) (dest string, used int, state int) {
+	if len(b) < 2 {
+		return "", 0, spyNeedMore
+	}
+	n, name := 0, false
+	switch b[0] {
 	case 0x01:
-		if !need(p + 6) {
-			return "", 0, spyNeedMore
-		}
-		host = net.IP(b[p : p+4]).String()
-		p += 4
+		n = 1 + net.IPv4len
 	case 0x03:
-		if !need(p + 1) {
-			return "", 0, spyNeedMore
-		}
-		l := int(b[p])
-		if !need(p + 1 + l + 2) {
-			return "", 0, spyNeedMore
-		}
-		host = string(b[p+1 : p+1+l])
-		p += 1 + l
+		n, name = 2+int(b[1]), true
 	case 0x04:
-		if !need(p + 18) {
-			return "", 0, spyNeedMore
-		}
-		host = net.IP(b[p : p+16]).String()
-		p += 16
+		n = 1 + net.IPv6len
 	default:
 		return "", 0, spyNot
 	}
-	port := int(binary.BigEndian.Uint16(b[p:]))
-	return net.JoinHostPort(host, strconv.Itoa(port)), p + 2, spyFound
+	if len(b) < n+2 {
+		return "", 0, spyNeedMore
+	}
+	host := net.IP(b[1:n]).String()
+	if name {
+		host = string(b[2:n])
+	}
+	port := int(binary.BigEndian.Uint16(b[n:]))
+	return net.JoinHostPort(host, strconv.Itoa(port)), n + 2, spyFound
 }
 
 // payloadName reads the name the client meant out of its first bytes: the
@@ -236,60 +235,77 @@ func payloadName(b []byte) (string, int) {
 	return "", spyNot
 }
 
-// TLSServerName finds server_name in a TLS ClientHello.
+// tlsServerName finds server_name in a TLS ClientHello.
 func tlsServerName(b []byte) (string, int) {
-	if len(b) < 5 {
-		return "", spyNeedMore
+	h, state := firstHello(b)
+	if state != spyFound {
+		return "", state
 	}
-	recLen := int(binary.BigEndian.Uint16(b[3:5]))
-	if len(b) < 5+recLen {
-		return "", spyNeedMore
-	}
-	h := b[5 : 5+recLen]
-	if len(h) < 4 || h[0] != 0x01 {
+	name := ""
+	helloExtensions(h, func(kind uint16, e []byte) bool {
+		if kind != 0 || len(e) < 5 {
+			return true
+		}
+		// The length of the list, the type 0, the length of the name, the name.
+		if n := int(binary.BigEndian.Uint16(e[3:])); e[2] == 0 && 5+n <= len(e) {
+			if s := string(e[5 : 5+n]); validHostName(s) {
+				name = s
+			}
+		}
+		return false
+	})
+	if name == "" {
 		return "", spyNot
 	}
+	return name, spyFound
+}
+
+// firstHello is the ClientHello a TLS stream begins with, its header included.
+func firstHello(b []byte) (h []byte, state int) {
+	if len(b) < 5 {
+		return nil, spyNeedMore
+	}
+	n := int(binary.BigEndian.Uint16(b[3:5]))
+	if len(b) < 5+n {
+		return nil, spyNeedMore
+	}
+	if h = b[5 : 5+n]; len(h) < 4 || h[0] != 0x01 {
+		return nil, spyNot
+	}
+	return h, spyFound
+}
+
+// helloExtensions calls each for the extensions of a ClientHello, until it returns
+// false. It reports false itself when it cannot read them.
+func helloExtensions(h []byte, each func(kind uint16, e []byte) bool) bool {
 	p := 4 + 2 + 32 // handshake header, version, random
 	if len(h) < p+1 {
-		return "", spyNot
+		return false
 	}
 	p += 1 + int(h[p]) // session id
 	if len(h) < p+2 {
-		return "", spyNot
+		return false
 	}
 	p += 2 + int(binary.BigEndian.Uint16(h[p:])) // cipher suites
 	if len(h) < p+1 {
-		return "", spyNot
+		return false
 	}
 	p += 1 + int(h[p]) // compression methods
 	if len(h) < p+2 {
-		return "", spyNot
+		return false
 	}
-	extEnd := p + 2 + int(binary.BigEndian.Uint16(h[p:]))
-	p += 2
-	if extEnd > len(h) {
-		extEnd = len(h)
-	}
-	for p+4 <= extEnd {
-		typ := binary.BigEndian.Uint16(h[p:])
-		l := int(binary.BigEndian.Uint16(h[p+2:]))
-		p += 4
-		if p+l > extEnd {
+	end := min(p+2+int(binary.BigEndian.Uint16(h[p:])), len(h))
+	for p += 2; p+4 <= end; {
+		kind, n := binary.BigEndian.Uint16(h[p:]), int(binary.BigEndian.Uint16(h[p+2:]))
+		if p += 4; p+n > end {
+			return false
+		}
+		if !each(kind, h[p:p+n]) {
 			break
 		}
-		if typ == 0 && l >= 5 { // server_name: list length, type 0, name length, name
-			nl := int(binary.BigEndian.Uint16(h[p+3:]))
-			if h[p+2] == 0 && 5+nl <= l {
-				name := string(h[p+5 : p+5+nl])
-				if validHostName(name) {
-					return name, spyFound
-				}
-			}
-			return "", spyNot
-		}
-		p += l
+		p += n
 	}
-	return "", spyNot
+	return true
 }
 
 // validHostName accepts what can be shown as a host name and nothing else.

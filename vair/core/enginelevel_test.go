@@ -4,6 +4,8 @@ import (
 	"io"
 	"strings"
 	"testing"
+
+	"vair/internal/tunclient"
 )
 
 // "Count rule matches" runs sing-box at debug because the rule-match line is
@@ -23,8 +25,17 @@ func TestDebugNarrationNeedsVerboseLogs(t *testing.T) {
 	settingsMu.Lock()
 	appSettings.VerboseLogs = false
 	settingsMu.Unlock()
-	if engineLineWanted("singbox", dbg) {
-		t.Error("a debug line reaches the panel with verbose logs off")
+	colored := []byte("+0700 2026-08-16 14:02:32 \x1b[37mDEBUG\x1b[0m [\x1b[38;5;87m414\x1b[0m 2ms] router: match[3] process_name=[xray.exe] => route(direct)")
+	for _, drop := range [][]byte{dbg, colored} {
+		if engineLineWanted("singbox", drop) {
+			t.Errorf("a debug line reaches the panel with verbose logs off: %s", drop)
+		}
+	}
+	tunclient.HelperLine("singbox", "info", string(colored)+" kept")
+	for _, l := range logs.Snapshot() {
+		if strings.HasSuffix(l.Msg, " kept") {
+			t.Error("a debug line of the service's engine reaches the panel with verbose logs off")
+		}
 	}
 	for _, keep := range [][]byte{info, err} {
 		if !engineLineWanted("singbox", keep) {

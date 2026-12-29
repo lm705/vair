@@ -33,6 +33,7 @@ export type Lit = {
   connKey?: string
   chainRaws: string[]
   chainKeys: string[]
+  outdated?: boolean // a reconnect would apply what has changed in the settings
 }
 
 type Props = {
@@ -52,8 +53,10 @@ type Props = {
   sel: Selection
   lit: Lit
   lastKey: string
+  exitKey: string
   mode: 'proxy' | 'tun'
   onConnect: (idx: number, raw: string) => void
+  onReconnect: () => void
   loading: { op?: string } | null
   actTab: any
   srcErr: string | undefined
@@ -240,7 +243,12 @@ function ConfigTable(p: Props) {
   const [kbdPos, setKbdPos] = useState(-1)
   const kbdNow = useRef(-1)
   const connect = useEvent((r: HeldRow) => {
-    if (lit.status === 'connected' && lit.connRaw === r.raw) return
+    // On the one that is connected, a double click breaks nothing off, unless
+    // there is something for it to apply.
+    if (lit.status === 'connected' && lit.connRaw === r.raw) {
+      if (lit.outdated) p.onReconnect()
+      return
+    }
     p.onConnect(r.index, r.raw)
   })
   const rowAtPos = (at: number, then: (r: HeldRow) => void, tries = 30) => {
@@ -377,6 +385,7 @@ function ConfigTable(p: Props) {
         stale={!!r && store.stale(r)}
         isNew={!!r && store.isNew(tab, r.index)}
         last={!!r && !!p.lastKey && r.key === p.lastKey}
+        exit={!!r && !!p.exitKey && r.key === p.exitKey}
         lit={litHere ? (lit.mode === 'tun' ? 'tun' : 'proxy') : ''}
         on={litHere && connected ? (isHop(r!) ? 'hop' : 'on') : ''}
         moving={!!r && !!drag.moving?.has(r.index)}

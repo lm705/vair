@@ -5,7 +5,7 @@ import { copyText } from '../clipboard'
 import { fmtUptime } from '../format'
 import type { InspTab } from '../Inspector'
 import ModeInfo from '../ModeInfo'
-import { endReasonText } from '../reasons'
+import { blockGapText, endReasonText } from '../reasons'
 import { ROUTE_CHIP, routeOf } from '../routing'
 import type { ShowToast, TT } from './types'
 import type { Connection } from './useConnection'
@@ -25,6 +25,29 @@ function useUptime(conn: any): number {
     return () => clearInterval(tick)
   }, [conn])
   return up
+}
+
+// The mark of a protection that is switched on and not in force (core gaps.go), and
+// what gets out without it.
+function gapText(what: string, proxy: boolean, tt: TT): [mark: string, says: string] {
+  switch (what) {
+    case 'ipv6':
+      return [
+        tt('IPv6 not blocked'),
+        tt('IPv6 is set to “Blocked”, but the block could not be put up. Some programs can use IPv6 past the VPN. The connection is still open.'),
+      ]
+    case 'persistent':
+      return [
+        tt('persistent kill-switch not working'),
+        tt('The persistent kill-switch is on, but its block could not be put up. Without the VPN, traffic will use the normal connection. The connection is still open.'),
+      ]
+  }
+  return [
+    tt('kill-switch not working'),
+    proxy
+      ? tt('The kill-switch is on, but its block could not be put up. Programs that do not use the proxy go out past the VPN. The connection is still open.')
+      : tt('The kill-switch is on, but its block could not be put up. If the tunnel drops, traffic goes out past the VPN. On Windows, programs bound to the physical network adapter already go around the tunnel. The connection is still open.'),
+  ]
 }
 
 // The connection bar: what the machine's traffic goes through now, the figures
@@ -78,9 +101,6 @@ export default function ConnBar({
         : dpiOnly
           ? 'conn-dpi'
           : ''
-  const reconnectPending =
-    !!conn?.dpi_stale ||
-    (conn?.routing_mode !== undefined && routeOf(stg?.routing_mode, stg?.ru_sites_direct) !== routeOf(conn.routing_mode, stg?.ru_sites_direct))
   // TUN needs privilege: a click while it is missing offers to get it
   // instead of selecting a mode that cannot start ("no_helper" is the Linux
   // case, "no_service" the Windows service gone). Any other reason is not
@@ -155,10 +175,10 @@ export default function ConnBar({
           (conn.chain && conn.chain.length > 1 ? (
             <>
               chain:{' '}
-              {conn.chain.map((h: string, i: number) => (
+              {[...conn.chain, ...(conn.exit ? [conn.exit] : [])].map((h: string, i: number, hops: string[]) => (
                 <span key={i}>
                   <span>{h}</span>
-                  {i < conn.chain.length - 1 ? ' → ' : ''}
+                  {i < hops.length - 1 ? ' → ' : ''}
                 </span>
               ))}
               {checking ? '' : ' · ' + fmtUptime(uptime)}
@@ -169,6 +189,8 @@ export default function ConnBar({
               {checking ? '' : ' · ' + fmtUptime(uptime)}
             </>
           ))}
+        {/* Another server is being tried while this one goes on working. */}
+        {connected && conn.next_name && ' · trying ' + conn.next_name + '…'}
         {connecting && <span>{conn?.entry_name}</span>}
         {dpiOnly && (
           <>
@@ -217,6 +239,24 @@ export default function ConnBar({
           {tt('server not answering')}
         </span>
       )}
+      {/* A protection that is switched on and could not be put up: the connection
+          works without it, and this says so for as long as it lasts. A reconnect
+          tries again. */}
+      {connected &&
+        (conn.gaps || []).map((g: { what: string; why: string }) => {
+          const [mark, says] = gapText(g.what, isProxy, tt)
+          return (
+            <button
+              key={g.what}
+              className="pchip gap-chip"
+              disabled={c.reconnecting}
+              title={[says, tt('Reason') + ': ' + blockGapText(g.why, tt), tt('Click to reconnect and try again.')].join('\n')}
+              onClick={c.reconnect}
+            >
+              {mark}
+            </button>
+          )
+        })}
       {connected && (conn.conn_raw || (conn.chain_raws && conn.chain_raws.length > 0)) && (
         /* Copy the CONNECTED config — handy when its row is gone from the tab
            (source refreshed, filtered out, deleted). Copies every hop for a
@@ -253,7 +293,7 @@ export default function ConnBar({
           title={exit?.title || tt('Check the public exit IP and country as seen from the other end of the tunnel')}
           onClick={c.doCheckExit}
         >
-          {exit?.label || '🌍 check IP'}
+          {exit?.label || 'IP'}
         </span>
       )}
       {/* className="on" rather than an inline display, so the narrow-window
@@ -283,10 +323,13 @@ export default function ConnBar({
                 TUN&nbsp;<b>{conn.tun_iface || 'vair-tun'}</b>
               </div>
               {/* "all traffic routed" was shown in every routing mode; a session
-                  that keeps countries, sites or programs out says so. */}
-              <div className="pchip" style={{ pointerEvents: 'none', color: 'var(--dim)' }}>
-                {conn.all_routed ? 'all traffic through the tunnel' : ROUTE_CHIP[routeOf(conn.routing_mode, stg?.ru_sites_direct)] || 'by the routing rules'}
-              </div>
+                  that keeps countries, sites or programs out says so. Not beside
+                  the mark that some of it may go past the tunnel. */}
+              {!conn.gaps?.length && (
+                <div className="pchip" style={{ pointerEvents: 'none', color: 'var(--dim)' }}>
+                  {conn.all_routed ? 'all traffic through the tunnel' : ROUTE_CHIP[routeOf(conn.routing_mode, stg?.ru_sites_direct)] || 'by the routing rules'}
+                </div>
+              )}
             </>
           )}
         </div>
@@ -319,17 +362,18 @@ export default function ConnBar({
           {dpi?.conflict ? 'DPI blocked · ' + dpi.conflict : 'DPI stopped'}
         </div>
       )}
-      {/* What this session has not seen: a routing mode chosen since it
-          started, or a bypass turned on, off or re-aimed — those sites are
-          routed at connect. */}
-      {connected && reconnectPending && (
-        <div
+      {/* The settings, or the sites of the DPI bypass, are not the ones this
+          session was made with (core outdated.go). */}
+      {connected && conn.outdated && (
+        <button
           className="pchip pend-chip"
           id="cpend"
-          title="The routing mode or the DPI-bypass sites have changed since this connection started. Routes are written at connect, so the change applies after a reconnect."
+          title={tt('The settings or the DPI bypass sites have changed since this connection started. Click to reconnect to the same server and apply the changes.')}
+          disabled={c.reconnecting}
+          onClick={c.reconnect}
         >
-          reconnect to apply
-        </div>
+          {c.reconnecting ? 'reconnecting…' : 'reconnect to apply'}
+        </button>
       )}
       {!isActive && conn?.status !== 'disconnecting' && (
         <div className="mode-wrap" id="mode-wrap">

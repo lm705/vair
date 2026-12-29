@@ -51,6 +51,12 @@ func TestKillSwitchHoldsTheMarkToTheTunnel(t *testing.T) {
 	if !strings.Contains(post, "oifname { \"lo\", \"vair0\" } accept\n    meta mark & 0x2023 == 0x2023 drop\n") {
 		t.Errorf("marked packets may leave by any interface:\n%s", post)
 	}
+	// The engine's connection to the server is tied to the network card, mark or
+	// no mark.
+	_, post, _ = strings.Cut(killSwitchScript("vair0", nil, []string{"203.0.113.10"}, true, "", 0), "chain postrouting {")
+	if !strings.Contains(post, "    ip daddr 203.0.113.10 accept\n    meta mark & 0x2023 == 0x2023 drop\n") {
+		t.Errorf("the server is out of reach for marked packets:\n%s", post)
+	}
 	if s := killSwitchScript("", nil, nil, true, "", 0); strings.Contains(s, "mark") {
 		t.Errorf("the mark is let through with no tunnel:\n%s", s)
 	}

@@ -90,3 +90,32 @@ func TestPingLiveNeedsAConnection(t *testing.T) {
 		t.Error("PingLive measured with nothing connected")
 	}
 }
+
+// The TLS fingerprint row is about the server connected to: with one that has no
+// such handshake there is no row, whatever the setting says.
+func TestTheSessionPanelShowsTheFingerprintThatIsSent(t *testing.T) {
+	withProxySettings(t, func(s *AppSettings) { s.SelectedMode, s.TLSFingerprint = "proxy", "firefox" })
+	cm := state.conn
+	cm.mu.Lock()
+	prevState, prevFacts := cm.state, cm.startedWith
+	cm.mu.Unlock()
+	t.Cleanup(func() {
+		cm.mu.Lock()
+		cm.state, cm.startedWith = prevState, prevFacts
+		cm.mu.Unlock()
+	})
+	facts := captureSessionFacts("sing-box")
+	for raw, want := range map[string]string{
+		"anytls://pw@192.0.2.1:443?sni=a.com":           "firefox",
+		"anytls://pw@192.0.2.1:443?sni=a.com&fp=safari": "safari",
+		"hysteria2://pw@192.0.2.1:443?sni=a.com":        "",
+	} {
+		cm.mu.Lock()
+		cm.state = ConnState{Status: ConnConnected, Mode: ModeProxy, ConnRaw: raw}
+		cm.startedWith = facts
+		cm.mu.Unlock()
+		if r, ok := sessionRow(SessionInfo(), "Connection", "TLS fingerprint (uTLS)"); ok != (want != "") || r.Value != want {
+			t.Errorf("%s: row %+v %v, want %q", raw, r, ok, want)
+		}
+	}
+}

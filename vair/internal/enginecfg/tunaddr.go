@@ -40,6 +40,16 @@ const (
 	IPv6TunAddress = "fdfe:dcba:9876::1/126"
 )
 
+// IsTunAddress reports whether an address is the one the tunnel's interface has.
+func IsTunAddress(ip net.IP) bool {
+	for _, prefix := range []string{tunAddress4, IPv6TunAddress} {
+		if own, _, err := net.ParseCIDR(prefix); err == nil && own.Equal(ip) {
+			return true
+		}
+	}
+	return false
+}
+
 // tunSelfAddresses lists the addresses inside the tunnel's own prefixes that
 // anything can actually be sent to: the interface itself and the peer address
 // the platform derives from it (address + 1) and hands out as the gateway.

@@ -42,21 +42,37 @@ func TestTunnelRouteOwnerAgreesWithTheRoutingTable(t *testing.T) {
 	}
 }
 
+func withTunnelAddress(t *testing.T, there bool) {
+	had := tunnelAddressThere
+	t.Cleanup(func() { tunnelAddressThere = had })
+	tunnelAddressThere = func() bool { return there }
+}
+
 func TestTunnelRouteOwnerOfAMissingAdapter(t *testing.T) {
-	if _, _, err := tunnelRouteOwner("vair-no-such-adapter"); !errors.Is(err, errNoAdapter) {
-		t.Errorf("an adapter that does not exist: err = %v, want errNoAdapter", err)
+	for there, want := range map[bool]error{true: errNoAdapter, false: errAdapterToCome} {
+		withTunnelAddress(t, there)
+		if _, _, err := tunnelRouteOwner("vair-no-such-adapter"); !errors.Is(err, want) {
+			t.Errorf("an adapter with the address there: %v: err = %v, want %v", there, err, want)
+		}
 	}
 }
 
-// A name the lookup cannot find must not cost every connect the whole wait.
-func TestWaitTunnelRoutesGivesUpOnAMissingAdapter(t *testing.T) {
-	cm := &connManager{}
-	cm.state = ConnState{Session: 1, Status: ConnConnected, Mode: ModeTUN, TUNIface: "vair-no-such-adapter", StartedAt: time.Now()}
-	start := time.Now()
-	if v, _ := waitTunnelRoutes(context.Background(), cm, 1, "vair-no-such-adapter"); v != routeUnknown {
-		t.Errorf("verdict = %d, want routeUnknown", v)
-	}
-	if took := time.Since(start); took > noAdapterGrace+2*time.Second {
-		t.Errorf("waited %v for an adapter that is not there", took)
+// A name the lookup cannot find must not cost every connect the whole wait; an adapter
+// that is yet to come does.
+func TestWaitTunnelRoutesForAMissingAdapter(t *testing.T) {
+	had := tunRouteWait
+	t.Cleanup(func() { tunRouteWait = had })
+	tunRouteWait = noAdapterGrace + 3*time.Second
+	for there, want := range map[bool]time.Duration{true: noAdapterGrace, false: tunRouteWait} {
+		withTunnelAddress(t, there)
+		cm := &connManager{}
+		cm.state = ConnState{Session: 1, Status: ConnConnected, Mode: ModeTUN, TUNIface: "vair-no-such-adapter", StartedAt: time.Now()}
+		start := time.Now()
+		if v, _ := waitTunnelRoutes(context.Background(), cm, 1, "vair-no-such-adapter"); v != routeUnknown {
+			t.Errorf("verdict = %d, want routeUnknown", v)
+		}
+		if took := time.Since(start); took < want || took > want+2*time.Second {
+			t.Errorf("with the address there: %v: waited %v, want %v", there, took, want)
+		}
 	}
 }

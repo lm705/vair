@@ -388,6 +388,7 @@ export default function AutoModal({
     if (r.indexOf('too slow') === 0) return tt('previous config too slow')
     if (r === 'probe failed') return tt('previous config stopped responding')
     if (r === 'slow but best') return tt('slow, but the fastest available')
+    if (r === 'no other server answers') return tt('no other server answers')
     if (r === 'manual switch') return tt('manual switch')
     if (r === 'tabs changed') return tt('no longer among the candidates')
     if (r === 'auto-connect') return tt('auto-connected')
@@ -812,7 +813,7 @@ export default function AutoModal({
               <span className="modal-row-label">{tt('Failure threshold')}</span>
               <NumField value={stg?.auto_fail_threshold || 2} min={1} max={10} onCommit={(v) => apply({ auto_fail_threshold: v })} />
             </div>
-            {hint('How many checks in a row must fail before auto-connect leaves the server and switches to the next one, from 1 to 10.', [
+            {hint('How many checks in a row must fail before auto-connect leaves the server and switches to the next one, from 1 to 10. When the server is silent for the whole check, about 4 seconds, and another server has answered meanwhile, that check counts as two.', [
               opt('2', 'a single failure is often just a lost packet.', true),
             ])}
             <div className="modal-row">
@@ -822,6 +823,14 @@ export default function AutoModal({
             {hint('A latency limit for a working server, in milliseconds. When the check of the active connection takes longer than this as many times in a row as the failure threshold, auto-connect switches to the fastest available configuration — only to one faster than the current connection, and not before the minimum time on a server has passed. The server still works, so it is not treated as failed. A chain is not affected: it is closed only when it stops answering.', [
               opt('300', '', true),
               opt('0', 'the check is off: auto-connect stays on a working server however slow it is.'),
+            ])}
+            <div className="modal-row">
+              <span className="modal-row-label">{tt('Keep open connections when leaving a slow server')}</span>
+              <Toggle on={!!stg?.auto_keep_connections} onChange={(v) => apply({ auto_keep_connections: v })} />
+            </div>
+            {hint('What happens to the open connections when AUTO leaves a working server: one slower than Max latency, or one whose tab is no longer among the candidate tabs. Applies from the next change of server. In both states the new server is checked while the current one is still in use, and if it does not answer, the current connection stays. When the server has stopped answering, the connections that wait for it are always closed. With a permanent exit the open connections go on through the new server in every case. In TUN mode a server in the local network or at an IPv6 address is an exception: before the change to it the current connection ends, with everything that is open.', [
+              whenOn('the open connections finish on the slow server, and new ones go through the new one. A long download, or a site that the browser keeps open, stays on the slow server until it is over. A connection that carries nothing for 5 minutes is closed. An hour after the change, so is one that carries less than 64 KB in 5 minutes. The open connections stay on no more than two earlier servers: one more change closes those on the oldest.'),
+              whenOff('they end as soon as the new server has answered, and programs open them again through it; UDP flows go on through it. Nothing goes through the slow server any more.', true),
             ])}
             <div className="modal-row">
               <span className="modal-row-label">{tt('Switch tolerance (ms)')}</span>

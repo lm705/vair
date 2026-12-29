@@ -88,7 +88,7 @@ func snapshotForReport() report.Snapshot {
 	hop := state.conn.hopHTTPPort
 	state.conn.mu.Unlock()
 	if hop > 0 {
-		s.Paths = append(s.Paths, report.Path{Name: "xray, around the tunnel", Transport: makeSharedTransport(hop, proxyAuthUser, proxyAuthPass)})
+		s.Paths = append(s.Paths, report.Path{Name: "the server's engine, around the tunnel", Transport: makeSharedTransport(hop, proxyAuthUser, proxyAuthPass)})
 	}
 	return s
 }
@@ -122,10 +122,12 @@ func serverHosts(cs ConnState) []string {
 		seen[h] = true
 		out = append(out, h)
 	}
-	if cs.ConnRaw != "" {
-		note(cs.ConnRaw)
+	for _, raw := range []string{cs.ConnRaw, permanentExit()} {
+		if raw != "" {
+			note(raw)
+		}
 	}
-	entries := loadTestEntries(activeTabID(), nil)
+	entries := loadTabEntries(activeTabID())
 	if len(entries) > 2000 {
 		entries = entries[:2000]
 	}

@@ -31,6 +31,8 @@ func SourcesInfo() []string {
 func startAutoRefresh() {
 	ticker := time.NewTicker(1 * time.Minute)
 	defer ticker.Stop()
+	// By the calendar (Round): on Linux the clock that time.Since goes by stands
+	// still while the computer sleeps.
 	lastRefresh := make(map[string]time.Time)
 	for range ticker.C {
 		state.mu.RLock()
@@ -54,10 +56,11 @@ func startAutoRefresh() {
 			// its clock now so the first auto-refresh lands one full interval later,
 			// not on the next 1-minute tick.
 			if _, seen := lastRefresh[t.ID]; !seen {
-				lastRefresh[t.ID] = time.Now()
+				lastRefresh[t.ID] = time.Now().Round(0)
 				continue
 			}
-			if time.Since(lastRefresh[t.ID]) < time.Duration(t.RefreshMin)*time.Minute {
+			// Less than nothing has passed when the calendar has been put back.
+			if d := time.Since(lastRefresh[t.ID]); d >= 0 && d < time.Duration(t.RefreshMin)*time.Minute {
 				continue
 			}
 			// Not under a test of the tab: it puts other rows in the place of
@@ -65,7 +68,7 @@ func startAutoRefresh() {
 			if testsRun(overTab(t.ID)) {
 				continue
 			}
-			lastRefresh[t.ID] = time.Now()
+			lastRefresh[t.ID] = time.Now().Round(0)
 			switch {
 			case t.IsMain:
 				go fetchSources(fetchScheduled)

@@ -1,16 +1,19 @@
 package core
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"vair/internal/dpi"
+	"vair/internal/enginecfg"
 	"vair/internal/osutil"
 	"vair/internal/subscription"
 
@@ -116,9 +119,10 @@ type ConnState struct {
 	// SrcFetchPort is the engine's dedicated source-fetch inbound (proxy mode):
 	// subscription refreshes connect here and are pinned to the proxy outbound,
 	// so they always go through the tunnel regardless of the routing mode.
-	// Internal — not exposed to the frontend.
-	SrcFetchPort int    `json:"-"`
-	TUNIface     string `json:"tun_iface,omitempty"`
+	// Internal — not exposed to the frontend. SrcFetchLogin is what it asks for.
+	SrcFetchPort  int             `json:"-"`
+	SrcFetchLogin enginecfg.Login `json:"-"`
+	TUNIface      string          `json:"tun_iface,omitempty"`
 	// SystemProxy reports whether the OS proxy setting currently points at this
 	// connection. It is derived, not stored: the UI must not label a session
 	// "system proxy" when the user turned that off, or when this desktop has no
@@ -127,10 +131,6 @@ type ConnState struct {
 	StartedAt   time.Time `json:"started_at"`
 	ErrMsg      string    `json:"error,omitempty"`
 	UptimeSec   int64     `json:"uptime_sec"`
-	// StatsUnavailable is true for the pure-sing-box TUN path (Hysteria2/
-	// TUIC): there's no local SOCKS hop to instrument, so session/lifetime
-	// traffic counters don't move. The UI shows a small note instead.
-	StatsUnavailable bool `json:"stats_unavailable,omitempty"`
 	// Chain is the ordered hop labels when the active connection is a multi-hop
 	// chain (e.g. ["🇺🇸 USA","🇳🇱 NL"]). Empty for a normal single-node
 	// connection. The conn-bar shows them as "A → B".
@@ -139,6 +139,10 @@ type ConnState struct {
 	// highlight every hop row (matched by raw, since names can collide) and to
 	// put the disconnect button on the exit hop only. Last element = exit.
 	ChainRaws []string `json:"chain_raws,omitempty"`
+	// Exit and ExitRaw are the permanent exit, when it was added to the servers above:
+	// the last of them (connect_exit.go).
+	Exit    string `json:"exit,omitempty"`
+	ExitRaw string `json:"exit_raw,omitempty"`
 	// Blocked reports that the firewall block is standing. It matters most when
 	// nothing is connected: the machine has no way out and nothing else on
 	// screen would explain why.
@@ -154,6 +158,8 @@ type ConnState struct {
 	// says so instead of "connected" until the answer is in: a dead server read
 	// as connected, with an uptime, for up to twenty seconds.
 	Checking bool `json:"checking,omitempty"`
+	// Next is the server being tried while this one stays in use (handOver).
+	Next string `json:"next_name,omitempty"`
 	// Session tells this session from every other: what works for one in the
 	// background asks whether it is still the one that is up (sessionStillOurs).
 	Session uint64 `json:"-"`
@@ -161,14 +167,16 @@ type ConnState struct {
 	// "all traffic through VPN", with no own rules and no programs kept out.
 	// The bar said "all traffic routed" in every routing mode.
 	AllRouted bool `json:"all_routed,omitempty"`
-	// RoutingMode is the routing mode this session was built with — the mode
-	// line holds it against the one now chosen to say "reconnect to apply".
+	// RoutingMode is the routing mode this session was built with.
 	RoutingMode string `json:"routing_mode,omitempty"`
-	// DPIStale is set when the DPI bypass has been turned on or off, or its
-	// sites changed, since this session's routes were written: those sites are
-	// routed around the VPN at connect, so the change waits for a reconnect —
-	// in every mode, a full tunnel included (enginecfg singboxroute.go).
-	DPIStale bool `json:"dpi_stale,omitempty"`
+	// Outdated is set when this session was made with other settings than the
+	// ones of now, and a reconnect would apply them (outdated.go). The DPI
+	// bypass turned on or off, or its sites changed, is such a change too: those
+	// sites are routed around the VPN at connect, in every mode, a full tunnel
+	// included (enginecfg singboxroute.go).
+	Outdated bool `json:"outdated,omitempty"`
+	// Gaps are the protections switched on that are not in force for this session.
+	Gaps []ProtectionGap `json:"gaps,omitempty"`
 }
 
 type connManager struct {
@@ -190,6 +198,9 @@ type connManager struct {
 	// the dialog answers what will happen and this answers what is happening.
 	// nil while idle.
 	startedWith *sessionFacts
+	// endCheck ends the check of a session that has just come up, with what it
+	// broke on; nil while there is none (verifyCarriesTraffic).
+	endCheck context.CancelCauseFunc
 }
 
 func newConnManager() *connManager {
@@ -219,8 +230,9 @@ func (cm *connManager) snap() ConnState {
 	if cm.startedWith != nil {
 		s.AllRouted = cm.startedWith.AllTunnelled
 		s.RoutingMode = cm.startedWith.RoutingMode
-		s.DPIStale = s.Status == ConnConnected &&
-			cm.startedWith.DPISig != dpi.RoutedSig()
+		s.Outdated = s.Status == ConnConnected && (cm.startedWith.outdated ||
+			!cm.startedWith.Shared && cm.startedWith.DPISig != dpi.RoutedSig())
+		s.Gaps = gapsToShow(cm.startedWith.gaps, s.Mode == ModeTUN && s.Blocked)
 	}
 	return s
 }
@@ -237,6 +249,22 @@ func (cm *connManager) bytes() (up, down int64) {
 		return 0, 0
 	}
 	return c.Up.Load(), c.ServerDown.Load()
+}
+
+// asked are the links of the servers that were asked for, in their order.
+func (cs ConnState) asked() []string {
+	if len(cs.ChainRaws) > 0 {
+		return cs.ChainRaws
+	}
+	return []string{cs.ConnRaw}
+}
+
+// raws are those of all its servers, the permanent exit included.
+func (cs ConnState) raws() []string {
+	if cs.ExitRaw == "" {
+		return cs.asked()
+	}
+	return append(slices.Clone(cs.asked()), cs.ExitRaw)
 }
 
 // ─────────────────────────── tabs ───────────────────────────────

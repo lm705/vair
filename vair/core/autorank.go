@@ -6,6 +6,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"time"
+	"vair/internal/exclude"
 	"vair/internal/history"
 	"vair/internal/link"
 )
@@ -126,7 +127,7 @@ func autoEntryExcluded(es EntryData, rules []string) bool {
 	if len(rules) == 0 {
 		return false
 	}
-	return shouldSkip(es.Name, es.Protocol, es.Host, es.Network, es.Security, rules)
+	return exclude.Hides(es.Name, es.Protocol, es.Host, es.Network, es.Security, rules)
 }
 
 // unmeasuredScore is where a candidate nothing is known about sorts: behind
@@ -137,8 +138,8 @@ const unmeasuredScore = 1e6
 
 // autoCandidates collects the servers of the pool that can be connected to,
 // each once. Left out: except (a link; the server is what counts, not what it is
-// called), the ones paused after a failure, those neither engine runs, and any
-// that its tab's exclude filter hides.
+// called), the ones paused after a failure, those neither engine runs, any that its
+// tab's exclude filter hides, and what cannot lead to the permanent exit.
 // Ordered: ping-OK first (by descending speed when AutoRankBySpeed is on, else
 // by ascending score), then untested, then ping-failed.
 //
@@ -192,9 +193,10 @@ func autoCandidates(pool []string, except string, paused map[string]time.Time) [
 	}
 	state.mu.RUnlock()
 	var out []autoCand
+	exit := permanentExit()
 	for _, r := range rows {
 		es := r.es
-		if _, err := testableNode(es.Raw); err != nil {
+		if n, err := testableNode(es.Raw); err != nil || !leadsTo(exit, es.Raw, n) {
 			continue
 		}
 		rank := 1
@@ -309,6 +311,15 @@ func anyTested(cands []autoCand) bool {
 	return len(cands) > 0 && (cands[0].rank != 1 || cands[len(cands)-1].rank != 1)
 }
 
+// searchable reports whether a search for another server is to ask these without
+// a test of them first. Among many that nothing good is known about, the first
+// would do as well as any, and a test finds the better ones. A few are asked by
+// the search one and all: with two servers, the other is as a rule the one that
+// was silent the last time.
+func searchable(cands []autoCand) bool {
+	return anyAnswered(cands) || len(cands) <= autoMaxAttempts
+}
+
 // autoCandidatesForConnect is the ranked list to actually try, with the
 // pauses treated as advice rather than as a lock.
 //
@@ -385,15 +396,15 @@ func pauseLeft(raw string) time.Duration {
 	return max(time.Until(view[link.NodeBody(raw)]), 0)
 }
 
-// autoHasFasterCandidate reports whether the candidate pool holds a config
-// meaningfully faster than the currently-connected one, by the active ranking
+// autoFasterCandidates are the configs of the candidate pool meaningfully faster
+// than the currently-connected one, by the active ranking
 // metric (ping delay, or download speed when AutoRankBySpeed). It gates the
 // over-budget (slow-but-alive) failover so we never downgrade to a worse
-// config — a dead probe bypasses this entirely. Returns false when the current
+// config — a dead probe bypasses this entirely. None when the current
 // config's own metric is unknown (can't prove an improvement → stay put), and
 // compares like-for-like (clean best-of-3 ping vs ping, speed vs speed) so a
 // spiky single live probe can't make a slower candidate look faster.
-func autoHasFasterCandidate(pool []string, cs ConnState, paused map[string]time.Time) bool {
+func autoFasterCandidates(pool []string, cs ConnState, paused map[string]time.Time) (faster []autoCand) {
 	mode := autoRankMode()
 	bySpeed := strings.HasPrefix(mode, "speed")
 	byHistory := mode == rankByPingHistory || mode == rankBySpeedHistory
@@ -429,12 +440,12 @@ func autoHasFasterCandidate(pool []string, cs ConnState, paused map[string]time.
 	// just produced it.
 	if bySpeed && curSpeed <= 0 {
 		if curDelay <= 0 {
-			return false // neither figure known: nothing to prove an improvement against
+			return nil // neither figure known: nothing to prove an improvement against
 		}
 		bySpeed, byHistory = false, false
 	}
 	if !bySpeed && curDelay <= 0 {
-		return false
+		return nil
 	}
 	// In a history mode the same margin is applied to the history score, not to
 	// the last measurement: ranking by what a server has done over time and then
@@ -473,21 +484,21 @@ func autoHasFasterCandidate(pool []string, cs ConnState, paused map[string]time.
 			// Both scores are negated speeds, so "enough better" is the same
 			// percentage margin the last-measurement mode uses.
 			if -c.score > -curScore*autoSwitchSpeedFactor() {
-				return true
+				faster = append(faster, c)
 			}
 		case byHist:
 			if c.score < curScore-float64(autoSwitchToleranceMs()) {
-				return true
+				faster = append(faster, c)
 			}
 		case bySpeed:
 			if c.speed > 0 && c.speed > curSpeed*autoSwitchSpeedFactor() { // enough faster to be worth the switch
-				return true
+				faster = append(faster, c)
 			}
 		default:
 			if es.Delay > 0 && es.Delay < curDelay-autoSwitchToleranceMs() { // enough lower than the live latency
-				return true
+				faster = append(faster, c)
 			}
 		}
 	}
-	return false
+	return faster
 }

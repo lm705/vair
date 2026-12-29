@@ -3,6 +3,7 @@ package core
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -26,6 +27,7 @@ type autoStand struct {
 	tab     string
 	works   map[string]bool
 	tried   []string
+	asked   []string // beside the connection that was up
 	alive   atomic.Bool
 	port    int
 	mu      sync.Mutex
@@ -75,6 +77,16 @@ func newAutoStand(t *testing.T, names ...string) *autoStand {
 		autoSession.Store(st.up(name))
 		return true
 	}
+	st.beside = func(_ context.Context, c autoCand, mode ConnMode) (*connPlan, error) {
+		name := c.entry.snap().Name
+		st.mu.Lock()
+		st.asked = append(st.asked, name)
+		st.mu.Unlock()
+		if !st.works[name] {
+			return nil, errNoAnswer
+		}
+		return &connPlan{entries: []*ConfigEntry{c.entry}, mode: mode, ready: &besideLeg{leg: newLeg(name)}}, nil
+	}
 	cm := st.cm
 	cm.mu.Lock()
 	prev, facts := cm.state, cm.startedWith
@@ -96,6 +108,16 @@ func newAutoStand(t *testing.T, names ...string) *autoStand {
 	autoWant.Store(true)
 	autoTestFirst.Store(false)
 	return st
+}
+
+// round is one of the supervisor's, and the one that takes the result of the
+// search it has begun.
+func (st *autoStand) round() {
+	st.autoSupervisor.round()
+	if f := st.search; f != nil {
+		waitUntil(st.t, "the search is over", 5*time.Second, f.over)
+		st.autoSupervisor.round()
+	}
 }
 
 func (st *autoStand) is(cs ConnState) {
@@ -333,6 +355,116 @@ func TestSwitchNowLeavesTheServer(t *testing.T) {
 	}
 }
 
+// With nobody else answering, the user is told that nothing has come of it.
+func TestSwitchNowWithNobodyAnswering(t *testing.T) {
+	st := newAutoStand(t, "A", "B")
+	setResult(t, st.tab, 0, 30, 0)
+	setResult(t, st.tab, 1, 60, 0)
+	st.works["A"] = true
+	st.up("A")
+	st.connect = func(autoCand, ConnMode, int64, string) bool { return false } // beside A, which stays
+	said := told(t)
+	if why := AutoSwitch(); why != "" {
+		t.Fatal(why)
+	}
+	st.rounds(1)
+	if st.on() != "A" || len(said) != 1 || <-said != notifyNotSwitched(true) {
+		t.Errorf("on %s, not told", st.on())
+	}
+}
+
+// Pressed while AUTO is leaving the server by itself, or followed by a request of
+// the user's own, it does not move the connection a second time.
+func TestSwitchNowIsNotCarriedOutTwice(t *testing.T) {
+	st := newAutoStand(t, "A", "B")
+	setResult(t, st.tab, 0, 30, 0)
+	setResult(t, st.tab, 1, 60, 0)
+	connect := st.connect
+	st.connect = func(c autoCand, m ConnMode, gen int64, why string) bool {
+		AutoSwitch()
+		return connect(c, m, gen, why)
+	}
+	st.works["A"], st.works["B"] = true, true
+	st.up("A")
+	st.alive.Store(false)
+	st.round()
+	st.alive.Store(true)
+	st.rounds(2)
+	st.triedAre("B")
+
+	if AutoSwitch(); !autoForce.Load() {
+		t.Fatal("not asked for")
+	}
+	noteUserConnAction()
+	st.rounds(2)
+	st.triedAre()
+}
+
+// Of two servers the other is the one that was silent the last time, and it is
+// asked at once: a test of the pool first took ten seconds. Among many the test
+// comes first, as nothing speaks for any of them.
+func TestTheOneThatFailedBeforeIsAskedAtOnce(t *testing.T) {
+	st := newAutoStand(t, "A", "B")
+	setResult(t, st.tab, 1, 60, 0)
+	autoNoteFailure(st.tab, rawAt(st.tab, 0), "no traffic")
+	st.pauses.add(rawAt(st.tab, 0))
+	st.works["A"] = true
+	st.up("B")
+	st.alive.Store(false)
+	st.lookEarly(st.cm.snap(), readAutoRules(), userConnGen.Load())
+	if st.search == nil {
+		t.Fatal("no search on the first suspicion")
+	}
+	waitUntil(t, "the search is over", 5*time.Second, st.search.over)
+	st.rounds(2)
+	if st.on() != "A" || st.tested != 0 {
+		t.Errorf("on %s, %d servers tested", st.on(), st.tested)
+	}
+
+	var many []autoCand
+	for range autoMaxAttempts + 1 {
+		many = append(many, autoCand{rank: 2})
+	}
+	if searchable(many) || !searchable(many[1:]) {
+		t.Error("the search is to go without a test exactly when it asks all of them")
+	}
+	many[0].rank = 0
+	if !searchable(many) {
+		t.Error("one answered its last test")
+	}
+}
+
+// With nobody answering it stays where it is. When the server there is silent too,
+// that is the network, and none of the others is put aside for it.
+func TestSwitchNowStaysWhenNobodyAnswers(t *testing.T) {
+	for silent, aside := range map[bool]int{false: 2, true: 0} {
+		t.Run(fmt.Sprintf("silent %v", silent), func(t *testing.T) {
+			st := newAutoStand(t, "A", "B", "C")
+			setResult(t, st.tab, 0, 30, 0)
+			setResult(t, st.tab, 1, 60, 0)
+			setResult(t, st.tab, 2, 90, 0)
+			st.connect = func(c autoCand, _ ConnMode, _ int64, _ string) bool {
+				if !st.leaving.works {
+					t.Error("the server in use is given up for one that is not known to answer")
+				}
+				st.tried = append(st.tried, c.entry.snap().Name)
+				return false // and the connection that is up stays (connPlan.stay)
+			}
+			session := st.up("A")
+			markNoAnswer(st.cm, session, silent)
+			autoForce.Store(true)
+			st.switchNow(st.cm.snap(), readAutoRules(), userConnGen.Load())
+			st.triedAre("B", "C")
+			if cs := st.cm.snap(); cs.Session != session || cs.Status != ConnConnected || autoForce.Load() {
+				t.Errorf("%+v, request left standing: %v", cs, autoForce.Load())
+			}
+			if n := len(st.pauses.until); n != aside {
+				t.Errorf("%d servers put aside, want %d", n, aside)
+			}
+		})
+	}
+}
+
 // A slow server is left for a faster one only.
 func TestASlowServerIsLeftForAFasterOneOnly(t *testing.T) {
 	st := newAutoStand(t, "A", "B")
@@ -367,7 +499,7 @@ func TestACheckOfAReplacedSessionCountsForNothing(t *testing.T) {
 	old := st.cm.snap()
 	old.Session--
 	autoLiveRtt.Store(0)
-	if v, _, _ := st.health.check(old, st.cm); v != linkUnknown || autoLiveRtt.Load() != 0 {
+	if v, _, _ := st.health.check(t.Context(), old, st.cm, checkWithin, nil); v != linkUnknown || autoLiveRtt.Load() != 0 {
 		t.Errorf("verdict %d, round trip %d", v, autoLiveRtt.Load())
 	}
 }
@@ -435,5 +567,82 @@ func TestARenamedCandidateIsStillFound(t *testing.T) {
 	}
 	if why := AutoConnectCand("vless://11111111-1111-1111-1111-111111111111@192.0.2.99:443#x", "proxy"); !strings.Contains(why, "no longer") {
 		t.Errorf("a server that is not there: %q", why)
+	}
+}
+
+// A slow server is still in use while a faster one is tried: one that does not
+// answer changes nothing, and a slower one is not worth trying.
+func TestASlowServerStaysWhenTheFasterOneDoesNotAnswer(t *testing.T) {
+	st := newAutoStand(t, "A", "B", "C")
+	setResult(t, st.tab, 0, 500, 0)
+	setResult(t, st.tab, 1, 50, 0)
+	setResult(t, st.tab, 2, 600, 0)
+	var stays []bool
+	st.connect = func(c autoCand, _ ConnMode, _ int64, _ string) bool {
+		st.tried = append(st.tried, c.entry.snap().Name)
+		stays = append(stays, st.leaving.works)
+		return false // handOver: the connection that was up still is
+	}
+	number := st.up("A")
+	cs := st.cm.snap()
+	autoLiveRtt.Store(500)
+	r := readAutoRules()
+	st.tooSlow(cs, r, userConnGen.Load(), "too slow 500ms")
+	st.triedAre("B")
+	if len(stays) != 1 || !stays[0] {
+		t.Errorf("it is tried beside the one in use: %v", stays)
+	}
+	if now := st.cm.snap(); now.Session != number || now.Status != ConnConnected {
+		t.Errorf("the connection did not stay: %+v", now)
+	}
+	if pauseLeft(cs.ConnRaw) > 0 {
+		t.Error("the server in use is paused")
+	}
+	_, b := rawOf(st.tab, "B")
+	if pauseLeft(b) == 0 {
+		t.Error("the one that did not answer is not")
+	}
+	// And it is not tried again a moment later.
+	autoLiveRtt.Store(500)
+	st.tooSlow(cs, r, userConnGen.Load(), "too slow 500ms")
+	st.triedAre()
+}
+
+// A dead server's connections are dead with it. One picked by hand and one that
+// AUTO leaves for a faster one keep them only when the user wants that, each by a
+// setting of its own.
+func TestWhichServersAreLeftWithTheirConnectionsOpen(t *testing.T) {
+	st := newAutoStand(t, "A", "B")
+	setResult(t, st.tab, 0, 30, 0)
+	setResult(t, st.tab, 1, 60, 0)
+	st.works["B"] = true
+	var open []string
+	st.connect = func(c autoCand, _ ConnMode, _ int64, _ string) bool {
+		open = append(open, fmt.Sprint(st.leaving.works, st.leaving.open))
+		st.up(c.entry.snap().Name)
+		return true
+	}
+	r := readAutoRules()
+	for _, keep := range [][2]bool{{false, false}, {true, false}, {false, true}} {
+		withAutoSettings(t, func(s *AppSettings) { s.KeepConnections, s.AutoKeepConnections = keep[0], keep[1] })
+		st.up("A")
+		st.switchNow(st.cm.snap(), r, userConnGen.Load())
+		st.up("A")
+		for st.on() == "A" { // the search, and what it has found
+			st.dead(st.cm.snap(), r, userConnGen.Load(), stoppedAnswering)
+			if st.search != nil {
+				waitUntil(t, "the search is over", time.Second, st.search.over)
+			}
+		}
+		st.up("A")
+		autoLiveRtt.Store(500)
+		st.tooSlow(st.cm.snap(), r, userConnGen.Load(), "too slow 500ms")
+	}
+	const cut, kept, dead = "true false", "true true", "false false"
+	if want := []string{cut, dead, cut, kept, dead, cut, cut, dead, kept}; !reflect.DeepEqual(open, want) {
+		t.Errorf("works and open:\n%q, want\n%q (by hand, dead, slow; with either setting on)", open, want)
+	}
+	if st.leaving.works || st.leaving.reason != "" {
+		t.Error("the move is over, and its terms still stand")
 	}
 }

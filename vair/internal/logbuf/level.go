@@ -112,13 +112,19 @@ func IsErrWarn(b []byte) bool {
 		hasLevelWord(b, "PANIC") || hasLevelWord(b, "panic:") || hasLevelWord(b, "WARN")
 }
 
-// debugToken is how sing-box stamps a debug line.
-var debugToken = []byte(" DEBUG ")
-
 // IsDebug reports a debug line of sing-box. xray has no such level, so its
 // output is never one.
 func IsDebug(src string, raw []byte) bool {
-	return src == "singbox" && bytes.Contains(raw, debugToken)
+	return src == "singbox" && stamped(raw, "DEBUG")
+}
+
+// stamped reports whether a line of sing-box's has the level: it is the first word
+// after the time, in a colour or without.
+func stamped(raw []byte, level string) bool { return hasLevelWord(raw[:min(len(raw), 40)], level) }
+
+// IsInfo reports a line of sing-box's at the level "info".
+func IsInfo(src string, raw []byte) bool {
+	return src == "singbox" && stamped(raw, "INFO")
 }
 
 // EmptyHTTPConnection reports a line sing-box's HTTP inbound prints, at ERROR,

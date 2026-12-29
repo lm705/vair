@@ -12,6 +12,7 @@
 import { useEffect, useState } from 'react'
 import { ConnService } from '../bindings/vair/internal/services'
 import { t10 } from './i18n'
+import { blockGapText } from './reasons'
 import CloseX from './closex'
 
 // tt0 marks a string for translation where it is defined; tt() translates it
@@ -38,6 +39,7 @@ export const SESSION_NOTES = [
   tt0('Without TUN DNS leak protection the names of the sites behind the tunnel go to the system resolver, outside it, by design, so there is nothing to test. Turn DNS leak protection on to have it checked.'),
   tt0('The hops of the chain differ; this is the weakest of them.'),
   tt0('Server certificate'),
+  tt0('Permanent exit'),
   // Proxy-mode rows and the kill-switch note (core session_api).
   tt0('Protection'),
   tt0('DPI-bypass sites around the VPN'),
@@ -136,7 +138,7 @@ export default function SessionModal({
                   {tt('settings now say')} {say(r.now)}
                 </span>
               ) : null}
-              {r.note ? <span className="sess-note">{tt(r.note)}</span> : null}
+              {r.note ? <span className="sess-note">{blockGapText(r.note, tt)}</span> : null}
             </div>
           ))}
         </div>

@@ -5,6 +5,8 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+
+	"vair/internal/link"
 )
 
 func TestEngineChoiceForXray26(t *testing.T) {
@@ -73,6 +75,43 @@ func TestEngineChoiceForXray26(t *testing.T) {
 		}
 		if got := UnsupportedReason(n); (got != "") != c.unsupported {
 			t.Errorf("%s\n  unsupported = %q, want %v", c.raw, got, c.unsupported)
+		}
+	}
+}
+
+// The session panel names the browser the first server's handshake copies: the
+// link's own before the setting, and nothing where no such handshake is sent.
+func TestTheFingerprintIsTheOneSent(t *testing.T) {
+	u, ss := e26UUID, base64.RawURLEncoding.EncodeToString([]byte("aes-128-gcm:pw"))
+	reality := "vless://" + u + "@192.0.2.1:443?type=tcp&security=reality&pbk=k&sid=ab&sni=a.com"
+	cases := []struct {
+		want string
+		raws []string
+	}{
+		{"firefox", []string{reality}},
+		{"safari", []string{reality + "&fp=safari"}},
+		{"firefox", []string{"vless://" + u + "@192.0.2.1:443?type=ws&security=tls&sni=a.com&allowInsecure=1"}},
+		{"firefox", []string{"anytls://pw@192.0.2.1:443?sni=a.com"}},
+		{"firefox", []string{"ss://" + ss + "@192.0.2.1:443?plugin=" + url.QueryEscape("shadow-tls;host=a.com;password=x;version=3")}},
+		{"", []string{"vless://" + u + "@192.0.2.1:443?type=xhttp&security=tls&sni=a.com&alpn=h3"}},
+		{"", []string{"vless://" + u + "@192.0.2.1:443?type=quic&security=tls&sni=a.com"}},
+		{"", []string{"ss://" + ss + "@192.0.2.1:8388"}},
+		{"", []string{"hysteria2://pw@192.0.2.1:443?sni=a.com"}},
+		{"", []string{"tuic://" + u + ":pw@192.0.2.1:443?sni=a.com"}},
+		{"", []string{rawWG}},
+		{"", []string{"http://user:pw@192.0.2.1:8080"}},
+		// Of a chain, the first server's.
+		{"", []string{rawWG, reality}},
+		{"firefox", []string{reality, rawWG}},
+	}
+	o := &Options{Fingerprint: "firefox"}
+	for _, c := range cases {
+		var nodes []*link.Node
+		for _, raw := range c.raws {
+			nodes = append(nodes, mustNode(t, raw))
+		}
+		if got := o.HelloFingerprint(nodes); got != c.want {
+			t.Errorf("%v: %q, want %q", c.raws, got, c.want)
 		}
 	}
 }

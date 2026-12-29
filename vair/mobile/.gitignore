@@ -1,0 +1,10 @@
+.tools/
+android/.gradle/
+android/build/
+android/app/build/
+android/app/libs/
+android/app/src/main/assets/
+android/local.properties
+release/
+internal/rules/files/*
+!internal/rules/files/.gitkeep

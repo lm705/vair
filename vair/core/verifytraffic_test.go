@@ -45,11 +45,58 @@ func TestAProxySessionThatCarriesNothingIsEnded(t *testing.T) {
 	ln.Close()
 
 	cm := fakeProxySession(t, port, "dead")
-	if err := verifyCarriesTraffic(context.Background(), cm, 1, ModeProxy); err == nil {
+	if err := verifyCarriesTraffic(context.Background(), cm, 1, ModeProxy, true); err == nil {
 		t.Error("a proxy that carries nothing was accepted as working")
 	}
 	if st := cm.snap().Status; st == ConnConnected {
 		t.Errorf("status = %s, want the session ended rather than left connected", st)
+	}
+}
+
+// With the engine gone there is nobody to ask, and nothing to tell the user but
+// that. The news of an engine in the service comes in as connectionLost, which
+// the connect under way keeps waiting.
+func TestAnEngineThatEndsDuringTheCheckEndsIt(t *testing.T) {
+	withProbeURL(t, "http://probe.invalid/generate_204")
+	ln, err := net.Listen("tcp", "127.0.0.1:0") // takes connections and says nothing
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	port := ln.Addr().(*net.TCPAddr).Port
+
+	for name, breaks := range map[string]func(cm *connManager, engine *engineProc){
+		"the engine stopped": func(_ *connManager, engine *engineProc) { close(engine.gone) },
+		"the tunnel engine stopped unexpectedly": func(cm *connManager, _ *engineProc) {
+			connectionLost("the tunnel engine stopped unexpectedly", func(c *connManager) bool { return c == cm })
+		},
+	} {
+		cm := fakeProxySession(t, port, "x")
+		engine := &engineProc{name: "xray", gone: make(chan struct{})}
+		l := newLeg("x")
+		l.engines = []*engineProc{engine}
+		cm.legs = newLegSwitch(l)
+		was := state.conn
+		state.conn = cm
+		start := time.Now()
+		cm.actionMu.Lock()
+		go func() {
+			time.Sleep(100 * time.Millisecond)
+			breaks(cm, engine)
+		}()
+		err := verifyCarriesTraffic(context.Background(), cm, 1, ModeProxy, true)
+		cm.actionMu.Unlock()
+		if err == nil || !strings.HasPrefix(err.Error(), name) {
+			t.Errorf("%s: %v", name, err)
+		}
+		if took := time.Since(start); took > 3*time.Second {
+			t.Errorf("%s: the check went on for %v", name, took)
+		}
+		time.Sleep(50 * time.Millisecond)
+		if st := cm.snap().Status; st == ConnConnected {
+			t.Errorf("%s: the session is still connected", name)
+		}
+		state.conn = was
 	}
 }
 
@@ -76,7 +123,7 @@ func TestAWorkingProxySessionIsLeftAloneAndFast(t *testing.T) {
 
 	cm := fakeProxySession(t, port, "alive")
 	start := time.Now()
-	if err := verifyCarriesTraffic(context.Background(), cm, 1, ModeProxy); err != nil {
+	if err := verifyCarriesTraffic(context.Background(), cm, 1, ModeProxy, true); err != nil {
 		t.Fatal("a working proxy was torn down:", err)
 	}
 	if took := time.Since(start); took > 700*time.Millisecond {

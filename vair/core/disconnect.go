@@ -1,6 +1,7 @@
 package core
 
 import (
+	"errors"
 	"fmt"
 	"runtime/debug"
 	"time"
@@ -159,6 +160,13 @@ func setConnError(cm *connManager, entry *ConfigEntry, tab, msg string) {
 // fails every request. Either way "connected" was the wrong thing to be showing.
 func connectionLost(reason string, ours func(cm *connManager) bool) {
 	cm := state.conn
+	// A connect still checking this session holds the lock until its check
+	// gives up, which without an engine takes it a quarter of a minute.
+	cm.mu.Lock()
+	if cm.endCheck != nil && cm.state.Status == ConnConnected && ours(cm) {
+		cm.endCheck(errors.New(reason))
+	}
+	cm.mu.Unlock()
 	cm.actionMu.Lock()
 	defer cm.actionMu.Unlock()
 

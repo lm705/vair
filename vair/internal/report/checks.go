@@ -273,9 +273,9 @@ func reportTCP() string {
 }
 
 // reportCheckPaths asks for the check address by every path there is now:
-// the system's own (in TUN, the tunnel), Vair's local proxy, and the hybrid
-// session's xray, around the tunnel. Each says how far it got, step by step,
-// and the first answer's Date says how far the clock is off.
+// the system's own (in TUN, the tunnel), Vair's local proxy, and the engine that
+// has the server, around the tunnel. Each says how far it got, step by step, and
+// the first answer's Date says how far the clock is off.
 func reportCheckPaths(checkURL string, tun bool, others []Path) string {
 	type path struct {
 		name string

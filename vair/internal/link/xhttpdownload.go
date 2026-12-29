@@ -1,6 +1,7 @@
 package link
 
 import (
+	"cmp"
 	"encoding/json"
 	"strings"
 )
@@ -87,7 +88,7 @@ func (d *XHTTPDownload) Handshake() Handshake {
 	security := strings.ToLower(JSONStr(d.settings[foldedKey(d.settings, "security")]))
 	tls := foldedMap(d.settings, security+"Settings")
 	h := Handshake{Kind: streamHandshake(
-		StreamNetwork(JSONStr(d.settings[foldedKey(d.settings, "network")])), security,
+		StreamNetwork(cmp.Or(JSONStr(d.settings[foldedKey(d.settings, "method")]), JSONStr(d.settings[foldedKey(d.settings, "network")]))), security,
 		jsonStrings(tls[foldedKey(tls, "alpn")]), foldedMap(d.settings, "finalmask"))}
 	if h.Kind == TLSHandshake {
 		h.SNI = JSONStr(tls[foldedKey(tls, "serverName")])

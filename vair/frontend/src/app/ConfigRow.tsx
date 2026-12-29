@@ -39,6 +39,7 @@ type Props = {
   stale: boolean // see RowStore.stale: drawn, not to be acted on
   isNew: boolean
   last: boolean // the configuration that last connected
+  exit: boolean // the permanent exit
   lit: '' | 'proxy' | 'tun' // part of the session, in this mode
   on: '' | 'on' | 'hop' // it can be disconnected here; a hop of a chain, elsewhere
   moving: boolean
@@ -47,6 +48,14 @@ type Props = {
   renaming: boolean
   copied: boolean
   grip: Grip
+}
+
+// restOn calls what the pointer has come to rest on, one thing at a time: passing
+// over a button on the way to another is nothing.
+let resting = 0
+function restOn(then: (() => void) | null) {
+  clearTimeout(resting)
+  if (then) resting = window.setTimeout(then, 100)
 }
 
 type Pill = { cls: string; text: string; title?: string }
@@ -206,6 +215,11 @@ function ConfigRow(p: Props) {
                 last
               </span>
             )}
+            {p.exit && (
+              <span className="last-badge" title="Permanent exit: every connection ends at this server">
+                exit
+              </span>
+            )}
           </div>
         </div>
       </div>
@@ -313,6 +327,8 @@ function ConfigRow(p: Props) {
                 className="btn sm ghost"
                 title={p.mode === 'tun' ? 'TUN mode (all traffic)' : 'System Proxy (HTTP/SOCKS)'}
                 disabled={stale}
+                onPointerEnter={() => restOn(() => ConnService.Prepare(r.index, r.raw, p.mode))}
+                onPointerLeave={() => restOn(null)}
                 onClick={() => p.onConnect(r.index, r.raw)}
               >
                 <span className="lbl-full">connect</span>

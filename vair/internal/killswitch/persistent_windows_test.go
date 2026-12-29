@@ -259,3 +259,41 @@ func TestABlockWithoutARecordIsStillShown(t *testing.T) {
 		t.Errorf("after the release: standing %v, filters %v", Standing(), f.present)
 	}
 }
+
+// The check at a start runs beside a connection that puts up a block of its own.
+// It took that one's record for the old one and dropped it: the filters stood,
+// and the program did not know of them.
+func TestTheCheckAtAStartLeavesANewBlocksRecord(t *testing.T) {
+	t.Cleanup(func() { stray.Store(false) })
+	for _, there := range []bool{false, true} { // the filters, as the check first sees them
+		for name, check := range map[string]func(){"Reconcile": func() { Reconcile() }, "FindStray": func() { FindStray(true) }} {
+			f := newFakeMachine(t)
+			stray.Store(false)
+			asked := false
+			machine.Present = func() (bool, bool) {
+				if !asked {
+					asked = true
+					if err := Engage("vair-2", Policy{}); err != nil {
+						t.Fatal(err)
+					}
+					return there, true
+				}
+				return f.present, true
+			}
+			check()
+			if !Held() || stray.Load() {
+				t.Errorf("%s, filters seen %v: record %v, called a stray %v", name, there, Held(), stray.Load())
+			}
+		}
+	}
+
+	// With no block at all the old record goes.
+	f := newFakeMachine(t)
+	if err := Engage("vair-1", Policy{}); err != nil {
+		t.Fatal(err)
+	}
+	f.present = false
+	if Reconcile() || Held() {
+		t.Error("the record of a block that is gone was kept")
+	}
+}

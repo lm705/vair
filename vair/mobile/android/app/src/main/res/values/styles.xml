@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The theme that is both of these in one is not there before Android 10. -->
+    <style name="Vair" parent="android:Theme.DeviceDefault.Light.NoActionBar">
+        <item name="android:colorAccent">#B8860B</item>
+        <item name="android:windowBackground">@color/back</item>
+    </style>
+</resources>

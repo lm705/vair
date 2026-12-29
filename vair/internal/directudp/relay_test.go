@@ -9,6 +9,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"vair/internal/osutil"
 )
 
 // engine is an engine as the relay sees one: two listeners, and rules that send
@@ -22,18 +24,44 @@ type engine struct {
 	own  map[string]int      // datagrams sent out directly, by address and content
 	from map[string]struct{} // the associations they came by
 	vpn  map[string]int
+	// silent: the relay is not given the log.
+	silent  bool
+	numbers int // for its sessions, and for the sockets
+	// tunnel has its sessions by where they come from; signs counts what the relay has
+	// sent from a port itself, which does not arrive when the engine is deaf.
+	tunnel map[string]*tunneled
+	signs  int
+	deaf   bool
+	// sockets is the system's table; paths are of the programs that can be told.
+	sockets []osutil.UDPHolder
+	paths   map[uint32]string
 }
 
 func newEngine(t *testing.T, direct func(string) bool) *engine {
-	e := &engine{t: t, direct: direct, own: map[string]int{}, vpn: map[string]int{}, from: map[string]struct{}{}}
-	r, err := Listen(Config{User: "u", Pass: "p", HeldUser: "u-held",
+	e := &engine{t: t, direct: direct, own: map[string]int{}, vpn: map[string]int{}, from: map[string]struct{}{}, tunnel: map[string]*tunneled{}}
+	r, err := Listen(Config{User: "u", Pass: "p",
 		Own:  e.listen(e.sendOut),
 		Look: e.listen(e.route),
-		Logf: func(level, format string, args ...interface{}) { t.Logf(level+": "+format, args...) }})
+		Kind: func(user string) (Kind, bool) { k, ok := kinds[user]; return k, ok },
+		Sockets: func(ports map[uint16]bool) (out []osutil.UDPHolder, _ error) {
+			e.mu.Lock()
+			defer e.mu.Unlock()
+			for _, h := range e.sockets {
+				if ports[h.Local.Port()] {
+					out = append(out, h)
+				}
+			}
+			return out, nil
+		},
+		Program:  func(h osutil.UDPHolder) string { e.mu.Lock(); defer e.mu.Unlock(); return e.paths[h.PID] },
+		SendFrom: e.sendFrom,
+		Logf:     func(level, format string, args ...interface{}) { t.Logf(level+": "+format, args...) }})
 	if err != nil {
 		t.Fatal(err)
 	}
+	e.mu.Lock()
 	e.relay = r
+	e.mu.Unlock()
 	t.Cleanup(r.Close)
 	return e
 }
@@ -54,6 +82,7 @@ func (e *engine) listen(take func(state *any, name string, datagram []byte, back
 			}
 			go func() {
 				u, _ := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
+				e.says("[7 0ms] inbound/socks[udp-own]: inbound connection from " + c.RemoteAddr().String())
 				// The listener's half of the handshake is the relay's own.
 				g := &Relay{cfg: Config{User: "u", Pass: "p"}}
 				if _, err := g.greet(c, u.LocalAddr().(*net.UDPAddr).Port); err != nil {
@@ -111,7 +140,11 @@ func (e *engine) route(state *any, _ string, d []byte, back func([]byte)) {
 // socket is a program's socket that the rules send to the relay.
 func (e *engine) socket(user string, answer func([]byte)) *assoc {
 	port := e.relay.Port()
-	a, err := (&Relay{cfg: Config{User: user, Pass: "p"}}).associate(port, answer)
+	a, err := (&Relay{cfg: Config{User: user, Pass: "p"}}).associate(port, func(d []byte) {
+		if len(d) >= 3 { // or it is the end of the session, which is the engine's to take
+			answer(d)
+		}
+	})
 	if err != nil {
 		e.t.Error(err)
 	}
@@ -173,7 +206,7 @@ func TestManyAddressesOfOneSocket(t *testing.T) {
 // name the program: the relay is not it.
 func TestAProgramOfTheRulesKeepsItsFirstAddress(t *testing.T) {
 	e := newEngine(t, func(string) bool { return true })
-	s := e.socket("u-held", func([]byte) {})
+	s := e.socket("held", func([]byte) {})
 	defer s.close()
 	s.write(datagram("192.0.2.1", 1, "a"))
 	s.write(datagram("192.0.2.2", 1, "b"))

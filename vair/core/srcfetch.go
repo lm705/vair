@@ -3,7 +3,6 @@ package core
 import (
 	"fmt"
 	"net/url"
-	"sync"
 	"vair/internal/enginecfg"
 	"vair/internal/link"
 )
@@ -20,25 +19,9 @@ import (
 // now asks for a login made for each session and kept in memory: only this
 // program knows it, and nobody has to type it anywhere.
 
-var srcFetch struct {
-	sync.Mutex
-	user, pass string
-}
-
-// newSrcFetchCreds makes the login for the service port of the session being
-// built.
-func newSrcFetchCreds() (user, pass string) {
-	user, pass = randomHex(16), randomHex(32)
-	srcFetch.Lock()
-	srcFetch.user, srcFetch.pass = user, pass
-	srcFetch.Unlock()
-	return user, pass
-}
-
-func srcFetchCreds() (user, pass string) {
-	srcFetch.Lock()
-	defer srcFetch.Unlock()
-	return srcFetch.user, srcFetch.pass
+// newSrcFetchLogin makes the login for the service port of a session being built.
+func newSrcFetchLogin() enginecfg.Login {
+	return enginecfg.Login{User: randomHex(16), Pass: randomHex(32)}
 }
 
 // ownProxyURL is where Vair's own requests go in a proxy session: the service
@@ -50,7 +33,7 @@ func ownProxyURL(cs ConnState) *url.URL {
 	}
 	port, user, pass := cs.SrcFetchPort, "", ""
 	if port > 0 {
-		user, pass = srcFetchCreds()
+		user, pass = cs.SrcFetchLogin.User, cs.SrcFetchLogin.Pass
 	} else {
 		port = cs.HTTPPort
 		user, pass = proxyHttpCreds()
@@ -68,15 +51,13 @@ func ownProxyURL(cs ConnState) *url.URL {
 // injectSourceFetchInbound adds the dedicated source-fetch HTTP inbound to an
 // XRAY proxy config and pins its traffic to the proxy outbound with a rule
 // prepended ahead of the routing-mode rules (first match wins in xray).
-func injectSourceFetchInbound(cfg map[string]interface{}, port int) {
-	// With a login of its own, made for this session (see srcfetch.go).
-	user, pass := newSrcFetchCreds()
+func injectSourceFetchInbound(cfg map[string]interface{}, port int, login enginecfg.Login) {
 	inb, _ := cfg["inbounds"].([]interface{})
 	cfg["inbounds"] = append(inb, map[string]interface{}{
 		"tag": "src-fetch", "listen": "127.0.0.1", "port": port,
 		"protocol": "http",
 		"settings": map[string]interface{}{
-			"accounts": []interface{}{map[string]interface{}{"user": user, "pass": pass}},
+			"accounts": []interface{}{map[string]interface{}{"user": login.User, "pass": login.Pass}},
 		},
 	})
 	if routing, ok := cfg["routing"].(map[string]interface{}); ok {
@@ -90,13 +71,12 @@ func injectSourceFetchInbound(cfg map[string]interface{}, port int) {
 
 // injectSourceFetchInboundSingbox is the sing-box flavour of the same pin
 // (proxy-mode Hysteria2/TUIC sessions). exit is the session's last server.
-func injectSourceFetchInboundSingbox(cfg map[string]interface{}, port int, exit *link.Node) {
-	user, pass := newSrcFetchCreds()
+func injectSourceFetchInboundSingbox(cfg map[string]interface{}, port int, login enginecfg.Login, exit *link.Node) {
 	inb, _ := cfg["inbounds"].([]interface{})
 	cfg["inbounds"] = append(inb, map[string]interface{}{
 		"type": "http", "tag": "src-fetch",
 		"listen": "127.0.0.1", "listen_port": port,
-		"users": enginecfg.SingboxUsers(enginecfg.Login{User: user, Pass: pass}),
+		"users": enginecfg.SingboxUsers(login),
 	})
 	enginecfg.PinInbound(cfg, "src-fetch", exit)
 }

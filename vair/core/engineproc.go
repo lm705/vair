@@ -33,6 +33,18 @@ type engineProc struct {
 // startEngine writes cfg down and starts engine ("xray" or "singbox") with it.
 // label names the file.
 func startEngine(engine string, cfg map[string]interface{}, label string) (*engineProc, error) {
+	return startEngineRead(engine, cfg, label, true)
+}
+
+// startServerEngine is startEngine for the one behind a tunnel. Which way a
+// connection goes was decided before it, in the engine that has the adapter, and
+// the connections panel and the rule counters read that one's log: this one would
+// tell them of every connection a second time.
+func startServerEngine(engine string, cfg map[string]interface{}, label string) (*engineProc, error) {
+	return startEngineRead(engine, cfg, label, false)
+}
+
+func startEngineRead(engine string, cfg map[string]interface{}, label string, routes bool) (*engineProc, error) {
 	p := &engineProc{name: "xray", gone: make(chan struct{})}
 	state.mu.RLock()
 	bin := state.xrayBin
@@ -87,7 +99,7 @@ func startEngine(engine string, cfg map[string]interface{}, label string) (*engi
 		reading.Add(1)
 		go func() {
 			defer reading.Done()
-			pumpProcLog(engine, pipe, keep)
+			pumpProcLog(engine, pipe, routes, keep)
 		}()
 	}
 	go func() {
@@ -100,13 +112,13 @@ func startEngine(engine string, cfg map[string]interface{}, label string) (*engi
 	return p, nil
 }
 
-// listening waits until the engine answers on port. It returns the engine's own
-// words when it ends instead, and gives up after within or with ctx.
-func (p *engineProc) listening(ctx context.Context, port int, within time.Duration) error {
-	addr := fmt.Sprintf("127.0.0.1:%d", port)
-	end := time.After(within)
+// listening waits until the engine answers on each of ports: it opens them one
+// after another. It returns the engine's own words when it ends instead, and
+// gives up after within or with ctx.
+func (p *engineProc) listening(ctx context.Context, within time.Duration, ports ...int) error {
+	began, end := time.Now(), time.After(within)
 	for {
-		c, err := net.DialTimeout("tcp", addr, 200*time.Millisecond)
+		c, err := net.DialTimeout("tcp", fmt.Sprintf("127.0.0.1:%d", ports[0]), 200*time.Millisecond)
 		if err == nil {
 			c.Close()
 		}
@@ -117,6 +129,9 @@ func (p *engineProc) listening(ctx context.Context, port int, within time.Durati
 		default:
 		}
 		if err == nil {
+			if ports = ports[1:]; len(ports) > 0 {
+				continue
+			}
 			p.dropConfig()
 			return nil
 		}
@@ -127,7 +142,7 @@ func (p *engineProc) listening(ctx context.Context, port int, within time.Durati
 			return ctx.Err()
 		case <-end:
 			return fmt.Errorf("%s: port not ready after %s", p.name, within)
-		case <-time.After(80 * time.Millisecond):
+		case <-time.After(min(max(time.Since(began)/10, 5*time.Millisecond), 80*time.Millisecond)):
 		}
 	}
 }
@@ -181,26 +196,43 @@ func (p *engineProc) stop() {
 // sessionParts is what a connection that is up runs on, and what goes down with
 // it.
 type sessionParts struct {
-	engines []*engineProc // the ones the program runs itself
-	// tunRemote is the tunnel when its engine runs inside the privileged helper
-	// rather than as our own child. A TUN session has either this or a sing-box
-	// among its engines.
+	// legs is the server's part, which can change while the rest stays
+	// (handOver).
+	legs *legSwitch
+	// tunnel is the sing-box that has the adapter, as the program's own process;
+	// tunRemote is the same inside the privileged helper. A TUN session has one
+	// of the two.
+	tunnel    *engineProc
 	tunRemote tunStopper
-	// hopHTTPPort is the HTTP inbound of the xray in a hybrid TUN session, 0
-	// otherwise. Nothing routes through it; the tunnel check uses it to ask the
-	// server directly when the tunnel itself carries nothing (serverAnswersAround).
+	// hopHTTPPort is the HTTP inbound of the engine behind the tunnel, 0 in proxy
+	// mode. Nothing routes through it; the tunnel check uses it to ask the server
+	// directly when the tunnel itself carries nothing (serverAnswersAround).
 	hopHTTPPort int
-	// counter tallies this session's bytes, made anew for each; nil where there
-	// is no local hop to count on.
+	// counter tallies this session's bytes, made anew for each.
 	counter *trafficCounter
 	// fwdCancel closes the listeners of the counting forwarders (one in TUN
 	// mode, HTTP and SOCKS in proxy mode).
 	fwdCancel context.CancelFunc
-	// directUDP is the relay for the UDP that goes around the VPN.
+	// directUDP is the tunnel's relay for the UDP that goes around the VPN.
 	directUDP *directudp.Relay
 	// openIPv6 ends the block that keeps IPv6 in while a tunnel of the program's
 	// own engine is up (killswitch.BlockIPv6); nil where there is none.
 	openIPv6 func()
+}
+
+// engines are the ones the session cannot do without that the program runs
+// itself.
+func (s sessionParts) engines() []*engineProc {
+	var out []*engineProc
+	if s.tunnel != nil {
+		out = append(out, s.tunnel)
+	}
+	if s.legs != nil {
+		s.legs.mu.Lock()
+		out = append(out, s.legs.now.running()...)
+		s.legs.mu.Unlock()
+	}
+	return out
 }
 
 // stop takes all of it down and returns when it is gone.
@@ -216,12 +248,15 @@ func (s sessionParts) stop() {
 		stopRemoteTunnel(s.tunRemote)
 	}
 	var wg sync.WaitGroup
-	for _, e := range s.engines {
+	if s.tunnel != nil {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			e.stop()
+			s.tunnel.stop()
 		}()
+	}
+	if s.legs != nil {
+		s.legs.close()
 	}
 	wg.Wait()
 	if s.openIPv6 != nil {

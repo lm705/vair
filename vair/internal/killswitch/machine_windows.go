@@ -1,6 +1,8 @@
 package killswitch
 
 import (
+	"errors"
+	"fmt"
 	"time"
 
 	"vair/helper/wfp"
@@ -30,7 +32,7 @@ type Machine struct {
 	Available func() bool
 	// Elevate takes the block down through a UAC prompt.
 	Elevate func()
-	// After is time.AfterFunc.
+	// After is osutil.AfterAwake.
 	After func(time.Duration, func()) interface{ Stop() bool }
 
 	// The Windows Firewall profiles and rules a block from before 2.7.0 lives
@@ -55,10 +57,10 @@ func init() {
 		Remove:    removePersistentBlock,
 		Present:   persistentBlockPresent,
 		Open:      wfp.OpenSession,
-		LUID:      wfp.InterfaceLUID,
+		LUID:      waitLUID,
 		Available: func() bool { return tunclient.Installed() || osutil.Privileged() },
 		Elevate:   releaseBlockElevated,
-		After:     func(d time.Duration, f func()) interface{ Stop() bool } { return time.AfterFunc(d, f) },
+		After:     func(d time.Duration, f func()) interface{ Stop() bool } { return osutil.AfterAwake(d, f) },
 		SetOutbound: func(profile, action string) error {
 			if tunclient.Installed() {
 				return nil
@@ -94,7 +96,8 @@ func ChangeMachineForTest(change func(*Machine)) (restore func()) {
 func ForgetForTest() {
 	svcProxyBlock.Store(false)
 	keptBlock.Lock()
-	keptBlock.at, keptBlock.asking = time.Time{}, false
+	forgetKeptLocked()
+	keptBlock.asking = false
 	keptBlock.Unlock()
 }
 
@@ -149,6 +152,23 @@ func persistentBlockPresent() (present, known bool) {
 	return st.Persistent, st.Known
 }
 
+// luidWait bounds the wait for a fresh tunnel's adapter, as in the service: Windows
+// makes it a moment after the engine has started, or many seconds.
+const luidWait = 10 * time.Second
+
+func waitLUID(iface string) (uint64, error) {
+	deadline := time.Now().Add(luidWait)
+	for {
+		luid, err := wfp.InterfaceLUID(iface)
+		if err == nil || time.Now().After(deadline) {
+			return luid, err
+		}
+		time.Sleep(200 * time.Millisecond)
+	}
+}
+
+var errNoAdapter = errors.New("Windows has not made the tunnel's adapter")
+
 // blockOptions is the policy as the filters take it, for the tunnel on iface;
 // "" is a block with no tunnel to let through.
 func blockOptions(iface string, p Policy) (wfp.BlockOptions, error) {
@@ -156,7 +176,7 @@ func blockOptions(iface string, p Policy) (wfp.BlockOptions, error) {
 	if iface != "" {
 		luid, err := machine.LUID(iface)
 		if err != nil {
-			return o, err
+			return o, fmt.Errorf("%w: %w", errNoAdapter, err)
 		}
 		o.Tunnel = luid
 	}

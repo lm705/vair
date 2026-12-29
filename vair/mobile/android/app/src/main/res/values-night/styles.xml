@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The light one is in values. -->
+    <style name="Vair" parent="android:Theme.DeviceDefault.NoActionBar">
+        <item name="android:colorAccent">#B8860B</item>
+        <item name="android:windowBackground">@color/back</item>
+    </style>
+</resources>

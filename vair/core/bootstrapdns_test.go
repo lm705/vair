@@ -23,28 +23,32 @@ func fakeDNS(t *testing.T, ip [4]byte) (port string, stop func()) {
 			if err != nil {
 				return
 			}
-			q := buf[:n]
-			i := 12
-			for i < n && q[i] != 0 {
-				i += int(q[i]) + 1
-			}
-			end := i + 5 // the terminating zero, QTYPE, QCLASS
-			if end > n {
-				continue
-			}
-			isA := q[i+1] == 0 && q[i+2] == 1
-			resp := []byte{q[0], q[1], 0x81, 0x80, 0, 1, 0, 0, 0, 0, 0, 0}
-			if isA {
-				resp[7] = 1
-			}
-			resp = append(resp, q[12:end]...)
-			if isA {
-				resp = append(resp, 0xc0, 12, 0, 1, 0, 1, 0, 0, 0, 60, 0, 4, ip[0], ip[1], ip[2], ip[3])
-			}
-			_, _ = pc.WriteTo(resp, addr)
+			_, _ = pc.WriteTo(answerA(buf[:n], ip), addr)
 		}
 	}()
 	return strconv.Itoa(pc.LocalAddr().(*net.UDPAddr).Port), func() { pc.Close() }
+}
+
+// answerA answers one: ip to a question for an IPv4 address, nothing to another.
+func answerA(q []byte, ip [4]byte) []byte {
+	i := 12
+	for i < len(q) && q[i] != 0 {
+		i += int(q[i]) + 1
+	}
+	end := i + 5 // the terminating zero, QTYPE, QCLASS
+	if end > len(q) {
+		return nil
+	}
+	isA := q[i+1] == 0 && q[i+2] == 1
+	resp := []byte{q[0], q[1], 0x81, 0x80, 0, 1, 0, 0, 0, 0, 0, 0}
+	if isA {
+		resp[7] = 1
+	}
+	resp = append(resp, q[12:end]...)
+	if isA {
+		resp = append(resp, 0xc0, 12, 0, 1, 0, 1, 0, 0, 0, 60, 0, 4, ip[0], ip[1], ip[2], ip[3])
+	}
+	return resp
 }
 
 // The VPN server's name is asked of the resolver the Bootstrap DNS setting

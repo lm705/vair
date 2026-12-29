@@ -52,6 +52,8 @@ func Disconnect() {
 	gen := noteUserConnAction()
 	autoWant.Store(false)
 	autoLiveRtt.Store(0)
+	forgetGapsTold()
+	go dropSpare(nil)
 	broadcastAuto("paused", "", "", "manual")
 	cm := state.conn
 	cm.mu.Lock()
@@ -212,6 +214,7 @@ func shutdown() {
 	// first. stopConnection would do it too — after killing the engines.
 	dropSystemProxy()
 	stopConnection("Vair was closed")
+	dropSpare(nil)
 	// Dropping the DPI connection tells the helper to stop winws2. A single
 	// pipe close, so it is safe even on the bounded unattended exit.
 	dpi.CloseClient()

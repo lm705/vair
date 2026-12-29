@@ -122,7 +122,7 @@ func TestFakeIPLetsGoOfTheNamesItWouldBreak(t *testing.T) {
 	isFake := func(m map[string]interface{}) bool { return m["server"] == "dns-fakeip" }
 	isExcl := func(m map[string]interface{}) bool {
 		sfx, _ := m["domain_suffix"].([]string)
-		return len(sfx) > 0 && m["server"] == "dns-direct" && sfx[0] == "wpad"
+		return len(sfx) > 0 && m["server"] == "dns-remote" && sfx[0] == "wpad"
 	}
 	// LAN names are not FakeIP's to exclude any more: the system resolver gets
 	// them ahead of every other rule, FakeIP or not.

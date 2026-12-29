@@ -125,6 +125,9 @@ type AppSettings struct {
 	// only the exit (the badge), and restoring from it alone brought the exit
 	// back connected directly — the one thing a chain is there to avoid.
 	LastConnectedChain []string `json:"last_connected_chain,omitempty"`
+	// PermanentExit is the link of the server that every connection ends with, after
+	// the one that was picked; "" for none (connect_exit.go).
+	PermanentExit string `json:"permanent_exit,omitempty"`
 	// Favorite configs, keyed by their raw URL (stable across reload/sort).
 	// Starred rows sort to the top in the default order.
 	Favorites []string `json:"favorites,omitempty"`
@@ -159,6 +162,15 @@ type AppSettings struct {
 	// is a decision to opt into rather than to inherit. Irrelevant while AUTO is
 	// on: AUTO watches the live node itself and moves to another one.
 	WatchConnection bool `json:"watch_connection,omitempty"`
+	// KeepConnections leaves the connections that are open on the server they
+	// began on when the user picks another (handOver). Off by default: someone
+	// who leaves a server by hand may want nothing to go through it any more.
+	KeepConnections bool `json:"keep_connections,omitempty"`
+	// AutoKeepConnections is the same for AUTO and a server that still works: one
+	// that is too slow, or whose tab is not chosen any more. Off by default: a
+	// download, or a site the browser has open, would stay on the slow server for
+	// as long as it lasts.
+	AutoKeepConnections bool `json:"auto_keep_connections,omitempty"`
 	// ConnTracking lets the connections panel collect: a row per connection,
 	// the bytes read to learn where it is going, the engine's log parsed for it.
 	// Off by default — what it collects is a list of the sites visited, with the

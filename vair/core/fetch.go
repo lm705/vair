@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"vair/internal/exclude"
 	"vair/internal/link"
 	"vair/internal/subscription"
 
@@ -522,7 +523,7 @@ func hiddenByExclude(e *ConfigEntry, rules []string) bool {
 	e.mu.Lock()
 	name, kind, host, network, security := e.Name, e.Protocol, e.Host, e.Network, e.Security
 	e.mu.Unlock()
-	return shouldSkip(name, kind, host, network, security, rules)
+	return exclude.Hides(name, kind, host, network, security, rules)
 }
 
 // broadcastReloadDelta tells the interface how a reload changed a tab: "+N −M",

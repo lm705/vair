@@ -2,6 +2,7 @@ package core
 
 import (
 	"errors"
+	"slices"
 	"sync/atomic"
 	"time"
 
@@ -106,6 +107,9 @@ func testList(what testKind, pick func(tabID string) []*ConfigEntry) error {
 	setTableActive()
 	tabID := activeTabID()
 	rows := pick(tabID)
+	if len(rows) > 1 {
+		rows = slices.DeleteFunc(rows, func(e *ConfigEntry) bool { return isPermanentExit(e.snap().Raw) })
+	}
 	if len(rows) == 0 {
 		return nil
 	}

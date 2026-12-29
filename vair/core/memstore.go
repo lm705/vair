@@ -9,6 +9,7 @@ import (
 	"sync/atomic"
 
 	"vair/internal/configdb"
+	"vair/internal/exclude"
 	"vair/internal/history"
 	"vair/internal/link"
 )
@@ -480,9 +481,9 @@ func memOrder(tabID string, q windowQuery, favorites []string) []*ConfigEntry {
 				continue
 			}
 		}
-		// Per-tab exclude filter as a VIEW filter (shouldSkip lowercases both sides,
+		// Per-tab exclude filter as a VIEW filter (exclude.Hides lowercases both sides,
 		// so the sortKey's already-lowercased fields are fine).
-		if len(q.exclude) > 0 && shouldSkip(k.name, k.protocol, k.host, k.network, k.security, q.exclude) {
+		if len(q.exclude) > 0 && exclude.Hides(k.name, k.protocol, k.host, k.network, k.security, q.exclude) {
 			continue
 		}
 		if q.dedupHide {
@@ -744,7 +745,7 @@ func memTabCount(tabID string) int {
 // memTabVisibleCount is the tab's config count AS SHOWN — the exclude filter is
 // a view filter, so excluded configs stay in the store but shouldn't be counted
 // on the tab chip (else the chip would read higher than the table). Fast path
-// (no filter) returns the raw length; otherwise it scans with shouldSkip.
+// (no filter) returns the raw length; otherwise it scans with exclude.Hides.
 func memTabVisibleCount(tabID string) int {
 	excl := tabExcludeFilter(tabID)
 	if len(excl) == 0 {
@@ -754,7 +755,7 @@ func memTabVisibleCount(tabID string) int {
 	defer state.mu.RUnlock()
 	n := 0
 	for _, e := range state.tabEntries[tabID] {
-		if !shouldSkip(e.Name, e.Protocol, e.Host, e.Network, e.Security, excl) {
+		if !exclude.Hides(e.Name, e.Protocol, e.Host, e.Network, e.Security, excl) {
 			n++
 		}
 	}

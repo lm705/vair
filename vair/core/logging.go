@@ -53,7 +53,7 @@ func vlog(level, format string, args ...interface{}) {
 // The packages that read links and build the engines' configurations have a line
 // to say now and then; it goes where vlog's do.
 func init() {
-	link.Logf, enginecfg.Logf, subscription.Logf = vlog, vlog, vlog
+	link.Logf, enginecfg.Logf, subscription.Logf = vlog, builderLog, vlog
 	selfupdate.Logf, configdb.Logf = vlog, vlog
 }
 
@@ -137,7 +137,8 @@ func (w *lineSink) Write(p []byte) (int, error) {
 //
 // The TUN paths read their engine's stderr themselves (they keep a crash tail
 // and a file beside it), so this is called from there as well as from
-// pumpProcLog — every line of engine output goes past it exactly once.
+// pumpProcLog — every line of the engine that chooses the routes goes past it
+// exactly once.
 func offerToCounters(src string, raw []byte) {
 	if !engineLineOfInterest(src, raw) {
 		return
@@ -176,15 +177,21 @@ func engineLineWanted(src string, raw []byte) bool {
 // pumpProcLog reads a child process's stderr pipe line-by-line into the log
 // store, tagged by source ("xray"/"singbox"). It also feeds each line to the
 // optional sink (used by the connection paths to keep a rolling tail for the
-// crash-error message). Returns when the pipe closes (process exit).
-func pumpProcLog(src string, pipe io.Reader, sink func(string)) {
+// crash-error message), and to the counters when the engine is the one that
+// chooses the routes. Returns when the pipe closes (process exit).
+func pumpProcLog(src string, pipe io.Reader, routes bool, sink func(string)) {
 	if pipe == nil {
 		return
 	}
 	scanner := bufio.NewScanner(pipe)
 	scanner.Buffer(make([]byte, 64*1024), 1024*1024)
 	for scanner.Scan() {
-		offerToCounters(src, scanner.Bytes())
+		if routes {
+			if !lineForUser(src, scanner.Bytes()) {
+				continue
+			}
+			offerToCounters(src, scanner.Bytes())
+		}
 		// Drop/keep decisions on the raw bytes first — no string allocation for
 		// the lines we drop under a verbose flood (the bulk of them).
 		if !engineLineWanted(src, scanner.Bytes()) {

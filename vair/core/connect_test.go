@@ -4,11 +4,15 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net"
 	"net/http"
 	"os"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
+
+	"vair/internal/link"
 )
 
 // runFakeEngine makes this test binary an engine when it is started as one:
@@ -31,16 +35,25 @@ func runFakeEngine() {
 	}
 	var c struct {
 		Inbounds []struct {
-			Protocol string
-			Port     int
+			Protocol, Type string
+			Port           int
+			ListenPort     int `json:"listen_port"` // sing-box's name for it
 		}
 	}
 	json.Unmarshal(data, &c) //nolint:errcheck // no inbounds, and the test says so
 	for _, in := range c.Inbounds {
-		if in.Protocol == "http" {
-			go http.ListenAndServe(fmt.Sprintf("127.0.0.1:%d", in.Port), http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { //nolint:errcheck
-				w.WriteHeader(http.StatusNoContent)
+		if in.Protocol == "http" || in.Type == "http" {
+			go http.ListenAndServe(fmt.Sprintf("127.0.0.1:%d", in.Port+in.ListenPort), http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { //nolint:errcheck
+				fakeAnswer(w, r, cfg)
 			}))
+		}
+		if in.Protocol == "socks" || in.Type == "socks" {
+			time.AfterFunc(20*time.Millisecond, func() { // real ones open their ports one after another
+				ln, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", in.Port+in.ListenPort))
+				for err == nil {
+					_, err = ln.Accept()
+				}
+			})
 		}
 	}
 	if strings.Contains(cfg, fakeDies) {
@@ -51,16 +64,72 @@ func runFakeEngine() {
 	os.Exit(0)
 }
 
+// fakeAnswer is what comes out of a running one: the name of its server, once or
+// for as long as somebody reads, or the check's plain yes.
+func fakeAnswer(w http.ResponseWriter, r *http.Request, cfg string) {
+	server := regexp.MustCompile(`192\.0\.2\.\d+`).FindString(cfg)
+	dead := func() bool {
+		_, err := os.Stat(os.Getenv("VAIR_FAKE_DEAD"))
+		return err == nil && server == fakeMortal
+	}
+	if dead() {
+		<-r.Context().Done() // takes the question and says nothing
+		return
+	}
+	switch {
+	case server == fakeSilent:
+		w.WriteHeader(http.StatusBadGateway)
+	case strings.HasSuffix(r.URL.Path, "/who"):
+		fmt.Fprint(w, server)
+	case strings.HasSuffix(r.URL.Path, "/stream"):
+		for r.Context().Err() == nil {
+			if r.URL.RawQuery != "outlives" && dead() {
+				<-r.Context().Done()
+				return
+			}
+			fmt.Fprintln(w, server)
+			w.(http.Flusher).Flush()
+			time.Sleep(20 * time.Millisecond)
+		}
+	default:
+		w.WriteHeader(http.StatusNoContent)
+	}
+}
+
 // Servers for runFakeEngine; any other works.
 const (
 	fakeRefuses = "192.0.2.10"
 	fakeHangs   = "192.0.2.11"
 	fakeDies    = "192.0.2.12"
 	fakeWorks   = "192.0.2.13"
+	fakeSecond  = "192.0.2.14"
+	fakeSilent  = "192.0.2.15"
+	fakeThird   = "192.0.2.16"
+	fakeMortal  = "192.0.2.18" // until the file named in VAIR_FAKE_DEAD is there
 )
 
 func fakeLink(server, name string) string {
 	return "trojan://secret@" + server + ":443#" + name
+}
+
+// An engine is ready when both its ports are: a program that uses SOCKS5 was
+// refused in the moment between them.
+func TestAnEngineIsReadyWithAllItsPorts(t *testing.T) {
+	withFakeEngines(t, fakeLink("192.0.2.17", "A"))
+	http, socks := unusedPort(t), unusedPort(t)
+	engine, err := startEngine("xray", proxySession("xray").Xray([]*link.Node{mustNode(t, fakeLink("192.0.2.17", "A"))}, http, socks), "ready-test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer engine.stop()
+	if err := engine.listening(t.Context(), 8*time.Second, http, socks); err != nil {
+		t.Fatal(err)
+	}
+	c, err := net.Dial("tcp", fmt.Sprintf("127.0.0.1:%d", socks))
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.Close()
 }
 
 // withFakeEngines runs this binary as both engines and fills a tab with
@@ -251,15 +320,21 @@ func TestAChainIsRememberedWhole(t *testing.T) {
 	}
 }
 
-func TestAChainOfBothEnginesIsRefusedInTUN(t *testing.T) {
+func TestAChainOfBothEnginesIsTakenInTUN(t *testing.T) {
 	if tunPreconditionError() != "" {
 		t.Skip("no TUN here at all")
 	}
 	withFakeEngines(t,
 		"vless://11111111-1111-1111-1111-111111111111@192.0.2.13:443?security=reality&pbk=Zm9vYmFyZm9vYmFyZm9vYmFyZm9vYmFyZm9vYmFyZm8&sni=example.com#x",
 		"hysteria2://p@192.0.2.13:443?sni=example.com#h")
-	if _, why := tryPlan(ModeTUN, 0, 1); !strings.Contains(why, "both engines") {
-		t.Errorf("refusal = %q", why)
+	p, why := tryPlan(ModeTUN, 1, 0)
+	if why != "" || len(p.halves) != 2 || p.exit != nil || p.engineNames(true) != "xray + sing-box" {
+		t.Errorf("h → x: %q, %+v", why, p)
+	}
+	// This one's last server has an engine of its own (connect_exit.go).
+	p, why = tryPlan(ModeTUN, 0, 1)
+	if why != "" || p.halves != nil || p.exit == nil || p.engineNames(true) != "xray + sing-box" {
+		t.Errorf("x → h: %q, %+v", why, p)
 	}
 }
 

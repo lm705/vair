@@ -23,6 +23,7 @@
   * `go vet ./core/ ./internal/... ./helper/...`
   * `wails3 generate bindings -clean=true -ts -i` (привязки фронтенда к Go не хранятся в git), затем `cd frontend && npx tsc --noEmit` и `npm test`
   * `python scripts/i18n/check.py` — должно быть `missing 0`.
+* Версия для Android — в папке `vair/mobile`. Это отдельный модуль Go, который использует код из `vair/internal`; сборка и тесты описаны в её [README](vair/mobile/README.md).
 * Сообщение коммита — по-английски: `area: summary`; одно-два предложения ниже — если причина не видна из самого изменения.
 * Заметное для пользователя изменение добавьте в раздел **Unreleased** файла [CHANGELOG.md](CHANGELOG.md), по-русски и по-английски.
 * Новые надписи в интерфейсе нужно перевести на русский в `frontend/src/i18n.ts`. Главное окно (шапка, панель инструментов, вкладки, таблица, строка подключения) остаётся на английском.
@@ -59,6 +60,7 @@ Development happens in the open on the [`dev`](https://github.com/lm705/vair/tre
   * `go vet ./core/ ./internal/... ./helper/...`
   * `wails3 generate bindings -clean=true -ts -i` (the frontend's bindings to Go are not kept in git), then `cd frontend && npx tsc --noEmit` and `npm test`
   * `python scripts/i18n/check.py` — it must say `missing 0`.
+* The Android version is in `vair/mobile`. It is a Go module of its own that uses code from `vair/internal`; its [README](vair/mobile/README.md) describes building and testing.
 * Commit messages are in English: `area: summary`; a sentence or two below it when the change does not show its reason.
 * Add a change users will notice to the **Unreleased** section of [CHANGELOG.md](CHANGELOG.md), in Russian and in English.
 * New interface strings need a Russian translation in `frontend/src/i18n.ts`. The main window (header, toolbar, tabs, table, connection bar) stays in English.

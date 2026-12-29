@@ -240,6 +240,11 @@ func wfpErrCode(err error) uint32 {
 	return 0
 }
 
+// wfpCall calls into fwpuclnt.dll. What args point to stays where it is meanwhile: a
+// variable on the stack of the goroutine moves with it when the stack grows, and
+// Windows' answer is written to where it was.
+//
+//go:uintptrescapes
 func wfpCall(op string, p *windows.LazyProc, args ...uintptr) error {
 	if err := p.Find(); err != nil {
 		return fmt.Errorf("%s: %w", op, err)
