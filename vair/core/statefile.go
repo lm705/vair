@@ -26,6 +26,8 @@ type stateFile struct {
 	name string
 	// saveMu puts saves in a line. Each one takes a snapshot and writes it; two
 	// at once could finish in the other order and leave the older one on disk.
+	// load holds it too: a save between its tries would put the values of a
+	// start that has read nothing over the file.
 	saveMu sync.Mutex
 	// held: the file could not be read and could not be moved aside either —
 	// another program has it open. Nothing is written over it until it moves.
@@ -59,6 +61,8 @@ var errEmptyFile = errors.New("the file is empty")
 // copy still saving on its way out can meet it half-replaced, and an antivirus
 // can hold it for a moment.
 func (f *stateFile) load(take func(data []byte) error) stateFound {
+	f.saveMu.Lock()
+	defer f.saveMu.Unlock()
 	f.removeLeftovers()
 	path := f.path()
 	read := func(path string) ([]byte, error) {
