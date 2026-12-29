@@ -26,7 +26,7 @@ import (
 
 // tunRouteWait is how long a new tunnel gets for its routes: past sing-box's
 // own ten-second warning, with room to spare.
-const tunRouteWait = 25 * time.Second
+var tunRouteWait = 25 * time.Second
 
 // tunRouteProbe is the address the routing table is asked about: one from a
 // block reserved for documentation (RFC 5737), which no network routes on its
@@ -36,11 +36,15 @@ var tunRouteProbe = [4]byte{203, 0, 113, 1}
 // errRouteNotMeasured is what platforms without the lookup answer.
 var errRouteNotMeasured = errors.New("not measured on this platform")
 
-// errNoAdapter: the adapter is not there by that name. It exists by the time
-// the tunnel is called up, so a few seconds of this mean the lookup cannot
-// follow it, and the check goes on without the wait rather than spend the
-// whole of it on every connect.
+// errNoAdapter: there is a tunnel's adapter, but not by that name. A few seconds of
+// this mean the lookup cannot follow it, and the check goes on without the wait
+// rather than spend the whole of it on every connect.
 var errNoAdapter = errors.New("no adapter by that name")
+
+// errAdapterToCome: there is none yet. Windows can take fifteen seconds to make one,
+// and a check in that time would pass by the ordinary connection and call the
+// session a working one.
+var errAdapterToCome = errors.New("the adapter is not there yet")
 
 const noAdapterGrace = 3 * time.Second
 
