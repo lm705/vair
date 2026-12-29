@@ -125,7 +125,7 @@ func serverHosts(cs ConnState) []string {
 	if cs.ConnRaw != "" {
 		note(cs.ConnRaw)
 	}
-	entries := loadTestEntries(activeTabID(), nil)
+	entries := loadTabEntries(activeTabID())
 	if len(entries) > 2000 {
 		entries = entries[:2000]
 	}
