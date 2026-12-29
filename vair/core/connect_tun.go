@@ -106,7 +106,7 @@ func (p *connPlan) startServer(ctx context.Context, session *enginecfg.Session, 
 		return err
 	}
 	l.engines = []*engineProc{engine}
-	if err := engine.listening(ctx, l.http, within); err != nil {
+	if err := engine.listening(ctx, within, l.http, l.socks); err != nil {
 		return err
 	}
 	p.tell(func() { vlog("info", "%s on :%d/%d for %s", engine.name, l.http, l.socks, p.nodes[0].Network) })

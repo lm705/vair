@@ -4,12 +4,15 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net"
 	"net/http"
 	"os"
 	"regexp"
 	"strings"
 	"testing"
 	"time"
+
+	"vair/internal/link"
 )
 
 // runFakeEngine makes this test binary an engine when it is started as one:
@@ -43,6 +46,14 @@ func runFakeEngine() {
 			go http.ListenAndServe(fmt.Sprintf("127.0.0.1:%d", in.Port+in.ListenPort), http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { //nolint:errcheck
 				fakeAnswer(w, r, cfg)
 			}))
+		}
+		if in.Protocol == "socks" || in.Type == "socks" {
+			time.AfterFunc(20*time.Millisecond, func() { // real ones open their ports one after another
+				ln, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", in.Port+in.ListenPort))
+				for err == nil {
+					_, err = ln.Accept()
+				}
+			})
 		}
 	}
 	if strings.Contains(cfg, fakeDies) {
@@ -99,6 +110,26 @@ const (
 
 func fakeLink(server, name string) string {
 	return "trojan://secret@" + server + ":443#" + name
+}
+
+// An engine is ready when both its ports are: a program that uses SOCKS5 was
+// refused in the moment between them.
+func TestAnEngineIsReadyWithAllItsPorts(t *testing.T) {
+	withFakeEngines(t, fakeLink("192.0.2.17", "A"))
+	http, socks := unusedPort(t), unusedPort(t)
+	engine, err := startEngine("xray", proxySession("xray").Xray([]*link.Node{mustNode(t, fakeLink("192.0.2.17", "A"))}, http, socks), "ready-test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer engine.stop()
+	if err := engine.listening(t.Context(), 8*time.Second, http, socks); err != nil {
+		t.Fatal(err)
+	}
+	c, err := net.Dial("tcp", fmt.Sprintf("127.0.0.1:%d", socks))
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.Close()
 }
 
 // withFakeEngines runs this binary as both engines and fills a tab with

@@ -112,13 +112,13 @@ func startEngineRead(engine string, cfg map[string]interface{}, label string, ro
 	return p, nil
 }
 
-// listening waits until the engine answers on port. It returns the engine's own
-// words when it ends instead, and gives up after within or with ctx.
-func (p *engineProc) listening(ctx context.Context, port int, within time.Duration) error {
-	addr := fmt.Sprintf("127.0.0.1:%d", port)
+// listening waits until the engine answers on each of ports: it opens them one
+// after another. It returns the engine's own words when it ends instead, and
+// gives up after within or with ctx.
+func (p *engineProc) listening(ctx context.Context, within time.Duration, ports ...int) error {
 	began, end := time.Now(), time.After(within)
 	for {
-		c, err := net.DialTimeout("tcp", addr, 200*time.Millisecond)
+		c, err := net.DialTimeout("tcp", fmt.Sprintf("127.0.0.1:%d", ports[0]), 200*time.Millisecond)
 		if err == nil {
 			c.Close()
 		}
@@ -129,6 +129,9 @@ func (p *engineProc) listening(ctx context.Context, port int, within time.Durati
 		default:
 		}
 		if err == nil {
+			if ports = ports[1:]; len(ports) > 0 {
+				continue
+			}
 			p.dropConfig()
 			return nil
 		}

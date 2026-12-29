@@ -130,7 +130,7 @@ func (p *connPlan) startProxyEngine(ctx context.Context, l *leg, ports *proxyPor
 		return nil, err
 	}
 	l.engines = []*engineProc{engine}
-	return facts, engine.listening(ctx, ports.engineHTTP, within)
+	return facts, engine.listening(ctx, within, ports.engineHTTP, ports.engineSOCKS)
 }
 
 // openProxy puts the session up around engines that are listening already: the

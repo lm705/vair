@@ -48,16 +48,16 @@ func (p *connPlan) startHalves(ctx context.Context, l *leg, upCfg, downCfg map[s
 	for _, half := range []struct {
 		what, engine, label string
 		cfg                 map[string]interface{}
-		port                int
+		ports               []int
 	}{
-		{"first half", up.Engine, "chain-up", upCfg, bridge},
-		{"second half", down.Engine, "chain-down", downCfg, l.http},
+		{"first half", up.Engine, "chain-up", upCfg, []int{bridge}},
+		{"second half", down.Engine, "chain-down", downCfg, []int{l.http, l.socks}},
 	} {
 		p.tell(func() { noteEngineConfig(half.label, half.cfg) })
 		engine, err := start(half.engine, half.cfg, half.label)
 		if err == nil {
 			l.engines = append(l.engines, engine)
-			err = engine.listening(ctx, half.port, singboxConnTimeout)
+			err = engine.listening(ctx, singboxConnTimeout, half.ports...)
 		}
 		if err != nil {
 			return fmt.Errorf("chain (%s): %w", half.what, err)

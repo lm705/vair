@@ -135,7 +135,7 @@ func TestWireGuardCarriesTheNamesTooLive(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer engine.stop()
-	if err := engine.listening(t.Context(), httpPort, 8*time.Second); err != nil {
+	if err := engine.listening(t.Context(), 8*time.Second, httpPort, socksPort); err != nil {
 		t.Fatal(err)
 	}
 	tr := &http.Transport{Proxy: http.ProxyURL(&url.URL{Scheme: "http", Host: "127.0.0.1:" + strconv.Itoa(httpPort)})}

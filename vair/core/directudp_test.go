@@ -119,7 +119,7 @@ func TestEveryAddressOfAUDPSocketTakesItsOwnRouteLive(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer run.stop()
-			if err := run.listening(t.Context(), httpPort, 8*time.Second); err != nil {
+			if err := run.listening(t.Context(), 8*time.Second, httpPort, socksPort); err != nil {
 				t.Fatal(err)
 			}
 

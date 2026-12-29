@@ -258,7 +258,7 @@ func (p *connPlan) startExit(ctx context.Context, session *enginecfg.Session, l 
 		return err
 	}
 	l.engines = []*engineProc{engine}
-	if err := engine.listening(ctx, l.http, singboxConnTimeout); err != nil {
+	if err := engine.listening(ctx, singboxConnTimeout, l.http, l.socks); err != nil {
 		return err
 	}
 	vlog("info", "chain: %s has the exit, and reaches it over %s", engine.name, first.name)
