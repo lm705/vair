@@ -45,12 +45,12 @@ Set-Location (Split-Path -Parent $PSScriptRoot)
 # The same pins are in download-engines.sh; scripts/enginepins checks that the
 # two scripts agree.
 $PinnedXray    = "v26.12.22"
-$PinnedSingbox = "v1.14.11"
+$PinnedSingbox = "v1.14.12"
 # zapret2 (bol-van): winws2, the DPI engine, with its runtime.
 $PinnedZapret  = "v1.0.9"
 $PinnedSha256 = @{
     "XTLS/Xray-core/v26.12.22/Xray-windows-64.zip"                 = "911102b2e68f91e38c44a54081657c25c586a1f4119a809b68e24c2e382a369d"
-    "SagerNet/sing-box/v1.14.11/sing-box-1.14.11-windows-amd64.zip" = "8cccfc8e6c8f1fe5c52095f62140b86c0b507a94b94010db4281b7dec7c27405"
+    "SagerNet/sing-box/v1.14.12/sing-box-1.14.12-windows-amd64.zip" = "9ac21f14aa2b5e7c9f93109959403fcdbce16932af774e134c34f0ee0da89a47"
     "bol-van/zapret2/v1.0.9/zapret2-v1.0.9.zip"                     = "e0c9bcc6044e285717bab15a2d32f9cb2ea1c266f51bcea03277d6509e47789f"
 }
 # The files winws2 needs.

@@ -25,6 +25,7 @@
 - Кнопка **check IP** на строке подключения называется **IP**.
 - Режим TUN: соединение с серверами Hysteria2, TUIC, WireGuard, AnyTLS, ShadowTLS и SSH держит отдельный процесс sing-box. Он работает с правами пользователя, а не службы.
 - Режим TUN, серверы WireGuard: на команду `ping` до адреса, который идёт через VPN, отвечает сам туннель, как и с остальными серверами.
+- Движок sing-box обновлён до 1.14.12.
 
 ### Исправлено
 - Конфигурации, от которых аварийно завершался xray, не запускаются, а строка показывает причину: слишком длинная HTTP-маскировка, **sendThrough** не с IP-адресом, **downloadSettings** без адреса сервера или с другим транспортом, не xhttp, отрицательные числа в **Finalmask**, подключение через другой outbound.
@@ -40,6 +41,7 @@
 - Если движок остановился во время проверки нового подключения, строка подключения сообщает об этом сразу.
 - Windows, режим TUN: если блокировка Kill-switch не поставилась на готовый туннель, прежняя блокировка не мешает программам выходить через него.
 - Windows, режим TUN, портативная копия без службы: блокировка Kill-switch ставится и тогда, когда Windows создаёт сетевой адаптер туннеля дольше трёх секунд.
+- Windows, режим TUN: при высокой скорости данные не искажаются, а туннель не зависает.
 - Linux: вкладка обновляется по расписанию вовремя и после сна компьютера. Раньше время сна не учитывалось, и обновление опаздывало на него.
 
 ---
@@ -63,6 +65,7 @@
 - The **check IP** button on the connection bar is called **IP**.
 - TUN mode: a sing-box process of its own holds the connection to Hysteria2, TUIC, WireGuard, AnyTLS, ShadowTLS and SSH servers. It runs with the rights of the user, not of the service.
 - TUN mode, WireGuard servers: the tunnel itself answers the `ping` command for an address that goes through the VPN, as with the other servers.
+- The sing-box engine is updated to 1.14.12.
 
 ### Fixed
 - Configurations that made xray crash are not started, and the row says why: an HTTP disguise that is too long, a **sendThrough** that is not an IP address, **downloadSettings** without a server address or with a transport other than xhttp, negative numbers in **Finalmask**, a connection through another outbound.
@@ -78,6 +81,7 @@
 - When the engine stops while a new connection is being checked, the connection bar says so at once.
 - Windows, TUN mode: when the kill-switch's block could not be put up for a tunnel that is ready, the block before it does not stop programs from using the tunnel.
 - Windows, TUN mode, a portable copy without the service: the kill-switch's block goes up also when Windows takes more than three seconds to make the tunnel's network adapter.
+- Windows, TUN mode: at high speed the data is not corrupted and the tunnel does not hang.
 - Linux: a tab is refreshed on schedule after the computer has slept, too. Before, the time asleep was not counted, and the refresh was late by it.
 
 ## [3.1.4] - 2026-12-26
