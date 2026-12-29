@@ -22,6 +22,7 @@
 - Цепочки, где последний сервер — WireGuard, Hysteria, Hysteria2 или TUIC: если подключиться другой цепочкой с тем же последним сервером, открытые соединения не обрываются. Адрес такого сервера, заданного именем, Vair узнаёт через серверы перед ним, а не со своего адреса.
 - Если подключиться к выбранному вами серверу не удалось, а окно Vair свёрнуто или закрыто другим, приходит системное уведомление: осталось ли прежнее подключение, отключён ли VPN, заблокирован ли трафик. То же, когда **Switch now / Переключить сейчас** не нашла другого сервера. В окне сообщение о том, что осталось прежнее подключение, не пропадает само.
 - Если блокировку Kill-switch, постоянного kill-switch или IPv6 поставить не удалось, подключение остаётся, а в строке подключения появляется красная метка, например **kill-switch не работает**. Причина видна при наведении, нажатие переподключает и пробует снова. Приходит и системное уведомление. Раньше об этом говорила только запись в журнале. В Linux подключение без блокировки TUN Kill-switch не создаётся, как и раньше.
+- Кнопка **check IP** на строке подключения называется **IP**.
 - Режим TUN: соединение с серверами Hysteria2, TUIC, WireGuard, AnyTLS, ShadowTLS и SSH держит отдельный процесс sing-box. Он работает с правами пользователя, а не службы.
 - Режим TUN, серверы WireGuard: на команду `ping` до адреса, который идёт через VPN, отвечает сам туннель, как и с остальными серверами.
 
@@ -59,6 +60,7 @@
 - Chains whose last server is WireGuard, Hysteria, Hysteria2 or TUIC: when you connect to another chain with the same last server, the open connections are not broken. When such a server is given by name, Vair looks the name up over the servers before it, not from your own address.
 - When the server you have chosen could not be connected and the Vair window is minimised or behind another one, a system notification says so, and whether the connection before has stayed, the VPN is off or traffic is blocked. The same when **Switch now** has found no other server. In the window, the message that the connection before has stayed does not go away by itself.
 - When the block of the kill-switch, the persistent kill-switch or IPv6 could not be put up, the connection stays, and a red mark appears in the connection bar, **kill-switch not working** for example. Hovering shows the reason, and a click reconnects and tries again. A system notification comes as well. Before, only a line in the log said so. On Linux a connection is still not made without the block of the TUN kill-switch.
+- The **check IP** button on the connection bar is called **IP**.
 - TUN mode: a sing-box process of its own holds the connection to Hysteria2, TUIC, WireGuard, AnyTLS, ShadowTLS and SSH servers. It runs with the rights of the user, not of the service.
 - TUN mode, WireGuard servers: the tunnel itself answers the `ping` command for an address that goes through the VPN, as with the other servers.
 

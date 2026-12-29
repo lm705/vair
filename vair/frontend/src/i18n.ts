@@ -1702,7 +1702,7 @@ export const RU: Record<string, string> = {
     "www.gstatic.com/generate_204": "www.gstatic.com/generate_204",
     "Another address": "Другой адрес",
     "choose the one that responds fastest from your network.": "выберите тот, что быстрее отвечает из вашей сети.",
-    "The service the check IP button uses to find your public address. In bypass routing modes this host always goes through the tunnel, so the result reflects the VPN connection.": "Сервис, через который кнопка проверки IP узнаёт ваш внешний адрес. В режимах маршрутизации с обходом этот адрес всегда идёт через туннель, поэтому результат отражает VPN-подключение.",
+    "The service the IP button uses to find your public address. In bypass routing modes this host always goes through the tunnel, so the result reflects the VPN connection.": "Сервис, через который кнопка проверки IP узнаёт ваш внешний адрес. В режимах маршрутизации с обходом этот адрес всегда идёт через туннель, поэтому результат отражает VPN-подключение.",
     "ipwho.is": "ipwho.is",
     "answers over HTTPS, so nobody on the way can read or alter the answer.": "отвечает по HTTPS, поэтому никто по пути не может прочитать или подменить ответ.",
     "ip-api.com": "ip-api.com",

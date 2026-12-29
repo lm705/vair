@@ -2166,7 +2166,7 @@ export default function SettingsModal({
               problem={testURLProblem}
               tt={tt}
             />
-            {hint('The service the check IP button uses to find your public address. In bypass routing modes this host always goes through the tunnel, so the result reflects the VPN connection.', [
+            {hint('The service the IP button uses to find your public address. In bypass routing modes this host always goes through the tunnel, so the result reflects the VPN connection.', [
               opt('ipwho.is', 'answers over HTTPS, so nobody on the way can read or alter the answer.', true),
               opt('ip-api.com', 'answers only over plain HTTP.'),
               opt('Another service', 'any service that answers with JSON that holds the address works; the country and the provider are shown when the answer has them.'),

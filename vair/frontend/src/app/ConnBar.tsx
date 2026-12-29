@@ -293,7 +293,7 @@ export default function ConnBar({
           title={exit?.title || tt('Check the public exit IP and country as seen from the other end of the tunnel')}
           onClick={c.doCheckExit}
         >
-          {exit?.label || '🌍 check IP'}
+          {exit?.label || 'IP'}
         </span>
       )}
       {/* className="on" rather than an inline display, so the narrow-window
