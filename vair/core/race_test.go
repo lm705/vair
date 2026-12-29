@@ -264,6 +264,51 @@ func TestTheProxysOwnAnswer(t *testing.T) {
 	}
 }
 
+// An engine that is stopped, or a rule of its that refuses, in the middle of being
+// asked again.
+func TestAskingAnEngineThatHangsUp(t *testing.T) {
+	http := []byte("CONNECT example.com:443 HTTP/1.1\r\n\r\n")
+	socks := append([]byte{5, 1, 2, 1, 1, 'a', 1, 'b'}, 5, 1, 0, 1, 203, 0, 113, 5, 1, 187)
+	for name, c := range map[string]struct {
+		head  []byte
+		login int
+		says  []string // one after each thing it is told; then it hangs up
+	}{
+		"http, at once":        {http, 0, nil},
+		"http, refused":        {http, 0, []string{"HTTP/1.1 503 Service Unavailable\r\n\r\n"}},
+		"http, half an answer": {http, 0, []string{"HTTP/1.1 200 Conn"}},
+		"socks, at once":       {socks, 8, nil},
+		"socks, at the login":  {socks, 8, []string{"\x05\x02"}},
+		"socks, after it":      {socks, 8, []string{"\x05\x02", "\x01\x00"}},
+		"socks, refused":       {socks, 8, []string{"\x05\x02", "\x01\x00", "\x05\x02\x00\x01\x00\x00\x00\x00\x00\x00"}},
+	} {
+		l, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		over := make(chan struct{})
+		go func() {
+			defer close(over)
+			conn, err := l.Accept()
+			if err != nil {
+				return
+			}
+			defer conn.Close()
+			b := make([]byte, 1000)
+			for _, say := range c.says {
+				conn.Read(b)              //nolint:errcheck
+				io.WriteString(conn, say) //nolint:errcheck
+			}
+		}()
+		conn, reply, err := askEngine(l.Addr().(*net.TCPAddr).Port, c.head, c.login)
+		if err == nil || conn != nil || reply != nil {
+			t.Errorf("%s: %v %q %v", name, conn, reply, err)
+		}
+		l.Close()
+		<-over
+	}
+}
+
 // A connection without an answer is asked of the server that was found, and is
 // that server's from then on: its bytes, and its end.
 func TestAnUnansweredConnectionIsAskedOfAnother(t *testing.T) {

@@ -469,13 +469,14 @@ func (o *opening) settle() {
 // askEngine makes a request to a proxy again, with the login it was made with. It
 // returns what the proxy has answered, and what may have come after that.
 func askEngine(port int, head []byte, login int) (conn net.Conn, reply []byte, err error) {
-	conn, err = net.DialTimeout("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(port)), time.Second)
+	c, err := net.DialTimeout("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(port)), time.Second)
 	if err != nil {
 		return nil, nil, err
 	}
+	conn = c
 	defer func() {
 		if err != nil {
-			conn.Close()
+			c.Close() // conn is nil by now
 		}
 	}()
 	conn.SetDeadline(time.Now().Add(checkWithin)) //nolint:errcheck
