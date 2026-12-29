@@ -109,6 +109,9 @@ func (l *leg) dials() []string {
 
 // answers asks the server for the check address.
 func (l *leg) answers(ctx context.Context, address string) (ok bool, why string) {
+	if l.ask == nil {
+		return false, "there was no free port to ask it by"
+	}
 	ok, _, why = askThrough(ctx, question{address: address, by: l.ask, viaProxy: true, once: true})
 	return ok, why
 }

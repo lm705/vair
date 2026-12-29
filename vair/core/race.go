@@ -93,14 +93,18 @@ func (s *legSwitch) offer(l *leg) {
 	}
 }
 
-// withdraw takes back an offer. The server is kept for as long as it has
-// connections, like one that was the present server: withdraw reports whether it
-// has any. If not, it is the caller's to stop.
+// withdraw takes back an offer, and what ahead has done. The server is kept for as
+// long as it has connections, like one that was the present server: withdraw reports
+// whether it has any. If not, it is the caller's to stop.
 func (s *legSwitch) withdraw(l *leg) (kept bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.race.next == l {
 		s.race.next = nil
+	}
+	if s.before != nil && s.now == l { // sent ahead, and not wanted any more (moveOver)
+		s.now, s.before = s.before, nil
+		s.race.begin()
 	}
 	if s.closed || len(l.relays) == 0 {
 		return false

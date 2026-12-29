@@ -605,6 +605,33 @@ func TestAServerGoneToThatDoesNotAnswer(t *testing.T) {
 	}
 }
 
+// One that has answered and is not wanted any more, because the user has asked for
+// something else meanwhile, is not left as the present server.
+func TestAServerGoneToThatIsNotWantedAnyMore(t *testing.T) {
+	withFakeEngines(t)
+	hello := helloFor(t, "example.com", false)
+	for _, open := range []bool{false, true} {
+		a, b, c := newProxyEngine(t, "A", answers("A")), newProxyEngine(t, "B", answers("B")), newProxyEngine(t, "C", answers("C"))
+		s := newLegSwitch(a.leg)
+		s.ahead(b.leg)
+		if open {
+			if got := opens(t, s, "proxy-http", "example.com:443", hello).answeredBy(); got != "B" {
+				t.Fatalf("answered by %q", got)
+			}
+		}
+		(&besideLeg{legs: s, leg: b.leg}).drop()
+		if s.present() != a.leg || s.before != nil || oldLegs(s) != btoi(open) {
+			t.Fatalf("A is not the present server again, with %d before it", oldLegs(s))
+		}
+		if got := opens(t, s, "proxy-http", "example.com:443", hello).answeredBy(); got != "A" {
+			t.Errorf("a new connection is answered by %q", got)
+		}
+		if left := s.follow(c.leg); left != a.leg {
+			t.Errorf("C has taken over from %s", left.name)
+		}
+	}
+}
+
 // What has had its answer from a server that is given up is not cut: in proxy mode a
 // site that goes around the VPN passes the same engine.
 func TestWhatAServerGivenUpHasAnswered(t *testing.T) {
