@@ -79,7 +79,9 @@ func (p *connPlan) proxyLeg(ctx context.Context, ports *proxyPorts) (*leg, *sess
 	}
 	l := p.newLeg(ports.engineHTTP, ports.engineSOCKS)
 	start := p.startProxyEngine
-	if len(p.halves) == 2 {
+	if p.exit != nil {
+		start = p.startExitProxy
+	} else if len(p.halves) == 2 {
 		start = p.startSplitChain
 	}
 	facts, err := start(ctx, l, ports)

@@ -51,8 +51,8 @@ func RenameEntry(idx int, raw, name string) bool {
 }
 
 // followRaw is called when a configuration's link was changed: what refers to
-// it by the link — the last connection, the one under way, a chain — goes on
-// referring to it.
+// it by the link — the last connection, the one under way, a chain, the permanent
+// exit — goes on referring to it.
 func followRaw(was, is string) {
 	if was == is {
 		return
@@ -77,9 +77,17 @@ func followRaw(was, is string) {
 		appSettings.LastConnectedRaw = is
 	}
 	appSettings.LastConnectedChain = replaced(appSettings.LastConnectedChain)
+	exit := appSettings.PermanentExit != "" && sameServer(appSettings.PermanentExit, was) // as its row is marked
+	if exit {
+		appSettings.PermanentExit = is
+	}
+	now := appSettings
 	settingsMu.Unlock()
-	if named {
+	if named || exit {
 		saveSettings()
+	}
+	if exit {
+		broadcastSettings(now)
 	}
 	cm := state.conn
 	cm.mu.Lock()
@@ -87,6 +95,9 @@ func followRaw(was, is string) {
 		cm.state.ConnRaw = is
 	}
 	cm.state.ChainRaws = replaced(cm.state.ChainRaws)
+	if cm.state.ExitRaw == was {
+		cm.state.ExitRaw = is
+	}
 	cm.mu.Unlock()
 }
 

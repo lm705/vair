@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -138,6 +139,10 @@ type ConnState struct {
 	// highlight every hop row (matched by raw, since names can collide) and to
 	// put the disconnect button on the exit hop only. Last element = exit.
 	ChainRaws []string `json:"chain_raws,omitempty"`
+	// Exit and ExitRaw are the permanent exit, when it was added to the servers above:
+	// the last of them (connect_exit.go).
+	Exit    string `json:"exit,omitempty"`
+	ExitRaw string `json:"exit_raw,omitempty"`
 	// Blocked reports that the firewall block is standing. It matters most when
 	// nothing is connected: the machine has no way out and nothing else on
 	// screen would explain why.
@@ -241,6 +246,22 @@ func (cm *connManager) bytes() (up, down int64) {
 		return 0, 0
 	}
 	return c.Up.Load(), c.ServerDown.Load()
+}
+
+// asked are the links of the servers that were asked for, in their order.
+func (cs ConnState) asked() []string {
+	if len(cs.ChainRaws) > 0 {
+		return cs.ChainRaws
+	}
+	return []string{cs.ConnRaw}
+}
+
+// raws are those of all its servers, the permanent exit included.
+func (cs ConnState) raws() []string {
+	if cs.ExitRaw == "" {
+		return cs.asked()
+	}
+	return append(slices.Clone(cs.asked()), cs.ExitRaw)
 }
 
 // ─────────────────────────── tabs ───────────────────────────────

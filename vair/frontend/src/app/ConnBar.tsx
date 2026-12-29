@@ -152,10 +152,10 @@ export default function ConnBar({
           (conn.chain && conn.chain.length > 1 ? (
             <>
               chain:{' '}
-              {conn.chain.map((h: string, i: number) => (
+              {[...conn.chain, ...(conn.exit ? [conn.exit] : [])].map((h: string, i: number, hops: string[]) => (
                 <span key={i}>
                   <span>{h}</span>
-                  {i < conn.chain.length - 1 ? ' → ' : ''}
+                  {i < hops.length - 1 ? ' → ' : ''}
                 </span>
               ))}
               {checking ? '' : ' · ' + fmtUptime(uptime)}

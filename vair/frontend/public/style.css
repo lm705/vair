@@ -764,6 +764,8 @@ textarea.modal-input{resize:vertical;min-width:0}
 .modal-btns{display:flex;gap:8px;justify-content:flex-end;margin-top:6px}
 .modal-row{display:flex;align-items:center;justify-content:space-between;margin-bottom:12px}
 .modal-row-label{font-size:var(--modal-fs-base);color:var(--text)}
+.exit-set{display:flex;align-items:center;gap:8px;min-width:0;max-width:60%}
+.exit-name{font-size:var(--modal-fs-base);color:var(--dim);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 /* A setting's row at any width of the dialog or the side panel: the control
    stays beside the name while the name has 9em left, and goes under it, at the
    right, when it has not. Without this a long list ran out of the card. */

@@ -221,11 +221,20 @@ func (h *linkHealth) check(ctx context.Context, cs ConnState, cm *connManager, w
 		// A new connection takes a few round trips to its first answer.
 		hurry = min(max(5*time.Duration(autoLiveRtt.Load())*time.Millisecond, patienceLeast), askAgainAfter)
 	}
+	road := cm.legsNow().roadNow()
+	tried := road != nil && road.tried()
 	alive, rtt, why := askLive(ctx, cm, question{within: within, hurry: hurry, slow: slow})
 	if ctx.Err() != nil {
 		return linkUnknown, 0, ""
 	}
 	h.told = time.Now()
+	if alive && road != nil {
+		if (tried || road.tried()) && !road.heardSince(h.asked) {
+			alive, why = false, "the answer came over the server that is being tried"
+		} else {
+			rtt = cm.serverRTT(ctx, cs, rtt)
+		}
+	}
 	if _, away := sleptThrough(from, 20*time.Second); away {
 		h.fails, h.silent = 0, time.Time{}
 		return linkUnknown, 0, ""

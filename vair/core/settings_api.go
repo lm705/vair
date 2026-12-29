@@ -47,13 +47,13 @@ func GetSettings() AppSettings {
 // keepProgramOwned leaves the fields the program keeps itself as they are, for
 // a change that comes from a window: a star, the last connection, "a session was
 // active", the mode picked on the main window, the remote-access key, the
-// service-check list, AUTO. Each has a setter of its own.
+// service-check list, the permanent exit, AUTO. Each has a setter of its own.
 func keepProgramOwned(s *AppSettings, cur AppSettings) {
 	s.StatsTotalUp, s.StatsTotalDown = cur.StatsTotalUp, cur.StatsTotalDown
 	s.AutoConnect, s.AutoSwitch, s.AutoConnectOnStart = cur.AutoConnect, cur.AutoSwitch, cur.AutoConnectOnStart
 	s.Favorites = cur.Favorites
 	s.LastConnectedRaw, s.LastConnectedMode, s.LastSessionActive = cur.LastConnectedRaw, cur.LastConnectedMode, cur.LastSessionActive
-	s.LastConnectedChain = cur.LastConnectedChain
+	s.LastConnectedChain, s.PermanentExit = cur.LastConnectedChain, cur.PermanentExit
 	s.SelectedMode = cur.SelectedMode
 	s.RemoteToken = cur.RemoteToken
 	s.UnlockServices = cur.UnlockServices

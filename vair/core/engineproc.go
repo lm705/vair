@@ -226,7 +226,7 @@ func (s sessionParts) engines() []*engineProc {
 	}
 	if s.legs != nil {
 		s.legs.mu.Lock()
-		out = append(out, s.legs.now.engines...)
+		out = append(out, s.legs.now.running()...)
 		s.legs.mu.Unlock()
 	}
 	return out

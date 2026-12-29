@@ -56,8 +56,8 @@ func TestEveryServerHasAnEngineOfItsOwnBehindATunnel(t *testing.T) {
 		{"xray", "xray + sing-box", fakeWorks}, {"singbox", "sing-box", fakeSecond},
 	} {
 		p := tunPlan(t, row)
-		if p.engine != want.engine || p.enginesInTUN() != want.named {
-			t.Errorf("row %d: %s, %s", row, p.engine, p.enginesInTUN())
+		if p.engine != want.engine || p.engineNames(true) != want.named {
+			t.Errorf("row %d: %s, %s", row, p.engine, p.engineNames(true))
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		l, err := p.legBehindTUN(ctx, tunSession())

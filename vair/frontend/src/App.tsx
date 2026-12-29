@@ -55,7 +55,7 @@ import { HintHost } from './hints'
 import { countConfigs } from './i18n'
 import Inspector from './Inspector'
 import LinkConfirm from './LinkConfirm'
-import { chainErrText, dropText, privilegeErrText } from './reasons'
+import { chainErrText, dropText, endReasonText, privilegeErrText } from './reasons'
 import { IS_REMOTE, REMOTE_RESYNC } from './remote'
 import ReportModal from './ReportModal'
 import SettingsModal from './SettingsModal'
@@ -329,6 +329,21 @@ export default function App() {
     const src = (await QRService.ForConfig(idx)) || ''
     if (src) setQrSrc(src)
   }
+  // The permanent exit: the last server of every connection (core connect_exit.go).
+  const [exit, setExitShown] = useState({ key: '', name: '' })
+  useEffect(() => {
+    ConnService.PermanentExit().then(setExitShown)
+  }, [stg?.permanent_exit])
+  const exitOf = (idx: number) => {
+    const row = store.find(idx)
+    if (row && exit.key && row.key === exit.key) return 'is'
+    return row && ['wireguard', 'hysteria', 'hysteria2', 'tuic'].includes(row.proto) ? 'can' : ''
+  }
+  const setExit = (raw: string) =>
+    ConnService.SetPermanentExit(raw).then((why: string) => {
+      if (why) showToast(endReasonText(why, tt))
+      else showToast(tt(raw ? 'The permanent exit is set. It takes effect on the next connection.' : 'The permanent exit is removed. This takes effect on the next connection.'))
+    })
   const openHistory = useEvent((idx: number, raw: string) => setHistory({ idx, raw }))
   const openTabSettings = useEvent(() => (activeTab === 'main' ? setSourcesOpen(true) : setTabModalId(activeTab)))
   // Deleted at once, with an Undo on the notification for a minute: a tab of
@@ -354,6 +369,7 @@ export default function App() {
     },
     editOrView,
     rename: (idx) => setRenaming({ idx, raw: store.find(idx)?.raw || '' }),
+    setExit: (idx) => setExit(exitOf(idx) === 'is' ? '' : sel.rawOf(idx)),
     showQR,
     selectAll: sel.all,
     move: (idx, target) => moveRows(sel.or(idx).sort((x, y) => x - y), target, false),
@@ -511,6 +527,7 @@ export default function App() {
             sel={sel}
             lit={lit}
             lastKey={c.lastKey}
+            exitKey={exit.key}
             mode={c.selectedMode}
             onConnect={c.connect}
             onReconnect={c.reconnect}
@@ -608,6 +625,7 @@ export default function App() {
           selCount={sel.selected.size}
           canReorder={canReorder}
           removable={v.stats?.removable ?? 0}
+          exit={menu.kind === 'row' ? exitOf(menu.idx) : ''}
           qrScreen={caps?.qr_screen !== false}
           act={menuActs}
           lang={lang}
@@ -669,6 +687,8 @@ export default function App() {
           stg={stg}
           apply={settings.apply}
           refresh={settings.refresh}
+          exit={exit.name}
+          removeExit={() => setExit('')}
           outdated={conn?.status === 'connected' && !!conn.outdated}
           reconnecting={c.reconnecting}
           reconnect={c.reconnect}

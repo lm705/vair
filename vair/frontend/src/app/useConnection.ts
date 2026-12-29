@@ -26,7 +26,7 @@ export function useConnection(tt: TT, showToast: ShowToast, holdSetting: (patch:
   const old = useRef(false)
   const take = (cs: any) => {
     const up = cs?.status === 'connected'
-    const id = up ? (cs.chain_raws?.length ? cs.chain_raws.join(',') : cs.conn_raw || '') + '|' + cs.mode : ''
+    const id = up ? (cs.chain_raws?.length ? cs.chain_raws.join(',') : cs.conn_raw || '') + '|' + (cs.exit_raw || '') + '|' + cs.mode : ''
     if (session.id !== id) {
       session.id = id
       session.n++
@@ -120,8 +120,9 @@ export function useConnection(tt: TT, showToast: ShowToast, holdSetting: (patch:
   const copyConnected = () => {
     if (!conn) return
     const raws: string[] =
-      conn.chain_raws && conn.chain_raws.length > 0 ? conn.chain_raws : conn.conn_raw ? [conn.conn_raw] : []
+      conn.chain_raws && conn.chain_raws.length > 0 ? [...conn.chain_raws] : conn.conn_raw ? [conn.conn_raw] : []
     if (raws.length === 0) return
+    if (conn.exit_raw) raws.push(conn.exit_raw)
     copyText(raws.join('\n'))
     setCopied(true)
     setTimeout(() => setCopied(false), 1200)

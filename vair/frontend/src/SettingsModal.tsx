@@ -651,6 +651,8 @@ export default function SettingsModal({
   outdated,
   reconnecting,
   reconnect,
+  exit,
+  removeExit,
   onClose,
   notify,
   lang,
@@ -667,6 +669,8 @@ export default function SettingsModal({
   outdated: boolean
   reconnecting: boolean
   reconnect: () => void
+  exit: string // the permanent exit's name, '' without one
+  removeExit: () => void
   onClose: () => void
   notify: (msg: string) => void
   lang: string
@@ -2245,9 +2249,28 @@ export default function SettingsModal({
               <span className="modal-row-label">{tt('Keep open connections when changing servers')}</span>
               <Toggle on={!!stg.keep_connections} onChange={(v) => apply({ keep_connections: v })} />
             </div>
-            {hint('What happens to the connections that are open when you choose another server yourself: in the table or with "Switch now" in the AUTO panel. Applies from the next change of server. "Switch now" tries up to 8 servers one after another, and when none of them answers, the current connection stays. For the servers that AUTO leaves by itself there is a setting of its own in the AUTO panel. In TUN mode a server in the local network or at an IPv6 address is an exception: before the change to it the current connection ends, with everything that is open.', [
+            {hint('What happens to the connections that are open when you choose another server yourself: in the table or with "Switch now" in the AUTO panel. Applies from the next change of server. "Switch now" tries up to 8 servers one after another, and when none of them answers, the current connection stays. For the servers that AUTO leaves by itself there is a setting of its own in the AUTO panel. With a permanent exit the open connections go on through the new server in both states. In TUN mode a server in the local network or at an IPv6 address is an exception: before the change to it the current connection ends, with everything that is open.', [
               whenOn('the new server is checked while the current one is still in use. Then new connections go through the new one, and the open ones finish on the old one. A connection that carries nothing for 5 minutes is closed. If the server you have chosen does not answer, the current connection stays.'),
               whenOff('the new server is checked for up to 5 seconds while the current one is still in use. As soon as it answers, all connections end, and programs open them again through it; UDP flows go on through it. Nothing goes through the old one any more. If the server you have chosen does not answer, the current connection ends, and the connection bar shows the reason.', true),
+            ])}
+            </Group>
+            <Group>
+            <div className="modal-row">
+              <span className="modal-row-label">{tt('Permanent exit')}</span>
+              <span className="exit-set">
+                <span className="exit-name" title={exit}>
+                  {exit || tt('not set')}
+                </span>
+                {exit && (
+                  <button className="btn ghost sm" onClick={removeExit}>
+                    {tt('Remove')}
+                  </button>
+                )}
+              </span>
+            </div>
+            {hint('The last server of every connection: your computer → the server you or AUTO connect to → the permanent exit → the internet. Sites see its address. Set in the menu of a row in the table, for WireGuard, Hysteria, Hysteria2 and TUIC servers; the servers before it have to carry UDP. Vair reaches the exit only through them, and never straight when they do not answer. The exceptions are the exit\'s own CONNECT and test buttons in the table: these go straight to it. Tests of several servers leave it out. Takes effect on the next connection.', [
+              opt('A server', 'when the server before it is changed, by you or by AUTO, the open connections go on through the new one: for the sites nothing changes. When the exit itself stops answering, nothing opens until it is back or removed here.'),
+              opt('Not set', 'sites see the address of the server you or AUTO connect to.', true),
             ])}
             </Group>
             <Group>

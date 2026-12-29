@@ -7,6 +7,7 @@ import (
 	"net/netip"
 	"time"
 
+	"vair/internal/enginecfg"
 	"vair/internal/link"
 )
 
@@ -62,11 +63,17 @@ type besideLeg struct {
 	ports    proxyPorts   // of a proxy session
 	legs     *legSwitch   // of that session
 	expected *expectation // in a tunnel, which has to let the server out
+	// road is set where only the way to the exit changes: leg are the servers before
+	// it then (connect_exit.go).
+	road *road
 }
 
 // drop is for one that has not taken over. It ends, unless connections have been
 // opened over it meanwhile (legSwitch.offer).
 func (b *besideLeg) drop() {
+	if b.road != nil {
+		b.road.withdraw(b.leg)
+	}
 	if b.legs == nil || !b.legs.withdraw(b.leg) {
 		b.leg.stop()
 	}
@@ -108,6 +115,9 @@ func (p *connPlan) handOver(ctx context.Context, cm *connManager) error {
 	if was.NoAnswer && !p.standby {
 		p.keepOpen = false // nothing there to keep
 	}
+	if p.sameExit(parts.legs) != nil {
+		p.keepOpen, p.stay = true, true // none of them is touched
+	}
 	if p.ready == nil {
 		trying(p.name)
 		defer trying("")
@@ -146,7 +156,8 @@ func (p *connPlan) unfit(was ConnState, parts sessionParts) string {
 		return "the tunnel is bound to its server"
 	case p.mode == ModeProxy && parts.legs.listeners != proxyListeners():
 		return "the local ports have changed"
-	case len(p.entries) == 1 && len(was.ChainRaws) == 0 && link.NodeBody(p.entries[0].Raw) == link.NodeBody(was.ConnRaw):
+	case !p.standby && len(p.entries) == 1 && len(was.ChainRaws) == 0 &&
+		sameServer(p.entries[0].Raw, was.ConnRaw) && sameServer(p.fixed, was.ExitRaw):
 		return "it is the same server"
 	}
 	return ""
@@ -168,13 +179,26 @@ func (p *connPlan) startBeside(ctx context.Context, cm *connManager) error {
 	if why := p.unfit(was, parts); why != "" {
 		return fmt.Errorf("%w: %s", errNewSession, why)
 	}
+	r := p.sameExit(parts.legs)
 	if err := p.prepare(ctx); err != nil {
 		return err
 	}
-	if p.mode == ModeTUN {
-		return p.startBesideTunnel(ctx, was, parts.legs)
+	if r != nil {
+		err := p.startBesideRoad(ctx, was, parts.legs, r)
+		if err == nil || !errors.Is(err, errExitSilent) && !errors.Is(err, errOtherSettings) {
+			return err
+		}
+		vlog("info", "%s: %v — the exit is connected anew", p.name, err)
 	}
-	return p.startBesideProxy(ctx, was, parts.legs)
+	start := p.startBesideProxy
+	if p.mode == ModeTUN {
+		start = p.startBesideTunnel
+	}
+	err := start(ctx, was, parts.legs)
+	if err == nil && r != nil {
+		exitStays.Store(link.NodeBody(p.exit.Raw), true)
+	}
+	return err
 }
 
 func (p *connPlan) startBesideProxy(ctx context.Context, was ConnState, legs *legSwitch) error {
@@ -195,33 +219,45 @@ func (p *connPlan) startBesideProxy(ctx context.Context, was ConnState, legs *le
 	return nil
 }
 
-func (p *connPlan) startBesideTunnel(ctx context.Context, was ConnState, legs *legSwitch) error {
+// letOut has the tunnel let the new server out before anything dials it. session is
+// what its engine is built from.
+func (p *connPlan) letOut(ctx context.Context, legs *legSwitch, b *besideLeg) (session *enginecfg.Session, err error) {
 	servers := p.nodes[0].Dials()
 	for _, s := range servers {
 		// The block and the routes make exceptions for one in the local network
 		// or over IPv6 when the tunnel starts.
 		if !publicIPv4(s) {
-			return fmt.Errorf("%w: the server is not at a public IPv4 address", errNewSession)
+			return nil, fmt.Errorf("%w: the server is not at a public IPv4 address", errNewSession)
 		}
 	}
 	session, ok := legs.tunnel.fits(p.nodes)
 	if !ok {
-		return fmt.Errorf("%w: the settings of the tunnel have changed", errNewSession)
+		return nil, fmt.Errorf("%w: the settings of the tunnel have changed", errNewSession)
 	}
+	b.expected = legs.expect(servers...)
+	if err := legs.tunnel.lead(legs); err != nil {
+		err = fmt.Errorf("%w: %v", errNewSession, err)
+		b.release()
+		return nil, err
+	}
+	if !pause(ctx, tunnelTakesFiles) {
+		b.release()
+		return nil, ctx.Err()
+	}
+	return session, nil
+}
 
-	// The new server is let out around the tunnel before anything dials it.
-	b := &besideLeg{session: was.Session, legs: legs, expected: legs.expect(servers...)}
+func (p *connPlan) startBesideTunnel(ctx context.Context, was ConnState, legs *legSwitch) error {
+	b := &besideLeg{session: was.Session, legs: legs}
+	session, err := p.letOut(ctx, legs, b)
+	if err != nil {
+		return err
+	}
 	defer func() {
 		if p.ready == nil {
 			b.release()
 		}
 	}()
-	if err := legs.tunnel.lead(legs); err != nil {
-		return fmt.Errorf("%w: %v", errNewSession, err)
-	}
-	if !pause(ctx, tunnelTakesFiles) {
-		return ctx.Err()
-	}
 	next, err := p.legBehindTUN(ctx, session)
 	if err != nil {
 		return err
@@ -262,13 +298,22 @@ func (p *connPlan) moveOver(ctx context.Context, cm *connManager) error {
 	// New connections go to the new server from here on.
 	noteSessionEnded(was, parts.counter)
 	keepCount(parts.counter)
-	left := parts.legs.follow(b.leg)
-	parts.counter = b.leg.counter
+	var left *leg
+	var leaveRoad func()
+	if b.road != nil {
+		leaveRoad = b.takeRoad(p.nodes)
+		parts.counter.begin()
+	} else {
+		left = parts.legs.follow(b.leg)
+		parts.counter = b.leg.counter
+	}
 	b.release()
 
 	var st ConnState
 	if p.mode == ModeTUN {
-		parts.hopHTTPPort = b.leg.http
+		if b.road == nil {
+			parts.hopHTTPPort = b.leg.http
+		}
 		st = p.state(ConnConnected)
 		st.TUNIface = was.TUNIface
 	} else {
@@ -282,6 +327,9 @@ func (p *connPlan) moveOver(ctx context.Context, cm *connManager) error {
 	// Not before the session has its new number: an engine that ends is the end of
 	// the old one (watchSession).
 	switch {
+	case b.road != nil:
+		how = "the exit stays, reached over " + b.leg.name
+		go leaveRoad()
 	case p.standby:
 		since := p.silent
 		if since.IsZero() {
@@ -293,7 +341,10 @@ func (p *connPlan) moveOver(ctx context.Context, cm *connManager) error {
 	default:
 		go parts.legs.dropOld("another has been chosen")
 	}
-	if err := verifyCarriesTraffic(ctx, cm, session, p.mode); err != nil {
+	if b.road != nil {
+		// The exit has answered over it, and that is all that has changed.
+		cm.passed(session, p.mode, 0)
+	} else if err := verifyCarriesTraffic(ctx, cm, session, p.mode); err != nil {
 		return err
 	}
 	p.holds(cm, session, parts, was.TUNIface)

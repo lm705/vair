@@ -29,7 +29,12 @@ import (
 //
 // Static hosts come before DNS, so a server can be pinned to an address when
 // its name does not resolve.
-func preResolveHost(n *link.Node) error {
+func preResolveHost(n *link.Node) error { return nameLookup(lookupServerIP).resolve(n) }
+
+// nameLookup is where a server's name is asked for.
+type nameLookup func(ctx context.Context, host string) ([]net.IP, error)
+
+func (look nameLookup) resolve(n *link.Node) error {
 	if n == nil {
 		return nil
 	}
@@ -45,7 +50,7 @@ func preResolveHost(n *link.Node) error {
 	}
 	if d := n.XHTTPDownload(); d.Address() != "" {
 		ip := d.Address()
-		if err := resolveHostIntoSNI(&ip, nil); err != nil {
+		if err := look.intoSNI(&ip, nil); err != nil {
 			return err
 		}
 		if ip != d.Address() {
@@ -58,7 +63,7 @@ func preResolveHost(n *link.Node) error {
 		if n.Vless == nil {
 			return nil
 		}
-		if err := resolveHostIntoSNI(&n.Vless.Host, &n.Vless.SNI); err != nil {
+		if err := look.intoSNI(&n.Vless.Host, &n.Vless.SNI); err != nil {
 			return err
 		}
 		n.Host = n.Vless.Host
@@ -66,7 +71,7 @@ func preResolveHost(n *link.Node) error {
 		if n.Trojan == nil {
 			return nil
 		}
-		if err := resolveHostIntoSNI(&n.Trojan.Host, &n.Trojan.SNI); err != nil {
+		if err := look.intoSNI(&n.Trojan.Host, &n.Trojan.SNI); err != nil {
 			return err
 		}
 		n.Host = n.Trojan.Host
@@ -74,7 +79,7 @@ func preResolveHost(n *link.Node) error {
 		if n.Vmess == nil {
 			return nil
 		}
-		if err := resolveHostIntoSNI(&n.Vmess.Host, &n.Vmess.SNI); err != nil {
+		if err := look.intoSNI(&n.Vmess.Host, &n.Vmess.SNI); err != nil {
 			return err
 		}
 		n.Host = n.Vmess.Host
@@ -84,7 +89,7 @@ func preResolveHost(n *link.Node) error {
 		}
 		// Shadowsocks doesn't use TLS so there's no SNI field to preserve —
 		// we just resolve the host in place and pass nil for the SNI sink.
-		if err := resolveHostIntoSNI(&n.SS.Host, nil); err != nil {
+		if err := look.intoSNI(&n.SS.Host, nil); err != nil {
 			return err
 		}
 		n.Host = n.SS.Host
@@ -95,7 +100,7 @@ func preResolveHost(n *link.Node) error {
 		// Hysteria2 is QUIC-over-TLS: carry the original hostname into SNI
 		// (sing-box writes it to tls.server_name) so the cert still
 		// validates after the host is swapped for a numeric IP.
-		if err := resolveHostIntoSNI(&n.Hysteria2.Host, &n.Hysteria2.SNI); err != nil {
+		if err := look.intoSNI(&n.Hysteria2.Host, &n.Hysteria2.SNI); err != nil {
 			return err
 		}
 		n.Host = n.Hysteria2.Host
@@ -104,7 +109,7 @@ func preResolveHost(n *link.Node) error {
 			return nil
 		}
 		// TUIC is QUIC-over-TLS — same SNI carry-over as Hysteria2.
-		if err := resolveHostIntoSNI(&n.TUIC.Host, &n.TUIC.SNI); err != nil {
+		if err := look.intoSNI(&n.TUIC.Host, &n.TUIC.SNI); err != nil {
 			return err
 		}
 		n.Host = n.TUIC.Host
@@ -113,7 +118,7 @@ func preResolveHost(n *link.Node) error {
 			return nil
 		}
 		// TLS over TCP: the server's name goes on in SNI, as for Hysteria2.
-		if err := resolveHostIntoSNI(&n.AnyTLS.Host, &n.AnyTLS.SNI); err != nil {
+		if err := look.intoSNI(&n.AnyTLS.Host, &n.AnyTLS.SNI); err != nil {
 			return err
 		}
 		n.Host = n.AnyTLS.Host
@@ -122,7 +127,7 @@ func preResolveHost(n *link.Node) error {
 			return nil
 		}
 		// QUIC over TLS — the same SNI carry-over as Hysteria2.
-		if err := resolveHostIntoSNI(&n.Hysteria.Host, &n.Hysteria.SNI); err != nil {
+		if err := look.intoSNI(&n.Hysteria.Host, &n.Hysteria.SNI); err != nil {
 			return err
 		}
 		n.Host = n.Hysteria.Host
@@ -131,7 +136,7 @@ func preResolveHost(n *link.Node) error {
 			return nil
 		}
 		// No name in a WireGuard handshake: the address is all there is.
-		if err := resolveHostIntoSNI(&n.WireGuard.Host, nil); err != nil {
+		if err := look.intoSNI(&n.WireGuard.Host, nil); err != nil {
 			return err
 		}
 		n.Host = n.WireGuard.Host
@@ -143,7 +148,7 @@ func preResolveHost(n *link.Node) error {
 		if n.Proxy.TLS {
 			sni = &n.Proxy.SNI
 		}
-		if err := resolveHostIntoSNI(&n.Proxy.Host, sni); err != nil {
+		if err := look.intoSNI(&n.Proxy.Host, sni); err != nil {
 			return err
 		}
 		n.Host = n.Proxy.Host
@@ -151,7 +156,7 @@ func preResolveHost(n *link.Node) error {
 		if n.JSON == nil {
 			return nil
 		}
-		if err := preResolveJSON(n.JSON); err != nil {
+		if err := look.resolveJSON(n.JSON); err != nil {
 			return err
 		}
 		n.Host = n.JSON.Host
@@ -163,10 +168,14 @@ func preResolveHost(n *link.Node) error {
 // not waited for any longer than ctx: the lookup then ends by itself, and the
 // nodes are not to be used again.
 func resolveServers(ctx context.Context, nodes ...*link.Node) error {
+	return nameLookup(lookupServerIP).resolveAll(ctx, nodes...)
+}
+
+func (look nameLookup) resolveAll(ctx context.Context, nodes ...*link.Node) error {
 	done := make(chan error, 1)
 	go func() {
 		for _, n := range nodes {
-			if err := preResolveHost(n); err != nil {
+			if err := look.resolve(n); err != nil {
 				if len(nodes) > 1 {
 					err = fmt.Errorf("%s: %w", n.Name, err)
 				}
@@ -208,7 +217,7 @@ func keepHostHeader(sp *link.StreamParams, server string) {
 // pointers to a host and an SNI field, replaces the host in-place with an
 // address, and preserves the original hostname in SNI (only if SNI was
 // previously empty) so TLS still validates against the right cert.
-func resolveHostIntoSNI(host, sni *string) error {
+func (look nameLookup) intoSNI(host, sni *string) error {
 	if host == nil || *host == "" {
 		return nil
 	}
@@ -240,7 +249,7 @@ func resolveHostIntoSNI(host, sni *string) error {
 	// getting through.
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	ips, err := lookupServerIP(ctx, orig)
+	ips, err := look(ctx, orig)
 	if err != nil {
 		return fmt.Errorf("resolve %s: %w", orig, err)
 	}
@@ -268,6 +277,11 @@ var serverResolver = &net.Resolver{PreferGo: true}
 // straight to them rather than waiting on it again — an AUTO sweep would
 // otherwise pay the timeout at every candidate.
 func lookupServerIP(ctx context.Context, host string) ([]net.IP, error) {
+	return lookupOnce(ctx, host, lookupServerIPUncached)
+}
+
+// lookupOnce has look asked for a name that has not been looked up lately.
+func lookupOnce(ctx context.Context, host string, look nameLookup) ([]net.IP, error) {
 	key := strings.ToLower(host)
 	serverIPCache.Lock()
 	c, ok := serverIPCache.m[key]
@@ -276,7 +290,7 @@ func lookupServerIP(ctx context.Context, host string) ([]net.IP, error) {
 	if ok && (age < serverIPCacheTTL || age < serverIPKept && silentTunnel.Load() > 0) {
 		return c.ips, nil
 	}
-	ips, err := lookupServerIPUncached(ctx, host)
+	ips, err := look(ctx, host)
 	if err == nil && len(ips) > 0 {
 		serverIPCache.Lock()
 		if len(serverIPCache.m) >= serverIPCacheMax {
@@ -380,16 +394,16 @@ func bootstrapResolver(server string) *net.Resolver {
 	return netprobe.PlainResolver(net.JoinHostPort(server, bootstrapDNSPort))
 }
 
-// preResolveJSON is preResolveHost for a raw outbound: the server's name is
+// resolveJSON is resolve for a raw outbound: the server's name is
 // resolved here, by this program, and written into the outbound as an address,
 // so the engine never has to look it up — under a standing block its lookups
 // would not get out. With TLS, the name moves into the server name the
 // certificate is checked against, unless one is already set.
-func preResolveJSON(p *link.JSONParams) error {
+func (look nameLookup) resolveJSON(p *link.JSONParams) error {
 	host := p.Host
 	sni := link.JSONSNI(p)
 	before := sni
-	if err := resolveHostIntoSNI(&host, &sni); err != nil {
+	if err := look.intoSNI(&host, &sni); err != nil {
 		return err
 	}
 	if host == p.Host {

@@ -122,8 +122,10 @@ func serverHosts(cs ConnState) []string {
 		seen[h] = true
 		out = append(out, h)
 	}
-	if cs.ConnRaw != "" {
-		note(cs.ConnRaw)
+	for _, raw := range []string{cs.ConnRaw, permanentExit()} {
+		if raw != "" {
+			note(raw)
+		}
 	}
 	entries := loadTabEntries(activeTabID())
 	if len(entries) > 2000 {

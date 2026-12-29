@@ -16,7 +16,7 @@ var forWeb = []string{
 	"ConfigService: Count Window Stats Reload BuildConfigURL ConfigToForm AddConfig UpdateConfig Indices RawsAll RawsFor " +
 		"DeleteFailed ToggleFavorite Favorites RemoveFavorites RestoreFavorites RenameEntry MoveEntries DeleteEntries UndoDelete " +
 		"IndicesOf ReadPaste BeginPaste PasteChunk EndPaste DeleteDuplicatesOf History HistoryRaw",
-	"ConnService: Connect Reconnect Disconnect ReleaseBlock State SessionInfo LastKey CheckExit PingLive ConnectChain AppInfo",
+	"ConnService: Connect Reconnect Disconnect ReleaseBlock State SessionInfo LastKey CheckExit PingLive ConnectChain PermanentExit SetPermanentExit AppInfo",
 	"ConnectionsService: List Totals ClearTotals Tracking SetTracking MissedEarlier Bypass",
 	"DPIService: Status SetEnabled SetPart UpdateBundle Manifest StartPick CancelPick PickStatus UsePreset StartVPNPick " +
 		"CancelVPNPick VPNPickStatus UseVPNStrategy",

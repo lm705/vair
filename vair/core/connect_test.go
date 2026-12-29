@@ -298,7 +298,7 @@ func TestAChainOfBothEnginesIsTakenInTUN(t *testing.T) {
 		"hysteria2://p@192.0.2.13:443?sni=example.com#h")
 	for _, rows := range [][]int{{0, 1}, {1, 0}} {
 		p, why := tryPlan(ModeTUN, rows...)
-		if why != "" || len(p.halves) != 2 || p.enginesInTUN() != "xray + sing-box" {
+		if why != "" || len(p.halves) != 2 || p.engineNames(true) != "xray + sing-box" {
 			t.Errorf("rows %v: %q, %+v", rows, why, p)
 		}
 	}

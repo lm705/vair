@@ -39,6 +39,7 @@ type Props = {
   stale: boolean // see RowStore.stale: drawn, not to be acted on
   isNew: boolean
   last: boolean // the configuration that last connected
+  exit: boolean // the permanent exit
   lit: '' | 'proxy' | 'tun' // part of the session, in this mode
   on: '' | 'on' | 'hop' // it can be disconnected here; a hop of a chain, elsewhere
   moving: boolean
@@ -204,6 +205,11 @@ function ConfigRow(p: Props) {
             {p.last && (
               <span className="last-badge" title="Last connected config">
                 last
+              </span>
+            )}
+            {p.exit && (
+              <span className="last-badge" title="Permanent exit: every connection ends at this server">
+                exit
               </span>
             )}
           </div>

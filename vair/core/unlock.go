@@ -101,6 +101,9 @@ func UnlockCheck(tabID, sort, filter string, proto []string, indices []int, raws
 	s := &unlockSweep{run: run, services: picked}
 	for _, e := range entries {
 		es := e.snap()
+		if len(entries) > 1 && isPermanentExit(es.Raw) {
+			continue
+		}
 		s.rows = append(s.rows, &UnlockResult{Index: es.Index, Raw: es.Raw, Name: es.Name, State: map[string]string{}})
 	}
 	unlockLast.Lock()

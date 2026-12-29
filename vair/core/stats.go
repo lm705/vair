@@ -54,6 +54,10 @@ type trafficCounter struct {
 	SkippedUp   atomic.Int64
 	SkippedDown atomic.Int64
 
+	// What was counted before the present session, when that goes on with the same
+	// exit (begin).
+	beforeUp, beforeDown atomic.Int64
+
 	// ServerDown is the part of Down that can only have come from the server:
 	// a connection's bytes back count here once it has received more than
 	// serverReplyMin. Below that it may be nothing but the engine's own reply
@@ -85,7 +89,15 @@ func skipUncounted(c *trafficCounter) {
 // counted is the session's traffic as statistics saw it: without what crossed
 // while they were off.
 func (c *trafficCounter) counted() (up, down int64) {
-	return c.Up.Load() - c.SkippedUp.Load(), c.Down.Load() - c.SkippedDown.Load()
+	return c.Up.Load() - c.SkippedUp.Load() - c.beforeUp.Load(), c.Down.Load() - c.SkippedDown.Load() - c.beforeDown.Load()
+}
+
+// begin has counted start from zero, for a session that goes on with the counter of
+// the one before.
+func (c *trafficCounter) begin() {
+	up, down := c.counted()
+	c.beforeUp.Add(up)
+	c.beforeDown.Add(down)
 }
 
 // statsTick is one second of the stats ticker, apart from the broadcast: it

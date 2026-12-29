@@ -38,6 +38,7 @@ export const SESSION_NOTES = [
   tt0('Without TUN DNS leak protection the names of the sites behind the tunnel go to the system resolver, outside it, by design, so there is nothing to test. Turn DNS leak protection on to have it checked.'),
   tt0('The hops of the chain differ; this is the weakest of them.'),
   tt0('Server certificate'),
+  tt0('Permanent exit'),
   // Proxy-mode rows and the kill-switch note (core session_api).
   tt0('Protection'),
   tt0('DPI-bypass sites around the VPN'),

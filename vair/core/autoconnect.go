@@ -580,7 +580,12 @@ func (s *autoSupervisor) nobody(cs ConnState, r autoRules, f standbyResult) {
 		s.pauses.clear()
 	}
 	broadcastAuto("health", cs.EntryName, cs.ConnRaw, "no other server answers")
-	if markNoAnswer(s.cm, cs.Session, true) {
+	if f.exit {
+		if markNoAnswer(s.cm, cs.Session, true) {
+			vlog("warning", "auto: %s does not answer over any server — the connection stays up", cs.Exit)
+			desktopNotify("Vair", notifyExitSilent(cs.Exit))
+		}
+	} else if markNoAnswer(s.cm, cs.Session, true) {
 		vlog("warning", "auto: %s does not answer, and neither do the others — the connection stays up", cs.EntryName)
 		desktopNotify("Vair", notifyNobody(cs.EntryName))
 	}
@@ -593,7 +598,23 @@ func (s *autoSupervisor) nobody(cs ConnState, r autoRules, f standbyResult) {
 // the block it holds, and says that nothing answers.
 func (s *autoSupervisor) alone(cs ConnState, gen int64) {
 	s.health.fails = 0
-	if e, tab, ok := memEntryByRaw(cs.ConnTab, cs.ConnRaw); ok {
+	e, tab, ok := memEntryByRaw(cs.ConnTab, cs.ConnRaw)
+	if ok && cs.Exit != "" {
+		// The server alone would say nothing about the exit.
+		c := autoCand{entry: e, tabID: tab, raw: cs.ConnRaw}
+		ctx, done := beginAttempt(gen)
+		p, err := s.beside(ctx, c, cs.Mode)
+		done()
+		if err == nil {
+			s.take(cs, "auto: the connection stopped answering", func() bool {
+				s.leaving = autoLeaving{ready: p}
+				defer func() { s.leaving = autoLeaving{} }()
+				return s.connect(c, cs.Mode, gen, "reconnected")
+			})
+			p.dropReady()
+			return
+		}
+	} else if ok {
 		if n, err := testableNode(cs.ConnRaw); err == nil && pingOutsideTable(context.Background(), n) >= 0 {
 			vlog("info", "auto: %s answers outside the connection — connecting again", cs.EntryName)
 			s.take(cs, "auto: the connection stopped answering", func() bool {

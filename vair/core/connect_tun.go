@@ -54,23 +54,26 @@ func (p *connPlan) startTUN(ctx context.Context, cm *connManager) error {
 }
 
 func (p *connPlan) tunFacts(session *enginecfg.Session) *sessionFacts {
-	facts := tunFacts(session, p.enginesInTUN())
+	facts := tunFacts(session, p.engineNames(true))
 	facts.recipe = p.recipe(session)
 	return facts
-}
-
-// enginesInTUN is what the session panel calls the engines of a tunnel to this
-// server.
-func (p *connPlan) enginesInTUN() string {
-	if p.engine == "singbox" {
-		return "sing-box"
-	}
-	return "xray + sing-box"
 }
 
 // legBehindTUN starts what has the connection to the server: an engine, or the
 // two of a chain that needs both.
 func (p *connPlan) legBehindTUN(ctx context.Context, session *enginecfg.Session) (*leg, error) {
+	start := p.startServer
+	if p.exit != nil {
+		start = p.startExitServer
+	} else if len(p.halves) == 2 {
+		start = p.startChainServer
+	}
+	return p.legOfHop(ctx, session, start)
+}
+
+// legOfHop is a leg whose engines take the login of the hop. start starts them; the
+// last port is for the one between two halves.
+func (p *connPlan) legOfHop(ctx context.Context, session *enginecfg.Session, start func(context.Context, *enginecfg.Session, *leg, int) error) (*leg, error) {
 	var ports [3]int
 	for i := range ports {
 		var err error
@@ -80,10 +83,6 @@ func (p *connPlan) legBehindTUN(ctx context.Context, session *enginecfg.Session)
 	}
 	l := p.newLeg(ports[0], ports[1])
 	l.ask = func() *http.Transport { return makeSharedTransport(l.http, proxyAuthUser, proxyAuthPass) }
-	start := p.startServer
-	if len(p.halves) == 2 {
-		start = p.startChainServer
-	}
 	if err := start(ctx, session, l, ports[2]); err != nil {
 		l.stop()
 		return nil, err
@@ -92,7 +91,7 @@ func (p *connPlan) legBehindTUN(ctx context.Context, session *enginecfg.Session)
 }
 
 func (p *connPlan) startServer(ctx context.Context, session *enginecfg.Session, l *leg, _ int) error {
-	cfg := session.BehindTUN(p.engine, p.nodes, l.http, l.socks)
+	cfg := p.serverConfig(session, l.http, l.socks)
 	if cfg == nil {
 		return fmt.Errorf("%s: this configuration cannot be built", p.engine)
 	}
@@ -109,12 +108,26 @@ func (p *connPlan) startServer(ctx context.Context, session *enginecfg.Session, 
 	if err := engine.listening(ctx, l.http, within); err != nil {
 		return err
 	}
-	vlog("info", "TUN: %s on :%d/%d for %s", engine.name, l.http, l.socks, p.nodes[0].Network)
+	vlog("info", "%s on :%d/%d for %s", engine.name, l.http, l.socks, p.nodes[0].Network)
 	return nil
 }
 
+func (p *connPlan) serverConfig(session *enginecfg.Session, http, socks int) map[string]interface{} {
+	if p.exit != nil {
+		return session.RoadEngine(p.engine, p.road, http, socks)
+	}
+	return session.BehindTUN(p.engine, p.nodes, http, socks)
+}
+
+func (p *connPlan) chainConfigs(session *enginecfg.Session, http, socks, bridge int) (up, down map[string]interface{}) {
+	if p.exit != nil {
+		return session.RoadEngines(p.halves[0], p.halves[1], http, socks, bridge)
+	}
+	return session.ChainBehindTUN(p.halves[0], p.halves[1], http, socks, bridge)
+}
+
 func (p *connPlan) startChainServer(ctx context.Context, session *enginecfg.Session, l *leg, bridge int) error {
-	up, down := session.ChainBehindTUN(p.halves[0], p.halves[1], l.http, l.socks, bridge)
+	up, down := p.chainConfigs(session, l.http, l.socks, bridge)
 	if up == nil || down == nil {
 		return errors.New("chain: this chain cannot be built")
 	}

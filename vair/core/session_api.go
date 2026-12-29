@@ -173,10 +173,7 @@ func captureSessionFacts(engine string) *sessionFacts {
 // with the settings of f, "" when the connection has no such handshake. Of a
 // chain, the first server: the only one the provider sees.
 func helloFingerprint(cs ConnState, f *sessionFacts) string {
-	raws := cs.ChainRaws
-	if len(raws) == 0 {
-		raws = []string{cs.ConnRaw}
-	}
+	raws := cs.raws()
 	nodes := make([]*link.Node, 0, len(raws))
 	for _, r := range raws {
 		n, err := link.ParseNode(r)
@@ -191,10 +188,7 @@ func helloFingerprint(cs ConnState, f *sessionFacts) string {
 // certRow is how the session's server certificate is checked. For a chain, the
 // weakest of its hops, with a note that they differ.
 func certRow(cs ConnState) (SessionFactRow, bool) {
-	raws := cs.ChainRaws
-	if len(raws) == 0 {
-		raws = []string{cs.ConnRaw}
-	}
+	raws := cs.raws()
 	rank := map[string]int{"not checked (allowInsecure)": 0, "checked against the name in the link": 1, "checked": 2, "pinned (SHA-256)": 3, "REALITY key": 3}
 	worst, seen := "", map[string]bool{}
 	for _, r := range raws {
@@ -337,6 +331,9 @@ func SessionInfo() SessionInfoDTO {
 		)
 		if len(cs.Chain) > 1 {
 			conn = append(conn, SessionFactRow{Label: "Chain", Value: strings.Join(cs.Chain, " → ")})
+		}
+		if cs.Exit != "" {
+			conn = append(conn, SessionFactRow{Label: "Permanent exit", Value: cs.Exit})
 		}
 		if cs.TUNIface != "" {
 			conn = append(conn, SessionFactRow{Label: "Interface", Value: cs.TUNIface})

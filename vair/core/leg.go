@@ -32,7 +32,10 @@ type leg struct {
 	http      int              // the engine's ports
 	socks     int
 	nodes     []*link.Node
-	servers   []string // the addresses it dials
+	servers   []string // the addresses it dials; road's, when it has one
+	// road is what the engine reaches its server over, when that is the last of
+	// several and the ones before it can change (road.go).
+	road *road
 	// ask is the way to the server past the routing rules, for a question
 	// whether it answers; nil without one.
 	ask     func() *http.Transport
@@ -71,7 +74,25 @@ func (l *leg) stop() {
 			e.stop()
 		}()
 	}
+	if l.road != nil {
+		l.road.close()
+	}
 	wg.Wait()
+}
+
+// running are the engines it cannot do without.
+func (l *leg) running() []*engineProc {
+	if l.road == nil {
+		return l.engines
+	}
+	return append(slices.Clone(l.engines), l.road.has().engines...)
+}
+
+func (l *leg) dials() []string {
+	if l.road == nil {
+		return l.servers
+	}
+	return l.road.servers()
 }
 
 // answers asks the server for the check address.
@@ -82,7 +103,7 @@ func (l *leg) answers(ctx context.Context, address string) (ok bool, why string)
 
 // stopped reports whether an engine of it has ended by itself.
 func (l *leg) stopped() bool {
-	for _, e := range l.engines {
+	for _, e := range l.running() {
 		select {
 		case <-e.gone:
 			return true
@@ -285,9 +306,9 @@ func (s *legSwitch) refuses(dest string) bool {
 }
 
 func (s *legSwitch) serversLocked() []string {
-	out := slices.Clone(s.now.servers)
+	out := slices.Clone(s.now.dials())
 	for _, l := range s.old {
-		out = append(out, l.servers...)
+		out = append(out, l.dials()...)
 	}
 	return out
 }
@@ -503,8 +524,9 @@ const trickleBytes = 64 << 10 // in relayQuiet
 // drain looks after an earlier server until the last connection on it is over,
 // or the server is.
 func (s *legSwitch) drain(l *leg) {
-	died := make(chan struct{}, len(l.engines))
-	for _, e := range l.engines {
+	engines := l.running()
+	died := make(chan struct{}, len(engines))
+	for _, e := range engines {
 		go func() {
 			<-e.gone
 			died <- struct{}{}

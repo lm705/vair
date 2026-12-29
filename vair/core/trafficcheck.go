@@ -57,11 +57,7 @@ func verifyCarriesTraffic(asked context.Context, cm *connManager, session uint64
 			}
 		}()
 	}
-	// A new session has no verdict yet. Without this the panel went on showing
-	// the last session's — "does not apply" from a proxy session over a TUN one —
-	// until this session's check came in. A new run, so that a check of the
-	// last session still probing cannot write over it either.
-	setLeakResultOf(newLeakRun(), leakcheck.Result{Verdict: leakcheck.NotRun})
+	forgetLeakResult()
 	cause := causeUnknown
 	// TUN: no question to the tunnel before the system sends anything into it
 	// (tunroute.go). A route that ends up somewhere else fails the session
@@ -99,19 +95,7 @@ func verifyCarriesTraffic(asked context.Context, cm *connManager, session uint64
 			return errOvertaken
 		}
 		if alive {
-			cm.mu.Lock()
-			if cm.state.Session == session {
-				cm.state.Checking = false
-			}
-			cm.mu.Unlock()
-			state.broadcast(SSEEvent{Type: "conn_update", Payload: cm.snap()})
-			noteLiveRTT(cm.snap(), rtt)
-			if mode == ModeTUN {
-				go noteIPv6Reachability(cm, session)
-			}
-			go runLeakCheckAfterConnect(cm, session, mode)
-			// What the program put off until there was a tunnel to carry it.
-			afterSessionUp()
+			cm.passed(session, mode, rtt)
 			return nil
 		}
 		// Where the request stopped: a name that never resolved, a connection
@@ -162,6 +146,13 @@ func verifyCarriesTraffic(asked context.Context, cm *connManager, session uint64
 	cm.mu.Lock()
 	isChain, raw := len(cm.state.Chain) > 1, cm.state.ConnRaw
 	cm.mu.Unlock()
+	if r := parts.legs.roadNow(); r != nil && cause == causeUnknown {
+		// Of a chain one server is silent. Those before the exit can be asked apart.
+		if ok, _ := r.has().answers(ctx, liveCheckURL(cm)); ok {
+			cause = causeExitSilent
+			warn = "no traffic: the servers before the exit answer, the exit does not"
+		}
+	}
 	if cause == causeUnknown && serverHasOtherCertificate(ctx, raw) {
 		cause = causeOtherCertificate
 		warn = "no traffic: the server presents another certificate than the one pinned in the link"
@@ -184,6 +175,41 @@ func verifyCarriesTraffic(asked context.Context, cm *connManager, session uint64
 	noteSessionEndReason("came up but carried no traffic")
 	stopConnectionLocked(cm, keepProxy, mode == ModeTUN)
 	return errors.New(msg)
+}
+
+// forgetLeakResult is for a new session, which has no verdict yet. Without this the
+// panel went on showing the last session's — "does not apply" from a proxy session
+// over a TUN one — until this session's check came in. A new run, so that a check of
+// the last session still probing cannot write over it either.
+func forgetLeakResult() {
+	setLeakResultOf(newLeakRun(), leakcheck.Result{Verdict: leakcheck.NotRun})
+}
+
+// passed is for a session through which something has gone. rtt is the round trip of
+// it, 0 when that was not measured.
+func (cm *connManager) passed(session uint64, mode ConnMode, rtt time.Duration) {
+	cm.mu.Lock()
+	if cm.state.Session == session {
+		cm.state.Checking = false
+	}
+	cm.mu.Unlock()
+	cs := cm.snap()
+	state.broadcast(SSEEvent{Type: "conn_update", Payload: cs})
+	if cs.Exit == "" {
+		noteLiveRTT(cs, rtt)
+	} else {
+		go func() {
+			if own := cm.serverRTT(context.Background(), cs, rtt); sessionStillOurs(cm, session) {
+				noteLiveRTT(cs, own)
+			}
+		}()
+	}
+	if mode == ModeTUN {
+		go noteIPv6Reachability(cm, session)
+	}
+	go runLeakCheckAfterConnect(cm, session, mode)
+	// What the program put off until there was a tunnel to carry it.
+	afterSessionUp()
 }
 
 // errEngineStopped is what a session is lost to when an engine the program runs
@@ -239,6 +265,9 @@ const (
 	// link (serverHasOtherCertificate): it was replaced on the server, or
 	// somebody on the way answers in its place.
 	causeOtherCertificate
+	// The servers before the last one of a chain answer, and that one does not over
+	// them (road.go).
+	causeExitSilent
 )
 
 // noTrafficMessageWith is noTrafficMessageFor with what the check found out.
@@ -259,6 +288,8 @@ func noTrafficMessageWith(mode ConnMode, blocked, chain bool, cause noTrafficCau
 		what = "the server answers, but programs' traffic does not get through the tunnel — an antivirus, a firewall, a DNS filter or another VPN on this computer may be in the way"
 	case causeOtherCertificate:
 		what = "the server's certificate is not the one in the link (SHA-256) — it was replaced on the server, or someone on the way intercepts the connection"
+	case causeExitSilent:
+		what = "the last server of the chain does not answer, the ones before it do"
 	}
 	return what + heldNote(blocked)
 }

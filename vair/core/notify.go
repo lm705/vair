@@ -113,6 +113,18 @@ func notifyNobody(name string) string {
 	return name + "the server is not answering, and neither are the others. The connection is still open, and auto-connect goes on looking for a server"
 }
 
+// notifyExitSilent is the message for a permanent exit that does not answer over any
+// server.
+func notifyExitSilent(name string) string {
+	settingsMu.RLock()
+	lang := appSettings.Language
+	settingsMu.RUnlock()
+	if lang == "ru" {
+		return name + ": постоянный выход не отвечает. Подключение не закрыто, авто-подключение продолжает проверять"
+	}
+	return name + ": the permanent exit is not answering. The connection is still open, and auto-connect goes on checking"
+}
+
 // notifyChainGone is the message for a chain that stopped answering.
 //
 // Its own wording, because its ending is different: for a single config AUTO

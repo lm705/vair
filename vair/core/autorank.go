@@ -138,8 +138,8 @@ const unmeasuredScore = 1e6
 
 // autoCandidates collects the servers of the pool that can be connected to,
 // each once. Left out: except (a link; the server is what counts, not what it is
-// called), the ones paused after a failure, those neither engine runs, and any
-// that its tab's exclude filter hides.
+// called), the ones paused after a failure, those neither engine runs, any that its
+// tab's exclude filter hides, and what cannot lead to the permanent exit.
 // Ordered: ping-OK first (by descending speed when AutoRankBySpeed is on, else
 // by ascending score), then untested, then ping-failed.
 //
@@ -193,9 +193,10 @@ func autoCandidates(pool []string, except string, paused map[string]time.Time) [
 	}
 	state.mu.RUnlock()
 	var out []autoCand
+	exit := permanentExit()
 	for _, r := range rows {
 		es := r.es
-		if _, err := testableNode(es.Raw); err != nil {
+		if n, err := testableNode(es.Raw); err != nil || !leadsTo(exit, es.Raw, n) {
 			continue
 		}
 		rank := 1

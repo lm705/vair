@@ -9,6 +9,7 @@ import (
 	"sync/atomic"
 
 	"vair/internal/enginecfg"
+	"vair/internal/link"
 )
 
 // A connection goes on with the settings it was made with. Whether they are
@@ -25,18 +26,34 @@ type recipe struct {
 	tun     bool
 	// build makes the configurations, on ports of no meaning.
 	build func(*enginecfg.Session) []map[string]interface{}
+	// asked are the links of the servers asked for, and way with the permanent exit.
+	asked, way []string
 }
 
 func (p *connPlan) recipe(session *enginecfg.Session) *recipe {
 	nodes := p.nodes
-	return &recipe{session: session, tun: p.mode == ModeTUN, build: func(s *enginecfg.Session) []map[string]interface{} {
+	asked := rawsOf(p.entries)
+	way := asked
+	if p.fixed != "" {
+		way = append(slices.Clone(asked), p.fixed)
+	}
+	behind := func(s *enginecfg.Session) []map[string]interface{} {
+		if len(p.halves) == 2 {
+			up, down := p.chainConfigs(s, 2, 3, 4)
+			return []map[string]interface{}{up, down}
+		}
+		return []map[string]interface{}{p.serverConfig(s, 2, 3)}
+	}
+	return &recipe{session: session, tun: p.mode == ModeTUN, asked: asked, way: way, build: func(s *enginecfg.Session) []map[string]interface{} {
 		if p.mode == ModeTUN {
-			tunnel := hybridTUNConfig(s, nodes, "vair", 1)
-			if len(p.halves) == 2 {
-				up, down := s.ChainBehindTUN(p.halves[0], p.halves[1], 2, 3, 4)
-				return []map[string]interface{}{tunnel, up, down}
+			tunnel := []map[string]interface{}{hybridTUNConfig(s, nodes, "vair", 1)}
+			if p.exit != nil {
+				tunnel = append(tunnel, s.ExitBehindTUN(p.exit, 5, 6, 7))
 			}
-			return []map[string]interface{}{tunnel, s.BehindTUN(p.engine, nodes, 2, 3)}
+			return append(tunnel, behind(s)...)
+		}
+		if p.exit != nil {
+			return append(behind(s), s.ExitProxy(p.exit, 5, 6, 7))
 		}
 		if len(p.halves) == 2 {
 			return []map[string]interface{}{s.ChainUpstream(p.halves[0], 4), s.ChainDownstream(p.halves[1], 2, 3, 4)}
@@ -50,6 +67,9 @@ func (p *connPlan) recipe(session *enginecfg.Session) *recipe {
 
 // outdated reports whether set would make other engines of the same servers.
 func (r *recipe) outdated(set *AppSettings) bool {
+	if way, _, _ := wayOver(r.asked, set.PermanentExit); !slices.EqualFunc(way, r.way, sameServer) {
+		return true
+	}
 	now := *r.session
 	set.decide(&now, r.tun)
 	if now.Shared {
@@ -60,6 +80,8 @@ func (r *recipe) outdated(set *AppSettings) bool {
 	}
 	return r.key(*r.session) != r.key(now)
 }
+
+func sameServer(a, b string) bool { return link.NodeBody(a) == link.NodeBody(b) }
 
 // key is the same for two sessions that make engines that do the same. An entry
 // taken out of a list and put back comes last in it, and that is no change.

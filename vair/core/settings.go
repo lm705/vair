@@ -125,6 +125,9 @@ type AppSettings struct {
 	// only the exit (the badge), and restoring from it alone brought the exit
 	// back connected directly — the one thing a chain is there to avoid.
 	LastConnectedChain []string `json:"last_connected_chain,omitempty"`
+	// PermanentExit is the link of the server that every connection ends with, after
+	// the one that was picked; "" for none (connect_exit.go).
+	PermanentExit string `json:"permanent_exit,omitempty"`
 	// Favorite configs, keyed by their raw URL (stable across reload/sort).
 	// Starred rows sort to the top in the default order.
 	Favorites []string `json:"favorites,omitempty"`

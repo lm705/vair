@@ -8,6 +8,7 @@ import (
 	"image/draw"
 	"image/png"
 	"math"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -87,7 +88,11 @@ func trayModeName(cs core.ConnState) string {
 // trayEntryName is what the session is, as the bar says it: a chain by its hops.
 func trayEntryName(cs core.ConnState) string {
 	if len(cs.Chain) > 1 {
-		return strings.Join(cs.Chain, " → ")
+		hops := slices.Clone(cs.Chain)
+		if cs.Exit != "" {
+			hops = append(hops, cs.Exit)
+		}
+		return strings.Join(hops, " → ")
 	}
 	return cs.EntryName
 }

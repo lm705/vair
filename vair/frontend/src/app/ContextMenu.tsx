@@ -11,6 +11,7 @@ export type MenuActions = {
   copy: () => void
   editOrView: (idx: number, view: boolean) => void
   rename: (idx: number) => void
+  setExit: (idx: number) => void // makes the row's server the permanent exit, or no longer
   showQR: (idx: number) => void
   selectAll: () => void
   move: (idx: number, target: number) => void // -2 the top, -1 the bottom
@@ -31,13 +32,14 @@ export type MenuActions = {
 
 // The menu of a row, of the space around the rows, or of a tab. An item closes
 // it, and so does a click anywhere else.
-export default function ContextMenu({ menu, onClose, tab, selCount, canReorder, removable, qrScreen, act, lang, tt }: {
+export default function ContextMenu({ menu, onClose, tab, selCount, canReorder, removable, exit, qrScreen, act, lang, tt }: {
   menu: Menu
   onClose: () => void
   tab: string
   selCount: number
   canReorder: boolean
   removable: number // rows whose ping or speed failed
+  exit: '' | 'can' | 'is' // the row's server can be the permanent exit, or is it
   qrScreen: boolean // the screen can be read here
   act: MenuActions
   lang: string
@@ -93,6 +95,9 @@ export default function ContextMenu({ menu, onClose, tab, selCount, canReorder, 
           {selCount <= 1 && item(() => act.editOrView(menu.idx, !own), own ? tt('Edit config…') : tt('View config…'))}
           {selCount <= 1 && own && item(() => act.rename(menu.idx), tt('Rename'))}
           {selCount <= 1 && item(() => act.showQR(menu.idx), tt('Show QR'))}
+          {selCount <= 1 &&
+            exit !== '' &&
+            item(() => act.setExit(menu.idx), exit === 'is' ? tt('Remove the permanent exit') : tt('Make it the permanent exit'))}
           {item(act.selectAll, tt('Select all'))}
           {canReorder && item(() => act.move(menu.idx, -2), tt('Move to top'))}
           {canReorder && item(() => act.move(menu.idx, -1), tt('Move to bottom'))}

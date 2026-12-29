@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"strings"
 	"sync"
 	"time"
 
@@ -30,6 +29,13 @@ type connPlan struct {
 	mode    ConnMode
 	engine  string                   // "xray" or "singbox"; "" when it takes both
 	halves  []enginecfg.ChainSegment // the two halves of a chain that takes both
+
+	// With an engine of its own for the last server, that is exit, and road are the
+	// ones before it, which engine and halves are of then (connect_exit.go). fixed is
+	// the link of the permanent exit when it has been added to entries.
+	road  []*link.Node
+	exit  *link.Node
+	fixed string
 
 	// inPlace has this server take the place of the one in use within the
 	// connection that is up, where that can be done (handOver). keepOpen leaves the
@@ -70,8 +76,7 @@ func planConnection(entries []*ConfigEntry, tab string, mode ConnMode) (p *connP
 		}
 	}
 	p = &connPlan{entries: entries, tab: tab, mode: mode}
-	names := make([]string, len(entries))
-	for i, e := range entries {
+	for _, e := range entries {
 		n, err := link.ParseNode(e.Raw)
 		if err != nil {
 			if len(entries) > 1 {
@@ -83,20 +88,26 @@ func planConnection(entries []*ConfigEntry, tab string, mode ConnMode) (p *connP
 		e.Protocol = string(n.Kind)
 		e.mu.Unlock()
 		p.nodes = append(p.nodes, n)
-		names[i] = n.Name
 	}
-	p.name = strings.Join(names, " → ")
-	if len(p.nodes) == 1 {
-		if why := enginecfg.UnsupportedReason(p.nodes[0]); why != "" {
+	if why := p.addExit(); why != "" {
+		return nil, why
+	}
+	p.name = hopNames(p.nodes)
+	nodes := p.nodes
+	if p.exit != nil {
+		nodes = p.road
+	}
+	if len(nodes) == 1 {
+		if why := enginecfg.UnsupportedReason(nodes[0]); why != "" {
 			return nil, why
 		}
-		p.engine = enginecfg.EngineForNode(p.nodes[0])
+		p.engine = enginecfg.EngineForNode(nodes[0])
 		return p, ""
 	}
 
 	// Two engines when the chain mixes hops only xray gets through (REALITY)
 	// with hops only sing-box can dial at all (WireGuard, Hysteria2, TUIC).
-	halves, why := enginecfg.SplitChain(p.nodes)
+	halves, why := enginecfg.SplitChain(nodes)
 	if why != "" {
 		return nil, why
 	}
@@ -173,7 +184,7 @@ func (p *connPlan) unasked(cs ConnState) bool {
 // to the ones it was given (resolveServers).
 func (p *connPlan) reread() {
 	if q, why := planConnection(p.entries, p.tab, p.mode); why == "" {
-		p.nodes, p.halves = q.nodes, q.halves
+		p.nodes, p.halves, p.road, p.exit = q.nodes, q.halves, q.road, q.exit
 	}
 }
 
@@ -192,14 +203,16 @@ func (p *connPlan) connect(gen int64) bool {
 	}
 
 	if p.inPlace {
-		up := cm.snap().Session
+		up := cm.snap()
 		err := p.handOver(ctx, cm)
 		switch {
 		case err == nil:
 			return true
 		case errors.Is(err, errNewSession):
-			vlog("info", "connect %s: %v", p.name, err)
-		case up != cm.snap().Session || ctx.Err() != nil:
+			if up.Status == ConnConnected {
+				vlog("info", "connect %s: %v", p.name, err)
+			}
+		case up.Session != cm.snap().Session || ctx.Err() != nil:
 			p.failed(ctx, cm, err)
 			return false
 		case p.stay:
@@ -294,9 +307,14 @@ func (p *connPlan) tellBypass() {
 }
 
 // resolve looks the servers' names up, so that the engines get addresses: under
-// the kill-switch and strict_route they could not ask for them themselves.
+// the kill-switch and strict_route they could not ask for them themselves. The name
+// of an exit that has an engine of its own is asked for over the others (nameExit).
 func (p *connPlan) resolve(ctx context.Context) error {
-	err := resolveServers(ctx, p.nodes...)
+	nodes := p.nodes
+	if p.exit != nil {
+		nodes = p.road
+	}
+	err := resolveServers(ctx, nodes...)
 	if err != nil && !errors.Is(ctx.Err(), context.Canceled) { // the user's other request
 		return fmt.Errorf("%w: %w", errLookup, err)
 	}
@@ -313,11 +331,14 @@ func (p *connPlan) state(s ConnStatus) ConnState {
 		Status: s, Mode: p.mode, ConnTab: p.tab, ConnRaw: e.Raw,
 		EntryName: p.name,
 	}
-	if len(p.nodes) > 1 {
-		for i, n := range p.nodes {
-			st.Chain = append(st.Chain, n.Name)
-			st.ChainRaws = append(st.ChainRaws, p.entries[i].Raw)
+	if len(p.entries) > 1 {
+		for i, e := range p.entries {
+			st.Chain = append(st.Chain, p.nodes[i].Name)
+			st.ChainRaws = append(st.ChainRaws, e.Raw)
 		}
+	}
+	if p.fixed != "" {
+		st.Exit, st.ExitRaw = p.exit.Name, p.fixed
 	}
 	return st
 }

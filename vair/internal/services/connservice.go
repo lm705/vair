@@ -72,6 +72,13 @@ func (c *ConnService) ConnectChain(idxs []int, raws []string, mode string) strin
 	return core.ConnectChain(idxs, raws, mode)
 }
 
+// PermanentExit is the last server of every connection, chosen in a row's menu.
+func (c *ConnService) PermanentExit() core.ExitServer { return core.PermanentExit() }
+
+// SetPermanentExit makes the server of a link that one, "" none. Returns why it
+// cannot be.
+func (c *ConnService) SetPermanentExit(raw string) string { return core.SetPermanentExit(raw) }
+
 // AppInfo reports engine availability + elevation (gates the TUN mode pill).
 func (c *ConnService) AppInfo() core.AppInfo { return core.GetAppInfo() }
 

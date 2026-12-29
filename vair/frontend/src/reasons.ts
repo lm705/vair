@@ -36,6 +36,9 @@ export function endReasonText(r: string, tt: (s: string) => string): string {
   ]) {
     if (r.endsWith(' — ' + held)) return endReasonText(r.slice(0, -held.length - 3), tt) + ' — ' + tt(held)
   }
+  // What is wrong with the exit chosen in the settings (core addExit).
+  const exit = 'the permanent exit: '
+  if (r.startsWith(exit)) return tt('the permanent exit') + ': ' + endReasonText(r.slice(exit.length), tt)
   // "resolve server: <the resolver's own words>"
   if (r.startsWith('resolve server: ')) return tt('could not resolve the server name') + ': ' + r.slice('resolve server: '.length)
   const known: Record<string, string> = {
@@ -81,6 +84,17 @@ export function endReasonText(r: string, tt: (s: string) => string): string {
     'the server does not answer': tt('the server does not answer'),
     'the server stopped responding — connection closed': tt('the server stopped responding — connection closed'),
     'the chain stopped responding': tt('the chain stopped responding'),
+    'only a WireGuard, Hysteria, Hysteria2 or TUIC server can be the permanent exit': tt(
+      'only a WireGuard, Hysteria, Hysteria2 or TUIC server can be the permanent exit',
+    ),
+    'chain: the permanent exit can only be the last server': tt('chain: the permanent exit can only be the last server'),
+    'chain: a server before the last one does not carry UDP, and the last one is reached by it': tt(
+      'chain: a server before the last one does not carry UDP, and the last one is reached by it',
+    ),
+    'the last server of the chain does not answer, the ones before it do': tt(
+      'the last server of the chain does not answer, the ones before it do',
+    ),
+    'the server answers, but the exit does not answer over it': tt('the server answers, but the exit does not answer over it'),
     'the chain stopped responding — connection closed (auto-connect does not rebuild a chain)': tt(
       'the chain stopped responding — connection closed (auto-connect does not rebuild a chain)',
     ),

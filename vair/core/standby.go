@@ -63,6 +63,8 @@ type standbyResult struct {
 	apart, more bool
 	// lost says that one answered, and its engine has ended since.
 	lost bool
+	// exit says that one answered and the exit did not answer over it.
+	exit bool
 }
 
 // lookAround begins a search for a server to go to from cs.
@@ -141,6 +143,7 @@ func (f *standbySearch) ask(cands []autoCand, tun bool, try func(context.Context
 				vlog("info", "auto: %s does not answer either: %v", name, r.err)
 				f.mu.Lock()
 				f.silent = append(f.silent, r.c)
+				f.exit = f.exit || errors.Is(r.err, errExitSilent)
 				f.mu.Unlock()
 			}
 			next()
@@ -161,7 +164,7 @@ func (f *standbySearch) has(p *connPlan, c autoCand) bool {
 		return false
 	}
 	f.found, f.cand, f.at = p, c, time.Now()
-	if b := p.ready; b.legs != nil {
+	if b := p.ready; b.legs != nil && b.road == nil { // a road has been offered by the trial
 		b.legs.offer(b.leg)
 	}
 	close(f.answered)

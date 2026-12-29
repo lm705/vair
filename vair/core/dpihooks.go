@@ -31,7 +31,7 @@ func init() {
 	}
 	dpi.Reconnect = reconnectForDPI
 
-	dpi.OpenTab = func() []string { return rawsOf(loadTabEntries(activeTabID())) }
+	dpi.OpenTab = func() []string { return slices.DeleteFunc(rawsOf(loadTabEntries(activeTabID())), isPermanentExit) }
 	dpi.Resolve = preResolveHost
 	dpi.Ping = pingOutsideTable
 	dpi.PingWidth = currentPingConcurrency

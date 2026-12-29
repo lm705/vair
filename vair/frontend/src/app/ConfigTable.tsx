@@ -53,6 +53,7 @@ type Props = {
   sel: Selection
   lit: Lit
   lastKey: string
+  exitKey: string
   mode: 'proxy' | 'tun'
   onConnect: (idx: number, raw: string) => void
   onReconnect: () => void
@@ -384,6 +385,7 @@ function ConfigTable(p: Props) {
         stale={!!r && store.stale(r)}
         isNew={!!r && store.isNew(tab, r.index)}
         last={!!r && !!p.lastKey && r.key === p.lastKey}
+        exit={!!r && !!p.exitKey && r.key === p.exitKey}
         lit={litHere ? (lit.mode === 'tun' ? 'tun' : 'proxy') : ''}
         on={litHere && connected ? (isHop(r!) ? 'hop' : 'on') : ''}
         moving={!!r && !!drag.moving?.has(r.index)}
