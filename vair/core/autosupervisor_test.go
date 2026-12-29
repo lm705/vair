@@ -355,6 +355,40 @@ func TestSwitchNowLeavesTheServer(t *testing.T) {
 	}
 }
 
+// Of two servers the other is the one that was silent the last time, and it is
+// asked at once: a test of the pool first took ten seconds. Among many the test
+// comes first, as nothing speaks for any of them.
+func TestTheOneThatFailedBeforeIsAskedAtOnce(t *testing.T) {
+	st := newAutoStand(t, "A", "B")
+	setResult(t, st.tab, 1, 60, 0)
+	autoNoteFailure(st.tab, rawAt(st.tab, 0), "no traffic")
+	st.pauses.add(rawAt(st.tab, 0))
+	st.works["A"] = true
+	st.up("B")
+	st.alive.Store(false)
+	st.lookEarly(st.cm.snap(), readAutoRules(), userConnGen.Load())
+	if st.search == nil {
+		t.Fatal("no search on the first suspicion")
+	}
+	waitUntil(t, "the search is over", 5*time.Second, st.search.over)
+	st.rounds(2)
+	if st.on() != "A" || st.tested != 0 {
+		t.Errorf("on %s, %d servers tested", st.on(), st.tested)
+	}
+
+	var many []autoCand
+	for range autoMaxAttempts + 1 {
+		many = append(many, autoCand{rank: 2})
+	}
+	if searchable(many) || !searchable(many[1:]) {
+		t.Error("the search is to go without a test exactly when it asks all of them")
+	}
+	many[0].rank = 0
+	if !searchable(many) {
+		t.Error("one answered its last test")
+	}
+}
+
 // A slow server is left for a faster one only.
 func TestASlowServerIsLeftForAFasterOneOnly(t *testing.T) {
 	st := newAutoStand(t, "A", "B")

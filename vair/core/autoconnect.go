@@ -486,9 +486,8 @@ func (s *autoSupervisor) lookEarly(cs ConnState, r autoRules, gen int64) {
 		time.Now().Before(s.health.calm) || time.Now().Before(s.rest) {
 		return
 	}
-	// Among servers nothing is known about, a test comes first (dead).
 	others := autoCandidates(r.pool, cs.ConnRaw, nil)
-	if len(others) > 0 && (anyAnswered(others) || !s.testDue(others) && !testsRun(ofKind(testAuto))) {
+	if len(others) > 0 && (searchable(others) || !s.testDue(others) && !testsRun(ofKind(testAuto))) {
 		s.lookAround(cs, r, gen)
 	}
 }
@@ -511,13 +510,11 @@ func (s *autoSupervisor) dead(cs ConnState, r autoRules, gen int64, reason strin
 	if time.Now().Before(s.rest) {
 		return
 	}
-	// Among servers nothing is known about, the first would do as well as any:
-	// they are tested before one is chosen, but not for long. The ping alone,
-	// also when speed decides: getting back online comes first.
-	if !anyAnswered(others) && s.testDue(others) {
+	// The ping alone, also when speed decides: getting back online comes first.
+	if !searchable(others) && s.testDue(others) {
 		s.test(r, false, false)
 	}
-	if testsRun(ofKind(testAuto)) && (!anyAnswered(others) || time.Since(s.lastTest) < 20*time.Second) {
+	if testsRun(ofKind(testAuto)) && (!searchable(others) || time.Since(s.lastTest) < 20*time.Second) {
 		return
 	}
 	if r.mode != cs.Mode {

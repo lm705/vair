@@ -310,6 +310,15 @@ func anyTested(cands []autoCand) bool {
 	return len(cands) > 0 && (cands[0].rank != 1 || cands[len(cands)-1].rank != 1)
 }
 
+// searchable reports whether a search for another server is to ask these without
+// a test of them first. Among many that nothing good is known about, the first
+// would do as well as any, and a test finds the better ones. A few are asked by
+// the search one and all: with two servers, the other is as a rule the one that
+// was silent the last time.
+func searchable(cands []autoCand) bool {
+	return anyAnswered(cands) || len(cands) <= autoMaxAttempts
+}
+
 // autoCandidatesForConnect is the ranked list to actually try, with the
 // pauses treated as advice rather than as a lock.
 //
