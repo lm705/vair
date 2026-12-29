@@ -1637,7 +1637,7 @@ export default function SettingsModal({
                   />
                 </div>
                 {hint('Blocks the direct traffic of programs that do not use the system proxy, for as long as a proxy session lasts. Uses the Vair helper service, which the setup program installs; a portable copy without it needs Vair running as administrator.', [
-                  whenOn('only Vair and its engines, local connections on this computer (the proxy runs there) and the local network — unless “Block LAN traffic” is on — can connect. The block holds through a switch to another server, manual or automatic. If no session is re-established within 20 seconds, traffic returns to the normal connection; to keep it blocked, turn on the persistent kill-switch. The block is also lifted when you disconnect, turn this setting off, quit Vair or connect in TUN mode without the persistent kill-switch, and when Vair stops unexpectedly: at once, or 20 seconds later with the helper service. The names of the sites the proxy sends out directly are then looked up by its engine itself, through «TUN Direct DNS» (with the system resolver chosen there, the servers this computer uses); the bypass sites, as «DNS for these sites» says.'),
+                  whenOn('only Vair and its engines, local connections on this computer (the proxy runs there) and the local network — unless “Block LAN traffic” is on — can connect. The block holds through a switch to another server, manual or automatic. If no session is re-established within 20 seconds, traffic returns to the normal connection; to keep it blocked, turn on the persistent kill-switch. The block is also lifted when you disconnect, turn this setting off, quit Vair or connect in TUN mode without the persistent kill-switch, and when Vair stops unexpectedly: at once, or 20 seconds later with the helper service. The names of the sites the proxy sends out directly are then looked up by its engine itself, through «TUN Direct DNS» (with the system resolver chosen there, the servers this computer uses); the bypass sites, as «DNS for these sites» says. If the block could not be put up, the connection stays, and the connection bar and a system notification say that the kill-switch is not working.'),
                   whenOff('programs that do not use the system proxy connect directly.', true),
                 ])}
               </Group>
@@ -1851,7 +1851,7 @@ export default function SettingsModal({
                       <Toggle on={!!stg.kill_switch} onChange={(v) => apply({ kill_switch: v })} />
                     </div>
                     {hint('Keeps internet traffic from leaving outside the tunnel while the tunnel is up. Works only with DNS leak protection on — that is what holds DNS queries in. Takes effect immediately, including on the current connection.', [
-                      whenOn('the block holds through a switch to another server, manual or automatic. If no new tunnel comes up within 20 seconds, the block is lifted and traffic goes through the normal connection. To keep it from being lifted, turn on the persistent kill-switch.', true),
+                      whenOn('the block holds through a switch to another server, manual or automatic. If no new tunnel comes up within 20 seconds, the block is lifted and traffic goes through the normal connection. To keep it from being lifted, turn on the persistent kill-switch. If Windows does not let the block go up, the connection stays, and the connection bar and a system notification say that the kill-switch is not working.', true),
                       whenOff('nothing holds traffic in while the tunnel drops or changes. On Windows, programs bound to the physical network adapter go around the tunnel.'),
                     ])}
                     {/* Only meaningful once the kill-switch above is on: this is
@@ -1869,7 +1869,7 @@ export default function SettingsModal({
                           />
                         </div>
                         {hint('Extends the kill-switch block to all the time there is no VPN tunnel. Works only with the kill-switch and DNS leak protection on. Turning it on takes effect immediately if a tunnel is up, otherwise on the next connection; turning it off lifts the block immediately.', [
-                          whenOn('without a VPN tunnel this computer does not reach the internet — after a failed reconnect, after Vair is closed or crashes, and after Windows restarts. Vair and its engines can still connect, so the tunnel can be brought back, and so can the local network unless “Block LAN traffic” is on. The block does not lift by itself: disconnect, turn this setting off, or press the red “traffic blocked ✕” button on the connection bar.'),
+                          whenOn('without a VPN tunnel this computer does not reach the internet — after a failed reconnect, after Vair is closed or crashes, and after Windows restarts. Vair and its engines can still connect, so the tunnel can be brought back, and so can the local network unless “Block LAN traffic” is on. The block does not lift by itself: disconnect, turn this setting off, or press the red “traffic blocked ✕” button on the connection bar. If the block could not be put up, the connection stays, and the connection bar and a system notification say so.'),
                           whenOff('only the ordinary kill-switch holds traffic in — while the tunnel is up and for 20 seconds after it drops.', true),
                         ])}
                         {!!stg.kill_switch_persistent && blockNotInForce && (
@@ -1938,7 +1938,7 @@ export default function SettingsModal({
               </Select>
             </div>
             {hint('What happens to IPv6 traffic while connected. Local addresses are not affected. The connection to the VPN server itself uses IPv6 only when the server has no other address. In PROXY mode the choice applies to what programs send through the proxy, not to programs that do not use it or to queries to the system DNS. Takes effect on the next connection.', [
-              opt('Blocked', 'IPv6 connections are refused and names resolve to IPv4 addresses only. No IPv6 traffic leaves this computer. DNS servers with an IPv6 address are not asked outside the tunnel: another of the system’s servers or the default one is asked instead.', true),
+              opt('Blocked', 'IPv6 connections are refused and names resolve to IPv4 addresses only. No IPv6 traffic leaves this computer. DNS servers with an IPv6 address are not asked outside the tunnel: another of the system’s servers or the default one is asked instead. If Windows does not let the block go up, the connection stays, and the connection bar and a system notification say that IPv6 is not blocked.', true),
               opt('Through the VPN', 'IPv6 goes through the server, if the server supports it. If it does not, the log says so and IPv4 keeps working.'),
               opt('Direct — outside the VPN', 'IPv6 bypasses the tunnel and uses your real address. Choose it only if you need resources reachable over IPv6 alone.'),
             ])}

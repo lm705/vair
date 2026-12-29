@@ -21,6 +21,7 @@
 - AUTO: если перестал отвечать текущий сервер, а другие тоже не отвечают, подключение остаётся открытым вместе с туннелем и Kill-switch. Строка подключения показывает «сервер не отвечает», а AUTO продолжает искать сервер.
 - Цепочки, где последний сервер — WireGuard, Hysteria, Hysteria2 или TUIC: если подключиться другой цепочкой с тем же последним сервером, открытые соединения не обрываются. Адрес такого сервера, заданного именем, Vair узнаёт через серверы перед ним, а не со своего адреса.
 - Если подключиться к выбранному вами серверу не удалось, а окно Vair свёрнуто или закрыто другим, приходит системное уведомление: осталось ли прежнее подключение, отключён ли VPN, заблокирован ли трафик. То же, когда **Switch now / Переключить сейчас** не нашла другого сервера. В окне сообщение о том, что осталось прежнее подключение, не пропадает само.
+- Если блокировку Kill-switch, постоянного kill-switch или IPv6 поставить не удалось, подключение остаётся, а в строке подключения появляется красная метка, например **kill-switch не работает**. Причина видна при наведении, нажатие переподключает и пробует снова. Приходит и системное уведомление. Раньше об этом говорила только запись в журнале. В Linux подключение без блокировки TUN Kill-switch не создаётся, как и раньше.
 - Режим TUN: соединение с серверами Hysteria2, TUIC, WireGuard, AnyTLS, ShadowTLS и SSH держит отдельный процесс sing-box. Он работает с правами пользователя, а не службы.
 - Режим TUN, серверы WireGuard: на команду `ping` до адреса, который идёт через VPN, отвечает сам туннель, как и с остальными серверами.
 
@@ -36,6 +37,8 @@
 - Windows, режим TUN с **TUN Kill-switch / TUN: Kill-switch**, Vair со службой: сайт, который программа запросила во время переподключения или смены сервера, открывается, как только туннель поднялся.
 - AUTO замечает, что сервер не открывает новые соединения, и тогда, когда открытые раньше ещё работают или идёт трафик сайтов без VPN. Раньше на это уходило до двух минут. То же с пометкой «сервер не отвечает» и настройкой **Disconnect when the server stops answering / Отключаться, если сервер не отвечает**.
 - Если движок остановился во время проверки нового подключения, строка подключения сообщает об этом сразу.
+- Windows, режим TUN: если блокировка Kill-switch не поставилась на готовый туннель, прежняя блокировка не мешает программам выходить через него.
+- Windows, режим TUN, портативная копия без службы: блокировка Kill-switch ставится и тогда, когда Windows создаёт сетевой адаптер туннеля дольше трёх секунд.
 - Linux: вкладка обновляется по расписанию вовремя и после сна компьютера. Раньше время сна не учитывалось, и обновление опаздывало на него.
 
 ---
@@ -55,6 +58,7 @@
 - AUTO: when the present server has stopped answering and the others do not answer either, the connection stays open, with the tunnel and the kill-switch. The connection bar shows "server not answering", and AUTO goes on looking for a server.
 - Chains whose last server is WireGuard, Hysteria, Hysteria2 or TUIC: when you connect to another chain with the same last server, the open connections are not broken. When such a server is given by name, Vair looks the name up over the servers before it, not from your own address.
 - When the server you have chosen could not be connected and the Vair window is minimised or behind another one, a system notification says so, and whether the connection before has stayed, the VPN is off or traffic is blocked. The same when **Switch now** has found no other server. In the window, the message that the connection before has stayed does not go away by itself.
+- When the block of the kill-switch, the persistent kill-switch or IPv6 could not be put up, the connection stays, and a red mark appears in the connection bar, **kill-switch not working** for example. Hovering shows the reason, and a click reconnects and tries again. A system notification comes as well. Before, only a line in the log said so. On Linux a connection is still not made without the block of the TUN kill-switch.
 - TUN mode: a sing-box process of its own holds the connection to Hysteria2, TUIC, WireGuard, AnyTLS, ShadowTLS and SSH servers. It runs with the rights of the user, not of the service.
 - TUN mode, WireGuard servers: the tunnel itself answers the `ping` command for an address that goes through the VPN, as with the other servers.
 
@@ -70,6 +74,8 @@
 - Windows, TUN mode with the **TUN Kill-switch**, Vair with its service: a site that a program asks for during a reconnect or a change of server opens as soon as the tunnel is up.
 - AUTO notices that a server opens no new connections while the ones opened before still work, or while traffic of sites without the VPN goes on. It used to take up to two minutes. The same goes for the "server not answering" mark and for **Disconnect when the server stops answering**.
 - When the engine stops while a new connection is being checked, the connection bar says so at once.
+- Windows, TUN mode: when the kill-switch's block could not be put up for a tunnel that is ready, the block before it does not stop programs from using the tunnel.
+- Windows, TUN mode, a portable copy without the service: the kill-switch's block goes up also when Windows takes more than three seconds to make the tunnel's network adapter.
 - Linux: a tab is refreshed on schedule after the computer has slept, too. Before, the time asleep was not counted, and the refresh was late by it.
 
 ## [3.1.4] - 2026-12-26

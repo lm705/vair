@@ -5,7 +5,7 @@ import { copyText } from '../clipboard'
 import { fmtUptime } from '../format'
 import type { InspTab } from '../Inspector'
 import ModeInfo from '../ModeInfo'
-import { endReasonText } from '../reasons'
+import { blockGapText, endReasonText } from '../reasons'
 import { ROUTE_CHIP, routeOf } from '../routing'
 import type { ShowToast, TT } from './types'
 import type { Connection } from './useConnection'
@@ -25,6 +25,29 @@ function useUptime(conn: any): number {
     return () => clearInterval(tick)
   }, [conn])
   return up
+}
+
+// The mark of a protection that is switched on and not in force (core gaps.go), and
+// what gets out without it.
+function gapText(what: string, proxy: boolean, tt: TT): [mark: string, says: string] {
+  switch (what) {
+    case 'ipv6':
+      return [
+        tt('IPv6 not blocked'),
+        tt('IPv6 is set to “Blocked”, but the block could not be put up. Some programs can use IPv6 past the VPN. The connection is still open.'),
+      ]
+    case 'persistent':
+      return [
+        tt('persistent kill-switch not working'),
+        tt('The persistent kill-switch is on, but its block could not be put up. Without the VPN, traffic will use the normal connection. The connection is still open.'),
+      ]
+  }
+  return [
+    tt('kill-switch not working'),
+    proxy
+      ? tt('The kill-switch is on, but its block could not be put up. Programs that do not use the proxy go out past the VPN. The connection is still open.')
+      : tt('The kill-switch is on, but its block could not be put up. If the tunnel drops, traffic goes out past the VPN. On Windows, programs bound to the physical network adapter already go around the tunnel. The connection is still open.'),
+  ]
 }
 
 // The connection bar: what the machine's traffic goes through now, the figures
@@ -216,6 +239,24 @@ export default function ConnBar({
           {tt('server not answering')}
         </span>
       )}
+      {/* A protection that is switched on and could not be put up: the connection
+          works without it, and this says so for as long as it lasts. A reconnect
+          tries again. */}
+      {connected &&
+        (conn.gaps || []).map((g: { what: string; why: string }) => {
+          const [mark, says] = gapText(g.what, isProxy, tt)
+          return (
+            <button
+              key={g.what}
+              className="pchip gap-chip"
+              disabled={c.reconnecting}
+              title={[says, tt('Reason') + ': ' + blockGapText(g.why, tt), tt('Click to reconnect and try again.')].join('\n')}
+              onClick={c.reconnect}
+            >
+              {mark}
+            </button>
+          )
+        })}
       {connected && (conn.conn_raw || (conn.chain_raws && conn.chain_raws.length > 0)) && (
         /* Copy the CONNECTED config — handy when its row is gone from the tab
            (source refreshed, filtered out, deleted). Copies every hop for a
@@ -282,10 +323,13 @@ export default function ConnBar({
                 TUN&nbsp;<b>{conn.tun_iface || 'vair-tun'}</b>
               </div>
               {/* "all traffic routed" was shown in every routing mode; a session
-                  that keeps countries, sites or programs out says so. */}
-              <div className="pchip" style={{ pointerEvents: 'none', color: 'var(--dim)' }}>
-                {conn.all_routed ? 'all traffic through the tunnel' : ROUTE_CHIP[routeOf(conn.routing_mode, stg?.ru_sites_direct)] || 'by the routing rules'}
-              </div>
+                  that keeps countries, sites or programs out says so. Not beside
+                  the mark that some of it may go past the tunnel. */}
+              {!conn.gaps?.length && (
+                <div className="pchip" style={{ pointerEvents: 'none', color: 'var(--dim)' }}>
+                  {conn.all_routed ? 'all traffic through the tunnel' : ROUTE_CHIP[routeOf(conn.routing_mode, stg?.ru_sites_direct)] || 'by the routing rules'}
+                </div>
+              )}
             </>
           )}
         </div>

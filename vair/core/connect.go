@@ -393,6 +393,7 @@ func (p *connPlan) holds(cm *connManager, session uint64, parts sessionParts, if
 		chain = append(chain, e.Raw)
 	}
 	recordLastConnected(chain[len(chain)-1], chain, p.mode)
+	cm.tellGaps()
 	state.broadcast(SSEEvent{Type: "conn_update", Payload: cm.snap()})
 	startUptimeTicker(cm, session)
 	startStatsTicker(cm, session)

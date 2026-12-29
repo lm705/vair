@@ -17,11 +17,12 @@ import (
 // startTUNInHelper hands a validated configuration over and returns a handle
 // teardown can stop. block is whether the kill-switch's block goes up with the
 // tunnel: the switch. dials are the addresses the connection to the server goes to.
+// What is not up of the blocks asked for is noted in facts.
 //
 // Failures come back as errors rather than as a crashed child to inspect: the
 // helper validates before it starts anything and answers with the reason, which
 // is a better diagnostic than the last three lines of somebody's stderr.
-func startTUNInHelper(cfg map[string]interface{}, block bool, dials []string) (*tunclient.Client, error) {
+func startTUNInHelper(cfg map[string]interface{}, block bool, dials []string, facts *sessionFacts) (*tunclient.Client, error) {
 	h, err := tunclient.Dial()
 	if err != nil {
 		return nil, err
@@ -47,6 +48,7 @@ func startTUNInHelper(cfg map[string]interface{}, block bool, dials []string) (*
 		h.Close()
 		return nil, err
 	}
+	facts.gaps = gapsWith(gapsWith(facts.gaps, gapKillSwitch, st.BlockError), gapIPv6, st.IPv6Error)
 	vlog("info", "tunnel up on %s (pid %d, run by the helper)", st.Iface, st.PID)
 	return h, nil
 }

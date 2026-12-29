@@ -144,7 +144,7 @@ func (p *connPlan) openTunnel(ctx context.Context, cm *connManager, iface string
 	inHelper := tunRunsInHelper()
 	if inHelper {
 		// The kill-switch's block goes up with the tunnel, in the helper.
-		remote, err := startTUNInHelper(cfg, killSwitchEnabled(), p.nodes[0].Dials())
+		remote, err := startTUNInHelper(cfg, killSwitchEnabled(), p.nodes[0].Dials(), facts)
 		if errors.Is(err, errServerFiles) {
 			// Without them the tunnel is as good, and another server takes
 			// another one.
@@ -152,7 +152,7 @@ func (p *connPlan) openTunnel(ctx context.Context, cm *connManager, iface string
 			tunnel.dropFiles()
 			parts.legs.tunnel, tunnel.session.ServerFiles = nil, ""
 			cfg = hybridTUNConfig(tunnel.session, p.nodes, iface, tunnel.port)
-			remote, err = startTUNInHelper(cfg, killSwitchEnabled(), p.nodes[0].Dials())
+			remote, err = startTUNInHelper(cfg, killSwitchEnabled(), p.nodes[0].Dials(), facts)
 		}
 		if err != nil {
 			parts.stop()
@@ -180,7 +180,10 @@ func (p *connPlan) openTunnel(ctx context.Context, cm *connManager, iface string
 		if ipv6Mode() == enginecfg.IPv6Blocked {
 			policy := currentBlockPolicy()
 			policy.Servers = serverIPsToAllow(cfg, p.nodes[0].Dials())
-			parts.openIPv6 = killswitch.BlockIPv6(iface, policy)
+			parts.openIPv6, err = killswitch.BlockIPv6(iface, policy)
+			if err != nil {
+				facts.gaps = gapsWith(facts.gaps, gapIPv6, err.Error())
+			}
 		}
 	}
 

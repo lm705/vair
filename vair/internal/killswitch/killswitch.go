@@ -163,17 +163,26 @@ func sessionBlockStands() (bool, error) {
 	return st.Session, err
 }
 
-func helperEngage(p Policy) {
+func helperEngage(p Policy) error {
 	h := LiveTunnel()
-	if h == nil || h.HoldsBlock() {
-		return
+	if h != nil && h.HoldsBlock() {
+		return nil
 	}
-	if err := h.SetKillSwitch(true, p.LAN, p.V6Around); err != nil {
+	err := errNotTheHelpers
+	if h != nil {
+		err = h.SetKillSwitch(true, p.LAN, p.V6Around)
+	}
+	if err != nil {
 		Logf("error", "kill-switch: could not put the block up for this session: %v", err)
-		return
+		return err
 	}
 	Logf("info", "kill-switch: on for this session — nothing leaves outside the tunnel")
+	return nil
 }
+
+// errNotTheHelpers: the service was installed while a tunnel of this program's own
+// was up.
+var errNotTheHelpers = errors.New("this tunnel was started without the Vair service")
 
 func helperRelease() {
 	if h := LiveTunnel(); h != nil {

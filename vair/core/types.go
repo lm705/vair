@@ -175,6 +175,8 @@ type ConnState struct {
 	// sites are routed around the VPN at connect, in every mode, a full tunnel
 	// included (enginecfg singboxroute.go).
 	Outdated bool `json:"outdated,omitempty"`
+	// Gaps are the protections switched on that are not in force for this session.
+	Gaps []ProtectionGap `json:"gaps,omitempty"`
 }
 
 type connManager struct {
@@ -230,6 +232,7 @@ func (cm *connManager) snap() ConnState {
 		s.RoutingMode = cm.startedWith.RoutingMode
 		s.Outdated = s.Status == ConnConnected && (cm.startedWith.outdated ||
 			!cm.startedWith.Shared && cm.startedWith.DPISig != dpi.RoutedSig())
+		s.Gaps = gapsToShow(cm.startedWith.gaps, s.Mode == ModeTUN && s.Blocked)
 	}
 	return s
 }

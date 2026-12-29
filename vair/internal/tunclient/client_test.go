@@ -144,3 +144,24 @@ func TestALostConnectionIsTold(t *testing.T) {
 	case <-time.After(50 * time.Millisecond):
 	}
 }
+
+// A block the service could not put up is not one this tunnel holds: it is neither
+// shown nor left for the next tunnel, and can be asked for again.
+func TestABlockThatIsNotUpIsNotHeld(t *testing.T) {
+	h, _ := dialled(t, func(r *api.Request) *api.Response {
+		if r.Op == api.OpStartTUN {
+			return &api.Response{OK: true, Status: &api.Status{Running: true, BlockError: "refused", IPv6Error: "refused too"}}
+		}
+		return &api.Response{OK: true}
+	})
+	st, err := h.StartTUN([]byte("{}"), Blocks{KillSwitch: true, IPv6: true}, nil)
+	if err != nil || st.BlockError != "refused" || st.IPv6Error != "refused too" {
+		t.Fatalf("%+v, %v", st, err)
+	}
+	if h.HoldsBlock() {
+		t.Error("held")
+	}
+	if err := h.SetKillSwitch(true, false, false); err != nil || !h.HoldsBlock() {
+		t.Errorf("asked for again: %v, held %v", err, h.HoldsBlock())
+	}
+}

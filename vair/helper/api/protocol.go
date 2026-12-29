@@ -679,6 +679,12 @@ type Status struct {
 	// (protocol 5, Windows: one tunnel per machine, several users).
 	Mine  bool   `json:"mine,omitempty"`
 	Owner string `json:"owner,omitempty"`
+	// BlockError and IPv6Error, in the answer to start_tun, are why the block
+	// asked for with KillSwitch or BlockIPv6 is not up with the tunnel
+	// (Windows; on Linux such a start fails). A helper from before them only
+	// logs it.
+	BlockError string `json:"block_error,omitempty"`
+	IPv6Error  string `json:"ipv6_error,omitempty"`
 }
 
 // LogLine mirrors the shape the app's log panel already consumes.

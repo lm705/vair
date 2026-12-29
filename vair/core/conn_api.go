@@ -52,6 +52,7 @@ func Disconnect() {
 	gen := noteUserConnAction()
 	autoWant.Store(false)
 	autoLiveRtt.Store(0)
+	forgetGapsTold()
 	go dropSpare(nil)
 	broadcastAuto("paused", "", "", "manual")
 	cm := state.conn

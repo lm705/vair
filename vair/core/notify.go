@@ -193,6 +193,31 @@ func notifyNotSwitched(others bool) string {
 	return "The server was not changed: the candidate tabs of auto-connect have no other configurations"
 }
 
+// notifyGap is the message for a protection that is switched on and could not be put
+// up: what gets out without it.
+func notifyGap(what string, mode ConnMode) string {
+	settingsMu.RLock()
+	ru := appSettings.Language == "ru"
+	settingsMu.RUnlock()
+	switch {
+	case what == gapIPv6 && ru:
+		return "IPv6 не заблокирован: блокировку поставить не удалось, и часть программ может выходить по IPv6 мимо VPN. Подключение остаётся"
+	case what == gapIPv6:
+		return "IPv6 is not blocked: the block could not be put up, and some programs can use IPv6 past the VPN. The connection stays"
+	case what == gapPersistent && ru:
+		return "Постоянный kill-switch не работает: блокировку поставить не удалось, и без VPN трафик пойдёт через обычное соединение. Подключение остаётся"
+	case what == gapPersistent:
+		return "The persistent kill-switch is not working: its block could not be put up, and without the VPN traffic will use the normal connection. The connection stays"
+	case mode == ModeProxy && ru:
+		return "Kill-switch не работает: блокировку поставить не удалось, и программы, которые не используют прокси, выходят в интернет мимо VPN. Подключение остаётся"
+	case mode == ModeProxy:
+		return "The kill-switch is not working: its block could not be put up, and programs that do not use the proxy go out past the VPN. The connection stays"
+	case ru:
+		return "Kill-switch не работает: блокировку поставить не удалось. Если туннель оборвётся, трафик пойдёт мимо VPN. Подключение остаётся"
+	}
+	return "The kill-switch is not working: its block could not be put up. If the tunnel drops, traffic goes out past the VPN. The connection stays"
+}
+
 // notifyExitSilent is the message for a permanent exit that does not answer over any
 // server.
 func notifyExitSilent(name string) string {

@@ -300,14 +300,15 @@ func (h *Client) StartTUN(cfg []byte, b Blocks, serverIPs []string) (api.Status,
 	if err != nil {
 		return api.Status{}, err
 	}
+	var st api.Status
+	if resp.Status != nil {
+		st = *resp.Status
+	}
 	h.blockMu.Lock()
-	h.block, h.serverIPs = b.KillSwitch, serverIPs
+	h.block, h.serverIPs = b.KillSwitch && st.BlockError == "", serverIPs
 	h.blockMu.Unlock()
 	go h.keepAlive()
-	if resp.Status != nil {
-		return *resp.Status, nil
-	}
-	return api.Status{}, nil
+	return st, nil
 }
 
 // pingEvery is how often the lease is renewed, pingWait how long one answer is

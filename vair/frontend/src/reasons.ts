@@ -279,15 +279,20 @@ export function formErrText(r: string, tt: (s: string) => string): string {
   return tt(r)
 }
 
-// Why the kill-switch's block does not hold (internal/killswitch Gap), in the
-// interface language. The last two are about a block an earlier version put up
-// through Windows Firewall.
+// Why the kill-switch's block does not hold or could not be put up
+// (internal/killswitch), in the interface language. The two about Windows Firewall
+// are of a block an earlier version put up through it. What else Windows answers is
+// shown as it is, without what was being done.
 export function blockGapText(r: string, tt: (s: string) => string): string {
+  if (/0x00000005\b/.test(r) || r === 'the persistent kill-switch needs the same privileges as TUN mode')
+    return tt('it takes the Vair service or administrator rights')
+  if (r.includes("Windows has not made the tunnel's adapter")) return tt("Windows has not made the tunnel's adapter")
+  if (r === 'this tunnel was started without the Vair service') return tt('this tunnel was started without the Vair service')
   if (r === "the block's filters are not in place in the Windows Filtering Platform")
     return tt("the block's filters are not in place in the Windows Filtering Platform")
   const off = /^the Windows firewall is switched off for this network \(the (\w+) profile\), so the block does not apply to it$/.exec(r)
   if (off) return tt('Windows Firewall is switched off for this network, so the block does not apply to it') + ' (' + off[1] + ')'
   const other = /^the (\w+) profile did not take the block/.exec(r)
   if (other) return tt('Windows Firewall did not take the block for this network') + ' (' + other[1] + ')'
-  return r
+  return tt(r.replace(/^the block could not be put (up —|in place:) /, ''))
 }

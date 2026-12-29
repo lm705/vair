@@ -1,6 +1,7 @@
 package core
 
 import (
+	"errors"
 	"os"
 	"sync"
 
@@ -50,7 +51,7 @@ func engageTunnelBlock(iface string) {
 		killswitch.ReleaseSession()
 		return
 	}
-	killswitch.EngageTunnel(iface, currentBlockPolicy())
+	state.conn.noteGap(gapKillSwitch, killswitch.EngageTunnel(iface, currentBlockPolicy()))
 }
 
 // engageStartBlock puts it up before the local engine of a TUN session starts.
@@ -62,11 +63,8 @@ func engageStartBlock() (undo func()) {
 }
 
 // engagePersistentKillSwitch installs the firewall-level block when the user
-// asked for one, and says why it could not when it could not.
-//
-// Never fatal to the connection: a tunnel that is up without the extra block is
-// still a working tunnel, and refusing to connect because a safety net could
-// not be hung would trade a real thing for a precaution.
+// asked for one. Never fatal to the connection: what could not be put up is
+// noted (noteGap), and the user is told.
 func engagePersistentKillSwitch(iface string) {
 	if !persistentKillSwitchEnabled() {
 		return
@@ -74,9 +72,10 @@ func engagePersistentKillSwitch(iface string) {
 	if err := killswitch.Engage(iface, currentBlockPolicy()); err != nil {
 		setBlockGap(err.Error())
 		vlog("warning", "kill-switch: %v", err)
+		state.conn.noteGap(gapPersistent, err)
 		return
 	}
-	noteBlockGap()
+	state.conn.noteGap(gapPersistent, noteBlockGap())
 	announceBlockState()
 }
 
@@ -101,12 +100,14 @@ func setBlockGap(reason string) {
 // and only the profile of the network the machine is attached to decides
 // anything. On a machine where that profile is off, every command succeeded and
 // nothing was protected — a switch that said on, a program that said nothing.
-func noteBlockGap() {
+func noteBlockGap() error {
 	reason := killswitch.Gap()
 	setBlockGap(reason)
-	if reason != "" {
-		vlog("error", "kill-switch: the block is not in force — %s", reason)
+	if reason == "" {
+		return nil
 	}
+	vlog("error", "kill-switch: the block is not in force — %s", reason)
+	return errors.New(reason)
 }
 
 // BlockGapReason is that sentence, for the interface. Empty when the block is
@@ -138,6 +139,7 @@ func engageProxyKillSwitch() {
 	}
 	if !persistentKillSwitchEnabled() {
 		if handled, err := killswitch.EngageProxy(currentBlockPolicy()); handled {
+			state.conn.noteGap(gapKillSwitch, err)
 			if err != nil {
 				setBlockGap(err.Error())
 				vlog("warning", "kill-switch (proxy): %v", err)
@@ -151,9 +153,10 @@ func engageProxyKillSwitch() {
 	if err := killswitch.Engage("", currentBlockPolicy()); err != nil {
 		setBlockGap(err.Error())
 		vlog("warning", "kill-switch (proxy): %v", err)
+		state.conn.noteGap(gapKillSwitch, err)
 		return
 	}
-	noteBlockGap()
+	state.conn.noteGap(gapKillSwitch, noteBlockGap())
 	announceBlockState()
 }
 
@@ -262,6 +265,7 @@ func dropBlockNobodyWants(mode ConnMode) {
 // kill-switch off in the middle of a TUN session used to lift the persistent
 // block with it.
 func AfterBlockSettingsChange(old, now AppSettings) {
+	state.conn.dropGaps(now)
 	releaseBlockNoLongerWanted(old, now)
 	if killSwitchesTurned(old, now) {
 		go applyKillSwitchesToLiveSession(old, now) // re-checks for leaks itself
@@ -318,6 +322,7 @@ func applyKillSwitchesToLiveSession(old, now AppSettings) {
 			engageProxyKillSwitch()
 		}
 	}
+	state.conn.tellGaps()
 	recheckLeak()
 }
 

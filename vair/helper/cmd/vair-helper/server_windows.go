@@ -333,12 +333,13 @@ func (srv *server) handle(s *session, req *api.Request) {
 		s.write(&api.Response{ID: req.ID, OK: true, Path: path})
 
 	case api.OpStartTUN:
-		if err := srv.startTUN(s, req); err != nil {
+		missing, err := srv.startTUN(s, req)
+		if err != nil {
 			fail(err)
 			return
 		}
 		st := srv.eng.status()
-		st.Mine = true
+		st.Mine, st.BlockError, st.IPv6Error = true, missing.BlockError, missing.IPv6Error
 		s.write(&api.Response{ID: req.ID, OK: true, Status: &st})
 
 	case api.OpStop:
@@ -471,19 +472,21 @@ func (srv *server) putRuleSet(s *session, req *api.Request) (string, error) {
 	return path, nil
 }
 
-func (srv *server) startTUN(s *session, req *api.Request) error {
+// startTUN is start_tun. missing says which of the blocks asked for are not up with
+// the tunnel, in the fields of api.Status that are for it.
+func (srv *server) startTUN(s *session, req *api.Request) (missing api.Status, err error) {
 	if len(req.Config) == 0 {
-		return errors.New("start_tun needs a config")
+		return missing, errors.New("start_tun needs a config")
 	}
 	if srv.unsafeDir != "" {
-		return errors.New(srv.unsafeDir)
+		return missing, errors.New(srv.unsafeDir)
 	}
 	opt := validate.Options{Windows: true, AllowedPathPrefixes: []string{srv.p.ruleSetDir}}
 	// cfg from here on, never req.Config: only cfg is what was checked.
 	cfg, err := validate.Config(req.Config, opt)
 	if err != nil {
 		log.Printf("rejected config from %s: %v", s.who, err)
-		return fmt.Errorf("config rejected: %w", err)
+		return missing, fmt.Errorf("config rejected: %w", err)
 	}
 
 	srv.mu.Lock()
@@ -491,7 +494,7 @@ func (srv *server) startTUN(s *session, req *api.Request) error {
 	other := prev != nil && !sameSeat(prev, s)
 	srv.mu.Unlock()
 	if other && !s.who.admin {
-		return fmt.Errorf("the tunnel belongs to %s's session", prev.who.user)
+		return missing, fmt.Errorf("the tunnel belongs to %s's session", prev.who.user)
 	}
 	if other {
 		log.Printf("%s takes the tunnel over from %s", s.who, prev.who)
@@ -564,7 +567,7 @@ func (srv *server) startTUN(s *session, req *api.Request) error {
 		// candidate to candidate, and a failed one must not let traffic out
 		// before the next.
 		undoStartBlock()
-		return err
+		return missing, err
 	}
 
 	if stack != "gvisor" {
@@ -580,21 +583,26 @@ func (srv *server) startTUN(s *session, req *api.Request) error {
 	if req.BlockIPv6 {
 		if err := srv.blockIPv6(iface, req.ServerIPs); err != nil {
 			log.Printf("IPv6 block for %s: %v", iface, err)
+			missing.IPv6Error = err.Error()
 			s.logf(api.LogLine{Src: "helper", Lvl: "error",
 				Text: "IPv6 could not be blocked outside the tunnel — " + err.Error() + ". Programs that bind to the physical adapter can use it"})
 		}
 	}
 	if req.KillSwitch {
-		// Never fatal, as in the app: a tunnel without its block is the tunnel
-		// as it was, and the log and the leak check both say what it lacks.
+		// Never fatal, as in the app: the connection stays, and the app tells
+		// the user what it lacks.
 		if err := srv.tunnelBlock(s, iface, req.AllowLAN, req.IPv6Around); err != nil {
 			log.Printf("tunnel block for %s: %v", iface, err)
+			missing.BlockError = err.Error()
 			s.logf(api.LogLine{Src: "helper", Lvl: "error",
 				Text: "kill-switch: the tunnel's block could not be put up — " + err.Error()})
-			// The block from before the engine lets no tunnel through: left
-			// standing, it would stop the tunnel it was meant to protect. It
-			// goes the way a failed start's would.
-			if startBlock {
+			// The block from before the engine, or the last tunnel's, lets
+			// this one through no more than anything else: left standing, it
+			// would stop the tunnel it was meant to protect. With no adapter
+			// there is no tunnel yet, and it goes the way a failed start's would.
+			if !errors.Is(err, errNoAdapter) {
+				srv.dropBlock()
+			} else if startBlock {
 				undoStartBlock()
 			}
 		}
@@ -612,13 +620,13 @@ func (srv *server) startTUN(s *session, req *api.Request) error {
 		} else {
 			srv.dropBlock()
 		}
-		return errors.New("sing-box stopped right after it started")
+		return missing, errors.New("sing-box stopped right after it started")
 	}
 
 	lease := leaseDuration(req.LeaseSec)
 	s.renew(lease)
 	go srv.watchLease(s, lease)
-	return nil
+	return missing, nil
 }
 
 // engineDied is the engine of s's start number run ending without being asked
@@ -806,11 +814,13 @@ func (srv *server) waitLUID(iface string) (uint64, error) {
 			return luid, nil
 		}
 		if time.Now().After(deadline) {
-			return 0, err
+			return 0, fmt.Errorf("%w: %w", errNoAdapter, err)
 		}
 		time.Sleep(200 * time.Millisecond)
 	}
 }
+
+var errNoAdapter = errors.New("Windows has not made the tunnel's adapter")
 
 // setBlock replaces the session block with one built from o, belonging to s.
 // The new one is up before the old one comes down.

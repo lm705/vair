@@ -167,6 +167,11 @@ input,textarea{user-select:text;-webkit-user-select:text}
    control someone is meant to browse past. */
 .blocked-chip{color:var(--red);border-color:color-mix(in srgb,var(--red) 50%,transparent)}
 .blocked-chip:hover{border-color:var(--red);background:color-mix(in srgb,var(--red) 10%,transparent)}
+/* A live connection without a protection that is switched on. */
+.gap-chip{color:var(--red);border-color:var(--red);background:color-mix(in srgb,var(--red) 10%,transparent)}
+.gap-chip,.blocked-chip{font-family:var(--font)}
+.gap-chip,.silent-chip{flex-shrink:1;min-width:44px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.gap-chip:hover{border-color:var(--red);background:color-mix(in srgb,var(--red) 20%,transparent)}
 /* A live connection whose server has stopped answering: a warning, not a
    control — nothing to click, the hover says what to do. */
 .silent-chip{color:var(--orange);border-color:color-mix(in srgb,var(--orange) 50%,transparent);cursor:default}
@@ -553,8 +558,10 @@ button:focus-visible,a[href]:focus-visible,[role=button]:focus-visible,[role=tab
    thing to go (the same ports live in Settings → Ports); without this the bar
    is what overflows first, and the tab bar could never get narrow enough to
    reach its collapse thresholds. */
-@media (max-width:720px){
+@media (max-width:760px){
   #cports,#cports.on{display:none}
+}
+@media (max-width:720px){
   header{padding-left:8px;padding-right:8px}
   .toolbar{padding:5px 8px}
   #toolbar{padding-left:8px;padding-right:8px}

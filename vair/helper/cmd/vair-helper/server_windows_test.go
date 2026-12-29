@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"net"
@@ -80,6 +81,7 @@ type fakeSystem struct {
 	persistent bool
 	legacy     bool
 	openErr    error
+	tunnelErr  error              // refuses the blocks that name a tunnel
 	asked      []wfp.BlockOptions // every session block put up
 	ipv6       []wfp.BlockOptions // the IPv6 blocks standing
 	left       bool               // a block of a service that died
@@ -98,6 +100,9 @@ func (f *fakeSystem) openSessionBlock(o wfp.BlockOptions) (func(), error) {
 	defer f.mu.Unlock()
 	if f.openErr != nil {
 		return nil, f.openErr
+	}
+	if f.tunnelErr != nil && o.Tunnel != 0 {
+		return nil, f.tunnelErr
 	}
 	if f.open == nil {
 		f.open = map[int]bool{}
@@ -120,8 +125,8 @@ func (f *fakeSystem) openSessionBlock(o wfp.BlockOptions) (func(), error) {
 func (f *fakeSystem) openIPv6Block(o wfp.BlockOptions) (func(), error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	if f.openErr != nil {
-		return nil, f.openErr
+	if err := cmp.Or(f.openErr, f.tunnelErr); err != nil {
+		return nil, err
 	}
 	f.ipv6 = append(f.ipv6, o)
 	return func() {
@@ -418,6 +423,40 @@ func TestTheOwnerLeavingEndsTheTunnelAndHandsTheBlockOver(t *testing.T) {
 	time.Sleep(3 * handoverGrace)
 	if sys.standing() != 0 {
 		t.Error("the block outlived the grace with no session to take it over")
+	}
+}
+
+// A tunnel's block that Windows refuses: the tunnel stays and the app hears what is
+// missing. The block from before the engine, and the last tunnel's, are down at once:
+// they would stop this tunnel.
+func TestATunnelWhoseBlockIsRefused(t *testing.T) {
+	srv, eng, sys := testServer(t)
+	a := connect(t, srv, alice)
+	start := func(iface string) *api.Status {
+		t.Helper()
+		r := a.do(t, srv, &api.Request{Op: api.OpStartTUN, Config: tunConfig(iface), KillSwitch: true, BlockIPv6: true})
+		if !r.OK || !eng.running() {
+			t.Fatalf("the tunnel did not stay: %+v", r)
+		}
+		return r.Status
+	}
+	refuse := func(err error) { sys.mu.Lock(); sys.tunnelErr = err; sys.mu.Unlock() }
+	if st := start("vair-51"); st.BlockError != "" || st.IPv6Error != "" || sys.standing() != 1 {
+		t.Fatalf("%+v, %d standing", st, sys.standing())
+	}
+	refuse(errors.New("refused"))
+	if st := start("vair-52"); st.BlockError != "refused" || st.IPv6Error != "refused" || !st.Mine {
+		t.Errorf("the app is told %+v", st)
+	}
+	if sys.standing() != 0 || srv.hasBlock() {
+		t.Errorf("%d blocks stand in the way of the tunnel", sys.standing())
+	}
+	if r := a.do(t, srv, &api.Request{Op: api.OpKillSwitch, KillSwitch: true}); r.OK {
+		t.Error("asked for again and refused, yet answered as put up")
+	}
+	refuse(nil)
+	if r := a.do(t, srv, &api.Request{Op: api.OpKillSwitch, KillSwitch: true}); !r.OK || sys.standing() != 1 {
+		t.Errorf("asked for again: %+v, %d standing", r, sys.standing())
 	}
 }
 

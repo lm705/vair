@@ -12,6 +12,7 @@
 import { useEffect, useState } from 'react'
 import { ConnService } from '../bindings/vair/internal/services'
 import { t10 } from './i18n'
+import { blockGapText } from './reasons'
 import CloseX from './closex'
 
 // tt0 marks a string for translation where it is defined; tt() translates it
@@ -137,7 +138,7 @@ export default function SessionModal({
                   {tt('settings now say')} {say(r.now)}
                 </span>
               ) : null}
-              {r.note ? <span className="sess-note">{tt(r.note)}</span> : null}
+              {r.note ? <span className="sess-note">{blockGapText(r.note, tt)}</span> : null}
             </div>
           ))}
         </div>

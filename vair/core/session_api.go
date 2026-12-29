@@ -79,6 +79,9 @@ type sessionFacts struct {
 	// settings would make others by now (compareSettings; under connManager.mu).
 	recipe   *recipe
 	outdated bool
+	// gaps are the protections missing from this session (noteGap; under
+	// connManager.mu).
+	gaps []ProtectionGap
 }
 
 // listOnlyMode reports whether a routing mode sends only listed sites through
@@ -518,6 +521,9 @@ func itoa(n int) string {
 // the state, so it is named as a state.
 func blockRow() SessionFactRow {
 	const label = "Firewall block right now"
+	if why := gapOf(state.conn.snap().Gaps, gapKillSwitch); why != "" {
+		return SessionFactRow{Label: label, Value: "not blocking", Note: why}
+	}
 	if !killswitch.Standing() {
 		// The tunnel's own block, when it is the only one: everything is
 		// stopped except what goes through the tunnel.
@@ -533,7 +539,7 @@ func blockRow() SessionFactRow {
 		return SessionFactRow{Label: label, Value: "not blocking"}
 	}
 	if gap := BlockGapReason(); gap != "" {
-		return SessionFactRow{Label: label, Value: "blocking, but not in force", Now: gap}
+		return SessionFactRow{Label: label, Value: "blocking, but not in force", Note: gap}
 	}
 	return SessionFactRow{Label: label, Value: "blocking"}
 }
