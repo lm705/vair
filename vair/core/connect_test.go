@@ -296,11 +296,14 @@ func TestAChainOfBothEnginesIsTakenInTUN(t *testing.T) {
 	withFakeEngines(t,
 		"vless://11111111-1111-1111-1111-111111111111@192.0.2.13:443?security=reality&pbk=Zm9vYmFyZm9vYmFyZm9vYmFyZm9vYmFyZm9vYmFyZm8&sni=example.com#x",
 		"hysteria2://p@192.0.2.13:443?sni=example.com#h")
-	for _, rows := range [][]int{{0, 1}, {1, 0}} {
-		p, why := tryPlan(ModeTUN, rows...)
-		if why != "" || len(p.halves) != 2 || p.engineNames(true) != "xray + sing-box" {
-			t.Errorf("rows %v: %q, %+v", rows, why, p)
-		}
+	p, why := tryPlan(ModeTUN, 1, 0)
+	if why != "" || len(p.halves) != 2 || p.exit != nil || p.engineNames(true) != "xray + sing-box" {
+		t.Errorf("h → x: %q, %+v", why, p)
+	}
+	// This one's last server has an engine of its own (connect_exit.go).
+	p, why = tryPlan(ModeTUN, 0, 1)
+	if why != "" || p.halves != nil || p.exit == nil || p.engineNames(true) != "xray + sing-box" {
+		t.Errorf("x → h: %q, %+v", why, p)
 	}
 }
 
