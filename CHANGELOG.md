@@ -30,6 +30,7 @@
 - Панель **session** показывает тот отпечаток TLS, который получает сервер. Для WireGuard, SSH, серверов поверх QUIC и серверов без TLS строки с отпечатком нет.
 - Панель **DPI**: названия стратегий в узкой панели переносятся по словам. Если длинный результат проверки не помещается рядом с названием, он показан строкой ниже.
 - Срок подписки, который сервер подписки передаёт в миллисекундах, показывается верно.
+- При включённом **Count rule matches / Считать срабатывания правил** в журнал не попадают отладочные строки sing-box: для них есть **Verbose logs / Подробные логи**.
 - Windows, режим TUN с **TUN Kill-switch / TUN: Kill-switch**, Vair со службой: сайт, который программа запросила во время переподключения или смены сервера, открывается, как только туннель поднялся.
 - AUTO замечает, что сервер не открывает новые соединения, и тогда, когда открытые раньше ещё работают или идёт трафик сайтов без VPN. Раньше на это уходило до двух минут. То же с пометкой «сервер не отвечает» и настройкой **Disconnect when the server stops answering / Отключаться, если сервер не отвечает**.
 - Если движок остановился во время проверки нового подключения, строка подключения сообщает об этом сразу.
@@ -61,6 +62,7 @@
 - The **session** panel shows the TLS fingerprint that the server gets. For WireGuard, SSH, servers over QUIC and servers without TLS there is no such row.
 - The **DPI** panel: in a narrow panel the names of the strategies wrap by words. A long check result that does not fit beside the name is shown on the line below.
 - The expiry date of a subscription is shown correctly when the subscription's server gives it in milliseconds.
+- With **Count rule matches** on, sing-box's debug lines stay out of the log: **Verbose logs** is the setting for them.
 - Windows, TUN mode with the **TUN Kill-switch**, Vair with its service: a site that a program asks for during a reconnect or a change of server opens as soon as the tunnel is up.
 - AUTO notices that a server opens no new connections while the ones opened before still work, or while traffic of sites without the VPN goes on. It used to take up to two minutes. The same goes for the "server not answering" mark and for **Disconnect when the server stops answering**.
 - When the engine stops while a new connection is being checked, the connection bar says so at once.

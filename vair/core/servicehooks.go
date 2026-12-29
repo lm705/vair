@@ -17,7 +17,9 @@ func init() {
 		if ruleStatsEnabled() || connectionsWatched() {
 			noteEngineLine(src, text)
 		}
-		logs.Add(src, level, text)
+		if engineLineWanted(src, []byte(text)) {
+			logs.Add(src, level, text)
+		}
 	}
 	tunclient.EngineStopped = func(h *tunclient.Client) { tunnelLost(h, "the tunnel engine stopped unexpectedly") }
 	tunclient.ConnectionLost = func(h *tunclient.Client) {
