@@ -389,7 +389,7 @@ func TestACheckOfAReplacedSessionCountsForNothing(t *testing.T) {
 	old := st.cm.snap()
 	old.Session--
 	autoLiveRtt.Store(0)
-	if v, _, _ := st.health.check(old, st.cm, checkWithin, nil); v != linkUnknown || autoLiveRtt.Load() != 0 {
+	if v, _, _ := st.health.check(t.Context(), old, st.cm, checkWithin, nil); v != linkUnknown || autoLiveRtt.Load() != 0 {
 		t.Errorf("verdict %d, round trip %d", v, autoLiveRtt.Load())
 	}
 }

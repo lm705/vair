@@ -235,60 +235,77 @@ func payloadName(b []byte) (string, int) {
 	return "", spyNot
 }
 
-// TLSServerName finds server_name in a TLS ClientHello.
+// tlsServerName finds server_name in a TLS ClientHello.
 func tlsServerName(b []byte) (string, int) {
-	if len(b) < 5 {
-		return "", spyNeedMore
+	h, state := firstHello(b)
+	if state != spyFound {
+		return "", state
 	}
-	recLen := int(binary.BigEndian.Uint16(b[3:5]))
-	if len(b) < 5+recLen {
-		return "", spyNeedMore
-	}
-	h := b[5 : 5+recLen]
-	if len(h) < 4 || h[0] != 0x01 {
+	name := ""
+	helloExtensions(h, func(kind uint16, e []byte) bool {
+		if kind != 0 || len(e) < 5 {
+			return true
+		}
+		// The length of the list, the type 0, the length of the name, the name.
+		if n := int(binary.BigEndian.Uint16(e[3:])); e[2] == 0 && 5+n <= len(e) {
+			if s := string(e[5 : 5+n]); validHostName(s) {
+				name = s
+			}
+		}
+		return false
+	})
+	if name == "" {
 		return "", spyNot
 	}
+	return name, spyFound
+}
+
+// firstHello is the ClientHello a TLS stream begins with, its header included.
+func firstHello(b []byte) (h []byte, state int) {
+	if len(b) < 5 {
+		return nil, spyNeedMore
+	}
+	n := int(binary.BigEndian.Uint16(b[3:5]))
+	if len(b) < 5+n {
+		return nil, spyNeedMore
+	}
+	if h = b[5 : 5+n]; len(h) < 4 || h[0] != 0x01 {
+		return nil, spyNot
+	}
+	return h, spyFound
+}
+
+// helloExtensions calls each for the extensions of a ClientHello, until it returns
+// false. It reports false itself when it cannot read them.
+func helloExtensions(h []byte, each func(kind uint16, e []byte) bool) bool {
 	p := 4 + 2 + 32 // handshake header, version, random
 	if len(h) < p+1 {
-		return "", spyNot
+		return false
 	}
 	p += 1 + int(h[p]) // session id
 	if len(h) < p+2 {
-		return "", spyNot
+		return false
 	}
 	p += 2 + int(binary.BigEndian.Uint16(h[p:])) // cipher suites
 	if len(h) < p+1 {
-		return "", spyNot
+		return false
 	}
 	p += 1 + int(h[p]) // compression methods
 	if len(h) < p+2 {
-		return "", spyNot
+		return false
 	}
-	extEnd := p + 2 + int(binary.BigEndian.Uint16(h[p:]))
-	p += 2
-	if extEnd > len(h) {
-		extEnd = len(h)
-	}
-	for p+4 <= extEnd {
-		typ := binary.BigEndian.Uint16(h[p:])
-		l := int(binary.BigEndian.Uint16(h[p+2:]))
-		p += 4
-		if p+l > extEnd {
+	end := min(p+2+int(binary.BigEndian.Uint16(h[p:])), len(h))
+	for p += 2; p+4 <= end; {
+		kind, n := binary.BigEndian.Uint16(h[p:]), int(binary.BigEndian.Uint16(h[p+2:]))
+		if p += 4; p+n > end {
+			return false
+		}
+		if !each(kind, h[p:p+n]) {
 			break
 		}
-		if typ == 0 && l >= 5 { // server_name: list length, type 0, name length, name
-			nl := int(binary.BigEndian.Uint16(h[p+3:]))
-			if h[p+2] == 0 && 5+nl <= l {
-				name := string(h[p+5 : p+5+nl])
-				if validHostName(name) {
-					return name, spyFound
-				}
-			}
-			return "", spyNot
-		}
-		p += l
+		p += n
 	}
-	return "", spyNot
+	return true
 }
 
 // validHostName accepts what can be shown as a host name and nothing else.

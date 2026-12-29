@@ -327,7 +327,7 @@ func TestConnectionsLeftLyingAreClosed(t *testing.T) {
 	s.tunnel = &tunnelShape{dns: "198.51.100.53"}
 	open := func(dest string) (*relay, net.Conn) {
 		here, there := net.Pipe()
-		_, r := s.begin(here)
+		r := s.begin(here)
 		r.dest.Store(&dest)
 		return r, there
 	}
@@ -376,7 +376,7 @@ func TestAConnectionThatWaitsForItsAnswer(t *testing.T) {
 	open := func(sent, back int64) *relay {
 		here, there := net.Pipe()
 		t.Cleanup(func() { there.Close() })
-		_, r := s.begin(here)
+		r := s.begin(here)
 		r.up.Add(sent)
 		r.back.Add(back)
 		return r
@@ -426,7 +426,7 @@ func TestAnAbandonedServerKeepsWhatItStillServes(t *testing.T) {
 		s := newLegSwitch(l)
 		open := func() (*relay, func() bool) {
 			here, there := net.Pipe()
-			_, r := s.begin(here)
+			r := s.begin(here)
 			return r, func() bool { // is it closed
 				there.SetReadDeadline(time.Now().Add(20 * time.Millisecond)) //nolint:errcheck
 				_, err := there.Read(make([]byte, 1))
@@ -443,7 +443,7 @@ func TestAnAbandonedServerKeepsWhatItStillServes(t *testing.T) {
 			used.back.Add(5000)
 		}
 		s.follow(newLeg("new"))
-		s.abandon(l)
+		s.abandon(l, time.Now().Add(-relayAbandoned))
 		if !a() || !b() || c() == serves {
 			t.Errorf("serves %v: closed: waiting %v, idle %v, in use %v", serves, a(), b(), c())
 		}

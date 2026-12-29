@@ -1,6 +1,9 @@
 package core
 
-import "time"
+import (
+	"context"
+	"time"
+)
 
 // The connection that is up while AUTO is off: whether its server still answers.
 
@@ -33,7 +36,7 @@ func (s *autoSupervisor) watchIdle() {
 	if !s.health.due(cs, s.cm, s.again) {
 		return
 	}
-	verdict, _, why := s.health.check(cs, s.cm, checkWithin, nil)
+	verdict, _, why := s.health.check(context.Background(), cs, s.cm, checkWithin, nil)
 	switch verdict {
 	case linkUnknown:
 		return
@@ -76,14 +79,14 @@ func (s *autoSupervisor) noticeSilence(cs ConnState) {
 	switch s.health.hint(s.cm) {
 	case livenessAlive:
 		if cs.NoAnswer && time.Since(s.health.asked) >= livenessSuspectRecheck {
-			s.health.check(cs, s.cm, checkWithin, nil) // takes the mark back
+			s.health.check(context.Background(), cs, s.cm, checkWithin, nil) // takes the mark back
 		}
 	case livenessSuspect:
 		if cs.NoAnswer || time.Since(s.health.asked) < silentServerRecheck {
 			return
 		}
 		silent := func() bool {
-			v, _, _ := s.health.check(cs, s.cm, checkWithin, nil)
+			v, _, _ := s.health.check(context.Background(), cs, s.cm, checkWithin, nil)
 			return v == linkDead
 		}
 		if silent() && silent() && markNoAnswer(s.cm, cs.Session, true) {

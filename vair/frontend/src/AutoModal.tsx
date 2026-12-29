@@ -813,7 +813,7 @@ export default function AutoModal({
               <span className="modal-row-label">{tt('Failure threshold')}</span>
               <NumField value={stg?.auto_fail_threshold || 2} min={1} max={10} onCommit={(v) => apply({ auto_fail_threshold: v })} />
             </div>
-            {hint('How many checks in a row must fail before auto-connect leaves the server and switches to the next one, from 1 to 10.', [
+            {hint('How many checks in a row must fail before auto-connect leaves the server and switches to the next one, from 1 to 10. When the server is silent for the whole check, about 4 seconds, and another server has answered meanwhile, that check counts as two.', [
               opt('2', 'a single failure is often just a lost packet.', true),
             ])}
             <div className="modal-row">

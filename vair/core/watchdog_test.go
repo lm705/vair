@@ -115,7 +115,7 @@ func TestWhenTheConnectionIsAskedAbout(t *testing.T) {
 	// In use, and one connection waits for its answer in vain.
 	l := newLeg("server")
 	cm.legs = newLegSwitch(l)
-	_, r := cm.legs.begin(nopConn{})
+	r := cm.legs.begin(nopConn{})
 	r.asked = time.Now().Add(-livenessSuspectAfter)
 	if !due(livenessSuspectRecheck, 0, 0) || due(livenessSuspectRecheck-time.Second, 0, 0) {
 		t.Error("a connection that waits is not asked about, or too often")

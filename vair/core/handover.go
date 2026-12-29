@@ -39,6 +39,12 @@ func keepConnectionsOpen() bool {
 // one in use, which the user has left. After that the connection is made anew.
 const besideWithin = 5 * time.Second
 
+// legsNow is where the forwarders of the connection lead; nil without them.
+func (cm *connManager) legsNow() *legSwitch {
+	_, parts := cm.upNow()
+	return parts.legs
+}
+
 // upNow is the connection as it is, and what it runs on.
 func (cm *connManager) upNow() (ConnState, sessionParts) {
 	cm.mu.Lock()
@@ -52,21 +58,24 @@ type besideLeg struct {
 	session  uint64 // the one it was started beside
 	leg      *leg
 	facts    *sessionFacts
-	ports    proxyPorts // of a proxy session
-	legs     *legSwitch // that expects its server; nil in proxy mode
-	expected *expectation
+	ports    proxyPorts   // of a proxy session
+	legs     *legSwitch   // of that session
+	expected *expectation // in a tunnel, which has to let the server out
 }
 
-// drop ends it unused.
+// drop is for one that has not taken over. It ends, unless connections have been
+// opened over it meanwhile (legSwitch.offer).
 func (b *besideLeg) drop() {
-	b.leg.stop()
+	if b.legs == nil || !b.legs.withdraw(b.leg) {
+		b.leg.stop()
+	}
 	b.release()
 }
 
 // release takes the server's address back from the tunnel, unless it is in use
 // by now.
 func (b *besideLeg) release() {
-	if b.legs == nil {
+	if b.expected == nil {
 		return
 	}
 	b.legs.forget(b.expected)
@@ -161,10 +170,10 @@ func (p *connPlan) startBeside(ctx context.Context, cm *connManager) error {
 	if p.mode == ModeTUN {
 		return p.startBesideTunnel(ctx, was, parts.legs)
 	}
-	return p.startBesideProxy(ctx, was)
+	return p.startBesideProxy(ctx, was, parts.legs)
 }
 
-func (p *connPlan) startBesideProxy(ctx context.Context, was ConnState) error {
+func (p *connPlan) startBesideProxy(ctx context.Context, was ConnState, legs *legSwitch) error {
 	ports := proxyPorts{http: was.HTTPPort, socks: was.SOCKSPort}
 	next, facts, err := p.proxyLeg(ctx, &ports)
 	if err != nil {
@@ -178,7 +187,7 @@ func (p *connPlan) startBesideProxy(ctx context.Context, was ConnState) error {
 		next.stop()
 		return err
 	}
-	p.ready = &besideLeg{session: was.Session, leg: next, facts: facts, ports: ports}
+	p.ready = &besideLeg{session: was.Session, legs: legs, leg: next, facts: facts, ports: ports}
 	return nil
 }
 
@@ -270,7 +279,11 @@ func (p *connPlan) moveOver(ctx context.Context, cm *connManager) error {
 	// the old one (watchSession).
 	switch {
 	case p.standby:
-		go parts.legs.abandon(left)
+		since := p.silent
+		if since.IsZero() {
+			since = time.Now().Add(-relayAbandoned)
+		}
+		go parts.legs.abandon(left, since)
 	case p.keepOpen:
 		how = "open connections stay on " + was.EntryName
 	default:

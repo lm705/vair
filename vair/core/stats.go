@@ -116,9 +116,13 @@ func statsTick(c *trafficCounter, enabled bool, wasOn *bool, ticks *int) bool {
 // into an atomic counter. Used by relayCountedConn for both directions.
 type countingReader struct {
 	r io.Reader
-	n *atomic.Int64
-	// also is this connection's own counter, which becomes its row's.
-	also *atomic.Int64
+	// of is the connection: its own counters become its row's, and the server it is
+	// on has the others. That can change on the way (opening).
+	of *relay
+	// back is the direction from the server. seen is what has come so far, to know
+	// when it has passed serverReplyMin.
+	back bool
+	seen int64
 	// spy, on the client's side, reads what the connection is for (relayspy.go).
 	spy *destSpy
 	// refused, set by spy, ends the connection before its request is passed on.
@@ -126,13 +130,6 @@ type countingReader struct {
 	// watch, on the client's side of a SOCKS port, reads the command of the
 	// request (socksudp.go).
 	watch *socksCmdWatch
-	// server, on the direction back to the client, is trafficCounter.ServerDown;
-	// seen is this connection's bytes so far, to know when it has passed
-	// serverReplyMin.
-	server *atomic.Int64
-	seen   int64
-	// back is the same of this connection alone (relay.back).
-	back *atomic.Int64
 }
 
 var errRefused = errors.New("refused")
@@ -140,9 +137,16 @@ var errRefused = errors.New("refused")
 func (cr *countingReader) Read(p []byte) (int, error) {
 	n, err := cr.r.Read(p)
 	if n > 0 {
-		cr.n.Add(int64(n))
-		if cr.also != nil {
-			cr.also.Add(int64(n))
+		counter := cr.of.on.Load().counter
+		if cr.back {
+			counter.Down.Add(int64(n))
+			cr.of.down.Add(int64(n))
+			if cr.seen += int64(n); cr.seen > serverReplyMin {
+				cr.of.came(int64(n), counter)
+			}
+		} else {
+			counter.Up.Add(int64(n))
+			cr.of.up.Add(int64(n))
 		}
 		if cr.spy != nil {
 			cr.spy.feed(p[:n])
@@ -152,13 +156,6 @@ func (cr *countingReader) Read(p []byte) (int, error) {
 		}
 		if cr.watch != nil {
 			cr.watch.feed(p[:n])
-		}
-		if cr.server != nil {
-			cr.seen += int64(n)
-			if cr.seen > serverReplyMin {
-				cr.server.Add(int64(n))
-				cr.back.Add(int64(n))
-			}
 		}
 	}
 	return n, err
@@ -220,20 +217,22 @@ func serveCounted(ctx context.Context, ln net.Listener, to *legSwitch, label str
 // are on it too.
 func relayCountedConn(client net.Conn, to *legSwitch, label string) {
 	defer client.Close()
-	via, r := to.begin(client)
-	defer func() { to.end(via, r) }() // via changes for a UDP association
-	counter, targetPort := via.counter, via.socks
-	if label == "proxy-http" {
-		targetPort = via.http
+	r := to.begin(client)
+	defer to.end(r)
+	port := func(l *leg) int {
+		if label == "proxy-http" {
+			return l.http
+		}
+		return l.socks
 	}
-	target, err := net.DialTimeout("tcp", fmt.Sprintf("127.0.0.1:%d", targetPort), 5*time.Second)
+	engine, err := net.DialTimeout("tcp", fmt.Sprintf("127.0.0.1:%d", port(r.on.Load())), 5*time.Second)
 	if err != nil {
 		return
 	}
+	target := newOpening(engine, to, r, port)
 	defer target.Close()
 
 	opened := time.Now()
-	up, down := &r.up, &r.down // this connection's counts — the row's, once there is one
 	var row atomic.Pointer[connEntry]
 	defer func() {
 		if e := row.Load(); e != nil {
@@ -263,7 +262,7 @@ func relayCountedConn(client net.Conn, to *legSwitch, label string) {
 			if !watched {
 				return
 			}
-			if e := openRelayRow(dest, client, opened, label, up, down); e != nil {
+			if e := openRelayRow(dest, client, opened, label, &r.up, &r.down); e != nil {
 				row.Store(e)
 			}
 		}, onName)
@@ -276,7 +275,7 @@ func relayCountedConn(client net.Conn, to *legSwitch, label string) {
 	var fromEngine io.Reader = target
 	udpOver := func() {}
 	if label == "proxy-socks" || label == relayLabelTUN {
-		w, wrap, cleanup := socksUDPRelay(client, target, counter, r)
+		w, wrap, cleanup := socksUDPRelay(client, target, r)
 		defer cleanup()
 		udpOver = cleanup
 		if w != nil {
@@ -291,23 +290,21 @@ func relayCountedConn(client net.Conn, to *legSwitch, label string) {
 	wg.Add(2)
 	go func() {
 		defer wg.Done()
-		io.Copy(target, &countingReader{r: client, n: &counter.Up, also: up, spy: spy, refused: &refused, watch: watch}) //nolint:errcheck
+		io.Copy(target, &countingReader{r: client, of: r, spy: spy, refused: &refused, watch: watch}) //nolint:errcheck
 		if refused.Load() {
 			client.Close()
 		}
 		// Signal write half-close so the engine sees the end of the upstream;
 		// it can finish flushing its response before we tear everything
 		// down. Errors here are benign.
-		if t, ok := target.(*net.TCPConn); ok {
-			t.CloseWrite() //nolint:errcheck
-		}
+		target.CloseWrite() //nolint:errcheck
 		udpOver()
 	}()
 	go func() {
 		defer wg.Done()
-		io.Copy(client, &countingReader{r: fromEngine, n: &counter.Down, also: down, server: &counter.ServerDown, back: &r.back}) //nolint:errcheck
+		io.Copy(client, &countingReader{r: fromEngine, of: r, back: true}) //nolint:errcheck
 		if a := r.assoc.Load(); a != nil {
-			via = a.follow(to, via)
+			a.follow(to)
 		}
 		if c, ok := client.(*net.TCPConn); ok {
 			c.CloseWrite() //nolint:errcheck

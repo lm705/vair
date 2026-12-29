@@ -47,6 +47,9 @@ type connPlan struct {
 	// standby is a server tried on the program's own account, while another is
 	// in use: found with others, and perhaps never moved to (standby.go).
 	standby bool
+	// silent is when the server it replaces was asked what it has not answered; zero:
+	// it did answer, with a refusal.
+	silent time.Time
 	// ready is its part of the connection once it runs and has answered.
 	ready *besideLeg
 }

@@ -112,6 +112,8 @@ type linkHealth struct {
 	told    time.Time // and when it was over
 	bytes   livenessWatch
 	cleared time.Time // when it was last asked and answered
+	doubted bool      // the next check is on suspicion (legSwitch.suspect)
+	silent  time.Time // it was asked then, and has said nothing for a whole check and since
 
 	alarms int       // searches for another server that were not needed after all
 	calm   time.Time // and none is begun early before this
@@ -156,9 +158,11 @@ func (h *linkHealth) hint(cm *connManager) livenessHint {
 	if hint == livenessUnknown && now.Sub(h.bytes.heardAt) < autoRound {
 		hint = livenessAlive // the counters are looked at several times in a round
 	}
-	if _, parts := cm.upNow(); parts.legs != nil && parts.legs.unanswered(now, h.cleared) >= livenessSuspectAfter {
+	legs := cm.legsNow()
+	if legs != nil && legs.unanswered(now, h.cleared) >= livenessSuspectAfter {
 		hint = livenessSuspect
 	}
+	h.doubted = legs != nil && legs.suspect(now)
 	return hint
 }
 
@@ -180,6 +184,8 @@ func (h *linkHealth) due(cs ConnState, cm *connManager, again time.Duration) boo
 		// "traffic is flowing", the failures never added up, and a dead server
 		// was never left.
 		wait = min(wait, again)
+	case h.doubted:
+		wait = calmLeast
 	case hint == livenessSuspect, hint == livenessAlive && cs.NoAnswer:
 		wait = livenessSuspectRecheck
 	case hint == livenessAlive:
@@ -205,14 +211,23 @@ const (
 
 // check asks the tunnel whether it still carries traffic: how fast, or why not.
 // It does not count the failure; the caller knows what else is one. slow, when
-// there is one, is called when the answer does not come at once.
-func (h *linkHealth) check(cs ConnState, cm *connManager, within time.Duration, slow func()) (linkVerdict, time.Duration, string) {
+// there is one, is called when the answer does not come at once. A check that ctx
+// ends says nothing.
+func (h *linkHealth) check(ctx context.Context, cs ConnState, cm *connManager, within time.Duration, slow func()) (linkVerdict, time.Duration, string) {
 	h.asked = time.Now()
 	from := osutil.SinceBoot()
-	alive, rtt, why := askLive(context.Background(), cm, within, slow)
+	hurry := time.Duration(0)
+	if h.doubted {
+		// A new connection takes a few round trips to its first answer.
+		hurry = min(max(5*time.Duration(autoLiveRtt.Load())*time.Millisecond, patienceLeast), askAgainAfter)
+	}
+	alive, rtt, why := askLive(ctx, cm, question{within: within, hurry: hurry, slow: slow})
+	if ctx.Err() != nil {
+		return linkUnknown, 0, ""
+	}
 	h.told = time.Now()
 	if _, away := sleptThrough(from, 20*time.Second); away {
-		h.fails = 0
+		h.fails, h.silent = 0, time.Time{}
 		return linkUnknown, 0, ""
 	}
 	if !sessionStillOurs(cm, cs.Session) {
@@ -220,13 +235,23 @@ func (h *linkHealth) check(cs ConnState, cm *connManager, within time.Duration, 
 	}
 	if alive {
 		h.bytes.answered()
-		h.cleared = h.asked
+		h.cleared, h.silent = h.asked, time.Time{}
+		if legs := cm.legsNow(); legs != nil {
+			legs.cleared(h.asked, h.doubted)
+		}
 		markNoAnswer(cm, cs.Session, false)
 		noteLiveRTT(cs, rtt)
 		return linkAlive, rtt, ""
 	}
 	if !networkLooksUp() {
+		h.silent = time.Time{}
 		return linkUnknown, 0, ""
+	}
+	switch took := h.told.Sub(h.asked); {
+	case took < within-100*time.Millisecond: // it has failed at once
+		h.silent = time.Time{}
+	case h.silent.IsZero() && within >= checkWithin:
+		h.silent = h.asked
 	}
 	autoLiveRtt.Store(0)
 	if why == "" {

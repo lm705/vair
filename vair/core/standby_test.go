@@ -452,3 +452,72 @@ func TestAnAddressIsRememberedForASilentTunnel(t *testing.T) {
 		t.Error("a day old is taken")
 	}
 }
+
+// ── the comparison (race.go) ─────────────────────────────────────────────────
+
+// With two failures in a row asked for, one check is enough when the server was
+// silent for the whole of it and another has answered meanwhile.
+func TestASilentServerIsLeftAfterOneCheckWhenAnotherAnswers(t *testing.T) {
+	st := newAutoStand(t, "A", "B")
+	setResult(t, st.tab, 0, 30, 0)
+	setResult(t, st.tab, 1, 60, 0)
+	settingsMu.Lock()
+	appSettings.AutoFailThreshold = 2
+	settingsMu.Unlock()
+	st.works["B"] = true
+	delay := st.slowAnswers()
+	st.up("A")
+	delay.Store(int64(time.Minute))
+	st.health.asked = time.Now().Add(-time.Hour)
+	began := time.Now()
+	st.autoSupervisor.round()
+	st.triedAre("B")
+	if took := time.Since(began); took > checkWithin+time.Second {
+		t.Errorf("it took %s", took)
+	}
+}
+
+// Found only after that check, the other one ends the next, and the present server
+// is asked once more: a network that is back brings both of them back.
+func TestTheLastWordIsThePresentServers(t *testing.T) {
+	for _, isBack := range []bool{true, false} {
+		st := newAutoStand(t, "A", "B")
+		setResult(t, st.tab, 0, 30, 0)
+		setResult(t, st.tab, 1, 60, 0)
+		settingsMu.Lock()
+		appSettings.AutoFailThreshold = 2
+		settingsMu.Unlock()
+		st.works["B"] = true
+		beside, goOn := st.beside, make(chan struct{})
+		st.beside = func(ctx context.Context, c autoCand, mode ConnMode) (*connPlan, error) {
+			<-goOn
+			return beside(ctx, c, mode)
+		}
+		delay := st.slowAnswers()
+		session := st.up("A")
+		cs := st.cm.snap()
+		st.health.follow(cs)
+		st.lookAround(cs, readAutoRules(), userConnGen.Load())
+		st.autoSupervisor.on, st.pool = true, []string{st.tab}
+		delay.Store(int64(time.Minute))
+		st.health.asked = time.Now().Add(-checkWithin)
+		st.health.silent, st.health.fails = st.health.asked, 1
+		time.AfterFunc(300*time.Millisecond, func() {
+			if isBack {
+				delay.Store(0)
+			}
+			close(goOn)
+		})
+		began := time.Now()
+		st.autoSupervisor.round()
+		took := time.Since(began)
+		if isBack {
+			st.triedAre()
+			if st.cm.snap().Session != session || st.health.fails != 0 || took > time.Second {
+				t.Errorf("it is back, and was left or has failures: %d, after %s", st.health.fails, took)
+			}
+		} else if st.triedAre("B"); took > lastWord+time.Second {
+			t.Errorf("it took %s", took)
+		}
+	}
+}

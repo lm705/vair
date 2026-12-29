@@ -44,10 +44,14 @@ type standbySearch struct {
 	ctx     context.Context
 	stop    func()
 
+	// answered is closed when one has.
+	answered chan struct{}
+
 	mu sync.Mutex
 	standbyResult
-	ended bool // nobody is asked any more
-	given bool // the supervisor has the result
+	at    time.Time // when found was
+	ended bool      // nobody is asked any more
+	given bool      // the supervisor has the result
 }
 
 type standbyResult struct {
@@ -64,7 +68,7 @@ type standbyResult struct {
 // lookAround begins a search for a server to go to from cs.
 func (s *autoSupervisor) lookAround(cs ConnState, r autoRules, gen int64) {
 	cands := autoCandidatesForConnect(r.pool, cs.ConnRaw, s.pauses.until)
-	f := &standbySearch{session: cs.Session}
+	f := &standbySearch{session: cs.Session, answered: make(chan struct{})}
 	if len(cands) > autoMaxAttempts {
 		cands, f.more = cands[:autoMaxAttempts], true
 	}
@@ -148,16 +152,27 @@ func (f *standbySearch) ask(cands []autoCand, tun bool, try func(context.Context
 	autoKick()
 }
 
-// has records the server that answered. It reports false when nobody wants it
-// any more.
+// has records the server that answered, and offers it to the connections that
+// wait. It reports false when nobody wants it any more.
 func (f *standbySearch) has(p *connPlan, c autoCand) bool {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.given || f.ctx.Err() != nil {
 		return false
 	}
-	f.found, f.cand = p, c
+	f.found, f.cand, f.at = p, c, time.Now()
+	if b := p.ready; b.legs != nil {
+		b.legs.offer(b.leg)
+	}
+	close(f.answered)
 	return true
+}
+
+// foundAt is when a server answered; zero when none has.
+func (f *standbySearch) foundAt() time.Time {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.at
 }
 
 // drop ends what was found, when it has not been moved to.

@@ -262,9 +262,7 @@ func TestAUDPFlowGoesOverToThePresentServer(t *testing.T) {
 		stop()
 		to.drop(first, "it has stopped answering")
 		by("second")
-		if n := second.counter.Down.Load(); n == 0 {
-			t.Error("what goes through the second is not counted there")
-		}
+		waitUntil(t, "what goes through the second is counted there", time.Second, func() bool { return second.counter.Down.Load() > 0 })
 
 		// It lies idle on a server that has been left.
 		third, _ := legOn("third")

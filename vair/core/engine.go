@@ -161,16 +161,17 @@ func liveCheckURL(cm *connManager) string {
 // it answers, how fast, and when not, how far the last request got
 // (netprobe.Trace.Why).
 func probeLiveTunnel(ctx context.Context, cm *connManager) (bool, time.Duration, string) {
-	return askLive(ctx, cm, 0, nil)
+	return askLive(ctx, cm, question{})
 }
 
-// askLive is probeLiveTunnel with an end to it (question.within, question.slow).
-func askLive(ctx context.Context, cm *connManager, within time.Duration, slow func()) (bool, time.Duration, string) {
+// askLive is probeLiveTunnel with the terms of the question set: all but whom it is
+// for.
+func askLive(ctx context.Context, cm *connManager, q question) (bool, time.Duration, string) {
 	cs := cm.snap()
 	if cs.Status != ConnConnected || cs.Mode == ModeProxy && cs.HTTPPort <= 0 {
 		return true, 0, ""
 	}
-	q := question{address: liveCheckURL(cm), within: within, slow: slow}
+	q.address = liveCheckURL(cm)
 	if cs.Mode == ModeProxy {
 		// The live proxy carries the user's HTTP-auth credentials (when enabled),
 		// so the probe must authenticate to its own proxy or it 407s and the
@@ -205,6 +206,7 @@ type question struct {
 	by       func() *http.Transport
 	viaProxy bool          // by leads to a local proxy
 	within   time.Duration // for the first answer; 0: as long as the two requests may take
+	hurry    time.Duration // the second is asked after so long, not askAgainAfter; 0: no hurry
 	slow     func()        // called when the second is asked; may be nil
 }
 
@@ -257,7 +259,11 @@ func askThrough(ctx context.Context, q question) (ok bool, rtt time.Duration, wh
 		}()
 	}
 	ask()
-	again := time.NewTimer(askAgainAfter)
+	after, pause := askAgainAfter, askAgainPause
+	if q.hurry > 0 {
+		after, pause = q.hurry, q.hurry/10
+	}
+	again := time.NewTimer(after)
 	defer again.Stop()
 	for {
 		select {
@@ -283,7 +289,7 @@ func askThrough(ctx context.Context, q question) (ok bool, rtt time.Duration, wh
 				return false, 0, why
 			}
 			if asked == 1 {
-				again.Reset(askAgainPause)
+				again.Reset(pause)
 			}
 		}
 	}

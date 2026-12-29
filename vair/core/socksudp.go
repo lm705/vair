@@ -333,28 +333,26 @@ func (a *udpAssoc) answers(b *udpBack) {
 				b.counter.Down.Add(int64(n))
 				// Datagrams from the engine's relay carry what the far end
 				// sent: the server's bytes, by definition (see ServerDown).
-				b.counter.ServerDown.Add(int64(n))
-				a.of.back.Add(int64(n))
+				a.of.came(int64(n), b.counter)
 			}
 		}
 	}
 }
 
-// follow is called when the server the association was on, via, is over, and
+// follow is called when the server the association was on is over, and
 // keeps it on the present one for as long as the client wants it. A client is
 // told by the end of its connection, and sing-box, which carries every UDP flow
 // of a tunnel, does not look: it went on sending the flow into a relay that was no
-// longer there. Returns the server it ended on.
-func (a *udpAssoc) follow(to *legSwitch, via *leg) *leg {
+// longer there.
+func (a *udpAssoc) follow(to *legSwitch) {
 	for {
-		next := to.move(via, a.of)
-		if next == nil {
-			return via
+		via := to.move(a.of)
+		if via == nil {
+			return
 		}
-		via = next
 		switch asked, err := a.join(via); {
 		case errors.Is(err, net.ErrClosed):
-			return via // the client's connection has ended
+			return // the client's connection has ended
 		case err != nil:
 			vlog("info", "a UDP flow could not go over to %s: %v", via.name, err)
 		default:
@@ -435,7 +433,7 @@ func socksRelayAddr(ip, port []byte) *net.UDPAddr {
 // ASSOCIATE it makes gets Vair's relay: one the client can reach — on the
 // address it reached the proxy at — and that counts what it carries. engine is the
 // connection it is asked for on. cleanup ends the relay with the client's.
-func socksUDPRelay(client, engine net.Conn, counter *trafficCounter, of *relay) (watch *socksCmdWatch, wrap func(io.Reader) io.Reader, cleanup func()) {
+func socksUDPRelay(client, engine net.Conn, of *relay) (watch *socksCmdWatch, wrap func(io.Reader) io.Reader, cleanup func()) {
 	remote, _ := client.RemoteAddr().(*net.TCPAddr)
 	local, _ := client.LocalAddr().(*net.TCPAddr)
 	if remote == nil || local == nil {
@@ -450,7 +448,7 @@ func socksUDPRelay(client, engine net.Conn, counter *trafficCounter, of *relay) 
 		if over {
 			return 0, nil, 0, false
 		}
-		a, err := openUDPAssoc(local.IP, remote.IP, to, engine, watch.hello, counter, of)
+		a, err := openUDPAssoc(local.IP, remote.IP, to, engine, watch.hello, of.on.Load().counter, of)
 		if err != nil {
 			vlog("warn", "SOCKS UDP for %s: no relay: %v", remote.IP, err)
 			return 0, nil, 0, false

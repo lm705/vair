@@ -266,6 +266,7 @@ func (s *autoSupervisor) round() {
 	}
 	if !on {
 		autoForce.Store(false)
+		s.mayRace(false)
 		s.watchIdle()
 		return
 	}
@@ -304,6 +305,7 @@ func (s *autoSupervisor) connected(cs ConnState, r autoRules, gen int64) {
 		return
 	}
 	s.learnAddresses(cs, r)
+	s.mayRace(replaceable(cs, r) && !cs.NoAnswer)
 	s.again = checkAgain
 	if s.search != nil && s.search.ready() {
 		s.again = checkAgainReady
@@ -321,7 +323,7 @@ func (s *autoSupervisor) connected(cs ConnState, r autoRules, gen int64) {
 	if !s.health.due(cs, s.cm, s.again) {
 		return
 	}
-	verdict, rtt, why := s.health.check(cs, s.cm, checkWithin, func() { s.lookEarly(cs, r, gen) })
+	verdict, rtt, why := s.ask(cs, r, gen)
 	if verdict == linkAlive && s.search != nil {
 		// The next one is begun on less suspicion.
 		s.health.alarms++
@@ -347,6 +349,10 @@ func (s *autoSupervisor) connected(cs ConnState, r autoRules, gen int64) {
 		return
 	}
 	s.health.fails++
+	if verdict == linkDead && s.outdone() {
+		s.health.fails++
+		vlog("info", "auto: %s was silent for the whole check, and another server has answered: that counts as two", cs.EntryName)
+	}
 	reason := stoppedAnswering
 	if slow {
 		reason = fmt.Sprintf("too slow %dms", rtt.Milliseconds())
@@ -367,6 +373,58 @@ func (s *autoSupervisor) connected(cs ConnState, r autoRules, gen int64) {
 	default:
 		s.dead(cs, r, gen, reason)
 	}
+}
+
+// mayRace says whether the connections may be asked of another server too.
+func (s *autoSupervisor) mayRace(on bool) {
+	if legs := s.cm.legsNow(); legs != nil {
+		legs.mayRace(on, liveCheckURL(s.cm))
+	}
+}
+
+// replaceable reports whether another server could take the place of the present
+// one within the connection.
+func replaceable(cs ConnState, r autoRules) bool { return r.mode == cs.Mode && len(cs.ChainRaws) <= 1 }
+
+// lastWord is how long a server that has been silent for a whole check has to
+// answer once another has. A network that comes back brings both of them back, one
+// a little sooner.
+const lastWord = askAgainAfter
+
+// ask puts the present server to the question.
+func (s *autoSupervisor) ask(cs ConnState, r autoRules, gen int64) (linkVerdict, time.Duration, string) {
+	f := s.search
+	if f == nil || s.health.silent.IsZero() {
+		return s.health.check(context.Background(), cs, s.cm, checkWithin, func() { s.lookEarly(cs, r, gen) })
+	}
+	ctx, stop := context.WithCancel(context.Background())
+	defer stop()
+	select {
+	case <-f.answered:
+	default:
+		go func() {
+			select {
+			case <-f.answered:
+				stop()
+			case <-ctx.Done():
+			}
+		}()
+		if v, rtt, why := s.health.check(ctx, cs, s.cm, checkWithin, nil); ctx.Err() == nil {
+			return v, rtt, why
+		}
+	}
+	return s.health.check(context.Background(), cs, s.cm, lastWord, nil)
+}
+
+// outdone reports whether the check that has just failed was a comparison: the
+// server was silent for all of it, and another has answered in time for this one to
+// have done it too.
+func (s *autoSupervisor) outdone() bool {
+	if s.search == nil || s.health.silent.IsZero() {
+		return false
+	}
+	at := s.search.foundAt()
+	return !at.IsZero() && s.health.told.Sub(at) >= time.Second
 }
 
 // switchNow leaves the present server for the best of the others, whatever the
@@ -424,7 +482,7 @@ func (s *autoSupervisor) tooSlow(cs ConnState, r autoRules, gen int64, reason st
 // lookEarly begins the search for another server before the present one is given
 // up, where the present one is one to be replaced in place.
 func (s *autoSupervisor) lookEarly(cs ConnState, r autoRules, gen int64) {
-	if s.search != nil || r.mode != cs.Mode || len(cs.ChainRaws) > 1 || !networkLooksUp() ||
+	if s.search != nil || !replaceable(cs, r) || !networkLooksUp() ||
 		time.Now().Before(s.health.calm) || time.Now().Before(s.rest) {
 		return
 	}
@@ -476,7 +534,7 @@ func (s *autoSupervisor) replace(cs ConnState, r autoRules, gen int64, reason st
 	if f.found != nil && time.Since(s.health.told) > 2*time.Second {
 		// The search took longer than the checks. A network that was away for a
 		// moment has brought everybody back, the present server with them.
-		if v, _, _ := s.health.check(cs, s.cm, askAgainAfter, nil); v != linkDead {
+		if v, _, _ := s.health.check(context.Background(), cs, s.cm, lastWord, nil); v != linkDead {
 			s.health.fails = 0
 			f.found.dropReady()
 			return
@@ -495,6 +553,9 @@ func (s *autoSupervisor) replace(cs ConnState, r autoRules, gen int64, reason st
 	if f.found == nil && !f.apart {
 		s.nobody(cs, r, f)
 		return
+	}
+	if f.found != nil {
+		f.found.silent = s.health.silent
 	}
 	s.move(cs, r, gen, autoLeaving{reason: reason, ended: "auto: " + reason, ready: f.found})
 	if f.found != nil {

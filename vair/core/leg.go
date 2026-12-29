@@ -44,6 +44,14 @@ type leg struct {
 	// The server has stopped answering (abandon): a connection stays on it only
 	// for as long as something comes back over it. Guarded by legSwitch.mu.
 	abandoned bool
+
+	// When the server last sent anything (sinceStart), and since when it had been
+	// doing so without a pause (flowPause).
+	heard, flowing atomic.Int64
+	// When a new connection last had its first answer, and how long that takes.
+	// Guarded by legSwitch.mu.
+	answered time.Time
+	usual    time.Duration
 }
 
 func newLeg(name string) *leg {
@@ -87,12 +95,16 @@ func (l *leg) stopped() bool {
 // relay is one connection on its way through a leg.
 type relay struct {
 	client net.Conn
-	up     atomic.Int64
-	down   atomic.Int64
-	udp    atomic.Int64 // both ways, of a SOCKS association
-	back   atomic.Int64 // what its server has sent, as trafficCounter.ServerDown
-	assoc  atomic.Pointer[udpAssoc]
-	dest   atomic.Pointer[string]
+	// on is the leg it is on, which is changed with legSwitch.mu held.
+	on      atomic.Pointer[leg]
+	opening atomic.Pointer[opening]
+	up      atomic.Int64
+	down    atomic.Int64
+	udp     atomic.Int64 // both ways, of a SOCKS association
+	back    atomic.Int64 // what its server has sent, as trafficCounter.ServerDown
+	assoc   atomic.Pointer[udpAssoc]
+	dest    atomic.Pointer[string]
+	last    atomic.Int64 // when its server last sent anything (sinceStart)
 
 	// What follows is guarded by legSwitch.mu. look's own:
 	moved  int64
@@ -103,9 +115,28 @@ type relay struct {
 	sent, got int64
 	asked     time.Time // it has waited for an answer since; zero: for none
 	heard     time.Time // when something last came back
+	excused   bool      // the server has answered us while it waited: it is the site
 }
 
 func (r *relay) bytes() int64 { return r.up.Load() + r.down.Load() + r.udp.Load() }
+
+// came takes down n bytes from the server.
+func (r *relay) came(n int64, on *trafficCounter) {
+	on.ServerDown.Add(n)
+	r.back.Add(n)
+	at := int64(sinceStart())
+	r.last.Store(at)
+	l := r.on.Load()
+	if at-l.heard.Swap(at) > int64(flowPause) {
+		l.flowing.Store(at)
+	}
+}
+
+// sinceStart is a time of day that fits an atomic and does not follow the clock
+// when that is set.
+func sinceStart() time.Duration { return time.Since(programStart) }
+
+var programStart = time.Now()
 
 // note takes down what has moved since the last call. since is when the server was
 // last known to answer: what was asked before is not its silence.
@@ -113,7 +144,10 @@ func (r *relay) note(now, since time.Time) {
 	sent, got := r.up.Load(), r.back.Load()
 	switch {
 	case got != r.got:
-		r.asked, r.heard = time.Time{}, now
+		r.asked, r.heard, r.excused = time.Time{}, now, false
+		if at := r.last.Load(); at > 0 {
+			r.heard = programStart.Add(time.Duration(at))
+		}
 	case sent != r.sent && !r.asked.After(since):
 		r.asked = now
 	}
@@ -129,16 +163,23 @@ func (r *relay) waits(now, since time.Time) time.Duration {
 	return now.Sub(r.asked)
 }
 
-// leave takes it off its server, which is not the present one any more. A program
-// whose connection is closed opens another; a UDP association goes over to the
-// present server by itself (udpAssoc.follow). legSwitch.mu is held: once r has moved
-// (move), its end is one on the present server.
-func (r *relay) leave() {
+// leave takes it off its server, which is not the present one any more: that is
+// next. One without an answer yet is asked there (opening.goOver), a UDP
+// association goes over by itself (udpAssoc.follow), and a program whose connection
+// is closed opens another. legSwitch.mu is held: once r has moved, its end is one on
+// the present server.
+func (r *relay) leave(next *leg) {
 	if a := r.assoc.Load(); a != nil {
 		a.back.Load().close()
-	} else {
+	} else if o := r.opening.Load(); o == nil || !o.goOver(next) {
 		r.client.Close()
 	}
+}
+
+// ends reports whether leave would close it. legSwitch.mu is held.
+func (r *relay) ends() bool {
+	o := r.opening.Load()
+	return r.assoc.Load() == nil && (o == nil || !o.canGoOver())
 }
 
 // goesTo reports whether it is for host.
@@ -162,6 +203,7 @@ type legSwitch struct {
 	old      []*leg // the oldest first
 	expected []*expectation
 	closed   bool
+	race     race
 }
 
 // expectation is a server being tried beside the present one: the addresses its
@@ -175,30 +217,37 @@ type expectation struct {
 func newLegSwitch(l *leg) *legSwitch { return &legSwitch{now: l} }
 
 // begin puts a new connection on the present server.
-func (s *legSwitch) begin(client net.Conn) (*leg, *relay) {
+func (s *legSwitch) begin(client net.Conn) *relay {
 	r := &relay{client: client, quiet: time.Now()}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.now.relays[r] = struct{}{}
-	return s.now, r
+	s.put(r, s.now)
+	return r
 }
 
-func (s *legSwitch) end(l *leg, r *relay) {
+// put has r be on l. mu is held.
+func (s *legSwitch) put(r *relay, l *leg) {
+	if was := r.on.Swap(l); was != nil {
+		delete(was.relays, r)
+	}
+	l.relays[r] = struct{}{}
+}
+
+func (s *legSwitch) end(r *relay) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	delete(l.relays, r)
+	delete(r.on.Load().relays, r)
 }
 
 // move takes r over to the present server from one that is over. Nil when there is
 // no other, or the session has ended.
-func (s *legSwitch) move(from *leg, r *relay) *leg {
+func (s *legSwitch) move(r *relay) *leg {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.closed || s.now == from {
+	if s.closed || s.now == r.on.Load() {
 		return nil
 	}
-	delete(from.relays, r)
-	s.now.relays[r] = struct{}{}
+	s.put(r, s.now)
 	n := r.bytes()
 	r.quiet, r.moved, r.window = time.Now(), n, n
 	return s.now
@@ -289,6 +338,7 @@ func (s *legSwitch) follow(next *leg) (was *leg) {
 	s.mu.Lock()
 	was = s.now
 	s.now = next
+	s.race.begin()
 	s.old = append(s.old, was)
 	var tooMany []*leg
 	if n := len(s.old) - maxOldLegs; n > 0 {
@@ -332,7 +382,7 @@ func (s *legSwitch) drop(l *leg, why string) {
 	}
 	open, closed := 0, s.closed
 	for r := range l.relays {
-		if r.assoc.Load() == nil {
+		if r.ends() {
 			open++
 		}
 	}
@@ -357,8 +407,8 @@ func (s *legSwitch) drop(l *leg, why string) {
 // are closed: a program finds out at once, instead of waiting for an answer that
 // is not coming. Not the ones that go on: a server that takes no new connections
 // can still serve the old ones, and in proxy mode a site that goes around the
-// VPN passes the same engine.
-func (s *legSwitch) abandon(l *leg) {
+// VPN passes the same engine. since is when it was asked what it has not answered.
+func (s *legSwitch) abandon(l *leg, since time.Time) {
 	const why = "it has stopped answering"
 	now := time.Now()
 	s.mu.Lock()
@@ -367,9 +417,9 @@ func (s *legSwitch) abandon(l *leg) {
 	for r := range l.relays {
 		r.note(now, now)
 		switch {
-		case r.goesOn(now):
+		case r.heard.After(since):
 			kept++
-		case r.assoc.Load() == nil:
+		case r.ends():
 			closed++
 		}
 	}
@@ -379,8 +429,8 @@ func (s *legSwitch) abandon(l *leg) {
 		return
 	}
 	for r := range l.relays {
-		if !r.goesOn(now) {
-			r.leave()
+		if !r.heard.After(since) {
+			r.leave(s.now)
 		}
 	}
 	s.mu.Unlock()
@@ -414,7 +464,7 @@ func (s *legSwitch) finish(l *leg) {
 		if s.closed {
 			r.client.Close()
 		} else {
-			r.leave()
+			r.leave(s.now)
 		}
 	}
 	s.mu.Unlock()
@@ -494,7 +544,7 @@ func (s *legSwitch) drain(l *leg) {
 		if ok, _ := l.answers(context.Background(), liveCheckURL(state.conn)); ok {
 			silent, answered = 0, asked
 		} else if silent++; silent == 2 {
-			s.abandon(l)
+			s.abandon(l, time.Now().Add(-relayAbandoned))
 		}
 	}
 }
@@ -524,7 +574,7 @@ func (s *legSwitch) look(l *leg, longAgo bool, since time.Time) (open int, waits
 		r.note(now, since)
 		waits = max(waits, r.waits(now, since))
 		if now.Sub(r.quiet) >= relayQuiet || still && r.goesTo(dns) || l.abandoned && !r.goesOn(now) {
-			r.leave()
+			r.leave(s.now)
 		}
 	}
 	return len(l.relays), waits
