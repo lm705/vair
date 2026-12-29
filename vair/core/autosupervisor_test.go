@@ -355,6 +355,24 @@ func TestSwitchNowLeavesTheServer(t *testing.T) {
 	}
 }
 
+// With nobody else answering, the user is told that nothing has come of it.
+func TestSwitchNowWithNobodyAnswering(t *testing.T) {
+	st := newAutoStand(t, "A", "B")
+	setResult(t, st.tab, 0, 30, 0)
+	setResult(t, st.tab, 1, 60, 0)
+	st.works["A"] = true
+	st.up("A")
+	st.connect = func(autoCand, ConnMode, int64, string) bool { return false } // beside A, which stays
+	said := told(t)
+	if why := AutoSwitch(); why != "" {
+		t.Fatal(why)
+	}
+	st.rounds(1)
+	if st.on() != "A" || len(said) != 1 || <-said != notifyNotSwitched(true) {
+		t.Errorf("on %s, not told", st.on())
+	}
+}
+
 // Pressed while AUTO is leaving the server by itself, or followed by a request of
 // the user's own, it does not move the connection a second time.
 func TestSwitchNowIsNotCarriedOutTwice(t *testing.T) {

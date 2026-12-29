@@ -121,7 +121,7 @@ func buildTrayMenu() *application.Menu {
 	}
 	m.Add(T("Show Vair", "Показать Vair")).OnClick(func(_ *application.Context) { ShowMain() })
 	if autoOn {
-		m.Add(T("Switch now", "Переключить сейчас")).OnClick(func(_ *application.Context) { core.AutoSwitch() })
+		m.Add(T("Switch now", "Переключить сейчас")).OnClick(func(_ *application.Context) { core.AutoSwitchUnseen() })
 	}
 	switch st {
 	case "connected":

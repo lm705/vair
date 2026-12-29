@@ -69,11 +69,11 @@ const QR_MAX_BYTES = 2953
 const NONE: string[] = []
 
 export default function App() {
-  const { toast, showToast, closeToast } = useToast()
+  const { toast, showToast, closeToast, closeStaying } = useToast()
   const a = useAuto()
   const settings = useSettings((applied) => a.setAuto(!!applied?.auto_connect))
   const { stg, lang, tt } = settings
-  const c = useConnection(tt, showToast, settings.hold)
+  const c = useConnection(tt, showToast, closeStaying, settings.hold)
   const { conn } = c
   const d = useDpi(tt, showToast)
   const [store] = useState(() => new RowStore())

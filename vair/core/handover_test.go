@@ -170,6 +170,68 @@ func TestAServerThatDoesNotAnswerLeavesTheConnectionUp(t *testing.T) {
 	}
 }
 
+// told collects the notifications for a user who is not looking at the window.
+func told(t *testing.T) <-chan string {
+	said := make(chan string, 8)
+	prev := notifyUnseen
+	notifyUnseen = func(text string) { said <- text }
+	t.Cleanup(func() { notifyUnseen = prev })
+	return said
+}
+
+func TestTheUserIsToldOfAServerThatDidNotTakeOver(t *testing.T) {
+	withFakeEngines(t, fakeLink(fakeWorks, "works"), fakeLink(fakeRefuses, "refuses"), fakeLink(fakeSecond, "second"))
+	withAutoSettings(t, func(s *AppSettings) { s.KeepConnections = true })
+	said := told(t)
+	if !connectNow(plan(t, ModeProxy, 0)) {
+		t.Fatal(state.conn.snap().ErrMsg)
+	}
+	plan(t, ModeProxy, 1).connectByUser()
+	select {
+	case got := <-said:
+		if got != notifyKept("refuses", false) {
+			t.Errorf("%q", got)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("nothing is said")
+	}
+	plan(t, ModeProxy, 2).connectByUser()
+	waitUntil(t, "the second is connected", 10*time.Second, func() bool { return state.conn.snap().EntryName == "second" })
+	if len(said) != 0 {
+		t.Errorf("of one that has: %q", <-said)
+	}
+
+	// Without anything to keep, the VPN is off now.
+	withAutoSettings(t, func(s *AppSettings) { s.KeepConnections = false })
+	plan(t, ModeProxy, 1).connectByUser()
+	select {
+	case got := <-said:
+		if got != notifyNotConnected("refuses", false) || state.conn.snap().Status != ConnError {
+			t.Errorf("%q, %s", got, state.conn.snap().Status)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("nothing is said of the end of the connection")
+	}
+	plan(t, ModeProxy, 1).connectByUser()
+	Disconnect() // given up, which is no news
+	waitForStatus(t, ConnIdle, 4*time.Second)
+	if len(said) != 0 {
+		t.Errorf("of one that was given up: %q", <-said)
+	}
+
+	texts := map[string]bool{}
+	for _, lang := range []string{"en", "ru"} {
+		withAutoSettings(t, func(s *AppSettings) { s.Language = lang })
+		for _, text := range []string{notifyKept("a", true), notifyKept("a", false), notifyNotSwitched(true), notifyNotSwitched(false),
+			notifyNotConnected("a", true), notifyNotConnected("a", false)} {
+			texts[text] = true
+		}
+	}
+	if len(texts) != 12 {
+		t.Errorf("%d different texts, want 12", len(texts))
+	}
+}
+
 func TestWithoutKeepingThemOpenConnectionsEnd(t *testing.T) {
 	withFakeEngines(t, fakeLink(fakeWorks, "first"), fakeLink(fakeSecond, "second"))
 	if !connectNow(plan(t, ModeProxy, 0)) {

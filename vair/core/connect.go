@@ -172,6 +172,9 @@ func (p *connPlan) connectByUser() {
 			noteSessionEndReason("")
 			if p.kept != nil {
 				state.broadcast(SSEEvent{Type: "conn_kept", Payload: map[string]string{"name": p.name, "reason": p.kept.Error()}})
+				notifyUnseen(notifyKept(p.name, errors.Is(p.kept, errNoAnswer)))
+			} else if !up && userConnGen.Load() == gen && state.conn.snap().Status == ConnError {
+				notifyUnseen(notifyNotConnected(p.name, trafficHeldNow()))
 			}
 		}
 	}()

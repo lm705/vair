@@ -10,7 +10,7 @@ export type Connection = ReturnType<typeof useConnection>
 
 // The connection: its state as the program reports it, the chips of the
 // connection bar that measure it, and the mode the next one starts in.
-export function useConnection(tt: TT, showToast: ShowToast, holdSetting: (patch: Record<string, any>) => void) {
+export function useConnection(tt: TT, showToast: ShowToast, closeStaying: () => void, holdSetting: (patch: Record<string, any>) => void) {
   const [conn, setConn] = useState<any>(null)
   const [connPing, setConnPing] = useState<any>(null) // {st, delay} for the ping chip
   const [exit, setExit] = useState<ExitView | null>(null) // the exit IP chip
@@ -30,6 +30,7 @@ export function useConnection(tt: TT, showToast: ShowToast, holdSetting: (patch:
     if (session.id !== id) {
       session.id = id
       session.n++
+      closeStaying() // "the current connection stays"
       setConnPing(null)
       setExit(null)
     }
@@ -55,14 +56,16 @@ export function useConnection(tt: TT, showToast: ShowToast, holdSetting: (patch:
     }
   })
 
-  // Another server was to take over from the one in use, and could not.
+  // Another server was to take over from the one in use, and could not. It takes up
+  // to a quarter of a minute to find out, and nothing else in the window says so:
+  // the message waits to be read.
   useWailsEvent('conn_kept', (e: any) => {
     setReconnecting(false)
     const { name, reason } = e?.data?.payload || {}
     showToast(
       tt('Not connected') + ': ' + name + ' — ' + endReasonText(reason, tt) + '. ' + tt('The current connection stays.'),
-      undefined,
-      6000,
+      { label: tt('Close'), run: () => {} },
+      Infinity,
     )
   })
 
@@ -95,6 +98,7 @@ export function useConnection(tt: TT, showToast: ShowToast, holdSetting: (patch:
   // mode. A configuration that cannot be connected leaves the current
   // connection as it is, with the bar still its own, so the reason is said here.
   const connect = useEvent((idx: number, raw: string) => {
+    closeStaying()
     ConnService.Connect(idx, raw, selectedMode).then((why) => {
       if (why) showToast(tt('Not connected') + ': ' + endReasonText(why, tt))
     })
@@ -104,6 +108,7 @@ export function useConnection(tt: TT, showToast: ShowToast, holdSetting: (patch:
   const reconnect = useEvent(() => {
     if (reconnecting) return
     old.current = true
+    closeStaying()
     setReconnecting(true)
     ConnService.Reconnect()
       .then((why) => {

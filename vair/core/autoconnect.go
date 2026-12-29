@@ -184,6 +184,7 @@ type autoSupervisor struct {
 type autoLeaving struct {
 	reason string // for the panel
 	ended  string // for the session log
+	asked  bool   // by the user, who is told when nothing comes of it
 	// works: it goes on answering, and stays in use when none of the others does
 	// (connPlan.inPlace, stay). open leaves the connections that are open on it.
 	works, open bool
@@ -445,7 +446,7 @@ func (s *autoSupervisor) switchNow(cs ConnState, r autoRules, gen int64) {
 		autoKickSoon()
 		return
 	}
-	if !s.move(cs, r, gen, autoLeaving{reason: "manual switch", ended: "switched by hand", works: true, open: keepConnectionsOpen(), ahead: true}) {
+	if !s.move(cs, r, gen, autoLeaving{reason: "manual switch", ended: "switched by hand", works: true, asked: true, open: keepConnectionsOpen(), ahead: true}) {
 		autoKickSoon()
 		return
 	}
@@ -806,6 +807,9 @@ func (s *autoSupervisor) move(cs ConnState, r autoRules, gen int64, how autoLeav
 			}
 			vlog("info", "auto: staying on %s: %s", cs.EntryName, why)
 			broadcastAuto("health", cs.EntryName, cs.ConnRaw, why)
+			if how.asked {
+				notifyUnseen(notifyNotSwitched(true))
+			}
 		}
 		return false
 	})
