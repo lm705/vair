@@ -210,7 +210,7 @@ wails3 task linux:package             # → bin/*.deb, *.rpm, *.pkg.tar.zst (в 
 Начиная с 26.9 xray отказывается запускать VLESS без TLS и без VLESS-шифрования,
 а также Trojan без TLS, к публичному адресу («vless without TLS or other
 encryption is prohibited»). С 2.7.2 такие конфигурации идут через sing-box
-(`core/plaintext.go`); если sing-box не поддерживает их транспорт (xhttp, mKCP),
+(`internal/enginecfg/plaintext.go`); если sing-box не поддерживает их транспорт (xhttp, mKCP),
 строка получает понятную причину отказа.
 
 Проверка новой версии на сгенерированных конфигурациях: `sing-box check -c` для

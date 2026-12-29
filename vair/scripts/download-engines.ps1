@@ -38,7 +38,7 @@ Set-Location (Split-Path -Parent $PSScriptRoot)
 # From 26.9 xray refuses to start a VLESS outbound with no TLS and no VLESS
 # encryption, or a Trojan outbound without TLS, to a public address ("vless
 # without TLS or other encryption is prohibited"). Such configurations are
-# common in subscriptions; they run on sing-box (core/plaintext.go), so the
+# common in subscriptions; they run on sing-box (internal/enginecfg/plaintext.go), so the
 # pin is no longer held below 26.9. 26.10.21 dropped root certificates whose
 # keys were broken, 26.10.31 turned MPTCP off by default.
 #
