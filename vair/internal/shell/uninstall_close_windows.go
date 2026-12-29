@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
 	"unsafe"
@@ -129,6 +130,7 @@ func askToQuit(self string) bool {
 	var result uintptr
 	r, _, _ := procSendMessageTimeoutW.Call(uintptr(hwnd), w32.WM_COPYDATA, 0,
 		uintptr(unsafe.Pointer(&cds)), smtoAbortIfHung, 5000, uintptr(unsafe.Pointer(&result)))
+	runtime.KeepAlive(payload) // cds has its address as a number
 	return r != 0
 }
 

@@ -18,6 +18,7 @@ import (
 // service for the one it runs.
 var job struct {
 	once sync.Once
+	info windows.JOBOBJECT_EXTENDED_LIMIT_INFORMATION // here it stays where it is while Windows reads it
 	h    windows.Handle
 	err  error
 }
@@ -31,10 +32,9 @@ func jobHandle() (windows.Handle, error) {
 			job.err = err
 			return
 		}
-		var info windows.JOBOBJECT_EXTENDED_LIMIT_INFORMATION
-		info.BasicLimitInformation.LimitFlags = windows.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+		job.info.BasicLimitInformation.LimitFlags = windows.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
 		if _, err := windows.SetInformationJobObject(h, windows.JobObjectExtendedLimitInformation,
-			uintptr(unsafe.Pointer(&info)), uint32(unsafe.Sizeof(info))); err != nil {
+			uintptr(unsafe.Pointer(&job.info)), uint32(unsafe.Sizeof(job.info))); err != nil {
 			windows.CloseHandle(h) //nolint:errcheck
 			job.err = err
 			return
