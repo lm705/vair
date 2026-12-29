@@ -42,7 +42,7 @@ const (
 // goroutine reads from it and one writes to it. mu is taken after legSwitch.mu,
 // never before.
 type opening struct {
-	net.Conn // to the engine of the server it began with
+	net.Conn // to the engine of the server it began with; changed by useLaid, under mu
 	to       *legSwitch
 	r        *relay
 	port     func(*leg) int
@@ -70,9 +70,12 @@ type opening struct {
 
 	reply   []byte // the proxy's own answer
 	replied bool   // it is whole: the connection is made
+	ahead   []byte // what has come over a laid tunnel already, for Read
+	laid    bool   // it goes over one
 
 	other     *leg // the server asked besides; nil again when that has failed
 	otherConn net.Conn
+	moved     *leg // the one it has gone over to
 }
 
 func newOpening(engine net.Conn, to *legSwitch, r *relay, port func(*leg) int) *opening {
@@ -96,12 +99,20 @@ func (o *opening) Write(p []byte) (int, error) {
 		return o.Write(p)
 	}
 	o.said, o.spoke = append(o.said, p...), time.Now()
+	whole, laid := len(p), o.laid
 	o.sort(a)
+	if o.laid && !laid {
+		p = p[len(p)-(len(o.said)-o.head):] // the request has been made there
+	}
 	if o.settled {
 		o.mu.Unlock()
-		return o.Conn.Write(p)
+		if len(p) == 0 {
+			return whole, nil
+		}
+		n, err := o.Conn.Write(p)
+		return whole - len(p) + n, err
 	}
-	if !o.left {
+	if !o.left && len(p) > 0 {
 		o.Conn.Write(p) //nolint:errcheck // Read finds out, and there may be another
 	}
 	if o.otherConn != nil {
@@ -116,7 +127,7 @@ func (o *opening) Write(p []byte) (int, error) {
 	if lost {
 		return 0, net.ErrClosed
 	}
-	return len(p), nil
+	return whole, nil
 }
 
 // sort looks at what has been said, the last of which has not been sent yet, and
@@ -129,13 +140,16 @@ func (o *opening) sort(a advice) {
 		var state int
 		o.dest, o.head, o.login, state = proxyHead(o.said)
 		switch {
-		case state == spyNot && a.next != nil && o.isRequest(a):
-			o.leave(a.next)
+		case state == spyNot && a.once != nil && o.isRequest(a):
+			o.leave(a.once)
 		case state == spyNot || state == spyNeedMore && len(o.said) > openingMost:
 			o.keep()
 		}
 		if state != spyFound {
 			return
+		}
+		if a.laid != nil {
+			o.useLaid(a.laid.take(o.said[:o.head]))
 		}
 		if a.next != nil {
 			time.AfterFunc(engineTakes, func() { o.askToo(a.next) })
@@ -152,12 +166,19 @@ func (o *opening) sort(a advice) {
 	state := soleHello(rest)
 	switch {
 	case state == spyNeedMore && len(rest) <= openingMost:
-	case a.isCheck(o.dest, rest), state == spyNot && (!began || a.next == nil):
+	case a.isCheck(o.dest, rest):
+		if a.unproven && began {
+			o.leave(a.once) // it is about the server in use
+		} else {
+			o.keep()
+		}
+	case state == spyNot && (!began || a.once == nil):
 		o.keep()
 	case state == spyNot:
-		o.leave(a.next)
+		o.leave(a.once)
 	default:
 		o.again = true
+		o.noteTLS()
 		if a.next != nil {
 			o.ask(a.next)
 		}
@@ -218,14 +239,23 @@ func (o *opening) Read(p []byte) (int, error) {
 		}
 		return (*c).Read(p)
 	}
-	n, err := o.Conn.Read(p)
 	o.mu.Lock()
+	conn, n, err := o.Conn, copy(p, o.ahead), error(nil)
+	o.ahead = o.ahead[n:]
+	if n == 0 {
+		o.mu.Unlock()
+		n, err = conn.Read(p)
+		o.mu.Lock()
+	}
 	answer, refused := false, n == 0
 	switch {
+	case !o.settled && o.Conn != conn:
+		o.mu.Unlock()
+		return o.Read(p) // it goes over a tunnel now, which answers all of it
 	case o.settled:
 		o.mu.Unlock()
 		<-o.decided
-		if *o.has.Load() == o.Conn {
+		if *o.has.Load() == conn {
 			return n, err
 		}
 		return o.Read(p) // what the slower one said is dropped
@@ -275,11 +305,16 @@ func (o *opening) elsewhere() bool {
 	since := time.Now()
 	o.mu.Lock()
 	can, asked, took := !o.closed && (o.left || o.again || !o.replied && o.head > 0), o.asked, since.Sub(o.spoke)
+	var tried *leg
+	laid := o.laid && !o.settled && !o.closed && !o.left && (o.again || o.asked.IsZero())
+	if laid { // it was over before it was used, which tells nothing of the server
+		o.left, tried = true, o.r.on.Load()
+		o.ask(tried)
+	}
 	o.mu.Unlock()
-	if !can || !o.to.hungUp(o.r, asked, took) {
+	if !laid && (!can || !o.to.hungUp(o.r, asked, took)) {
 		return false
 	}
-	var tried *leg
 	for {
 		next, wait := o.to.instead(o.r, since)
 		o.mu.Lock()
@@ -288,14 +323,14 @@ func (o *opening) elsewhere() bool {
 			o.mu.Unlock()
 			<-o.decided
 			return *o.has.Load() != o.Conn
-		case o.closed:
+		case o.closed, time.Since(since) > checkWithin:
 			wait = false
 		case o.other != nil:
 			wait = true
 		case next != nil && next != tried:
 			o.left, tried, wait = true, next, true
 			o.ask(next)
-		case next != nil || time.Since(since) > checkWithin:
+		case next != nil:
 			wait = false
 		}
 		o.mu.Unlock()
@@ -312,13 +347,16 @@ func (o *opening) elsewhere() bool {
 // ── the other server ─────────────────────────────────────────────────────────
 
 // askToo has l asked beside the server it is on, when there is anything to ask: a
-// ClientHello, or the request itself when the engine has not taken it.
-func (o *opening) askToo(l *leg) {
+// ClientHello, or the request itself when the engine has not taken it. It reports
+// whether there was.
+func (o *opening) askToo(l *leg) bool {
 	o.mu.Lock()
 	defer o.mu.Unlock()
-	if o.again || o.head > 0 && !o.replied {
-		o.ask(l)
+	if !o.again && (o.head == 0 || o.replied) {
+		return false
 	}
+	o.ask(l)
+	return true
 }
 
 // goOver takes it to l from a server that is over, and reports whether it could:
@@ -327,8 +365,7 @@ func (o *opening) goOver(l *leg) bool {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	if o.settled {
-		c := o.has.Load()
-		return c == nil || *c != o.Conn
+		return o.moved == l
 	}
 	if o.closed || o.head == 0 || !o.again && !o.asked.IsZero() {
 		return false
@@ -439,7 +476,7 @@ func (o *opening) moveTo(l *leg, conn net.Conn, first []byte) {
 		conn.Write(o.said[o.head:]) //nolint:errcheck // Read finds out
 	}
 	o.settle()
-	o.otherConn = conn // Close ends it too
+	o.otherConn, o.moved = conn, l // Close ends it too
 	o.first = first
 	o.Conn.Close()
 	o.mu.Unlock()

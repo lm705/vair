@@ -187,6 +187,9 @@ type autoLeaving struct {
 	// works: it goes on answering, and stays in use when none of the others does
 	// (connPlan.inPlace, stay). open leaves the connections that are open on it.
 	works, open bool
+	// ahead has new connections go to the first of the others before it has answered
+	// (connPlan.ahead).
+	ahead bool
 	// only are the servers worth leaving it for while it is still in use, by
 	// link; nil for any.
 	only map[string]bool
@@ -442,7 +445,7 @@ func (s *autoSupervisor) switchNow(cs ConnState, r autoRules, gen int64) {
 		autoKickSoon()
 		return
 	}
-	if !s.move(cs, r, gen, autoLeaving{reason: "manual switch", ended: "switched by hand", works: true, open: keepConnectionsOpen()}) {
+	if !s.move(cs, r, gen, autoLeaving{reason: "manual switch", ended: "switched by hand", works: true, open: keepConnectionsOpen(), ahead: true}) {
 		autoKickSoon()
 		return
 	}
@@ -932,6 +935,7 @@ func (s *autoSupervisor) connectTo(c autoCand, mode ConnMode, gen int64, reason 
 			return false
 		}
 		p.inPlace, p.stay, p.keepOpen = s.leaving.works, s.leaving.works, s.leaving.open
+		p.ahead, s.leaving.ahead = s.leaving.ahead, false
 	}
 	before, begun := s.cm.legsNow(), time.Now()
 	up := p.connect(gen)

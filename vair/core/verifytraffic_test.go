@@ -45,7 +45,7 @@ func TestAProxySessionThatCarriesNothingIsEnded(t *testing.T) {
 	ln.Close()
 
 	cm := fakeProxySession(t, port, "dead")
-	if err := verifyCarriesTraffic(context.Background(), cm, 1, ModeProxy); err == nil {
+	if err := verifyCarriesTraffic(context.Background(), cm, 1, ModeProxy, true); err == nil {
 		t.Error("a proxy that carries nothing was accepted as working")
 	}
 	if st := cm.snap().Status; st == ConnConnected {
@@ -84,7 +84,7 @@ func TestAnEngineThatEndsDuringTheCheckEndsIt(t *testing.T) {
 			time.Sleep(100 * time.Millisecond)
 			breaks(cm, engine)
 		}()
-		err := verifyCarriesTraffic(context.Background(), cm, 1, ModeProxy)
+		err := verifyCarriesTraffic(context.Background(), cm, 1, ModeProxy, true)
 		cm.actionMu.Unlock()
 		if err == nil || !strings.HasPrefix(err.Error(), name) {
 			t.Errorf("%s: %v", name, err)
@@ -123,7 +123,7 @@ func TestAWorkingProxySessionIsLeftAloneAndFast(t *testing.T) {
 
 	cm := fakeProxySession(t, port, "alive")
 	start := time.Now()
-	if err := verifyCarriesTraffic(context.Background(), cm, 1, ModeProxy); err != nil {
+	if err := verifyCarriesTraffic(context.Background(), cm, 1, ModeProxy, true); err != nil {
 		t.Fatal("a working proxy was torn down:", err)
 	}
 	if took := time.Since(start); took > 700*time.Millisecond {

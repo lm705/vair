@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"sync"
 	"time"
 
@@ -42,6 +43,9 @@ type connPlan struct {
 	// connections that are open then on the server they began on; the others end
 	// once this one has answered.
 	inPlace, keepOpen bool
+	// ahead has new connections go to it at once, before it has answered
+	// (legSwitch.ahead).
+	ahead bool
 	// stay has the connection that is up go on when this server does not answer,
 	// and kept is why it did.
 	stay bool
@@ -57,6 +61,9 @@ type connPlan struct {
 	// silent is when the server it replaces was asked what it has not answered; zero:
 	// it did answer, with a refusal.
 	silent time.Time
+	// later has what is to be said of an engine started in advance (spareLeg).
+	later *[]func()
+
 	// ready is its part of the connection once it runs and has answered.
 	ready *besideLeg
 }
@@ -147,10 +154,7 @@ func (p *connPlan) connectByUser() {
 	ended := "reconnected by hand"
 	if !p.again {
 		ended = "switched by hand"
-		// A server picked by hand is gone to, and the one before is left at once,
-		// unless the user wants the open connections kept.
-		p.inPlace, p.keepOpen = true, keepConnectionsOpen()
-		p.stay = p.keepOpen
+		p.byHand()
 	}
 	go func() {
 		state.conn.actionMu.Lock()
@@ -171,6 +175,14 @@ func (p *connPlan) connectByUser() {
 			}
 		}
 	}()
+}
+
+// byHand makes it a change to a server the user has picked: that one is gone to, and
+// the one before is left at once, unless the open connections are to be kept.
+func (p *connPlan) byHand() {
+	p.inPlace, p.keepOpen = true, keepConnectionsOpen()
+	p.stay = p.keepOpen
+	p.ahead = !slices.ContainsFunc(p.entries, func(e *ConfigEntry) bool { return e.snap().PingStatus == StatusFailed })
 }
 
 // unasked reports whether cs has been kept only because the name of this server
@@ -222,6 +234,10 @@ func (p *connPlan) connect(gen int64) bool {
 		default:
 			// What is wrong with it is told of a connection of its own.
 			vlog("info", "connect %s: beside the current connection: %v", p.name, err)
+		}
+		if p.ahead {
+			p.ahead = false
+			p.reread() // an address that was known from before (soonServerIP)
 		}
 		p.standby = false // the others will be gone
 	}
@@ -314,7 +330,11 @@ func (p *connPlan) resolve(ctx context.Context) error {
 	if p.exit != nil {
 		nodes = p.road
 	}
-	err := resolveServers(ctx, nodes...)
+	look := nameLookup(lookupServerIP)
+	if p.ahead {
+		look = soonServerIP
+	}
+	err := look.resolveAll(ctx, nodes...)
 	if err != nil && !errors.Is(ctx.Err(), context.Canceled) { // the user's other request
 		return fmt.Errorf("%w: %w", errLookup, err)
 	}

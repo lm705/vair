@@ -689,3 +689,57 @@ func TestPublicIPv4(t *testing.T) {
 		}
 	}
 }
+
+// New connections go to a server picked by hand before it has answered. Should it
+// not, they are answered by the one in use, and what is open there has not noticed.
+func TestNewConnectionsDoNotWaitForTheCheck(t *testing.T) {
+	withFakeEngines(t, fakeLink(fakeWorks, "works"), fakeLink(fakeSecond, "second"), fakeLink(fakeSilent, "silent"), fakeLink(fakeRefuses, "refuses"))
+	if !connectNow(plan(t, ModeProxy, 0)) {
+		t.Fatal(state.conn.snap().ErrMsg)
+	}
+	legs := state.conn.legs
+	first := legs.present()
+	read, _ := stream(t)
+	read()
+	for row, name := range map[int]string{2: "silent", 3: "refuses"} {
+		p := smooth(t, row)
+		p.ahead = true
+		over := make(chan bool, 1)
+		go func() { over <- connectNow(p) }()
+		if name == "silent" {
+			waitUntil(t, "new connections go there", 2*time.Second, func() bool { return legs.present() != first })
+			begun := time.Now()
+			if got := serverNow(t); got != fakeWorks {
+				t.Errorf("%s: a connection made meanwhile is answered by %q", name, got)
+			}
+			if took := time.Since(begun); took > aheadFor+time.Second {
+				t.Errorf("%s: after %s", name, took)
+			}
+		}
+		if <-over || p.kept == nil {
+			t.Fatalf("%s: connected, %+v", name, state.conn.snap())
+		}
+		if legs.present() != first || serverNow(t) != fakeWorks || lines(read, 60) != fakeWorks {
+			t.Errorf("%s: the connection is not as it was", name)
+		}
+	}
+	p := smooth(t, 1)
+	p.ahead = true
+	if !connectNow(p) || serverNow(t) != fakeSecond || lines(read, 60) != fakeWorks {
+		t.Errorf("not moved: %+v", state.conn.snap())
+	}
+}
+
+// One that did not answer its last check is not trusted that far.
+func TestAServerThatFailedItsPingIsCheckedFirst(t *testing.T) {
+	withFakeEngines(t, fakeLink(fakeWorks, "works"), fakeLink(fakeSecond, "second"))
+	for status, want := range map[Status]bool{StatusFailed: false, StatusOK: true, StatusPending: true} {
+		p := plan(t, ModeProxy, 1)
+		p.entries[0].mu.Lock()
+		p.entries[0].PingStatus = status
+		p.entries[0].mu.Unlock()
+		if p.byHand(); p.ahead != want || !p.inPlace {
+			t.Errorf("%s: %+v", status, p.ahead)
+		}
+	}
+}

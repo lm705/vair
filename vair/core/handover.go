@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/netip"
+	"slices"
 	"time"
 
 	"vair/internal/enginecfg"
@@ -14,7 +15,8 @@ import (
 // Another server without a break.
 //
 // The new server's engine is started beside the one in use and asked whether it
-// carries anything. Only then do new connections go to it; the ones that are
+// carries anything. Only then do new connections go to it, or, to one picked by
+// hand, for as long as it may take to answer (connPlan.ahead); the ones that are
 // open stay on the old server until they are over (leg.go), or are closed, for
 // their programs to open them again on the new one (connPlan.keepOpen). The local
 // ports, the system proxy, the tunnel with its routes, the kill-switch stay as
@@ -40,6 +42,11 @@ func keepConnectionsOpen() bool {
 // unless the connections open on that one are kept. After that a server picked by
 // hand gets a connection made anew (connPlan.stay), and AUTO tries the next one.
 const besideWithin = 5 * time.Second
+
+// aheadFor is how long new connections wait for a server that has not answered yet,
+// before they are asked of the one in use as well (legSwitch.ahead). One that works
+// answers in four or five round trips.
+const aheadFor = time.Second
 
 // legsNow is where the forwarders of the connection lead; nil without them.
 func (cm *connManager) legsNow() *legSwitch {
@@ -203,53 +210,83 @@ func (p *connPlan) startBeside(ctx context.Context, cm *connManager) error {
 
 func (p *connPlan) startBesideProxy(ctx context.Context, was ConnState, legs *legSwitch) error {
 	ports := proxyPorts{http: was.HTTPPort, socks: was.SOCKSPort}
-	next, facts, err := p.proxyLeg(ctx, &ports)
-	if err != nil {
-		return err
+	var next *leg
+	var facts *sessionFacts
+	if s := p.takeSpare(ctx, p.spareSession(legs), false); s != nil {
+		next, facts = s.leg, s.facts
+		s.ports.http, s.ports.socks = ports.http, ports.socks
+		ports = s.ports
+	} else {
+		var err error
+		if next, facts, err = p.proxyLeg(ctx, &ports); err != nil {
+			return err
+		}
 	}
 	if next.ask == nil {
 		next.stop()
 		return fmt.Errorf("%w: no free port to ask the server by", errNewSession)
 	}
-	if err := p.proves(ctx, next, facts.CheckURL); err != nil {
-		next.stop()
+	if err := p.tries(ctx, was, legs, next, facts.CheckURL); err != nil {
+		legs.giveUp(next)
 		return err
 	}
 	p.ready = &besideLeg{session: was.Session, legs: legs, leg: next, facts: facts, ports: ports}
 	return nil
 }
 
-// letOut has the tunnel let the new server out before anything dials it. session is
-// what its engine is built from.
-func (p *connPlan) letOut(ctx context.Context, legs *legSwitch, b *besideLeg) (session *enginecfg.Session, err error) {
+// letOut has the tunnel let the new server out before anything dials it, which may be
+// done once taken has returned nil. session is what its engine is built from.
+func (p *connPlan) letOut(ctx context.Context, legs *legSwitch, b *besideLeg) (session *enginecfg.Session, taken func() error, err error) {
 	servers := p.nodes[0].Dials()
 	for _, s := range servers {
 		// The block and the routes make exceptions for one in the local network
 		// or over IPv6 when the tunnel starts.
 		if !publicIPv4(s) {
-			return nil, fmt.Errorf("%w: the server is not at a public IPv4 address", errNewSession)
+			return nil, nil, fmt.Errorf("%w: the server is not at a public IPv4 address", errNewSession)
 		}
 	}
 	session, ok := legs.tunnel.fits(p.nodes)
 	if !ok {
-		return nil, fmt.Errorf("%w: the settings of the tunnel have changed", errNewSession)
+		return nil, nil, fmt.Errorf("%w: the settings of the tunnel have changed", errNewSession)
 	}
 	b.expected = legs.expect(servers...)
 	if err := legs.tunnel.lead(legs); err != nil {
 		err = fmt.Errorf("%w: %v", errNewSession, err)
 		b.release()
-		return nil, err
+		return nil, nil, err
 	}
-	if !pause(ctx, tunnelTakesFiles) {
-		b.release()
-		return nil, ctx.Err()
+	written := time.Now()
+	taken = func() error {
+		if !pause(ctx, tunnelTakesFiles-time.Since(written)) {
+			return ctx.Err()
+		}
+		return nil
 	}
-	return session, nil
+	starts := p.nodes
+	if b.road != nil {
+		starts = p.road
+	}
+	if dialsUnasked(starts) {
+		if err := taken(); err != nil {
+			b.release()
+			return nil, nil, err
+		}
+	}
+	return session, taken, nil
+}
+
+// dialsUnasked reports whether an engine of these servers may speak to them before
+// anything goes through it: WireGuard keeps its session up by itself, and what a
+// configuration written by hand does nobody knows.
+func dialsUnasked(nodes []*link.Node) bool {
+	return slices.ContainsFunc(nodes, func(n *link.Node) bool {
+		return n.Kind == link.KindWireGuard || n.Kind == link.KindJSON
+	})
 }
 
 func (p *connPlan) startBesideTunnel(ctx context.Context, was ConnState, legs *legSwitch) error {
 	b := &besideLeg{session: was.Session, legs: legs}
-	session, err := p.letOut(ctx, legs, b)
+	session, taken, err := p.letOut(ctx, legs, b)
 	if err != nil {
 		return err
 	}
@@ -258,28 +295,64 @@ func (p *connPlan) startBesideTunnel(ctx context.Context, was ConnState, legs *l
 			b.release()
 		}
 	}()
-	next, err := p.legBehindTUN(ctx, session)
-	if err != nil {
+	var next *leg
+	if s := p.takeSpare(ctx, session, false); s != nil {
+		next = s.leg
+	} else if next, err = p.legBehindTUN(ctx, session); err != nil {
 		return err
 	}
 	b.leg, b.facts = next, p.tunFacts(session)
+	if err = taken(); err != nil {
+		next.stop()
+		return err
+	}
 	legs.cameBack(b.expected)
-	err = p.proves(ctx, next, b.facts.CheckURL)
+	err = p.tries(ctx, was, legs, next, b.facts.CheckURL)
 	if err != nil && legs.cameBack(b.expected) {
 		// It went into the tunnel: the engine has not read the file yet.
 		if pause(ctx, time.Second) {
-			err = p.proves(ctx, next, b.facts.CheckURL)
+			err = p.proves(ctx, next, b.facts.CheckURL, nil)
 		}
 		if err != nil && legs.cameBack(b.expected) {
 			err = fmt.Errorf("%w: the tunnel takes the new server's connection in", errNewSession)
 		}
 	}
 	if err != nil {
-		next.stop()
+		legs.giveUp(next)
 		return err
 	}
 	p.ready = b
 	return nil
+}
+
+// tries is proves, with new connections going to the server already where it has been
+// picked by hand (legSwitch.ahead). After an error the caller gives next up.
+func (p *connPlan) tries(ctx context.Context, was ConnState, legs *legSwitch, next *leg, address string) error {
+	if !p.ahead {
+		return p.proves(ctx, next, address, nil)
+	}
+	left := legs.present()
+	legs.ahead(next)
+	if !p.keepOpen {
+		legs.lay(left, next)
+	}
+	if was.NoAnswer {
+		return p.proves(ctx, next, address, nil) // there is nothing to go back to
+	}
+	back := func() { legs.back(next, false) }
+	late := time.AfterFunc(aheadFor, back)
+	defer late.Stop()
+	return p.proves(ctx, next, address, back)
+}
+
+// giveUp is for a server that has not answered. What has been opened over it goes to
+// the one in use; it is kept for as long as something has had an answer there, in
+// proxy mode a site that goes around the VPN.
+func (s *legSwitch) giveUp(l *leg) {
+	s.back(l, true)
+	if !s.withdraw(l) {
+		l.stop()
+	}
 }
 
 // moveOver has the connection go on with p.ready. What it is worth is seen by a
@@ -344,7 +417,7 @@ func (p *connPlan) moveOver(ctx context.Context, cm *connManager) error {
 	if b.road != nil {
 		// The exit has answered over it, and that is all that has changed.
 		cm.passed(session, p.mode, 0)
-	} else if err := verifyCarriesTraffic(ctx, cm, session, p.mode); err != nil {
+	} else if err := verifyCarriesTraffic(ctx, cm, session, p.mode, false); err != nil {
 		return err
 	}
 	p.holds(cm, session, parts, was.TUNIface)
@@ -357,12 +430,14 @@ func (p *connPlan) moveOver(ctx context.Context, cm *connManager) error {
 }
 
 // tunnelTakesFiles is what sing-box needs to read a changed file: a tenth of a
-// second, measured.
-const tunnelTakesFiles = 400 * time.Millisecond
+// second, measured, and as much again for a slower computer. One that needs longer
+// is noticed (legSwitch.cameBack).
+const tunnelTakesFiles = 200 * time.Millisecond
 
 // proves asks the server for the check address, twice as a new connection is
-// asked; a standby once.
-func (p *connPlan) proves(ctx context.Context, l *leg, address string) error {
+// asked; a standby once. failed, when there is one, is called after the first of the
+// two.
+func (p *connPlan) proves(ctx context.Context, l *leg, address string, failed func()) error {
 	times := 2
 	if p.standby {
 		times = 1 // there are others to ask
@@ -379,6 +454,9 @@ func (p *connPlan) proves(ctx context.Context, l *leg, address string) error {
 			return nil
 		}
 		vlog("info", "%s: check %d/%d failed: %s", p.name, attempt+1, times, why)
+		if failed != nil {
+			failed()
+		}
 	}
 	if !p.standby && len(p.nodes) == 1 && serverHasOtherCertificate(ctx, p.entries[0].Raw) {
 		return errors.New(noTrafficMessageWith(p.mode, false, false, causeOtherCertificate))

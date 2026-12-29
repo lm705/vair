@@ -24,6 +24,11 @@ func (c *ConnService) Connect(idx int, raw, mode string) string {
 	return core.Connect(idx, raw, mode)
 }
 
+// Prepare is told of the row whose connect button the pointer rests on: its engine
+// is started beside the connection that is up, so that a click finds it running.
+// Nothing is sent to the server before the click.
+func (c *ConnService) Prepare(idx int, raw, mode string) { core.PrepareConnect(idx, raw, mode) }
+
 // Reconnect makes the current connection again, to the same server or chain in
 // the same mode, with the settings as they are now. Returns why it did not, as
 // Connect does.

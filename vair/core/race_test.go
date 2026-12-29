@@ -47,7 +47,17 @@ func newProxyEngine(t *testing.T, name string, then func(c net.Conn, said []byte
 				return
 			}
 			go func() {
+				over := make(chan struct{})
+				defer close(over)
 				defer c.Close()
+				go func() { // an engine that is stopped takes its connections with it
+					select {
+					case <-e.leg.done:
+						time.Sleep(10 * time.Millisecond)
+						c.Close()
+					case <-over:
+					}
+				}()
 				if !e.request(c) {
 					return
 				}
@@ -413,8 +423,10 @@ func TestInWhateverOrderThingsHappen(t *testing.T) {
 		return e
 	}
 	var all sync.WaitGroup
-	for n := range 15 {
-		a, b := engine("A", 0), engine("B", 1) // B is not silent
+	for n := range 30 {
+		// Of the two one is not silent: the one that is there in the end.
+		silent, stays := n%5 != 3, n%5 == 3
+		a, b := engine("A", btoi(!silent)), engine("B", btoi(!stays))
 		s := newLegSwitch(a.leg)
 		s.mayRace(true, "")
 		ln, err := net.Listen("tcp", "127.0.0.1:0")
@@ -448,8 +460,8 @@ func TestInWhateverOrderThingsHappen(t *testing.T) {
 				if have, err := io.ReadFull(r, got); have > 0 && (err != nil || strings.Trim(string(got[1:]), ".") != "") {
 					t.Errorf("a program hears %d bytes: %.20q, %v", have, got, err)
 				} else if have == 0 {
-					if errors.Is(err, os.ErrDeadlineExceeded) && n%3 == 2 {
-						t.Error("a program has neither an answer nor an end")
+					if errors.Is(err, os.ErrDeadlineExceeded) && n%5 >= 2 {
+						t.Errorf("round %d: a program has neither an answer nor an end", n)
 					}
 					return
 				}
@@ -462,13 +474,31 @@ func TestInWhateverOrderThingsHappen(t *testing.T) {
 		all.Go(func() {
 			defer close(over)
 			some(8)
-			s.offer(b.leg)
-			switch some(8); n % 3 {
+			if n%5 < 3 {
+				s.offer(b.leg)
+			} else {
+				s.ahead(b.leg)
+			}
+			switch some(8); n % 5 {
 			case 0:
 				(&besideLeg{legs: s, leg: b.leg}).drop()
 			case 1:
 				s.cleared(time.Now(), true)
+			case 3:
+				s.back(b.leg, false)
+				some(8)
+				s.giveUp(b.leg)
+				some(8)
+				s.dropOld("over")
+				for range 10 {
+					some(20)
+					s.cleared(time.Now(), false)
+				}
 			default:
+				if n%2 == 0 {
+					s.back(b.leg, false)
+					some(8)
+				}
 				s.follow(b.leg)
 				s.abandon(a.leg, time.Now())
 				for range 10 { // an end is held until B has answered a check
@@ -479,6 +509,123 @@ func TestInWhateverOrderThingsHappen(t *testing.T) {
 		})
 	}
 	all.Wait()
+}
+
+func btoi(b bool) int {
+	if b {
+		return 1
+	}
+	return 0
+}
+
+// A server picked by hand has the new connections at once, all but the ones that
+// cannot be asked twice, and the one in use keeps its own until the other has
+// answered.
+func TestAServerIsGoneToBeforeItHasAnswered(t *testing.T) {
+	withFakeEngines(t)
+	hello := helloFor(t, "example.com", false)
+	a := newProxyEngine(t, "A", answers("A"))
+	b := newProxyEngine(t, "B", func(c net.Conn, said []byte) { time.Sleep(50 * time.Millisecond); answers("B")(c, said) })
+	s := newLegSwitch(a.leg)
+	s.mayRace(true, "https://check.example.com/")
+	open := opens(t, s, "proxy-http", "example.com:443", hello)
+	open.answeredBy()
+	s.ahead(b.leg)
+	for name, c := range map[string]struct {
+		first []byte
+		want  string
+	}{
+		"a ClientHello": {hello, "B"},
+		"a request":     {[]byte("POST /pay HTTP/1.1\r\nHost: example.com\r\n\r\n"), "A"},
+		"early data":    {helloFor(t, "example.com", true), "A"},
+		"our check":     {helloFor(t, "check.example.com", false), "A"},
+	} {
+		if got := opens(t, s, "proxy-http", "203.0.113.5:443", c.first).answeredBy(); got != c.want {
+			t.Errorf("%s: answered by %q, want %q", name, got, c.want)
+		}
+	}
+	if n := len(b.heard()); n != 1 {
+		t.Errorf("B was asked %d times", n)
+	}
+	if s.suspect(time.Now().Add(time.Minute)) {
+		t.Error("a server that has not answered yet is suspected of being gone")
+	}
+	if left := s.follow(b.leg); left != a.leg || s.present() != b.leg || s.before != nil || oldLegs(s) != 1 {
+		t.Errorf("B is not the present server with A before it")
+	}
+	s.dropOld("another has been chosen")
+	if _, err := io.Copy(io.Discard, open.r); err != nil {
+		t.Errorf("the open one has no end: %v", err)
+	}
+	if a := s.advise(s.begin(nopConn{})); a.unproven || a.once != nil {
+		t.Error("B counts as one that has not answered")
+	}
+}
+
+// One that says nothing costs the connections opened meanwhile the time until back,
+// and no more; one that hangs up on them, nothing.
+func TestAServerGoneToThatDoesNotAnswer(t *testing.T) {
+	withFakeEngines(t)
+	hello := helloFor(t, "example.com", false)
+	for _, label := range []string{"proxy-http", "proxy-socks", relayLabelTUN} {
+		a, b := newProxyEngine(t, "A", answers("A")), newProxyEngine(t, "B", isSilent)
+		s := newLegSwitch(a.leg)
+		s.ahead(b.leg)
+		waits := opens(t, s, label, "203.0.113.5:443", hello)
+		part := opens(t, s, label, "203.0.113.5:443", hello[:20])
+		fresh := opens(t, s, label, "203.0.113.5:443", nil)
+		if !waits.waitsFor(50 * time.Millisecond) {
+			t.Fatalf("%s: answered by nobody", label)
+		}
+		s.back(b.leg, false)
+		if s.present() != a.leg {
+			t.Fatalf("%s: A is not the present server again", label)
+		}
+		part.Write(hello[20:]) //nolint:errcheck
+		fresh.Write(hello)     //nolint:errcheck
+		for name, p := range map[string]*program{"waits": waits, "part": part, "fresh": fresh, "new": opens(t, s, label, "203.0.113.5:443", hello)} {
+			if got := p.answeredBy(); got != "A" {
+				t.Errorf("%s: %s is answered by %q", label, name, got)
+			}
+		}
+		if s.giveUp(b.leg); oldLegs(s) != 0 {
+			t.Errorf("%s: B is kept, and has nothing open", label)
+		}
+	}
+
+	a, b := newProxyEngine(t, "A", answers("A")), newProxyEngine(t, "B", hangsUp)
+	s := newLegSwitch(a.leg)
+	s.ahead(b.leg)
+	began := time.Now()
+	if got := opens(t, s, "proxy-http", "example.com:443", hello).answeredBy(); got != "A" || time.Since(began) > 500*time.Millisecond {
+		t.Errorf("hung up on by B: answered by %q after %s", got, time.Since(began))
+	}
+	if s.present() != b.leg {
+		t.Error("one connection is no verdict on B")
+	}
+}
+
+// What has had its answer from a server that is given up is not cut: in proxy mode a
+// site that goes around the VPN passes the same engine.
+func TestWhatAServerGivenUpHasAnswered(t *testing.T) {
+	withFakeEngines(t)
+	prev := legLook
+	legLook = 10 * time.Millisecond
+	t.Cleanup(func() { legLook = prev })
+	a, b := newProxyEngine(t, "A", isSilent), newProxyEngine(t, "B", answers("B"))
+	s := newLegSwitch(a.leg)
+	s.ahead(b.leg)
+	p := opens(t, s, "proxy-http", "example.com:443", helloFor(t, "example.com", false))
+	if got := p.answeredBy(); got != "B" {
+		t.Fatalf("answered by %q", got)
+	}
+	s.giveUp(b.leg)
+	io.CopyN(io.Discard, p.r, 999) //nolint:errcheck // the rest of the answer
+	if s.present() != a.leg || oldLegs(s) != 1 || !p.waitsFor(50*time.Millisecond) {
+		t.Error("the connection has not been kept")
+	}
+	p.Close()
+	waitUntil(t, "B is gone", time.Second, func() bool { return oldLegs(s) == 0 })
 }
 
 // What could count twice goes to one server only: to the one that answers, when
@@ -724,7 +871,7 @@ func TestAnOfferThatIsWithdrawn(t *testing.T) {
 	if s.now != a.leg || oldLegs(s) != 1 {
 		t.Fatal("B is not kept as an earlier server")
 	}
-	if a := s.advise(&relay{}); a.next != nil {
+	if a := s.advise(s.begin(nopConn{})); a.next != nil {
 		t.Error("it is still offered")
 	}
 	p.Close()

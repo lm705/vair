@@ -123,7 +123,8 @@ func (p *connPlan) startProxyEngine(ctx context.Context, l *leg, ports *proxyPor
 	exit := p.nodes[len(p.nodes)-1]
 	facts.SiteNames, facts.recipe = siteNames(exit), p.recipe(session)
 	ports.addSourceFetch(p.engine, cfg, exit)
-	noteEngineConfig(p.engine+"-proxy", cfg)
+	l.takesTunnels(p.engine, cfg)
+	p.tell(func() { noteEngineConfig(p.engine+"-proxy", cfg) })
 	engine, err := startEngine(p.engine, cfg, p.engine+"-proxy")
 	if err != nil {
 		return nil, err
@@ -176,7 +177,7 @@ func (p *connPlan) openProxy(ctx context.Context, cm *connManager, ports proxyPo
 	dropBlockNobodyWants(ModeProxy)
 	// A listener that answers the browser and nothing else is the proxy-mode
 	// shape of "connected with no traffic".
-	if err := verifyCarriesTraffic(ctx, cm, session, ModeProxy); err != nil {
+	if err := verifyCarriesTraffic(ctx, cm, session, ModeProxy, true); err != nil {
 		return err
 	}
 	p.holds(cm, session, parts, "")

@@ -251,6 +251,7 @@ func (p *connPlan) startExit(ctx context.Context, session *enginecfg.Session, l 
 	if cfg == nil {
 		return errors.New("chain: this chain cannot be built")
 	}
+	l.sniffs = sniffingOf(cfg)
 	noteEngineConfig(label, cfg)
 	engine, err := start(enginecfg.EngineForNode(p.exit), cfg, label)
 	if err != nil {
@@ -370,19 +371,27 @@ func (p *connPlan) sameExit(legs *legSwitch) *road {
 	return now.road
 }
 
-// tryRoad starts the servers before the exit and has the exit answer over them. The
-// leg it returns is still being tried: it is to take the road, or to be withdrawn.
-func (p *connPlan) tryRoad(ctx context.Context, session *enginecfg.Session, legs *legSwitch, r *road, address string) (*leg, error) {
-	l, err := p.roadLeg(ctx, session)
-	if err != nil {
+// tryRoad starts the servers before the exit and has the exit answer over them, once
+// taken allows them to be dialled. The leg it returns is still being tried: it is to
+// take the road, or to be withdrawn.
+func (p *connPlan) tryRoad(ctx context.Context, session *enginecfg.Session, legs *legSwitch, r *road, address string, taken func() error) (*leg, error) {
+	var l *leg
+	var err error
+	if s := p.takeSpare(ctx, session, true); s != nil {
+		l = s.leg
+	} else if l, err = p.roadLeg(ctx, session); err != nil {
+		return nil, err
+	}
+	if err = taken(); err != nil {
+		l.stop()
 		return nil, err
 	}
 	// While the present servers work, nothing is taken from them for one that is not
 	// there: it is asked itself first. When they do not, both are asked at once.
 	proven := make(chan error, 1)
 	if p.standby {
-		go func() { proven <- p.proves(ctx, l, address) }()
-	} else if err = p.proves(ctx, l, address); err != nil {
+		go func() { proven <- p.proves(ctx, l, address, nil) }()
+	} else if err = p.proves(ctx, l, address, nil); err != nil {
 		l.stop()
 		return nil, err
 	} else {
@@ -424,9 +433,10 @@ func (p *connPlan) tryRoad(ctx context.Context, session *enginecfg.Session, legs
 func (p *connPlan) startBesideRoad(ctx context.Context, was ConnState, legs *legSwitch, r *road) error {
 	b := &besideLeg{session: was.Session, legs: legs, road: r}
 	var session *enginecfg.Session
+	taken := func() error { return nil }
 	if p.mode == ModeTUN {
 		var err error
-		if session, err = p.letOut(ctx, legs, b); err != nil {
+		if session, taken, err = p.letOut(ctx, legs, b); err != nil {
 			return err
 		}
 		b.facts = p.tunFacts(session)
@@ -443,10 +453,10 @@ func (p *connPlan) startBesideRoad(ctx context.Context, was ConnState, legs *leg
 	if exitKey(session, p.mode, p.exit) != r.key {
 		return errOtherSettings
 	}
-	l, err := p.tryRoad(ctx, session, legs, r, b.facts.CheckURL)
+	l, err := p.tryRoad(ctx, session, legs, r, b.facts.CheckURL, taken)
 	if err != nil && b.expected != nil && legs.cameBack(b.expected) && pause(ctx, time.Second) {
 		// It went into the tunnel: the engine has not read the file yet.
-		l, err = p.tryRoad(ctx, session, legs, r, b.facts.CheckURL)
+		l, err = p.tryRoad(ctx, session, legs, r, b.facts.CheckURL, taken)
 	}
 	if err != nil {
 		return err

@@ -205,6 +205,7 @@ type question struct {
 	address  string
 	by       func() *http.Transport
 	viaProxy bool          // by leads to a local proxy
+	once     bool          // whether it answers is enough: no second request for rtt
 	within   time.Duration // for the first answer; 0: as long as the two requests may take
 	hurry    time.Duration // the second is asked after so long, not askAgainAfter; 0: no hurry
 	slow     func()        // called when the second is asked; may be nil
@@ -275,6 +276,9 @@ func askThrough(ctx context.Context, q question) (ok bool, rtt time.Duration, wh
 		case a := <-answers:
 			open--
 			if a.ok {
+				if q.once {
+					return true, 0, ""
+				}
 				// With one retry, so that a single transient blip (a reset, a
 				// momentary loss) isn't counted as a failure.
 				for range 2 {

@@ -31,6 +31,7 @@ func (p *connPlan) startSplitChain(ctx context.Context, l *leg, ports *proxyPort
 	}
 	exit := p.nodes[len(p.nodes)-1]
 	facts.SiteNames, facts.recipe = siteNames(exit), p.recipe(session)
+	l.takesTunnels(down.Engine, downCfg)
 	ports.addSourceFetch(down.Engine, downCfg, exit)
 
 	if err := p.startHalves(ctx, l, upCfg, downCfg, bridge, startEngine); err != nil {
@@ -52,7 +53,7 @@ func (p *connPlan) startHalves(ctx context.Context, l *leg, upCfg, downCfg map[s
 		{"first half", up.Engine, "chain-up", upCfg, bridge},
 		{"second half", down.Engine, "chain-down", downCfg, l.http},
 	} {
-		noteEngineConfig(half.label, half.cfg)
+		p.tell(func() { noteEngineConfig(half.label, half.cfg) })
 		engine, err := start(half.engine, half.cfg, half.label)
 		if err == nil {
 			l.engines = append(l.engines, engine)
@@ -62,7 +63,9 @@ func (p *connPlan) startHalves(ctx context.Context, l *leg, upCfg, downCfg map[s
 			return fmt.Errorf("chain (%s): %w", half.what, err)
 		}
 	}
-	vlog("info", "chain: %s carries %d hop(s), %s carries %d — joined on 127.0.0.1:%d",
-		up.Engine, len(up.Nodes), down.Engine, len(down.Nodes), bridge)
+	p.tell(func() {
+		vlog("info", "chain: %s carries %d hop(s), %s carries %d — joined on 127.0.0.1:%d",
+			up.Engine, len(up.Nodes), down.Engine, len(down.Nodes), bridge)
+	})
 	return nil
 }

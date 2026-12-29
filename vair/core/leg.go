@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"vair/internal/directudp"
+	"vair/internal/enginecfg"
 	"vair/internal/link"
 )
 
@@ -47,6 +48,16 @@ type leg struct {
 	// The server has stopped answering (abandon): a connection stays on it only
 	// for as long as something comes back over it. Guarded by legSwitch.mu.
 	abandoned bool
+	// It has been given new connections and has not answered anything yet (ahead).
+	// Guarded by legSwitch.mu.
+	unproven bool
+	// Tunnels through it that wait for their programs (lay), and what its engine
+	// makes of the first words of a connection.
+	laid   laidTunnels
+	sniffs sniffing
+	// The listener they are laid through, when it is not the one for programs.
+	laidPort  int
+	laidLogin enginecfg.Login
 
 	// When the server last sent anything (sinceStart), and since when it had been
 	// doing so without a pause (flowPause).
@@ -63,6 +74,7 @@ func newLeg(name string) *leg {
 
 // stop ends what it runs on.
 func (l *leg) stop() {
+	l.laid.close()
 	if l.directUDP != nil {
 		l.directUDP.Close()
 	}
@@ -97,7 +109,7 @@ func (l *leg) dials() []string {
 
 // answers asks the server for the check address.
 func (l *leg) answers(ctx context.Context, address string) (ok bool, why string) {
-	ok, _, why = askThrough(ctx, question{address: address, by: l.ask, viaProxy: true})
+	ok, _, why = askThrough(ctx, question{address: address, by: l.ask, viaProxy: true, once: true})
 	return ok, why
 }
 
@@ -125,7 +137,8 @@ type relay struct {
 	back    atomic.Int64 // what its server has sent, as trafficCounter.ServerDown
 	assoc   atomic.Pointer[udpAssoc]
 	dest    atomic.Pointer[string]
-	last    atomic.Int64 // when its server last sent anything (sinceStart)
+	tls     atomic.Pointer[tunnelRequest] // of a TLS connection: how it was asked for
+	last    atomic.Int64                  // when its server last sent anything (sinceStart)
 
 	// What follows is guarded by legSwitch.mu. look's own:
 	moved  int64
@@ -219,8 +232,11 @@ type legSwitch struct {
 	listeners string       // what the ports in front were asked to be (proxyListeners)
 	tunnel    *tunnelShape // of a session in front of which a tunnel stands
 
-	mu       sync.Mutex
-	now      *leg
+	mu  sync.Mutex
+	now *leg
+	// before is the server in use while now is one that has not answered yet
+	// (ahead), nil otherwise.
+	before   *leg
 	old      []*leg // the oldest first
 	expected []*expectation
 	closed   bool
@@ -307,6 +323,9 @@ func (s *legSwitch) refuses(dest string) bool {
 
 func (s *legSwitch) serversLocked() []string {
 	out := slices.Clone(s.now.dials())
+	if s.before != nil {
+		out = append(out, s.before.dials()...)
+	}
 	for _, l := range s.old {
 		out = append(out, l.dials()...)
 	}
@@ -357,8 +376,11 @@ const maxOldLegs = 2
 // they are until they end (drain). was is the server they are on.
 func (s *legSwitch) follow(next *leg) (was *leg) {
 	s.mu.Lock()
-	was = s.now
-	s.now = next
+	if s.before != nil && s.now == next {
+		s.now = s.before // it was sent ahead
+	}
+	was, s.before = s.now, nil
+	s.now, next.unproven = next, false
 	s.race.begin()
 	s.old = append(s.old, was)
 	var tooMany []*leg
@@ -373,12 +395,52 @@ func (s *legSwitch) follow(next *leg) (was *leg) {
 	return was
 }
 
+// ahead has new connections go to next at once, a server picked by hand which has
+// not answered yet: the check of it takes as long as a first answer from it does,
+// so it is made beside them. Until follow or back the server in use keeps what it
+// has and gets what cannot be asked twice, and one that next hangs up on is asked
+// there.
+func (s *legSwitch) ahead(next *leg) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.closed || s.before != nil {
+		return
+	}
+	s.before, s.now, next.unproven = s.now, next, true
+	s.race.begin()
+}
+
+// back undoes ahead: next has not answered in time. New connections go to the server
+// in use again, and those that wait for next are asked there too; whoever answers
+// first has them. After over next is not waited for any more.
+func (s *legSwitch) back(next *leg, over bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.before != nil && s.now == next {
+		s.now, s.before = s.before, nil
+		s.race.begin()
+	}
+	if s.closed || s.now == next {
+		return
+	}
+	for r := range next.relays {
+		if a := r.assoc.Load(); a != nil {
+			a.back.Load().close() // it goes over by itself (udpAssoc.follow)
+		} else if o := r.opening.Load(); o != nil && (over || !o.askToo(s.now)) {
+			o.goOver(s.now)
+		}
+	}
+}
+
 // close ends all of it, with the session. The present server's last.
 func (s *legSwitch) close() {
 	s.mu.Lock()
 	s.closed = true
 	all := append(slices.Clone(s.old), s.now)
-	s.old = nil
+	if s.before != nil {
+		all = append(all, s.before)
+	}
+	s.old, s.before = nil, nil
 	s.mu.Unlock()
 	var wg sync.WaitGroup
 	for _, l := range all {
@@ -472,12 +534,21 @@ func (s *legSwitch) dropOld(why string) {
 }
 
 func (s *legSwitch) finish(l *leg) {
+	if s.empty(l) {
+		defer keepCount(l.counter)
+	}
 	l.stop()
+}
+
+// empty takes the connections off a server that is over, while its engine still
+// runs: one that has said nothing yet cannot tell the engine's end from its site's.
+// first is false when that has been done already.
+func (s *legSwitch) empty(l *leg) (first bool) {
 	s.mu.Lock()
+	defer s.mu.Unlock()
 	select {
 	case <-l.done:
-		s.mu.Unlock()
-		return
+		return false
 	default:
 		close(l.done)
 	}
@@ -488,8 +559,7 @@ func (s *legSwitch) finish(l *leg) {
 			r.leave(s.now)
 		}
 	}
-	s.mu.Unlock()
-	keepCount(l.counter)
+	return true
 }
 
 // keepCount takes what a server's counter has gathered into the lifetime total,

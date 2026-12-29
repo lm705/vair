@@ -110,19 +110,28 @@ func (s *legSwitch) withdraw(l *leg) (kept bool) {
 	return true
 }
 
-// advice is what a connection without an answer needs to know.
+// advice is what a connection without an answer needs to know: the server to ask
+// besides the one it is on, nil for none, and the one for what can be asked once
+// only, nil when that is the one it is on.
 type advice struct {
-	next     *leg
-	patience time.Duration
-	check    string
+	next, once *leg
+	unproven   bool // the one it is on has not answered anything yet (ahead)
+	laid       *laidTunnels
+	patience   time.Duration
+	check      string
 }
 
 func (s *legSwitch) advise(r *relay) advice {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	a := advice{patience: s.now.patience(), check: s.race.check}
-	if r.on.Load() == s.now {
-		a.next = s.race.next
+	switch on := r.on.Load(); {
+	case on == s.now && s.before != nil:
+		a.once, a.unproven = s.before, true
+	case on == s.now:
+		a.next, a.once, a.laid = s.race.next, s.race.next, &on.laid
+	case on.unproven:
+		a.next, a.once, a.unproven = s.now, s.now, true
 	}
 	return a
 }
@@ -157,10 +166,17 @@ func (s *legSwitch) answered(r *relay, after time.Duration) {
 	}
 }
 
-// rehome has r be on l, which has answered it.
+// rehome has r be on l, which has answered it. If l has just been ended, nobody
+// looks after its connections any more, and this one ends too.
 func (s *legSwitch) rehome(r *relay, l *leg) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	select {
+	case <-l.done:
+		r.client.Close()
+		return
+	default:
+	}
 	if _, open := r.on.Load().relays[r]; open {
 		s.put(r, l)
 	}
@@ -172,7 +188,7 @@ func (s *legSwitch) suspect(now time.Time) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	c := &s.race
-	if !c.on || s.closed || now.Before(c.calm) {
+	if !c.on || s.closed || s.before != nil || now.Before(c.calm) {
 		return false
 	}
 	if c.refused.After(c.told) {
@@ -249,9 +265,9 @@ func (s *legSwitch) hungUp(r *relay, asked time.Time, took time.Duration) bool {
 	defer s.mu.Unlock()
 	c, l, now := &s.race, r.on.Load(), time.Now()
 	switch {
-	case s.closed:
+	case s.closed || l == s.before:
 		return false
-	case l != s.now || c.next != nil:
+	case l != s.now || c.next != nil || s.before != nil:
 		return true
 	case s.tunnel == nil && took < refusalTakes:
 		return false // the tunnel's rules are applied before it comes here
@@ -274,6 +290,8 @@ func (s *legSwitch) instead(r *relay, since time.Time) (next *leg, wait bool) {
 		return nil, false
 	case r.on.Load() != s.now:
 		return s.now, false
+	case s.before != nil:
+		return s.before, false
 	case c.next != nil:
 		return c.next, false
 	}

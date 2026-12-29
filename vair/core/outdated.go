@@ -135,6 +135,7 @@ func (cm *connManager) compareSettings() (changed bool) {
 	cm.mu.Lock()
 	facts, legs, mode := cm.startedWith, cm.legs, cm.state.Mode
 	cm.mu.Unlock()
+	go dropSpare(nil) // it was started with the settings before
 	if facts == nil || facts.recipe == nil {
 		return false
 	}

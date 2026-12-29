@@ -35,7 +35,10 @@ import (
 //
 // An engine that ends meanwhile ends the check: nothing is left to ask, and what
 // the user is told is that, not where the request got lost.
-func verifyCarriesTraffic(asked context.Context, cm *connManager, session uint64, mode ConnMode) error {
+//
+// anew is a session made from the beginning, not one that has gone over to another
+// server.
+func verifyCarriesTraffic(asked context.Context, cm *connManager, session uint64, mode ConnMode, anew bool) error {
 	overtaken := func() bool { return asked.Err() != nil || !sessionStillOurs(cm, session) }
 	ctx, end := context.WithCancelCause(asked)
 	defer end(nil)
@@ -83,8 +86,9 @@ func verifyCarriesTraffic(asked context.Context, cm *connManager, session uint64
 		// after the engine reports itself up, and probing into that gap fails a
 		// tunnel that was about to work. A proxy has no routes to wait for — the
 		// port is already accepting — so its first request goes straight out and
-		// an ordinary connect stays as quick as it was.
-		if mode == ModeTUN || attempt > 0 {
+		// an ordinary connect stays as quick as it was. So does a change of server
+		// in a tunnel that has its routes already.
+		if mode == ModeTUN && anew || attempt > 0 {
 			pause(ctx, 800*time.Millisecond)
 		}
 		if overtaken() {

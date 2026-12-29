@@ -99,7 +99,8 @@ func (p *connPlan) startServer(ctx context.Context, session *enginecfg.Session, 
 	if p.engine == "singbox" {
 		within = singboxConnTimeout
 	}
-	noteEngineConfig(label, cfg)
+	l.takesTunnels(p.engine, cfg)
+	p.tell(func() { noteEngineConfig(label, cfg) })
 	engine, err := startServerEngine(p.engine, cfg, label)
 	if err != nil {
 		return err
@@ -108,7 +109,7 @@ func (p *connPlan) startServer(ctx context.Context, session *enginecfg.Session, 
 	if err := engine.listening(ctx, l.http, within); err != nil {
 		return err
 	}
-	vlog("info", "%s on :%d/%d for %s", engine.name, l.http, l.socks, p.nodes[0].Network)
+	p.tell(func() { vlog("info", "%s on :%d/%d for %s", engine.name, l.http, l.socks, p.nodes[0].Network) })
 	return nil
 }
 
@@ -131,6 +132,7 @@ func (p *connPlan) startChainServer(ctx context.Context, session *enginecfg.Sess
 	if up == nil || down == nil {
 		return errors.New("chain: this chain cannot be built")
 	}
+	l.takesTunnels(p.halves[1].Engine, down)
 	return p.startHalves(ctx, l, up, down, bridge, startServerEngine)
 }
 
@@ -206,7 +208,7 @@ func (p *connPlan) openTunnel(ctx context.Context, cm *connManager, iface string
 	}
 	engagePersistentKillSwitch(iface)
 	dropBlockNobodyWants(ModeTUN)
-	if err := verifyCarriesTraffic(ctx, cm, session, ModeTUN); err != nil {
+	if err := verifyCarriesTraffic(ctx, cm, session, ModeTUN, true); err != nil {
 		return err
 	}
 	p.holds(cm, session, parts, iface)

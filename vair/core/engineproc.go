@@ -116,7 +116,7 @@ func startEngineRead(engine string, cfg map[string]interface{}, label string, ro
 // words when it ends instead, and gives up after within or with ctx.
 func (p *engineProc) listening(ctx context.Context, port int, within time.Duration) error {
 	addr := fmt.Sprintf("127.0.0.1:%d", port)
-	end := time.After(within)
+	began, end := time.Now(), time.After(within)
 	for {
 		c, err := net.DialTimeout("tcp", addr, 200*time.Millisecond)
 		if err == nil {
@@ -139,7 +139,7 @@ func (p *engineProc) listening(ctx context.Context, port int, within time.Durati
 			return ctx.Err()
 		case <-end:
 			return fmt.Errorf("%s: port not ready after %s", p.name, within)
-		case <-time.After(80 * time.Millisecond):
+		case <-time.After(min(max(time.Since(began)/10, 5*time.Millisecond), 80*time.Millisecond)):
 		}
 	}
 }
