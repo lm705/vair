@@ -122,6 +122,11 @@ func IsDebug(src string, raw []byte) bool {
 // after the time, in a colour or without.
 func stamped(raw []byte, level string) bool { return hasLevelWord(raw[:min(len(raw), 40)], level) }
 
+// IsInfo reports a line of sing-box's at the level "info".
+func IsInfo(src string, raw []byte) bool {
+	return src == "singbox" && stamped(raw, "INFO")
+}
+
 // EmptyHTTPConnection reports a line sing-box's HTTP inbound prints, at ERROR,
 // when a program opens a connection to the local HTTP proxy and closes it
 // without sending a request:

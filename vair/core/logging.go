@@ -187,6 +187,9 @@ func pumpProcLog(src string, pipe io.Reader, routes bool, sink func(string)) {
 	scanner.Buffer(make([]byte, 64*1024), 1024*1024)
 	for scanner.Scan() {
 		if routes {
+			if !lineForUser(src, scanner.Bytes()) {
+				continue
+			}
 			offerToCounters(src, scanner.Bytes())
 		}
 		// Drop/keep decisions on the raw bytes first — no string allocation for

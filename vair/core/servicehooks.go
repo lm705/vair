@@ -11,6 +11,9 @@ import (
 func init() {
 	tunclient.Logf = vlog
 	tunclient.HelperLine = func(src, level, text string) {
+		if !lineForUser(src, []byte(text)) {
+			return
+		}
 		// In TUN mode the engine belongs to the helper, so its socket is where
 		// the output arrives — and the counters and the connections panel have
 		// no other source on this path.

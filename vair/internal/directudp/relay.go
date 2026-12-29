@@ -23,6 +23,12 @@
 // many direct peers keeps one port for all of them, as without the relay.
 //
 // Sockets that began with an address behind the VPN never come here.
+//
+// Where a rule names programs, a socket is more than its port: the engine knows one
+// by the port alone, for minutes, and the port of a program that has closed its
+// socket goes to the next one that asks. Those sockets come under logins of their own
+// (Kind), and each datagram is held until it is known that the port still has the
+// owner it had (owner.go).
 package directudp
 
 import (
@@ -34,9 +40,12 @@ import (
 	"net"
 	"net/netip"
 	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"vair/internal/osutil"
 )
 
 const (
@@ -63,14 +72,33 @@ const (
 type Config struct {
 	// User and Pass guard the relay and the engine's two listeners.
 	User, Pass string
-	// HeldUser is who the engine calls itself, with the same password, for a
-	// socket whose other addresses are to be dropped: the rules name its
-	// program, and a connection of the relay's is not that program's.
-	HeldUser string
+	// Kind says what is meant by another user's name, with the same password.
+	Kind func(user string) (kind Kind, known bool)
+	// Sockets are the system's UDP sockets that have one of the ports, Program the
+	// file one belongs to, "" when the system does not say. Nil: osutil's.
+	Sockets func(ports map[uint16]bool) ([]osutil.UDPHolder, error)
+	Program func(osutil.UDPHolder) string
+	// SendFrom sends a datagram from a port of this computer that is free, and keeps
+	// the port until what it returns is closed. Nil: a socket of the system's.
+	SendFrom func(port, to netip.AddrPort, datagram []byte) (io.Closer, error)
 	// Own and Look are the ports of the engine's listeners on 127.0.0.1.
 	Own, Look int
 	// Logf takes the few lines there are to say. No addresses are in them.
 	Logf func(level, format string, args ...interface{})
+}
+
+// Kind is what the rules have to do with a program's socket.
+type Kind struct {
+	// Tag is the outbound by which the engine sends it here, as its log has it.
+	Tag string
+	// All of its datagrams leave directly, wherever they go. Held: those to other
+	// addresses than the first are dropped, and with All those that may be another
+	// program's, because the rules name programs, and a connection of the relay's is
+	// not theirs.
+	All, Held bool
+	// Program reports whether such a socket may be of this program. With nil it is
+	// all the same whose it is.
+	Program func(path string) bool
 }
 
 // Relay is the listener the engine sends its direct UDP to.
@@ -78,6 +106,8 @@ type Relay struct {
 	cfg  Config
 	ln   net.Listener
 	seed maphash.Seed
+	log  engineLog
+	asks owners
 
 	mu       sync.Mutex
 	closed   bool
@@ -100,9 +130,18 @@ func Listen(cfg Config) (*Relay, error) {
 	if cfg.Logf == nil {
 		cfg.Logf = func(string, string, ...interface{}) {}
 	}
+	if cfg.Sockets == nil {
+		cfg.Sockets, cfg.Program = osutil.UDPHolders, osutil.UDPHolder.Program
+	}
+	if cfg.SendFrom == nil {
+		cfg.SendFrom = sendFrom
+	}
 	r := &Relay{cfg: cfg, ln: ln, seed: maphash.MakeSeed(),
 		sessions: map[*session]struct{}{}, waiting: map[ticket][]*session{}}
+	r.log.init()
+	r.asks.init()
 	go r.accept()
+	go r.judge()
 	return r, nil
 }
 
@@ -119,9 +158,17 @@ func (r *Relay) Close() {
 	}
 	r.mu.Unlock()
 	r.ln.Close()
+	r.asks.close()
 	for _, s := range all {
 		s.close()
 	}
+}
+
+// Closed reports whether it has ended.
+func (r *Relay) Closed() bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.closed
 }
 
 func (r *Relay) accept() {
@@ -156,7 +203,8 @@ func (r *Relay) serve(c net.Conn) {
 		return
 	}
 	c.SetDeadline(time.Time{}) //nolint:errcheck
-	s := &session{relay: r, ctl: c, front: front, held: user == r.cfg.HeldUser,
+	kind, _ := r.kind(user)
+	s := &session{relay: r, ctl: c, front: front, kind: kind,
 		direct: map[string]bool{}, looks: map[string]*assoc{}}
 	if !r.add(s) {
 		return
@@ -232,11 +280,12 @@ type session struct {
 	relay *Relay
 	ctl   net.Conn
 	front *net.UDPConn
-	held  bool
+	kind  Kind
 	from  atomic.Pointer[netip.AddrPort] // the engine's socket
 	used  atomic.Int64
+	whose ownership
 
-	// Only run touches these.
+	// Only run touches these, or judge once run has given it a datagram.
 	first string   // the address the socket began with
 	owner *session // set when the socket is another one's look, come back
 
@@ -249,6 +298,7 @@ type session struct {
 
 // run takes the program's datagrams, SOCKS header and all.
 func (s *session) run() {
+	asked := s.kind.Program != nil
 	buf := make([]byte, maxDatagram)
 	for {
 		n, from, err := s.front.ReadFromUDPAddrPort(buf)
@@ -269,10 +319,27 @@ func (s *session) run() {
 			continue
 		}
 		s.used.Store(time.Now().UnixNano())
+		if s.relay.asks.arrived(s, payload) {
+			continue
+		}
+		if asked && s.first == "" {
+			// The rules have gone by this address, whatever becomes of the datagram.
+			s.first = to
+			if !s.findOut() {
+				s.close()
+				return
+			}
+			asked = !s.whose.tied
+		}
+		if asked {
+			s.relay.asks.add(s, buf[:n])
+			continue
+		}
 		s.pass(to, payload, buf[:n])
 	}
 }
 
+// pass sends a datagram on.
 func (s *session) pass(to string, payload, datagram []byte) {
 	if s.first == "" {
 		s.first = to
@@ -283,9 +350,9 @@ func (s *session) pass(to string, payload, datagram []byte) {
 	switch {
 	case s.owner != nil:
 		s.owner.sendOwn(datagram)
-	case to == s.first || s.isDirect(to):
+	case to == s.first || s.kind.All || s.isDirect(to):
 		s.sendOwn(datagram)
-	case s.held:
+	case s.kind.Held:
 	default:
 		s.look(to, payload, datagram)
 	}
@@ -403,7 +470,13 @@ func (s *session) close() {
 	s.relay.mu.Lock()
 	delete(s.relay.sessions, s)
 	s.relay.mu.Unlock()
-	hangUp(s.ctl)
+	// sing-box does not look at the connection. A datagram without a header ends its
+	// session, and the program's next one begins another; without it those that follow
+	// would go nowhere until the system says that the port is closed.
+	if from := s.from.Load(); from != nil {
+		s.front.WriteToUDPAddrPort([]byte{0}, *from) //nolint:errcheck
+	}
+	hangUp(s.ctl) // and serve closes front
 	s.front.Close()
 	for _, a := range all {
 		a.close()
@@ -418,7 +491,8 @@ type assoc struct {
 	gone atomic.Bool
 }
 
-// associate opens one; answer gets what comes back on it.
+// associate opens one, for an address with its kind and port; answer gets what comes
+// back on it.
 func (r *Relay) associate(port int, answer func([]byte)) (*assoc, error) {
 	c, err := net.DialTimeout("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(port)), handshakeTimeout)
 	if err != nil {
@@ -492,6 +566,17 @@ var (
 	errRefused  = errors.New("refused")
 )
 
+// kind is what a user's name stands for.
+func (r *Relay) kind(user string) (kind Kind, known bool) {
+	if user == r.cfg.User {
+		return Kind{}, true
+	}
+	if r.cfg.Kind == nil {
+		return Kind{}, false
+	}
+	return r.cfg.Kind(user)
+}
+
 // greet answers the engine: a login, a UDP ASSOCIATE, the port to send to.
 func (r *Relay) greet(c net.Conn, port int) (user string, err error) {
 	b := make([]byte, 512)
@@ -516,8 +601,7 @@ func (r *Relay) greet(c net.Conn, port int) (user string, err error) {
 		return "", err
 	}
 	user = string(name[:len(name)-1])
-	known := user == r.cfg.User || r.cfg.HeldUser != "" && user == r.cfg.HeldUser
-	if !known || subtle.ConstantTimeCompare(pass, []byte(r.cfg.Pass)) != 1 {
+	if _, known := r.kind(user); !known || subtle.ConstantTimeCompare(pass, []byte(r.cfg.Pass)) != 1 {
 		c.Write([]byte{1, 1}) //nolint:errcheck
 		return "", errRefused
 	}
@@ -568,7 +652,8 @@ func (r *Relay) ask(c net.Conn) (*net.UDPAddr, error) {
 	return &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: port}, err
 }
 
-// readAddress reads an address with its kind ahead of it and the port behind.
+// readAddress reads an address with its kind ahead of it and the port behind. text
+// is how sing-box writes it.
 func readAddress(c io.Reader) (host []byte, port int, err error) {
 	var kind [1]byte
 	if _, err = io.ReadFull(c, kind[:]); err != nil {
@@ -617,6 +702,20 @@ func splitDatagram(b []byte) (to string, payload []byte) {
 		return "", nil
 	}
 	return string(b[3:end]), b[end:]
+}
+
+// readable is an address of splitDatagram's the way the engine's log has it.
+func readable(to string) string {
+	host, port, err := readAddress(strings.NewReader(to))
+	if err != nil {
+		return ""
+	}
+	name := string(host)
+	if to[0] != 3 {
+		ip, _ := netip.AddrFromSlice(host)
+		name = ip.Unmap().String()
+	}
+	return net.JoinHostPort(name, strconv.Itoa(port))
 }
 
 func isAddress(to string) bool { return to[0] != 3 }
